@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<usercommand backcol="none" hide_from_menu="no" textcol="none">
+	<label>日语歌曲单曲识别_(拖入文件)</label>
+	<tip>拖入一个或多个视频文件，转写后生成无编号的 单曲搜歌提示词.txt</tip>
+	<icon1>#usercommand</icon1>
+	<function type="script">
+		<instruction>@script VBScript</instruction>
+		<instruction>Option Explicit</instruction>
+		<instruction>Function BuildLaunchKey(ByVal text)</instruction>
+		<instruction>    Dim i, code, h</instruction>
+		<instruction>    h = CDbl(0)</instruction>
+		<instruction>    For i = 1 To Len(text)</instruction>
+		<instruction>        code = AscW(Mid(text, i, 1))</instruction>
+		<instruction>        If code &lt; 0 Then code = code + 65536</instruction>
+		<instruction>        h = h + CDbl(code) * CDbl(i + 17)</instruction>
+		<instruction>        If h &gt; 1000000000 Then h = h - Fix(h / 1000000000) * 1000000000</instruction>
+		<instruction>    Next</instruction>
+		<instruction>    BuildLaunchKey = CStr(Len(text)) &amp; &quot;_&quot; &amp; Hex(CLng(h))</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function IsVideoFile(ByVal fso, ByVal path)</instruction>
+		<instruction>    Dim ext</instruction>
+		<instruction>    ext = LCase(fso.GetExtensionName(path))</instruction>
+		<instruction>    IsVideoFile = (ext = &quot;mp4&quot; Or ext = &quot;mkv&quot; Or ext = &quot;webm&quot; Or ext = &quot;flv&quot; Or ext = &quot;avi&quot; Or ext = &quot;mov&quot;)</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function ShouldSkipDuplicateLaunch(ByRef fso, ByVal tempDir, ByVal targetText)</instruction>
+		<instruction>    Dim lockRoot, lockFile, stream, ageSeconds</instruction>
+		<instruction>    lockRoot = fso.BuildPath(tempDir, &quot;music_id_local_dopus_file_launch_locks&quot;)</instruction>
+		<instruction>    If Not fso.FolderExists(lockRoot) Then fso.CreateFolder(lockRoot)</instruction>
+		<instruction>    lockFile = fso.BuildPath(lockRoot, BuildLaunchKey(targetText) &amp; &quot;.lock&quot;)</instruction>
+		<instruction>    If fso.FileExists(lockFile) Then</instruction>
+		<instruction>        ageSeconds = DateDiff(&quot;s&quot;, fso.GetFile(lockFile).DateLastModified, Now)</instruction>
+		<instruction>        If ageSeconds &gt;= 0 And ageSeconds &lt; 45 Then</instruction>
+		<instruction>            ShouldSkipDuplicateLaunch = True</instruction>
+		<instruction>            Exit Function</instruction>
+		<instruction>        End If</instruction>
+		<instruction>        On Error Resume Next</instruction>
+		<instruction>        fso.DeleteFile lockFile, True</instruction>
+		<instruction>        On Error GoTo 0</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    Set stream = fso.CreateTextFile(lockFile, True, True)</instruction>
+		<instruction>    stream.WriteLine CStr(Now)</instruction>
+		<instruction>    stream.Close</instruction>
+		<instruction>    ShouldSkipDuplicateLaunch = False</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function OnClick(ByRef clickData)</instruction>
+		<instruction>    DOpus.ClearOutput</instruction>
+		<instruction>    Dim cmd, selectedFiles, fileItem, filePath, targetText, fileCount, skippedCount, sourceMode</instruction>
+		<instruction>    Dim shell, fso, stream, tempDir, tempFile, stamp</instruction>
+		<instruction>    Set cmd = clickData.func.command</instruction>
+		<instruction>    Set fso = CreateObject(&quot;Scripting.FileSystemObject&quot;)</instruction>
+		<instruction>    targetText = &quot;&quot;</instruction>
+		<instruction>    fileCount = 0</instruction>
+		<instruction>    skippedCount = 0</instruction>
+		<instruction>    sourceMode = &quot;拖入文件&quot;</instruction>
+		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
+		<instruction>        For Each fileItem In cmd.files</instruction>
+		<instruction>            filePath = CStr(fileItem.realpath)</instruction>
+		<instruction>            If Not fileItem.is_dir And IsVideoFile(fso, filePath) Then</instruction>
+		<instruction>                targetText = targetText &amp; filePath &amp; vbCrLf</instruction>
+		<instruction>                fileCount = fileCount + 1</instruction>
+		<instruction>            Else</instruction>
+		<instruction>                skippedCount = skippedCount + 1</instruction>
+		<instruction>            End If</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If fileCount = 0 Then</instruction>
+		<instruction>        sourceMode = &quot;选中文件&quot;</instruction>
+		<instruction>        Set selectedFiles = clickData.func.sourcetab.selected_files</instruction>
+		<instruction>        For Each fileItem In selectedFiles</instruction>
+		<instruction>            filePath = CStr(fileItem.realpath)</instruction>
+		<instruction>            If Not fileItem.is_dir And IsVideoFile(fso, filePath) Then</instruction>
+		<instruction>                targetText = targetText &amp; filePath &amp; vbCrLf</instruction>
+		<instruction>                fileCount = fileCount + 1</instruction>
+		<instruction>            Else</instruction>
+		<instruction>                skippedCount = skippedCount + 1</instruction>
+		<instruction>            End If</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If fileCount = 0 Then</instruction>
+		<instruction>        DOpus.Output &quot;错误：请先选中视频文件，或把一个或多个视频文件拖到按钮上。&quot;</instruction>
+		<instruction>        If skippedCount &gt; 0 Then DOpus.Output &quot;已忽略非视频项目数量=&quot; &amp; skippedCount</instruction>
+		<instruction>        Exit Function</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If skippedCount &gt; 0 Then DOpus.Output &quot;已忽略非视频项目数量=&quot; &amp; skippedCount</instruction>
+		<instruction>    DOpus.Output &quot;日语歌曲单曲识别：&quot; &amp; sourceMode &amp; &quot;数量=&quot; &amp; fileCount</instruction>
+		<instruction>    Set shell = CreateObject(&quot;WScript.Shell&quot;)</instruction>
+		<instruction>    tempDir = shell.ExpandEnvironmentStrings(&quot;%TEMP%&quot;)</instruction>
+		<instruction>    If ShouldSkipDuplicateLaunch(fso, tempDir, targetText) Then</instruction>
+		<instruction>        DOpus.Output &quot;跳过重复启动：同一批视频文件已经在启动中。&quot;</instruction>
+		<instruction>        Exit Function</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    stamp = Year(Now) &amp; Right(&quot;0&quot; &amp; Month(Now), 2) &amp; Right(&quot;0&quot; &amp; Day(Now), 2) &amp; &quot;_&quot; &amp; Replace(CStr(Timer), &quot;.&quot;, &quot;_&quot;)</instruction>
+		<instruction>    tempFile = fso.BuildPath(tempDir, &quot;music_id_file_targets_&quot; &amp; stamp &amp; &quot;.txt&quot;)</instruction>
+		<instruction>    Set stream = CreateObject(&quot;ADODB.Stream&quot;)</instruction>
+		<instruction>    stream.Type = 2</instruction>
+		<instruction>    stream.Charset = &quot;utf-8&quot;</instruction>
+		<instruction>    stream.Open</instruction>
+		<instruction>    stream.WriteText targetText</instruction>
+		<instruction>    stream.SaveToFile tempFile, 2</instruction>
+		<instruction>    stream.Close</instruction>
+		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_files_transcribe.bat&quot;&quot; --targets-file &quot;&quot;&quot; &amp; tempFile &amp; &quot;&quot;&quot;&quot;</instruction>
+		<instruction>End Function</instruction>
+	</function>
+</usercommand>

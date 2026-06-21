@@ -1,0 +1,83 @@
+audio:
+  sample_rate: 16000
+  mono: true
+
+batch:
+  recursive: true
+  exts: [".mp4", ".mkv", ".webm", ".flv", ".avi", ".mov"]
+  num_workers: 2
+  save_intermediate: true
+
+segmentation:
+  vad_min_speech_ms: 800
+  window_sec: 12
+  hop_sec: 4
+
+separation:
+  enabled: true
+  model: htdemucs
+
+asr:
+  engine: faster_whisper
+  model_size: medium
+  language: ja
+
+melody:
+  engine: rmvpe
+  use_embedding: true
+
+retrieval:
+  melody_top_k: 50
+  lyrics_top_k: 50
+  final_top_k: 10
+
+identify:
+  success_threshold: 0.72
+  ambiguous_margin: 0.05
+
+fallback:
+  enabled: true
+  engine: faster_whisper
+  export_csv: true
+  export_json: true
+  export_txt: true
+
+screenshots:
+  enabled: true
+  interval_sec: 40
+  max_samples: 12
+
+lyrics_export:
+  save_raw_text: true
+  save_kana_text: true
+  save_timestamps: true
+  build_search_suggestion: true
+
+fusion:
+  melody_weight: 0.50
+  lyrics_weight: 0.35
+  consistency_weight: 0.10
+  confidence_weight: 0.05
+
+paths:
+  model_root: "D:/music_id_models"
+  cache_root: "D:/music_id_cache"
+  output_root: "C:/Users/终焉/Documents/Codex/song_serch_lyrics/data/outputs"
+  index_root: "C:/Users/终焉/Documents/Codex/song_serch_lyrics/data/indexes"
+
+songfind:
+  prompt_split_threshold: 20
+  prompt_target_items: 8
+  parallel_prompt_groups: true
+  parallel_transcribe_workers: 2
+  parallel_chunk_workers: 1
+  parallel_job_timeout_sec: 600
+  quality_retry_max_attempts: 1
+  quality_retry_time_budget_sec: 120
+  cleanup_parallel_chunks: true
+  export_transcription_summary: false
+  export_screenshot_manifest_json: false
+  ai_provider:
+    model: "deepseek-chat"
+    base_url: "https://api.deepseek.com"
+    api_key_env: "DEEPSEEK_API_KEY"

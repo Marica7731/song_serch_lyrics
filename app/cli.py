@@ -1,0 +1,525 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+from app.batch.result_writer import write_batch_outputs
+from app.batch.scanner import scan_videos
+from app.batch.worker import process_video
+from app.config import load_config, override_config
+from app.db.build_index import build_song_db
+from app.pipeline import identify_video, run_fallback_lyrics
+from app.transcribe.multi_model import (
+    PROMPT_PLACEHOLDER_MARKER,
+    TXT_PROMPT_INDEX,
+    TXT_PROMPT_MAIN,
+    batch_transcribe_compare,
+    batch_transcribe_compare_from_manifest,
+    batch_transcribe_compare_parallel_windows,
+    parse_model_specs,
+)
+from app.utils.io import ensure_dir, write_json, write_text
+
+
+PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
+TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
+
+
+def _base_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m app.cli", description="Local offline Japanese song identification")
+    parser.add_argument("--config", default=None, help="Path to config.yaml")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    build_db = subparsers.add_parser("build-db", help="Build local song DB from lyrics/json files")
+    build_db.add_argument("--songs-dir", required=True)
+    build_db.add_argument("--out", required=True)
+
+    identify = subparsers.add_parser("identify", help="Identify one video")
+    identify.add_argument("file_path")
+    identify.add_argument("--top-k", type=int, default=10)
+    identify.add_argument("--fallback-engine", default=None)
+
+    batch = subparsers.add_parser("batch-identify", help="Identify videos under a directory")
+    batch.add_argument("root_dir")
+    batch.add_argument("--top-k", type=int, default=10)
+    batch.add_argument("--recursive", action="store_true")
+    batch.add_argument("--fallback-engine", default=None)
+
+    export_lyrics = subparsers.add_parser("export-unidentified-lyrics", help="Only export fallback lyrics for files")
+    export_lyrics.add_argument("root_dir")
+    export_lyrics.add_argument("--recursive", action="store_true")
+    export_lyrics.add_argument("--engine", default="faster_whisper")
+
+    transcribe = subparsers.add_parser("batch-transcribe-lyrics", help="Transcribe lyrics without identification")
+    transcribe.add_argument("root_dir")
+    transcribe.add_argument("--recursive", action="store_true")
+    transcribe.add_argument("--engine", default="faster_whisper")
+
+    compare = subparsers.add_parser("batch-transcribe-compare", help="Compare multiple ASR models on a folder")
+    compare.add_argument("root_dirs", nargs="*", help="One or more folders to process sequentially")
+    compare.add_argument("--targets-file", default=None, help="UTF-8 text file with one root folder per line. Used by Directory Opus to avoid command-line path escaping issues.")
+    compare.add_argument("--recursive", action="store_true")
+    compare.add_argument("--models", default=None, help="Comma list like openai_whisper:medium")
+    compare.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"])
+    compare.add_argument("--language", default=None, choices=["ja", "en", "auto"])
+    compare.add_argument("--num-workers", type=int, default=None)
+    compare.add_argument("--parallel-transcribe-workers", type=int, default=None, help="Maximum hidden video transcription jobs to run at the same time when --parallel-prompt-groups is enabled.")
+    compare.add_argument("--primary-model", default=None, help="Model used to write .srt per video. Other models only contribute transcripts.")
+    compare.add_argument("--parallel-prompt-groups", action="store_true", help="Split web-search prompt files and run video transcription through hidden single-file workers.")
+    compare.add_argument("--no-parallel-prompt-groups", action="store_true", help="Disable config-driven split-window mode.")
+    compare.add_argument("--no-expand-parent-folders", action="store_true", help="Do not expand a parent folder into first-level video folders.")
+    compare.add_argument("--require-direct-videos", action="store_true", help="Refuse folder roots that do not contain video files directly. Useful for Directory Opus selected-folder buttons.")
+    compare.add_argument("--direct-only", action="store_true", help="Scan only videos directly under each root folder, ignoring nested folders.")
+
+    file_compare = subparsers.add_parser("transcribe-files-compare", help="Transcribe selected video files and build a no-number song-search prompt")
+    file_compare.add_argument("file_paths", nargs="*", help="One or more video files")
+    file_compare.add_argument("--targets-file", default=None, help="UTF-8 text file with one video file per line. Used by Directory Opus.")
+    file_compare.add_argument("--models", default=None, help="Comma list like openai_whisper:medium")
+    file_compare.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"])
+    file_compare.add_argument("--language", default=None, choices=["ja", "en", "auto"])
+    file_compare.add_argument("--num-workers", type=int, default=None)
+    file_compare.add_argument("--primary-model", default=None)
+    file_compare.add_argument("--output-dir", default=None, help="Optional output directory for internal artifacts.")
+    file_compare.add_argument("--numbered", action="store_true", help="Use numbered prompt output. Default is plain title - artist lines.")
+
+    chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
+    chunk.add_argument("--manifest", required=True)
+    return parser
+
+
+def _apply_cli_overrides(config: dict, args: argparse.Namespace) -> dict:
+    overrides = {"retrieval": {"final_top_k": getattr(args, "top_k", config["retrieval"]["final_top_k"])}}
+    if getattr(args, "fallback_engine", None):
+        overrides.setdefault("fallback", {})["engine"] = args.fallback_engine
+    if getattr(args, "engine", None):
+        overrides.setdefault("fallback", {})["engine"] = args.engine
+    if getattr(args, "language", None):
+        overrides.setdefault("asr", {})["language"] = args.language
+    return override_config(config, overrides)
+
+
+def _resolve_output_dir(config: dict) -> Path:
+    return ensure_dir(Path(config["paths"]["output_root"]))
+
+
+def _video_exts(config: dict) -> set[str]:
+    return {ext.lower() for ext in config["batch"]["exts"]}
+
+
+def _has_direct_videos(path: Path, exts: set[str]) -> bool:
+    try:
+        return any(child.is_file() and child.suffix.lower() in exts for child in path.iterdir())
+    except OSError:
+        return False
+
+
+def _has_nested_videos(path: Path, exts: set[str]) -> bool:
+    try:
+        for child in path.rglob("*"):
+            try:
+                relative_parts = child.relative_to(path).parts[:-1]
+            except ValueError:
+                relative_parts = ()
+            if any(part.startswith("_") for part in relative_parts):
+                continue
+            if child.is_file() and child.suffix.lower() in exts:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def _video_child_dirs(path: Path, exts: set[str]) -> list[Path]:
+    try:
+        return [
+            child
+            for child in path.iterdir()
+            if child.is_dir() and not child.name.startswith("_") and _has_nested_videos(child, exts)
+        ]
+    except OSError:
+        return []
+
+
+def _expand_transcribe_roots(root_dirs: list[str], config: dict, expand_parent_folders: bool = True) -> list[str]:
+    if not expand_parent_folders:
+        return root_dirs
+
+    exts = _video_exts(config)
+    expanded: list[str] = []
+    for raw_root in root_dirs:
+        root = Path(raw_root).resolve()
+        if not root.is_dir():
+            expanded.append(str(root))
+            continue
+        if _has_direct_videos(root, exts):
+            expanded.append(str(root))
+            continue
+
+        child_roots = [
+            str(child.resolve())
+            for child in sorted(root.iterdir(), key=lambda item: item.name.lower())
+            if child.is_dir() and not child.name.startswith("_") and _has_nested_videos(child, exts)
+        ]
+        expanded.extend(child_roots or [str(root)])
+    return expanded
+
+
+def _validate_required_direct_video_roots(root_dirs: list[str], config: dict) -> None:
+    exts = _video_exts(config)
+    missing: list[str] = []
+    parent_like: list[tuple[str, int]] = []
+    for raw_root in root_dirs:
+        root = Path(raw_root).resolve()
+        if not root.is_dir():
+            continue
+        if not _has_direct_videos(root, exts):
+            missing.append(str(root))
+            continue
+        child_dirs = _video_child_dirs(root, exts)
+        if child_dirs:
+            parent_like.append((str(root), len(child_dirs)))
+    if not missing and not parent_like:
+        return
+
+    lines = []
+    if missing:
+        lines.extend(["Folders without direct video files:", *[f"  - {path}" for path in missing]])
+    if parent_like:
+        lines.append("Folders that look like a parent directory containing video subfolders:")
+        for path, child_count in parent_like:
+            lines.append(f"  - {path}")
+            lines.append(f"    child video folders detected: {child_count}")
+    joined = "\n".join(lines)
+    raise SystemExit(
+        "Refusing unsafe selected-folder roots.\n"
+        "This usually means the Directory Opus button passed the parent directory instead of the selected folders.\n"
+        "Use the selected-folder button with an actual folder selection, or use run_parent_folder_transcribe.bat for an intentional parent-folder run.\n"
+        f"{joined}"
+    )
+
+
+def _read_text(path: str | Path) -> str:
+    return Path(path).read_text(encoding="utf-8-sig", errors="ignore")
+
+
+def _read_targets_file(path: str | None) -> list[str]:
+    if not path:
+        return []
+    target_path = Path(path)
+    if not target_path.is_file():
+        raise SystemExit(f"targets file not found: {target_path}")
+    roots: list[str] = []
+    for line in target_path.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+        stripped = line.strip().strip('"')
+        if stripped:
+            roots.append(str(stripped))
+    return roots
+
+
+def _validate_video_file_targets(file_paths: list[str], config: dict) -> list[str]:
+    exts = _video_exts(config)
+    files: list[str] = []
+    seen: set[str] = set()
+    invalid: list[str] = []
+    for raw_path in file_paths:
+        path = Path(raw_path.strip().strip('"')).resolve()
+        key = str(path).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if not path.is_file() or path.suffix.lower() not in exts:
+            invalid.append(str(path))
+            continue
+        files.append(str(path))
+    if invalid:
+        raise SystemExit("Invalid video file targets:\n" + "\n".join(f"  - {path}" for path in invalid))
+    if not files:
+        raise SystemExit("transcribe-files-compare requires at least one video file")
+    return files
+
+
+def _common_parent_for_files(file_paths: list[str]) -> Path:
+    parents = [str(Path(file_path).resolve().parent) for file_path in file_paths]
+    try:
+        return Path(os.path.commonpath(parents))
+    except ValueError:
+        return Path(file_paths[0]).resolve().parent
+
+
+def _prompt_publish_root(root_dirs: list[str]) -> Path:
+    resolved = [Path(root_dir).resolve() for root_dir in root_dirs]
+    if len(resolved) == 1:
+        return resolved[0]
+    try:
+        common = Path(os.path.commonpath([str(path) for path in resolved]))
+    except ValueError:
+        common = resolved[0].parent
+    return common
+
+
+def _cleanup_published_prompts(prompt_root: Path) -> None:
+    backup_root = prompt_root / PUBLISHED_PROMPT_BACKUP_DIR / time.strftime("%Y%m%d_%H%M%S")
+    for stale in prompt_root.glob("网页搜歌提示词_第*组.txt"):
+        _archive_published_prompt(stale, backup_root)
+    for stale in prompt_root.glob("网页搜歌提示词_*_第*组.txt"):
+        _archive_published_prompt(stale, backup_root)
+    for stale_name in [TXT_PROMPT_MAIN, TXT_PROMPT_INDEX, "web_search_prompt.txt", "web_search_prompt_index.txt"]:
+        _archive_published_prompt(prompt_root / stale_name, backup_root)
+
+
+def _archive_published_prompt(path: Path, backup_root: Path) -> Path | None:
+    if not path.is_file() or path.stat().st_size <= 0:
+        return None
+    ensure_dir(backup_root)
+    target = backup_root / path.name
+    counter = 2
+    while target.exists():
+        target = backup_root / f"{path.stem}_{counter:02d}{path.suffix}"
+        counter += 1
+    shutil.move(str(path), str(target))
+    return target
+
+
+def _is_prompt_placeholder(text: str) -> bool:
+    return PROMPT_PLACEHOLDER_MARKER in text[:300]
+
+
+def _write_published_prompt(path: Path, text: str) -> Path:
+    existing = path.read_text(encoding="utf-8-sig", errors="ignore") if path.is_file() else ""
+    if existing and existing != text and not _is_prompt_placeholder(existing):
+        backup_root = path.parent / PUBLISHED_PROMPT_BACKUP_DIR / time.strftime("%Y%m%d_%H%M%S")
+        backup = _archive_published_prompt(path, backup_root)
+        if backup:
+            print(f"existing prompt backed up: {backup}", flush=True)
+    return write_text(path, text)
+
+
+def _folder_prompt_label(root_dir: str) -> str:
+    name = Path(root_dir).name
+    tail = re.sub(r"^(?:\[[^\]]+\]){1,2}", "", name).strip(" _-")
+    label = tail.split("【", 1)[0].strip(" _-") if tail else ""
+    if not label:
+        match = re.search(r"\[[^\]]+\]\[[^\]]+\]([^【\[_ ]+)", name)
+        label = match.group(1) if match else name
+    label = re.sub(r"[^0-9A-Za-zぁ-んァ-ン一-龯ー]+", "_", label).strip("_")
+    return (label[:16] or "folder")
+
+
+def _unique_prompt_label(label: str, used: dict[str, int]) -> str:
+    count = used.get(label, 0) + 1
+    used[label] = count
+    if count == 1:
+        return label
+    return f"{label}_{count:02d}"
+
+
+def _prompt_labels_for_roots(root_dirs: list[str]) -> dict[str, str]:
+    label_counts: dict[str, int] = {}
+    labels: dict[str, str] = {}
+    for root_dir in root_dirs:
+        labels[str(Path(root_dir).resolve())] = _unique_prompt_label(_folder_prompt_label(root_dir), label_counts)
+    return labels
+
+
+def _publish_prompts_to_root(
+    root_dirs: list[str],
+    summaries: list[dict],
+    cleanup: bool = True,
+) -> dict[str, str | list[str]]:
+    prompt_root = ensure_dir(_prompt_publish_root(root_dirs))
+    prompt_sources: list[tuple[str, int, str]] = []
+    labels = _prompt_labels_for_roots(root_dirs)
+    for summary in summaries:
+        folder_name = labels.get(str(Path(summary["root_dir"]).resolve()), _folder_prompt_label(summary["root_dir"]))
+        for folder_part_idx, prompt_path in enumerate(summary.get("web_search_prompt_files", []), 1):
+            if prompt_path:
+                prompt_sources.append((folder_name, folder_part_idx, prompt_path))
+    if cleanup:
+        _cleanup_published_prompts(prompt_root)
+    if not prompt_sources:
+        return {"prompt_root": str(prompt_root.resolve()), "web_search_prompt": "", "web_search_prompt_files": []}
+
+    if len(prompt_sources) == 1:
+        target = _write_published_prompt(prompt_root / TXT_PROMPT_MAIN, _read_text(prompt_sources[0][2]).rstrip() + "\n")
+        return {
+            "prompt_root": str(prompt_root.resolve()),
+            "web_search_prompt": str(target.resolve()),
+            "web_search_prompt_files": [str(target.resolve())],
+        }
+
+    prompt_files: list[str] = []
+    for idx, (folder_name, folder_part_idx, source_path) in enumerate(prompt_sources, 1):
+        target = _write_published_prompt(
+            prompt_root / f"网页搜歌提示词_{folder_name}_第{folder_part_idx:02d}组.txt",
+            _read_text(source_path).rstrip() + "\n",
+        )
+        target_path = str(target.resolve())
+        prompt_files.append(target_path)
+    return {
+        "prompt_root": str(prompt_root.resolve()),
+        "web_search_prompt": prompt_files[0],
+        "web_search_prompt_files": prompt_files,
+    }
+
+
+def main() -> None:
+    parser = _base_parser()
+    args = parser.parse_args()
+    config = _apply_cli_overrides(load_config(args.config), args)
+
+    if args.command == "build-db":
+        summary = build_song_db(args.songs_dir, args.out)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "identify":
+        result = identify_video(args.file_path, config=config)
+        print(json.dumps(result["final_result"], ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "batch-identify":
+        recursive = getattr(args, "recursive", False) or config["batch"]["recursive"]
+        files = scan_videos(args.root_dir, recursive=recursive, exts=config["batch"]["exts"])
+        output_dir = _resolve_output_dir(config)
+        results = [process_video(file_path, config=config) for file_path in files]
+        summary = write_batch_outputs(results, output_dir)
+        print(json.dumps({"files": len(files), "outputs": summary}, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "export-unidentified-lyrics":
+        recursive = getattr(args, "recursive", False) or config["batch"]["recursive"]
+        files = scan_videos(args.root_dir, recursive=recursive, exts=config["batch"]["exts"])
+        output_dir = _resolve_output_dir(config)
+        results = []
+        for file_path in files:
+            fallback = run_fallback_lyrics(file_path, engine=args.engine, config=config)
+            results.append({"file_path": file_path, "final_result": {"status": "lyrics_only"}, "fallback": fallback})
+        summary = write_batch_outputs(results, output_dir)
+        print(json.dumps({"files": len(files), "outputs": summary}, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "batch-transcribe-lyrics":
+        recursive = getattr(args, "recursive", False) or config["batch"]["recursive"]
+        files = scan_videos(args.root_dir, recursive=recursive, exts=config["batch"]["exts"])
+        output_dir = _resolve_output_dir(config)
+        items = []
+        for file_path in files:
+            items.append({"file_path": file_path, "fallback": run_fallback_lyrics(file_path, engine=args.engine, config=config)})
+        path = write_json(output_dir / "lyrics_only_results.json", items)
+        print(json.dumps({"files": len(files), "output": str(path.resolve())}, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "batch-transcribe-compare":
+        songfind_cfg = config.get("songfind", {})
+        runner_config_overrides = {}
+        if args.language:
+            runner_config_overrides.setdefault("asr", {})["language"] = args.language
+        if args.parallel_transcribe_workers is not None:
+            runner_config_overrides.setdefault("songfind", {})["parallel_transcribe_workers"] = args.parallel_transcribe_workers
+        if not runner_config_overrides:
+            runner_config_overrides = None
+        parallel_prompt_groups = (
+            not args.no_parallel_prompt_groups
+            and (args.parallel_prompt_groups or bool(songfind_cfg.get("parallel_prompt_groups", False)))
+        )
+        runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
+        root_dir_args = list(args.root_dirs) + _read_targets_file(args.targets_file)
+        if not root_dir_args:
+            raise SystemExit("batch-transcribe-compare requires at least one root folder or --targets-file")
+        root_dirs = _expand_transcribe_roots(
+            root_dir_args,
+            config=config,
+            expand_parent_folders=not args.no_expand_parent_folders,
+        )
+        if args.targets_file:
+            for idx, root_dir in enumerate(root_dirs, 1):
+                print(f"[{idx}] {root_dir}", flush=True)
+        if args.require_direct_videos:
+            _validate_required_direct_video_roots(root_dirs, config)
+        prompt_root = ensure_dir(_prompt_publish_root(root_dirs))
+        _cleanup_published_prompts(prompt_root)
+        prompt_labels = _prompt_labels_for_roots(root_dirs)
+        force_labelled_prompts = len(root_dirs) > 1
+        summaries = []
+        for idx, root_dir in enumerate(root_dirs, 1):
+            if len(root_dirs) > 1:
+                print(f"[{idx}/{len(root_dirs)}] batch-transcribe-compare: {root_dir}", flush=True)
+            runner_kwargs = {
+                "root_dir": root_dir,
+                "recursive": False if args.direct_only else (args.recursive or config["batch"]["recursive"]),
+                "model_specs": parse_model_specs(args.models),
+                "device": args.device,
+                "config_path": args.config,
+                "config_overrides": runner_config_overrides,
+                "primary_model": args.primary_model,
+                "num_workers": args.num_workers,
+            }
+            if runner is batch_transcribe_compare_parallel_windows:
+                runner_kwargs.update(
+                    {
+                        "prompt_publish_root": prompt_root,
+                        "prompt_publish_label": prompt_labels.get(str(Path(root_dir).resolve()), _folder_prompt_label(root_dir)),
+                        "prompt_publish_force_label": force_labelled_prompts,
+                    }
+                )
+            summary = runner(
+                **runner_kwargs,
+            )
+            summaries.append({"root_dir": root_dir, **summary})
+        published_prompts = _publish_prompts_to_root(root_dirs, summaries, cleanup=False)
+        if len(summaries) == 1:
+            print(json.dumps({**summaries[0], "published_prompts": published_prompts}, ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps({"folders": len(summaries), "published_prompts": published_prompts, "results": summaries}, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "transcribe-files-compare":
+        runner_config_overrides = {}
+        if args.language:
+            runner_config_overrides.setdefault("asr", {})["language"] = args.language
+        if not runner_config_overrides:
+            runner_config_overrides = None
+        file_args = list(args.file_paths) + _read_targets_file(args.targets_file)
+        files = _validate_video_file_targets(file_args, config)
+        common_parent = _common_parent_for_files(files)
+        output_root = Path(args.output_dir).resolve() if args.output_dir else common_parent / "_single_song_compare"
+        summary = batch_transcribe_compare(
+            root_dir=str(common_parent),
+            recursive=False,
+            model_specs=parse_model_specs(args.models),
+            device=args.device,
+            config_path=args.config,
+            config_overrides=runner_config_overrides,
+            primary_model=args.primary_model,
+            num_workers=args.num_workers,
+            files_override=files,
+            output_root_override=output_root,
+            artifact_root_override=output_root,
+            force_single_prompt=True,
+            prompt_file_name=TXT_SINGLE_FILE_PROMPT,
+            prompt_numbered_output=args.numbered,
+        )
+        prompt_text = _read_text(summary["web_search_prompt"]).rstrip() + "\n"
+        published_prompt = _write_published_prompt(common_parent / TXT_SINGLE_FILE_PROMPT, prompt_text)
+        result = {
+            **summary,
+            "root_dir": str(common_parent.resolve()),
+            "file_targets": files,
+            "published_prompt": str(published_prompt.resolve()),
+        }
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "_batch-transcribe-compare-chunk":
+        summary = batch_transcribe_compare_from_manifest(args.manifest)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return
+
+
+if __name__ == "__main__":
+    main()

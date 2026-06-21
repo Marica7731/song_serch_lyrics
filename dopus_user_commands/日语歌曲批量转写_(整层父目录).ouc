@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<usercommand backcol="none" hide_from_menu="no" textcol="none">
+	<label>日语歌曲批量转写_(整层父目录)</label>
+	<tip>显式处理当前面板父目录下的一级视频文件夹；只在确认要跑完整层目录时使用</tip>
+	<icon1>#usercommand</icon1>
+	<function type="normal">
+		<instruction>&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_parent_folder_transcribe.bat&quot; &quot;{sourcepath}\.&quot;</instruction>
+	</function>
+</usercommand>

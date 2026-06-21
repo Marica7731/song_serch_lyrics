@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import re
+
+JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
+LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
+
+
+def filter_models_by_label(model_items: list[dict], labels: set[str] | None = None) -> list[dict]:
+    if not labels:
+        return list(model_items)
+    kept = []
+    for item in model_items:
+        label = f"{item.get('engine', '')}.{item.get('model_size', '')}".strip(".")
+        if label in labels:
+            kept.append(item)
+    return kept
+
+
+def build_search_segments_from_models(model_items: list[dict], max_segments: int = 5) -> list[str]:
+    phrase_scores: dict[str, float] = {}
+    for item in model_items:
+        text = sanitize_search_text(item.get("text", ""))
+        if not text:
+            continue
+        for phrase in _extract_candidate_phrases(text):
+            phrase_scores[phrase] = max(phrase_scores.get(phrase, 0.0), _phrase_score(phrase))
+    ranked = sorted(phrase_scores.items(), key=lambda item: (item[1], len(item[0])), reverse=True)
+    return [phrase for phrase, _ in ranked[: max_segments or 1]]
+
+
+def build_transcription_quality_warnings(model_items: list[dict]) -> list[str]:
+    warnings = []
+    seen = set()
+    for item in model_items:
+        label = f"{item.get('engine', '')}.{item.get('model_size', '')}".strip(".") or "model"
+        text = sanitize_search_text(item.get("text", ""))
+        reason = _quality_warning_reason(text)
+        if not reason:
+            continue
+        line = f"- [{label}] {reason}"
+        if line not in seen:
+            seen.add(line)
+            warnings.append(line)
+    return warnings
+
+
+def sanitize_search_text(text: str) -> str:
+    clean = re.sub(r"<\|[^|]+?\|>", " ", text or "")
+    clean = re.sub(r"\[[^\]]+?\]", " ", clean)
+    clean = re.sub(r"[【】◆◇■□※♪★☆]", " ", clean)
+    clean = re.sub(r"(あ|い|う|え|お|ー)\1{2,}", r"\1\1", clean)
+    clean = re.sub(r"(Sound Hodori|사운드 호돌이|サウンド ホドリ|Instagram)", " ", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"(作詞・作曲・編曲|作詞・編曲・編曲|音楽)\s*", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    return clean
+
+
+def _quality_warning_reason(text: str) -> str:
+    stripped = re.sub(r"\s+", "", text or "")
+    if not stripped:
+        return ""
+    jp_chars = len(JP_CHAR_RE.findall(stripped))
+    latin_chars = len(LATIN_CHAR_RE.findall(stripped))
+    unique_chars = len(set(stripped))
+    most_common_ratio = _most_common_char_ratio(stripped)
+    if len(stripped) >= 24 and (unique_chars <= 3 or most_common_ratio >= 0.72):
+        return "转写疑似崩坏：单字/短音重复过多，不要把这段当作有效歌词搜索。"
+    if latin_chars >= 80 and latin_chars > max(40, jp_chars * 2):
+        return "日语任务里英文占比异常：可能是 ASR 把日文唱段误译/幻觉成英文，只能当弱线索。"
+    return ""
+
+
+def _most_common_char_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    counts: dict[str, int] = {}
+    for char in text:
+        counts[char] = counts.get(char, 0) + 1
+    return max(counts.values()) / len(text)
+
+
+def _extract_candidate_phrases(text: str) -> list[str]:
+    clauses = [
+        clause.strip()
+        for clause in re.split(r"[。！？…\n]", text)
+        if clause.strip()
+    ]
+    phrases: list[str] = []
+    for idx, clause in enumerate(clauses):
+        short_clause = clause[:48].strip()
+        if _is_good_phrase(short_clause):
+            phrases.append(short_clause)
+        if idx + 1 < len(clauses):
+            pair = f"{clauses[idx][:24].strip()} {clauses[idx + 1][:24].strip()}".strip()
+            if _is_good_phrase(pair):
+                phrases.append(pair[:64])
+    return phrases
+
+
+def _is_good_phrase(text: str) -> bool:
+    stripped = text.replace(" ", "")
+    if len(stripped) < 8:
+        return False
+    if len(set(stripped)) <= 3 or _most_common_char_ratio(stripped) >= 0.65:
+        return False
+    jp_chars = len(JP_CHAR_RE.findall(stripped))
+    latin_chars = len(LATIN_CHAR_RE.findall(stripped))
+    if jp_chars < max(6, len(stripped) // 2):
+        return False
+    if latin_chars > jp_chars:
+        return False
+    return True
+
+
+def _phrase_score(text: str) -> float:
+    stripped = text.replace(" ", "")
+    unique_chars = len(set(stripped))
+    jp_chars = len(JP_CHAR_RE.findall(stripped))
+    score = min(len(stripped), 32) * 0.8
+    score += min(unique_chars, 16) * 0.6
+    score += jp_chars * 0.5
+    if "君" in stripped or "僕" in stripped:
+        score += 3.0
+    if "好き" in stripped or "会い" in stripped:
+        score += 3.0
+    return score
+
+
+def build_web_prompt(
+    batch_items: list[dict],
+    output_with_filename: bool = False,
+    start_index: int = 1,
+    part_number: int = 1,
+    total_parts: int = 1,
+    numbered_output: bool = True,
+) -> str:
+    blocks = []
+    for item in batch_items:
+        transcript_lines = []
+        for model in item.get("models", []):
+            label = f"{model.get('engine','')}.{model.get('model_size','')}".strip(".")
+            text = sanitize_search_text((model.get("text") or "").strip())
+            if not text:
+                continue
+            transcript_lines.append(f"[{label}] {text[:900]}")
+        warning_lines = build_transcription_quality_warnings(item.get("models", []))
+        segment_lines = [f"- {segment}" for segment in item.get("segments", [])[:5]]
+        blocks.append(
+            f"文件: {item.get('file_name','')}\n"
+            f"转写质量提示:\n" + ("\n".join(warning_lines) if warning_lines else "- 无明显质量警告") + "\n\n"
+            f"建议搜索片段:\n" + ("\n".join(segment_lines) if segment_lines else "- 无") + "\n\n"
+            f"转写文本:\n" + ("\n".join(transcript_lines) if transcript_lines else "- 无有效转写")
+        )
+
+    end_index = start_index + max(len(batch_items) - 1, 0)
+    index_width = max(2, len(str(end_index)))
+    start_example = f"{start_index:0{index_width}d}"
+
+    if output_with_filename:
+        output_rule = (
+            "3. 最终先输出一个 `text` 代码块，按输入顺序逐行输出，格式必须是 `文件名 | 歌名 - 歌手`；如有明确作品来源、角色/声优或版本演唱名义补充，可写成 `文件名 | 歌名 - 歌手 [TVアニメ XXX]` 或 `文件名 | 歌名 - 歌手 [角色名、声优名]`。\n"
+            "4. 如果证据不足，输出 `文件名 | 未确定 - 未确定`。\n"
+            "5. 数字、小数或符号开头的官方歌名必须原样保留，例如 `8.32 - *Luna`；不能把歌名里的 `8.32` 当作编号、序号、时间或噪声删除。\n"
+            "6. 主结果代码块禁止输出链接、引用标记、网页来源名、证据说明、非官方括号补充、解释、额外说明、Markdown 表格。\n"
+            "7. 如果主结果里有 `未确定 - 未确定`，在主结果代码块后额外输出第二个 `text` 代码块，第一行写 `未确定文件`，后面逐行列出对应文件名。\n"
+            "8. 如果没有未确定，不要输出第二个代码块。\n"
+            "9. 除这些 `text` 代码块外，不要输出任何解释或补充文字。\n\n"
+        )
+    elif not numbered_output:
+        output_rule = (
+            "3. 最终先输出主结果 `text` 代码块，按输入文件顺序逐行输出，格式必须是 `歌名 - 歌手`；如有明确作品来源、角色/声优或版本演唱名义补充，可写成 `歌名 - 歌手 [TVアニメ XXX]` 或 `歌名 - 歌手 [角色名、声优名]`。\n"
+            "4. 主结果代码块里不要输出编号，不要输出文件名。\n"
+            "5. 如果证据不足，对应行输出 `未确定 - 未确定`。\n"
+            "6. 主结果代码块禁止输出链接、引用标记、网页来源名、证据说明、非官方括号补充、解释、额外说明、Markdown 表格。\n"
+            "7. 主结果代码块只能包含与文件数量一致的结果行，例如 3 个文件就只能输出 3 行。\n"
+            "8. 主结果代码块每一行只允许出现：歌名、空格、连字符、空格、歌手，以及可选的尾部规范来源方括号。\n"
+            "9. 数字、小数或符号开头的官方歌名必须原样保留，例如 `8.32 - *Luna` 是合法输出；不能把歌名里的 `8.32` 当作编号、时间戳或无效字符。\n"
+            "10. 如果主结果里有 `未确定 - 未确定`，在主结果代码块后额外输出第二个 `text` 代码块，第一行写 `未确定文件`，后面逐行列出对应文件名。\n"
+            "11. 第二个代码块只用于定位文件，可以保留文件名里的括号、方括号、井号和其他原始字符；不要输出来源、链接或解释。\n"
+            "12. 如果没有未确定，不要输出第二个代码块。\n"
+            "13. 在输出前先自检：主结果代码块里如果含有 `文件:`、`来源`、`http`、`|`、行首编号，就从主结果代码块删除这些内容后再输出；方括号只允许作为尾部官方说明，例如 `[TVアニメ XXX]`、`[映画 XXX]`、`[ゲーム XXX]`、`[作品名]`、`[角色名、声优名]` 或 `[版本/演唱名义]`，禁止保留 `[1]`、`[歌ネット]`、`[Wikipedia]` 这类引用或网页名；圆括号只有在属于官方歌名或官方歌手名时才允许保留。\n"
+            "14. 除这些 `text` 代码块外，不要输出任何解释或补充文字。\n"
+            "15. 主结果代码块内最后一条结果后额外保留一个空行，方便我继续粘贴更多结果；如果输出第二个代码块，第二个代码块最后也保留一个空行。\n\n"
+        )
+    else:
+        output_rule = (
+            f"3. 最终先输出主结果 `text` 代码块，按输入文件顺序逐行输出，格式必须是 `{start_example}. 歌名 - 歌手`；如有明确作品来源、角色/声优或版本演唱名义补充，可写成 `{start_example}. 歌名 - 歌手 [TVアニメ XXX]` 或 `{start_example}. 歌名 - 歌手 [角色名、声优名]`。\n"
+            "4. 主结果代码块里不要输出文件名。\n"
+            f"5. 如果证据不足，对应行输出 `{start_example}. 未确定 - 未确定` 这种格式。\n"
+            "6. 主结果代码块禁止输出链接、引用标记、网页来源名、证据说明、非官方括号补充、解释、额外说明、Markdown 表格。\n"
+            "7. 主结果代码块只能包含与文件数量一致的编号行，例如 7 个文件就只能输出 7 行。\n"
+            f"8. 编号必须始终使用至少 {index_width} 位补零，必须像 `01`、`02` 这样，不允许写成 `1.`。\n"
+            f"9. 本组编号范围只能是 `{start_index:0{index_width}d}` 到 `{end_index:0{index_width}d}`，不能少、不能多、不能跳号。\n"
+            "10. 主结果代码块每一行只允许出现：补零后的编号、句点、空格、歌名、空格、连字符、空格、歌手，以及可选的尾部规范来源方括号。\n"
+            "11. 数字、小数或符号开头的官方歌名必须原样保留，例如 `10. 8.32 - *Luna` 是合法输出；不能把歌名里的 `8.32` 当作编号、序号、时间或噪声删除。\n"
+            "12. 如果主结果里有 `未确定 - 未确定`，在主结果代码块后额外输出第二个 `text` 代码块，第一行写 `未确定文件`，后面逐行列出对应 `编号. 文件名`，例如 `02. V1-0002_xxx.mp4`。\n"
+            "13. 第二个代码块只用于定位文件，可以保留文件名里的括号、方括号、井号和其他原始字符；不要输出来源、链接或解释。\n"
+            "14. 如果没有未确定，不要输出第二个代码块。\n"
+            "15. 在输出前先自检：主结果代码块里如果含有 `文件:`、`来源`、`http`、`|`，就从主结果代码块删除这些内容后再输出；方括号只允许作为尾部官方说明，例如 `[TVアニメ XXX]`、`[映画 XXX]`、`[ゲーム XXX]`、`[作品名]`、`[角色名、声优名]` 或 `[版本/演唱名义]`，禁止保留 `[1]`、`[歌ネット]`、`[Wikipedia]` 这类引用或网页名；圆括号只有在属于官方歌名或官方歌手名时才允许保留。\n"
+            "16. 除这些 `text` 代码块外，不要输出任何解释或补充文字。\n"
+            "17. 主结果代码块内最后一条结果后额外保留一个空行，方便我继续粘贴下一组结果；如果输出第二个代码块，第二个代码块最后也保留一个空行。\n\n"
+        )
+
+    if output_with_filename:
+        numbering_rule = (
+            "这是一批按文件名定位的任务。\n"
+            "忽略你在本会话里之前输出过的任何编号、歌名列表、候选结论和格式习惯。\n"
+            "按输入文件顺序判断，不要自行增删文件。\n"
+        )
+    elif not numbered_output:
+        numbering_rule = (
+            "这是一批拖入的单曲文件识别任务。\n"
+            "忽略你在本会话里之前输出过的任何编号、歌名列表、候选结论和格式习惯。\n"
+            "按输入文件顺序判断，但最终主结果不要输出编号，也不要输出文件名。\n"
+        )
+    elif start_index <= 1:
+        numbering_rule = (
+            "这是一批全新的独立任务，不是前面任务的续写。\n"
+            "忽略你在本会话里之前输出过的任何编号、歌名列表、候选结论和格式习惯。\n"
+            f"无论上文出现过什么序号，这一批都必须从 {start_index:0{index_width}d} 开始重新编号。\n"
+        )
+    else:
+        numbering_rule = (
+            f"这是同一批任务拆分后的第 {part_number}/{total_parts} 组。\n"
+            f"前面第 1 到 {start_index - 1} 首已经在上一轮输出过，这一组只负责第 {start_index} 到 {end_index} 首。\n"
+            f"不要重复前面已经输出过的歌曲，也不要把本组重新从 01 编号。\n"
+            f"这一次必须从 {start_index:0{index_width}d} 开始连续编号，到 {end_index:0{index_width}d} 结束。\n"
+        )
+
+    return (
+        "你现在要帮我根据下面这些歌曲转写结果识别歌名。请你自己联网搜索，不要依赖我提供的搜索结果。\n"
+        + numbering_rule
+        + "要求：\n"
+        "1. 每个文件单独判断最可能的歌曲。\n"
+        "2. 优先根据日文歌词的连续两句或一句半去搜索，必要时多次搜索。\n"
+        "2.1 我可能补充提供视频截图或OCR证据；若某些编号把握不足，请在下一轮对话点名向我索要对应编号的截图/OCR证据。\n"
+        "2.2 如果是术力口/VOCALOID/ボカロ曲，优先找到原创曲信息，不要把翻唱或 cover 当作原唱；歌手栏写成 `P主或作者 feat. 原始音源歌姬/声库`，例如 `ひとしずくP feat. 鏡音リン・鏡音レン`。\n"
+        "2.3 只有真正的客演、音源歌姬或声库才使用 `feat.`；普通组合、双人组、多人歌手或联合艺人不要硬写 `feat.`，可用 `、`、`/`、`&` 或官方写法连接。\n"
+        "2.4 如果某条写着“转写疑似崩坏”或搜索片段只有单字重复，禁止根据这段硬猜；应结合截图/OCR/前后歌单检索，仍不足就输出未确定。\n"
+        "2.5 如果某条写着“英文占比异常”，说明 ASR 可能把日文唱段误译成英文；英文只能作为弱线索，必须通过日文歌词、官方曲名或可信页面交叉验证后再确定。\n"
+        "2.6 数字、小数、符号开头的标题也可能是真实歌名，必须按官方写法保留，例如 `8.32 - *Luna`；不要把 `8.32` 误当成编号、时间戳或无效字符。\n"
+        "2.7 歌名或歌手的官方括号属于名称主体时必须保留；注音、罗马字、英文对照、翻译、演唱说明这类非官方补充要删除。\n"
+        "2.8 如果歌名或歌手明显写错、大小写不规范、艺名不标准，必须改成官方/原曲标准写法；用户或转写文本里的写法不一定可靠。\n"
+        "2.8.1 日本个人歌手、声优、演员、艺人如果有常用日文官方艺名、汉字名或假名名义，歌手栏优先使用日文标准写法，不要使用罗马字或全大写英文转写；例如 `MIKA NAKASHIMA`、`NANA starring MIKA NAKASHIMA` 应规范为 `中島美嘉`，必要时把电影/角色/企划名义移到方括号，例如 `GLAMOROUS SKY - 中島美嘉 [映画 NANA]`。\n"
+        "2.8.2 如果歌手或团体的官方主名本来就是拉丁字母艺名或英文团体名，例如 `Aimer`、`LiSA`、`YOASOBI`、`RADWIMPS`、`Vaundy`，按官方大小写保留，不要强行翻成日文。\n"
+        "2.9 原创主、原唱、原曲作者优先；不要把翻唱者、直播主或 cover 页面当作歌手，除非证据表明那就是原始发表名义。\n"
+        "2.10 术力口/VOCALOID/UTAU/CeVIO 等歌曲写成 `P主或作者 feat. 原始音源歌姬/声库`；如果是多个音源，用 `・` 连接，例如 `鏡音リン・鏡音レン`，不要用逗号或斜杠。\n"
+        "2.11 虚拟偶像、企划曲、团体名按官方名写，例如 `hololive IDOL PROJECT`、`星街すいせい`、`AZKi`、`ReGLOSS`；不要自行缩写或改成频道名。\n"
+        "2.12 如果动画、电影、游戏、企划或角色歌来源能帮助确认歌曲，可以在歌手后追加一个规范尾部方括号，例如 `歌名 - 歌手 [TVアニメ XXX]`、`歌名 - 歌手 [映画 XXX]`、`歌名 - 歌手 [ゲーム XXX]`；不要把网页名、搜索证据或引用编号写进方括号。\n"
+        "2.12.1 例外：遇到 `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ` 或 `My Hero Academia` 相关歌曲时，不要追加任何作品来源尾注，即使来源明确也只输出 `歌名 - 歌手`，例如 `空に歌えば - amazarashi`。\n"
+        "2.13 角色歌/声优歌要先区分“基础歌名”和“演唱名义补充”：如果官方平台或歌词页把角色名、声优名、版本说明、剧中版本、话数或演唱角色放在歌名括号里，不要把这段留在歌名里，应移到歌手后面的规范方括号，例如 `空の箱（井芹仁菜、河原木桃香） - トゲナシトゲアリ` 应输出 `空の箱 - トゲナシトゲアリ [井芹仁菜、河原木桃香]`。\n"
+        "2.13.1 只有当官方发行名义本身就是角色名/声优名/角色组合时，才把角色或声优写进歌手字段，例如 `歌名 - 角色名(CV:声优) [作品名]`；如果官方发行名义是团体、企划或原曲作者，角色/声优/版本信息只能放在歌手后的方括号，不能放进歌名。\n"
+        "2.14 后续对话规则：如果我补充某个未确定编号的 `歌名 - 歌手`，你要先尝试联网校验并按官方写法规范化；如果查不到可靠来源，但我给出了明确歌名和歌手，视为我已有依据，直接采用我的补充。\n"
+        "2.15 补充后必须重新输出本组完整歌单：保留之前已经确定的所有行，只替换或补上我修正的编号；禁止只回复单个补充项，禁止只输出“已确认”。仍然按主结果 `text` 代码块输出完整编号范围；如果仍有未确定，再按规则输出未确定文件代码块。\n"
+        + output_rule
+        + "\n\n".join(blocks)
+    )

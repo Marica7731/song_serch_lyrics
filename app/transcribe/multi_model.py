@@ -1,0 +1,1556 @@
+from __future__ import annotations
+
+import csv
+import ctypes
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import deepcopy
+from pathlib import Path
+
+from app.batch.scanner import scan_videos
+from app.config import load_config, override_config
+from app.lyrics.asr_runner import transcribe_ja
+from app.lyrics.ja_normalize import normalize_ja_lyrics
+from app.lyrics.openai_whisper_runner import transcribe_ja_openai_whisper
+from app.media.extract_audio import extract_audio
+from app.media.video_screenshots import extract_video_screenshots
+from app.separation.demucs_runner import separate_vocals
+from app.songfind.prompt_builder import build_search_segments_from_models, build_web_prompt
+from app.utils.io import ensure_dir, write_json, write_text
+from app.utils.logger import setup_logger
+
+
+_GPU_TRANSCRIBE_LOCK = threading.Lock()
+TXT_MERGED_LYRICS = "合并歌词.txt"
+TXT_SCREENSHOT_MANIFEST = "截图清单.txt"
+TXT_PROMPT_MAIN = "网页搜歌提示词.txt"
+TXT_PROMPT_INDEX = "网页搜歌提示词_索引.txt"
+PARALLEL_CHUNK_ROOT = "_parallel_chunks"
+PROMPT_PLACEHOLDER_MARKER = "本组搜歌提示词正在生成中"
+BACKUP_DIR_NAME = "_旧输出备份"
+KNOWN_GARBAGE_PATTERNS = (
+    "サウンドゥホドリ",
+    "サウンドホドリ",
+    "soundhodori",
+    "사운드호돌이",
+    "hodori",
+)
+JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
+HANGUL_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]")
+TIGER_EMOJI = "🐯"
+
+
+def _create_kill_on_close_job(logger):
+    if os.name != "nt":
+        return None
+
+    class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong),
+            ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", ctypes.c_uint32),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", ctypes.c_uint32),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", ctypes.c_uint32),
+            ("SchedulingClass", ctypes.c_uint32),
+        ]
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_ulonglong),
+            ("WriteOperationCount", ctypes.c_ulonglong),
+            ("OtherOperationCount", ctypes.c_ulonglong),
+            ("ReadTransferCount", ctypes.c_ulonglong),
+            ("WriteTransferCount", ctypes.c_ulonglong),
+            ("OtherTransferCount", ctypes.c_ulonglong),
+        ]
+
+    class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+            ("IoInfo", IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    job_handle = kernel32.CreateJobObjectW(None, None)
+    if not job_handle:
+        logger.warning("failed to create Windows job object: %s", ctypes.get_last_error())
+        return None
+
+    info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    info.BasicLimitInformation.LimitFlags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    ok = kernel32.SetInformationJobObject(
+        job_handle,
+        9,  # JobObjectExtendedLimitInformation
+        ctypes.byref(info),
+        ctypes.sizeof(info),
+    )
+    if not ok:
+        logger.warning("failed to configure Windows job object: %s", ctypes.get_last_error())
+        kernel32.CloseHandle(job_handle)
+        return None
+    return job_handle
+
+
+def _assign_process_to_job(job_handle, process: subprocess.Popen, logger) -> None:
+    if os.name != "nt" or not job_handle:
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    ok = kernel32.AssignProcessToJobObject(job_handle, ctypes.c_void_p(int(process._handle)))  # noqa: SLF001
+    if not ok:
+        logger.warning("failed to assign child process %s to Windows job object: %s", process.pid, ctypes.get_last_error())
+
+
+def _close_job_handle(job_handle) -> None:
+    if os.name != "nt" or not job_handle:
+        return
+    ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(job_handle)
+
+
+def _slug(value: str) -> str:
+    value = re.sub(r"[^0-9A-Za-z._-]+", "_", value.strip())
+    return value.strip("_").lower() or "model"
+
+
+def _format_ts(seconds: float) -> str:
+    total_ms = int(round(seconds * 1000))
+    hours = total_ms // 3600000
+    minutes = (total_ms % 3600000) // 60000
+    secs = (total_ms % 60000) // 1000
+    millis = total_ms % 1000
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _backup_existing_file(path: str | Path, backup_root: str | Path | None = None, reason: str = "overwrite") -> Path | None:
+    source = Path(path)
+    if not source.is_file() or source.stat().st_size <= 0:
+        return None
+
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    root = Path(backup_root) if backup_root else source.parent / BACKUP_DIR_NAME / stamp
+    ensure_dir(root)
+    suffix = source.suffix
+    stem = source.stem
+    target = root / f"{stem}.{reason}{suffix}"
+    counter = 2
+    while target.exists():
+        target = root / f"{stem}.{reason}_{counter:02d}{suffix}"
+        counter += 1
+    shutil.copy2(source, target)
+    return target
+
+
+def _is_prompt_placeholder_text(text: str) -> bool:
+    return PROMPT_PLACEHOLDER_MARKER in text[:300]
+
+
+def _read_text_if_exists(path: str | Path) -> str:
+    target = Path(path)
+    if not target.is_file():
+        return ""
+    return target.read_text(encoding="utf-8-sig", errors="ignore")
+
+
+def _write_text_safely(
+    path: str | Path,
+    text: str,
+    *,
+    backup_existing: bool = False,
+    skip_placeholder_over_final: bool = False,
+    backup_root: str | Path | None = None,
+) -> Path:
+    target = Path(path)
+    existing = _read_text_if_exists(target)
+    if skip_placeholder_over_final and existing and not _is_prompt_placeholder_text(existing):
+        return target
+    if backup_existing and existing and existing != text and not _is_prompt_placeholder_text(existing):
+        _backup_existing_file(target, backup_root=backup_root, reason="before_overwrite")
+    return write_text(target, text)
+
+
+def write_srt(path: str | Path, segments: list[dict]) -> Path:
+    lines = []
+    for idx, seg in enumerate(segments, 1):
+        lines.extend(
+            [
+                str(idx),
+                f"{_format_ts(float(seg.get('start', 0.0)))} --> {_format_ts(float(seg.get('end', 0.0)))}",
+                (seg.get("text") or "").strip(),
+                "",
+            ]
+        )
+    return _write_text_safely(path, "\n".join(lines).strip() + "\n", backup_existing=True)
+
+
+def get_media_duration(media_path: str) -> float:
+    try:
+        output = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                media_path,
+            ],
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+        ).strip()
+        return max(0.0, float(output))
+    except Exception:
+        return 0.0
+
+
+def ensure_segments_for_srt(transcription: dict, media_path: str) -> list[dict]:
+    segments = transcription.get("segments") or []
+    if segments:
+        return segments
+    text = (transcription.get("text") or "").strip()
+    if not text:
+        return []
+    duration = get_media_duration(media_path)
+    if duration <= 0:
+        duration = 1.0
+    return [
+        {
+            "start": 0.0,
+            "end": duration,
+            "text": text,
+            "confidence": transcription.get("confidence", 0.0),
+        }
+    ]
+
+
+def parse_model_specs(raw_specs: str | None) -> list[dict]:
+    if not raw_specs:
+        return [
+            {"engine": "openai_whisper", "model_size": "medium"},
+        ]
+    specs = []
+    for item in raw_specs.split(","):
+        part = item.strip()
+        if not part:
+            continue
+        if ":" in part:
+            engine, model_size = part.split(":", 1)
+        else:
+            engine, model_size = "faster_whisper", part
+        specs.append({"engine": engine.strip(), "model_size": model_size.strip()})
+    return specs
+
+
+def _needs_gpu_lock(device: str) -> bool:
+    return device in {"cuda", "auto"}
+
+
+def _as_bool(value: object, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _transcribe_with_spec(file_path: str, spec: dict, config: dict, device: str) -> dict:
+    engine = spec["engine"]
+    model_size = spec["model_size"]
+    def _run() -> dict:
+        if engine == "openai_whisper":
+            return transcribe_ja_openai_whisper(
+                file_path,
+                model_size=model_size,
+                language=config["asr"]["language"],
+                device=device,
+                model_root=config.get("paths", {}).get("model_root"),
+            )
+        if engine == "faster_whisper":
+            result = transcribe_ja(
+                file_path,
+                engine="faster_whisper",
+                model_size=model_size,
+                language=config["asr"]["language"],
+                device=device,
+                model_root=config.get("paths", {}).get("model_root"),
+            )
+            result["engine"] = "faster_whisper"
+            result["model_size"] = model_size
+            return result
+        raise ValueError(f"Unsupported engine: {engine}")
+
+    if _needs_gpu_lock(device):
+        with _GPU_TRANSCRIBE_LOCK:
+            return _run()
+    return _run()
+
+
+def _compact_for_quality(text: str) -> str:
+    return re.sub(r"\s+", "", text or "").lower()
+
+
+def _most_common_char_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    counts: dict[str, int] = {}
+    for char in text:
+        counts[char] = counts.get(char, 0) + 1
+    return max(counts.values()) / len(text)
+
+
+def _transcription_quality_score(transcription: dict) -> float:
+    text = transcription.get("text", "") or ""
+    compact = _compact_for_quality(text)
+    if not compact:
+        return -1000.0
+    jp_chars = len(JP_CHAR_RE.findall(compact))
+    emoji_chars = len(EMOJI_RE.findall(compact))
+    foreign_noise = len(HANGUL_ARABIC_RE.findall(compact))
+    garbage_hits = sum(compact.count(pattern) for pattern in KNOWN_GARBAGE_PATTERNS)
+    repeated_hits = 1 if re.search(r"(.{2,16})\1{4,}", compact) else 0
+    repeated_char_hits = 1 if len(compact) >= 24 and (len(set(compact)) <= 3 or _most_common_char_ratio(compact) >= 0.72) else 0
+    confidence = float(transcription.get("confidence") or 0.0)
+    score = jp_chars * 1.6 + min(len(compact), 500) * 0.1 + confidence * 20.0
+    score -= garbage_hits * 150.0
+    score -= compact.count(TIGER_EMOJI) * 40.0
+    score -= emoji_chars * 3.0
+    score -= foreign_noise * 2.5
+    score -= repeated_hits * 80.0
+    score -= repeated_char_hits * 300.0
+    return score
+
+
+def _low_quality_transcription_reason(transcription: dict) -> str:
+    text = transcription.get("text", "") or ""
+    compact = _compact_for_quality(text)
+    if not compact:
+        return "empty"
+    garbage_hits = sum(compact.count(pattern) for pattern in KNOWN_GARBAGE_PATTERNS)
+    if garbage_hits:
+        return "known_garbage"
+    jp_chars = len(JP_CHAR_RE.findall(compact))
+    tiger_count = compact.count(TIGER_EMOJI)
+    if tiger_count >= 2:
+        return "tiger_emoji_noise"
+    emoji_chars = len(EMOJI_RE.findall(compact))
+    if emoji_chars >= 8 and emoji_chars >= max(2, jp_chars // 8):
+        return "emoji_noise"
+    if len(compact) >= 40 and jp_chars < max(8, len(compact) * 0.25):
+        return "low_japanese_ratio"
+    if len(compact) >= 24 and (len(set(compact)) <= 3 or _most_common_char_ratio(compact) >= 0.72):
+        return "repeated_character"
+    if re.search(r"(.{2,16})\1{6,}", compact):
+        return "repeated_phrase"
+    confidence = float(transcription.get("confidence") or 0.0)
+    if confidence < 0.2 and jp_chars < 30:
+        return "low_confidence"
+    return ""
+
+
+def _config_with_language(config: dict, language: str) -> dict:
+    updated = deepcopy(config)
+    updated.setdefault("asr", {})["language"] = language
+    return updated
+
+
+def _transcribe_with_quality_retry(
+    video: Path,
+    input_path: str,
+    spec: dict,
+    config: dict,
+    device: str,
+    logger,
+) -> tuple[dict, str, dict]:
+    retry_started_at = time.monotonic()
+    transcription = _transcribe_with_spec(input_path, spec, config=config, device=device)
+    initial_elapsed_sec = time.monotonic() - retry_started_at
+    reason = _low_quality_transcription_reason(transcription)
+    retry_info = {
+        "rerun_reason": reason,
+        "rerun_used": False,
+        "rerun_input_path": "",
+    }
+    if not reason:
+        return transcription, input_path, retry_info
+
+    songfind_cfg = config.get("songfind", {})
+    max_retry_attempts = max(0, int(songfind_cfg.get("quality_retry_max_attempts", 1)))
+    retry_time_budget_sec = max(0.0, float(songfind_cfg.get("quality_retry_time_budget_sec", 120)))
+    if max_retry_attempts <= 0:
+        logger.warning(
+            "low quality transcription for %s with %s.%s: %s; retry skipped by quality_retry_max_attempts=0",
+            video.name,
+            spec["engine"],
+            spec["model_size"],
+            reason,
+        )
+        return transcription, input_path, retry_info
+    if retry_time_budget_sec > 0 and initial_elapsed_sec >= retry_time_budget_sec:
+        logger.warning(
+            "low quality transcription for %s with %s.%s: %s; retry skipped because first pass took %.1fs >= %.1fs",
+            video.name,
+            spec["engine"],
+            spec["model_size"],
+            reason,
+            initial_elapsed_sec,
+            retry_time_budget_sec,
+        )
+        return transcription, input_path, retry_info
+
+    best = transcription
+    best_input_path = input_path
+    best_score = _transcription_quality_score(transcription)
+    original_path = str(video.resolve())
+    current_language = str(config.get("asr", {}).get("language", "ja")).lower()
+    retry_variants: list[tuple[str, dict]] = []
+    retry_variants.append((original_path, config))
+    if current_language != "ja":
+        retry_variants.append((original_path, _config_with_language(config, "ja")))
+
+    tried: set[tuple[str, str]] = {(str(Path(input_path).resolve()), current_language)}
+    retry_attempts = 0
+    for retry_path, retry_config in retry_variants:
+        if retry_attempts >= max_retry_attempts:
+            break
+        if retry_time_budget_sec > 0 and time.monotonic() - retry_started_at >= retry_time_budget_sec:
+            logger.warning(
+                "low quality retry budget exhausted for %s with %s.%s after %.1fs",
+                video.name,
+                spec["engine"],
+                spec["model_size"],
+                time.monotonic() - retry_started_at,
+            )
+            break
+        retry_language = str(retry_config.get("asr", {}).get("language", "ja")).lower()
+        key = (str(Path(retry_path).resolve()), retry_language)
+        if key in tried:
+            continue
+        tried.add(key)
+        retry_attempts += 1
+        logger.warning(
+            "low quality transcription for %s with %s.%s: %s; retrying input=%s language=%s",
+            video.name,
+            spec["engine"],
+            spec["model_size"],
+            reason,
+            retry_path,
+            retry_language,
+        )
+        retry = _transcribe_with_spec(retry_path, spec, config=retry_config, device=device)
+        retry_score = _transcription_quality_score(retry)
+        if retry_score > best_score:
+            best = retry
+            best_input_path = retry_path
+            best_score = retry_score
+
+    if best is not transcription:
+        retry_info.update(
+            {
+                "rerun_used": True,
+                "rerun_input_path": best_input_path,
+            }
+        )
+    return best, best_input_path, retry_info
+
+
+def _fallback_prompt_item(file_name: str, reason: str) -> dict:
+    message = f"转写{reason}：请结合截图/OCR证据或单独重跑该文件。"
+    return {
+        "file_name": file_name,
+        "models": [
+            {
+                "engine": "fallback",
+                "model_size": reason,
+                "text": message,
+                "confidence": 0.0,
+            }
+        ],
+        "segments": [message],
+    }
+
+
+def _fallback_chunk_summary(file_name: str, reason: str) -> dict:
+    return {
+        "files": 1,
+        "models": [],
+        "output_root": "",
+        "primary_model": "",
+        "merged_txt": "",
+        "summary_csv": "",
+        "summary_json": "",
+        "web_search_prompt": "",
+        "web_search_prompt_files": [],
+        "screenshot_manifest_json": "",
+        "screenshot_manifest_txt": "",
+        "num_workers": 0,
+        "prompt_items": [_fallback_prompt_item(file_name, reason)],
+    }
+
+
+def _terminate_process_tree(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        return
+    process.terminate()
+
+
+def _cache_key_for_video(video: Path) -> str:
+    digest = hashlib.sha1(str(video.resolve()).encode("utf-8")).hexdigest()[:10]
+    return f"{_slug(video.stem)}_{digest}"
+
+
+def _prepare_transcription_input(video: Path, config: dict, cache_root: Path, logger) -> tuple[str, dict]:
+    prep_info: dict[str, str | bool] = {"used_separation": False}
+    if not config.get("separation", {}).get("enabled", False):
+        return str(video.resolve()), prep_info
+
+    work_root = ensure_dir(cache_root / _cache_key_for_video(video))
+    audio_path = work_root / f"{video.stem}.wav"
+    if not audio_path.exists():
+        logger.info("extracting audio for %s", video.name)
+        extract_audio(
+            str(video),
+            str(audio_path),
+            sr=config["audio"]["sample_rate"],
+            mono=config["audio"].get("mono", True),
+        )
+    vocals_path = separate_vocals(
+        str(audio_path),
+        str(work_root / "separation"),
+        model=config["separation"].get("model", "htdemucs"),
+    )
+    prep_info.update(
+        {
+            "used_separation": True,
+            "audio_path": str(audio_path.resolve()),
+            "vocals_path": vocals_path,
+        }
+    )
+    return vocals_path, prep_info
+
+
+def _capture_screenshots(video: Path, config: dict, screenshot_root: Path, logger) -> list[str]:
+    shot_cfg = config.get("screenshots", {})
+    if not shot_cfg.get("enabled", False):
+        return []
+    try:
+        return extract_video_screenshots(
+            str(video),
+            screenshot_root / video.stem,
+            interval_sec=int(shot_cfg.get("interval_sec", 40)),
+            max_samples=int(shot_cfg.get("max_samples", 12)),
+        )
+    except Exception as exc:
+        logger.warning("screenshot extraction failed for %s: %s", video.name, exc)
+        return []
+
+
+def _process_video_for_compare(
+    file_path: str,
+    specs: list[dict],
+    config: dict,
+    device: str,
+    primary_label: str,
+    prep_cache_root: Path,
+    screenshot_root: Path,
+    srt_root: Path,
+    logger,
+) -> dict:
+    video = Path(file_path)
+    file_result = {"file_path": str(video.resolve()), "models": []}
+    primary_written = False
+    merged_lines = [f"===== {video.name} ====="]
+    screenshot_paths = _capture_screenshots(video, config, screenshot_root, logger)
+    file_result["screenshots"] = screenshot_paths
+    input_path, prep_info = _prepare_transcription_input(video, config, prep_cache_root, logger)
+    file_result["prep"] = prep_info
+    for spec in specs:
+        label = f"{spec['engine']}.{spec['model_size']}"
+        slug = _slug(label)
+        logger.info("transcribing %s with %s", video.name, label)
+        try:
+            transcription, actual_input_path, retry_info = _transcribe_with_quality_retry(
+                video,
+                input_path,
+                spec,
+                config=config,
+                device=device,
+                logger=logger,
+            )
+            norm = normalize_ja_lyrics(transcription.get("text", ""))
+            model_segments = ensure_segments_for_srt(transcription, actual_input_path)
+            srt_path = ""
+            if label == primary_label and model_segments:
+                srt_target = srt_root / f"{video.stem}.{slug}.srt"
+                write_srt(srt_target, model_segments)
+                srt_path = str(srt_target.resolve())
+                primary_written = True
+            merged_lines.append(f"[{label}]")
+            merged_lines.append(norm["raw"])
+            merged_lines.append("")
+            row = {
+                "file_path": str(video.resolve()),
+                "engine": transcription.get("engine", spec["engine"]),
+                "model_size": transcription.get("model_size", spec["model_size"]),
+                "device": transcription.get("device", device),
+                "confidence": transcription.get("confidence", 0.0),
+                "segments": len(transcription.get("segments", [])),
+                "srt_path": srt_path,
+                "input_path": actual_input_path,
+                "used_separation": prep_info.get("used_separation", False),
+                "screenshot_count": len(screenshot_paths),
+                "rerun_reason": retry_info["rerun_reason"],
+                "rerun_used": retry_info["rerun_used"],
+                "rerun_input_path": retry_info["rerun_input_path"],
+                "error": "",
+            }
+            file_result["models"].append({**row, "text": norm["raw"], "kana": norm["kana"]})
+        except Exception as exc:
+            logger.error("transcribing %s with %s failed: %s", video.name, label, exc)
+            merged_lines.append(f"[{label}]")
+            merged_lines.append(f"ERROR: {exc}")
+            merged_lines.append("")
+            row = {
+                "file_path": str(video.resolve()),
+                "engine": spec["engine"],
+                "model_size": spec["model_size"],
+                "device": "",
+                "confidence": 0.0,
+                "segments": 0,
+                "srt_path": "",
+                "input_path": input_path,
+                "used_separation": prep_info.get("used_separation", False),
+                "screenshot_count": len(screenshot_paths),
+                "rerun_reason": "",
+                "rerun_used": False,
+                "rerun_input_path": "",
+                "error": str(exc),
+            }
+            file_result["models"].append({**row, "text": "", "kana": ""})
+    if not primary_written:
+        logger.warning("primary model %s produced no subtitle output for %s", primary_label, video.name)
+    prompt_segments = build_search_segments_from_models(file_result["models"], max_segments=5)
+    return {
+        "file_result": file_result,
+        "summary_rows": [
+            {
+                "file_path": model["file_path"],
+                "engine": model["engine"],
+                "model_size": model["model_size"],
+                "device": model["device"],
+                "confidence": model["confidence"],
+                "segments": model["segments"],
+                "srt_path": model["srt_path"],
+                "input_path": model["input_path"],
+                "used_separation": model["used_separation"],
+                "screenshot_count": model["screenshot_count"],
+                "rerun_reason": model["rerun_reason"],
+                "rerun_used": model["rerun_used"],
+                "rerun_input_path": model["rerun_input_path"],
+                "error": model["error"],
+            }
+            for model in file_result["models"]
+        ],
+        "merged_lines": merged_lines,
+        "prompt_item": {
+            "file_name": video.name,
+            "models": file_result["models"],
+            "segments": prompt_segments,
+        },
+    }
+
+
+def _cleanup_prompt_outputs(output_root: Path) -> None:
+    backup_root = output_root / BACKUP_DIR_NAME / time.strftime("%Y%m%d_%H%M%S")
+    for stale in output_root.glob("web_search_prompt_part*.txt"):
+        _backup_existing_file(stale, backup_root=backup_root, reason="cleanup")
+        stale.unlink(missing_ok=True)
+    for stale in output_root.glob("网页搜歌提示词_第*组.txt"):
+        _backup_existing_file(stale, backup_root=backup_root, reason="cleanup")
+        stale.unlink(missing_ok=True)
+    for stale_name in ["web_search_prompt_index.txt", "web_search_prompt.txt", TXT_PROMPT_INDEX, TXT_PROMPT_MAIN]:
+        stale = output_root / stale_name
+        _backup_existing_file(stale, backup_root=backup_root, reason="cleanup")
+        stale.unlink(missing_ok=True)
+
+
+def _balanced_chunk_sizes(total_items: int, part_count: int) -> list[int]:
+    part_count = min(max(1, part_count), total_items)
+    base = total_items // part_count
+    remainder = total_items % part_count
+    return [base + (1 if idx < remainder else 0) for idx in range(part_count)]
+
+
+def _build_prompt_chunk_sizes(total_items: int, split_threshold: int, target_items_per_group: int) -> list[int]:
+    if total_items <= 0:
+        return []
+    target = max(1, target_items_per_group)
+    part_count = max(1, math.ceil(total_items / target))
+    return _balanced_chunk_sizes(total_items, part_count)
+
+
+def _build_parallel_prompt_chunk_sizes(
+    total_items: int,
+    split_threshold: int,
+    target_items_per_group: int,
+    max_parallel_windows: int,
+) -> list[int]:
+    return _build_prompt_chunk_sizes(total_items, split_threshold, target_items_per_group)
+
+
+def _write_prompt_outputs(
+    output_root: Path,
+    web_prompt_items: list[dict],
+    split_threshold: int,
+    target_items_per_group: int,
+    start_index: int = 1,
+    part_number: int = 1,
+    total_parts: int = 1,
+    force_single_prompt: bool = False,
+    prompt_file_name: str = TXT_PROMPT_MAIN,
+    prompt_numbered_output: bool = True,
+) -> tuple[str, list[str]]:
+    _cleanup_prompt_outputs(output_root)
+    if force_single_prompt:
+        prompt_path = _write_text_safely(
+            output_root / prompt_file_name,
+            build_web_prompt(
+                web_prompt_items,
+                start_index=start_index,
+                part_number=part_number,
+                total_parts=total_parts,
+                numbered_output=prompt_numbered_output,
+            ),
+            backup_existing=True,
+        )
+        return str(prompt_path.resolve()), [str(prompt_path.resolve())]
+
+    chunk_sizes = _build_prompt_chunk_sizes(
+        total_items=len(web_prompt_items),
+        split_threshold=split_threshold,
+        target_items_per_group=target_items_per_group,
+    )
+    if len(chunk_sizes) <= 1:
+        prompt_path = _write_text_safely(
+            output_root / TXT_PROMPT_MAIN,
+            build_web_prompt(
+                web_prompt_items,
+                start_index=start_index,
+                part_number=part_number,
+                total_parts=total_parts,
+                numbered_output=prompt_numbered_output,
+            ),
+            backup_existing=True,
+        )
+        return str(prompt_path.resolve()), [str(prompt_path.resolve())]
+
+    total_parts = len(chunk_sizes)
+    prompt_paths: list[str] = []
+    index_lines = [
+        "Prompt parts",
+        "",
+        f"total_files={len(web_prompt_items)}",
+        f"split_threshold={split_threshold}",
+        f"target_items_per_group={target_items_per_group}",
+        f"parts={total_parts}",
+        f"chunk_sizes={','.join(str(size) for size in chunk_sizes)}",
+        "",
+    ]
+    start = 0
+    for part_idx, size in enumerate(chunk_sizes):
+        chunk = web_prompt_items[start : start + size]
+        start_index = start + 1
+        end_index = start + len(chunk)
+        path = _write_text_safely(
+            output_root / f"网页搜歌提示词_第{part_idx + 1:02d}组.txt",
+            build_web_prompt(
+                chunk,
+                start_index=start_index,
+                part_number=part_idx + 1,
+                total_parts=total_parts,
+                numbered_output=prompt_numbered_output,
+            ),
+            backup_existing=True,
+        )
+        resolved = str(path.resolve())
+        prompt_paths.append(resolved)
+        index_lines.extend(
+            [
+                f"part {part_idx + 1:02d}: items {start_index:02d}-{end_index:02d}",
+                resolved,
+                "",
+            ]
+        )
+        start = end_index
+    index_text = "\n".join(index_lines).rstrip() + "\n"
+    index_path = _write_text_safely(output_root / TXT_PROMPT_MAIN, index_text, backup_existing=True)
+    _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
+    return str(index_path.resolve()), prompt_paths
+
+
+def _write_compare_outputs(
+    output_root: Path,
+    ordered_outputs: list[dict | None],
+    primary_label: str,
+    split_threshold: int,
+    target_items_per_group: int,
+    export_transcription_summary: bool,
+    export_screenshot_manifest_json: bool,
+    prompt_start_index: int = 1,
+    prompt_part_number: int = 1,
+    prompt_total_parts: int = 1,
+    force_single_prompt: bool = False,
+    prompt_file_name: str = TXT_PROMPT_MAIN,
+    prompt_numbered_output: bool = True,
+) -> dict[str, str | list[str]]:
+    merged_lines: list[str] = []
+    summary_rows = []
+    results = []
+    web_prompt_items = []
+    screenshot_manifest = []
+    for output in ordered_outputs:
+        if not output:
+            continue
+        merged_lines.extend(output["merged_lines"])
+        summary_rows.extend(output["summary_rows"])
+        results.append(output["file_result"])
+        web_prompt_items.append(output["prompt_item"])
+        screenshot_manifest.append(
+            {
+                "file_path": output["file_result"]["file_path"],
+                "screenshots": output["file_result"].get("screenshots", []),
+            }
+        )
+
+    # Remove legacy English names to keep output directory clean.
+    for stale_name in ["merged_lyrics.txt", "screenshot_manifest.txt"]:
+        (output_root / stale_name).unlink(missing_ok=True)
+
+    merged_txt = write_text(output_root / TXT_MERGED_LYRICS, "\n".join(merged_lines).strip() + "\n")
+    summary_csv_path = ""
+    summary_json_path = ""
+    if export_transcription_summary:
+        csv_path = output_root / "transcription_summary.csv"
+        with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
+            writer = csv.DictWriter(
+                fh,
+                fieldnames=[
+                    "file_path",
+                    "engine",
+                    "model_size",
+                    "device",
+                    "confidence",
+                    "segments",
+                    "srt_path",
+                    "input_path",
+                    "used_separation",
+                    "screenshot_count",
+                    "rerun_reason",
+                    "rerun_used",
+                    "rerun_input_path",
+                    "error",
+                ],
+            )
+            writer.writeheader()
+            writer.writerows(summary_rows)
+        summary_csv_path = str(csv_path.resolve())
+        summary_json_path = str(write_json(output_root / "transcription_summary.json", results).resolve())
+    else:
+        (output_root / "transcription_summary.csv").unlink(missing_ok=True)
+        (output_root / "transcription_summary.json").unlink(missing_ok=True)
+
+    screenshot_json_path = ""
+    if export_screenshot_manifest_json:
+        screenshot_json_path = str(write_json(output_root / "screenshot_manifest.json", screenshot_manifest).resolve())
+    else:
+        (output_root / "screenshot_manifest.json").unlink(missing_ok=True)
+
+    screenshot_lines = []
+    for item in screenshot_manifest:
+        screenshot_lines.append(item["file_path"])
+        if item["screenshots"]:
+            screenshot_lines.extend(item["screenshots"])
+        else:
+            screenshot_lines.append("(no screenshots)")
+        screenshot_lines.append("")
+    screenshot_txt = write_text(output_root / TXT_SCREENSHOT_MANIFEST, "\n".join(screenshot_lines).rstrip() + "\n")
+    web_prompt_txt, prompt_files = _write_prompt_outputs(
+        output_root,
+        web_prompt_items,
+        split_threshold=split_threshold,
+        target_items_per_group=target_items_per_group,
+        start_index=prompt_start_index,
+        part_number=prompt_part_number,
+        total_parts=prompt_total_parts,
+        force_single_prompt=force_single_prompt,
+        prompt_file_name=prompt_file_name,
+        prompt_numbered_output=prompt_numbered_output,
+    )
+    return {
+        "merged_txt": str(merged_txt.resolve()),
+        "summary_csv": summary_csv_path,
+        "summary_json": summary_json_path,
+        "screenshot_manifest_json": screenshot_json_path,
+        "screenshot_manifest_txt": str(screenshot_txt.resolve()),
+        "web_search_prompt": web_prompt_txt,
+        "web_search_prompt_files": prompt_files,
+    }
+
+
+def batch_transcribe_compare(
+    root_dir: str,
+    recursive: bool = True,
+    model_specs: list[dict] | None = None,
+    device: str = "cpu",
+    config_path: str | None = None,
+    config_overrides: dict | None = None,
+    primary_model: str | None = None,
+    num_workers: int | None = None,
+    files_override: list[str] | None = None,
+    output_root_override: str | Path | None = None,
+    artifact_root_override: str | Path | None = None,
+    prompt_start_index: int = 1,
+    prompt_part_number: int = 1,
+    prompt_total_parts: int = 1,
+    force_single_prompt: bool = False,
+    prompt_file_name: str = TXT_PROMPT_MAIN,
+    prompt_numbered_output: bool = True,
+    include_prompt_items: bool = False,
+) -> dict:
+    config = override_config(load_config(config_path), config_overrides)
+    files = files_override or scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
+    specs = model_specs or parse_model_specs(None)
+    output_root = ensure_dir(Path(output_root_override) if output_root_override else Path(root_dir) / "_lyrics_compare")
+    artifact_root = ensure_dir(Path(artifact_root_override) if artifact_root_override else output_root)
+    prep_cache_root = ensure_dir(artifact_root / "_cache")
+    screenshot_root = ensure_dir(artifact_root / "screenshots")
+    srt_root = ensure_dir(artifact_root / "srt")
+    songfind_cfg = config.get("songfind", {})
+    prompt_target_items = max(
+        1,
+        int(
+            songfind_cfg.get(
+                "prompt_target_items",
+                songfind_cfg.get("prompt_max_items", songfind_cfg.get("prompt_group_size", 10)),
+            )
+        ),
+    )
+    prompt_split_threshold = max(
+        1,
+        int(songfind_cfg.get("prompt_split_threshold", min(20, prompt_target_items * 2))),
+    )
+    export_transcription_summary = _as_bool(songfind_cfg.get("export_transcription_summary"), default=False)
+    export_screenshot_manifest_json = _as_bool(songfind_cfg.get("export_screenshot_manifest_json"), default=False)
+    worker_count = max(1, int(num_workers or config.get("batch", {}).get("num_workers", 1)))
+    ordered_outputs: list[dict | None] = [None] * len(files)
+    primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
+    logger.info("batch compare start: files=%s workers=%s separation=%s", len(files), worker_count, config.get("separation", {}).get("enabled", False))
+
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        future_map = {
+            executor.submit(
+                _process_video_for_compare,
+                file_path,
+                specs,
+                config,
+                device,
+                primary_label,
+                prep_cache_root,
+                screenshot_root,
+                srt_root,
+                logger,
+            ): idx
+            for idx, file_path in enumerate(files)
+        }
+        for future in as_completed(future_map):
+            idx = future_map[future]
+            ordered_outputs[idx] = future.result()
+            completed = sum(1 for item in ordered_outputs if item)
+            partial_paths = _write_compare_outputs(
+                output_root,
+                ordered_outputs,
+                primary_label,
+                split_threshold=prompt_split_threshold,
+                target_items_per_group=prompt_target_items,
+                export_transcription_summary=export_transcription_summary,
+                export_screenshot_manifest_json=export_screenshot_manifest_json,
+                prompt_start_index=prompt_start_index,
+                prompt_part_number=prompt_part_number,
+                prompt_total_parts=prompt_total_parts,
+                force_single_prompt=force_single_prompt,
+                prompt_file_name=prompt_file_name,
+                prompt_numbered_output=prompt_numbered_output,
+            )
+            logger.info(
+                "batch compare progress: %s/%s files written; prompt=%s",
+                completed,
+                len(files),
+                partial_paths["web_search_prompt"],
+            )
+
+    final_paths = _write_compare_outputs(
+        output_root,
+        ordered_outputs,
+        primary_label,
+        split_threshold=prompt_split_threshold,
+        target_items_per_group=prompt_target_items,
+        export_transcription_summary=export_transcription_summary,
+        export_screenshot_manifest_json=export_screenshot_manifest_json,
+        prompt_start_index=prompt_start_index,
+        prompt_part_number=prompt_part_number,
+        prompt_total_parts=prompt_total_parts,
+        force_single_prompt=force_single_prompt,
+        prompt_file_name=prompt_file_name,
+        prompt_numbered_output=prompt_numbered_output,
+    )
+    summary = {
+        "files": len(files),
+        "models": specs,
+        "output_root": str(output_root.resolve()),
+        "primary_model": primary_label,
+        "merged_txt": final_paths["merged_txt"],
+        "summary_csv": final_paths["summary_csv"],
+        "summary_json": final_paths["summary_json"],
+        "web_search_prompt": final_paths["web_search_prompt"],
+        "web_search_prompt_files": final_paths["web_search_prompt_files"],
+        "screenshot_manifest_json": final_paths["screenshot_manifest_json"],
+        "screenshot_manifest_txt": final_paths["screenshot_manifest_txt"],
+        "num_workers": worker_count,
+    }
+    if include_prompt_items:
+        summary["prompt_items"] = [output["prompt_item"] for output in ordered_outputs if output]
+    return summary
+
+
+def _split_by_sizes(items: list[str], chunk_sizes: list[int]) -> list[list[str]]:
+    chunks: list[list[str]] = []
+    start = 0
+    for size in chunk_sizes:
+        end = start + size
+        chunks.append(items[start:end])
+        start = end
+    return chunks
+
+
+def _read_text(path: str | Path) -> str:
+    return Path(path).read_text(encoding="utf-8-sig", errors="ignore")
+
+
+def _remove_dir_if_safe(path: Path, expected_parent: Path) -> None:
+    try:
+        resolved = path.resolve()
+        parent = expected_parent.resolve()
+        if parent not in resolved.parents:
+            return
+        shutil.rmtree(resolved, ignore_errors=True)
+        try:
+            parent.rmdir()
+        except OSError:
+            pass
+    except Exception:
+        return
+
+
+def _write_parallel_prompt_index(
+    output_root: Path,
+    prompt_paths: list[str],
+    total_files: int,
+    chunk_sizes: list[int],
+) -> str:
+    index_lines = [
+        "Prompt parts",
+        "",
+        f"total_files={total_files}",
+        f"parts={len(prompt_paths)}",
+        f"chunk_sizes={','.join(str(size) for size in chunk_sizes)}",
+        "",
+    ]
+    start = 1
+    for idx, prompt_path in enumerate(prompt_paths, 1):
+        end = start + chunk_sizes[idx - 1] - 1
+        index_lines.extend(
+            [
+                f"part {idx:02d}: items {start:02d}-{end:02d}",
+                prompt_path,
+                "",
+            ]
+        )
+        start = end + 1
+    index_text = "\n".join(index_lines).rstrip() + "\n"
+    index_path = _write_text_safely(output_root / TXT_PROMPT_MAIN, index_text, backup_existing=True)
+    _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
+    return str(index_path.resolve())
+
+
+def _published_prompt_name(label: str, part_idx: int, total_parts: int, force_label: bool = False) -> str:
+    if total_parts <= 1 and not force_label:
+        return TXT_PROMPT_MAIN
+    clean_label = re.sub(r"[^0-9A-Za-zぁ-んァ-ン一-龯ー]+", "_", label).strip("_") or "folder"
+    return f"网页搜歌提示词_{clean_label}_第{part_idx:02d}组.txt"
+
+
+def _build_prompt_placeholder_text(
+    prompt_idx: int,
+    total_prompt_parts: int,
+    range_start: int,
+    range_end: int,
+    completed_items: int,
+    total_items: int,
+) -> str:
+    return "\n".join(
+        [
+            "本组搜歌提示词正在生成中，暂时不要发给 AI。",
+            "",
+            f"进度: {completed_items}/{total_items}",
+            f"编号范围: {range_start + 1:02d}-{range_end:02d}",
+            f"分组: {prompt_idx}/{total_prompt_parts}",
+            "",
+            "等本组内所有视频完成后，程序会自动把这个文件覆盖成正式可复制给网页 AI 的提示词。",
+            "如果主窗口已关闭或任务被中断，本占位文件不会继续更新；重新运行会自动覆盖它。",
+        ]
+    ).rstrip() + "\n"
+
+
+def batch_transcribe_compare_from_manifest(manifest_path: str) -> dict:
+    manifest = json.loads(_read_text(manifest_path))
+    summary = batch_transcribe_compare(
+        manifest["root_dir"],
+        recursive=False,
+        model_specs=manifest["model_specs"],
+        device=manifest["device"],
+        config_path=manifest.get("config_path"),
+        config_overrides=manifest.get("config_overrides"),
+        primary_model=manifest.get("primary_model"),
+        num_workers=manifest.get("num_workers"),
+        files_override=manifest["files"],
+        output_root_override=manifest["output_root"],
+        artifact_root_override=manifest["artifact_root"],
+        prompt_start_index=int(manifest["prompt_start_index"]),
+        prompt_part_number=int(manifest["prompt_part_number"]),
+        prompt_total_parts=int(manifest["prompt_total_parts"]),
+        force_single_prompt=True,
+        prompt_file_name=manifest["prompt_file_name"],
+        prompt_numbered_output=bool(manifest.get("prompt_numbered_output", True)),
+        include_prompt_items=True,
+    )
+    result_path = Path(manifest["result_path"])
+    write_json(result_path, summary)
+    return summary
+
+
+def batch_transcribe_compare_parallel_windows(
+    root_dir: str,
+    recursive: bool = True,
+    model_specs: list[dict] | None = None,
+    device: str = "cpu",
+    config_path: str | None = None,
+    config_overrides: dict | None = None,
+    primary_model: str | None = None,
+    num_workers: int | None = None,
+    prompt_publish_root: str | Path | None = None,
+    prompt_publish_label: str | None = None,
+    prompt_publish_force_label: bool = False,
+    prompt_numbered_output: bool = True,
+) -> dict:
+    config = override_config(load_config(config_path), config_overrides)
+    files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    specs = model_specs or parse_model_specs(None)
+    output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
+    songfind_cfg = config.get("songfind", {})
+    prompt_target_items = max(
+        1,
+        int(
+            songfind_cfg.get(
+                "prompt_target_items",
+                songfind_cfg.get("prompt_max_items", songfind_cfg.get("prompt_group_size", 10)),
+            )
+        ),
+    )
+    prompt_split_threshold = max(
+        1,
+        int(songfind_cfg.get("prompt_split_threshold", min(20, prompt_target_items * 2))),
+    )
+    configured_max_transcribe_workers = max(1, int(songfind_cfg.get("parallel_transcribe_workers", 2)))
+    prompt_chunk_sizes = _build_parallel_prompt_chunk_sizes(
+        total_items=len(files),
+        split_threshold=prompt_split_threshold,
+        target_items_per_group=prompt_target_items,
+        max_parallel_windows=configured_max_transcribe_workers,
+    )
+    if len(files) <= 1:
+        return batch_transcribe_compare(
+            root_dir,
+            recursive=recursive,
+            model_specs=specs,
+            device=device,
+            config_path=config_path,
+            config_overrides=config_overrides,
+            primary_model=primary_model,
+            num_workers=num_workers,
+            prompt_numbered_output=prompt_numbered_output,
+        )
+
+    logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
+    _cleanup_prompt_outputs(output_root)
+    for stale_name in [TXT_MERGED_LYRICS, TXT_SCREENSHOT_MANIFEST]:
+        (output_root / stale_name).unlink(missing_ok=True)
+
+    run_id = time.strftime("%Y%m%d_%H%M%S")
+    chunk_root = ensure_dir(output_root / PARALLEL_CHUNK_ROOT)
+    run_root = ensure_dir(chunk_root / run_id)
+    job_chunks = [[file_path] for file_path in files]
+    total_jobs = len(job_chunks)
+    total_prompt_parts = len(prompt_chunk_sizes)
+    primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
+    child_workers = max(1, int(songfind_cfg.get("parallel_chunk_workers", 1)))
+    if num_workers is not None:
+        child_workers = max(1, int(num_workers))
+    max_parallel_windows = min(total_jobs, configured_max_transcribe_workers)
+    job_timeout_sec = max(0.0, float(songfind_cfg.get("parallel_job_timeout_sec", 600)))
+    published_prompt_root = ensure_dir(Path(prompt_publish_root)) if prompt_publish_root else None
+    published_prompt_label = prompt_publish_label or "folder"
+
+    logger.info(
+        "parallel single-file queue start: files=%s jobs=%s prompt_groups=%s prompt_sizes=%s child_workers=%s max_workers=%s",
+        len(files),
+        total_jobs,
+        total_prompt_parts,
+        ",".join(str(size) for size in prompt_chunk_sizes),
+        child_workers,
+        max_parallel_windows,
+    )
+    print(
+        f"parallel transcription start: files={len(files)} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
+        flush=True,
+    )
+
+    project_root = Path(__file__).resolve().parents[2]
+    env = os.environ.copy()
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    creationflags = 0
+    startupinfo = None
+    if os.name == "nt":
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        startupinfo = subprocess.STARTUPINFO()
+        startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startupinfo.wShowWindow = subprocess.SW_HIDE
+    jobs: list[tuple[int, list[str], Path, str]] = []
+    start_index = 1
+    for job_idx, chunk in enumerate(job_chunks, 1):
+        chunk_output_root = ensure_dir(run_root / f"job_{job_idx:02d}")
+        prompt_file_name = f"网页搜歌提示词_单项_{job_idx:02d}.txt"
+        manifest_path = run_root / f"job_{job_idx:02d}.json"
+        result_path = run_root / f"job_{job_idx:02d}_result.json"
+        manifest = {
+            "root_dir": str(Path(root_dir).resolve()),
+            "files": chunk,
+            "model_specs": specs,
+            "device": device,
+            "config_path": config_path,
+            "config_overrides": config_overrides,
+            "primary_model": primary_label,
+            "num_workers": child_workers,
+            "output_root": str(chunk_output_root.resolve()),
+            "artifact_root": str(output_root.resolve()),
+            "prompt_start_index": start_index,
+            "prompt_part_number": job_idx,
+            "prompt_total_parts": total_jobs,
+            "prompt_file_name": prompt_file_name,
+            "prompt_numbered_output": prompt_numbered_output,
+            "result_path": str(result_path.resolve()),
+        }
+        write_json(manifest_path, manifest)
+        cmd = [
+            sys.executable,
+            "-m",
+            "app.cli",
+            "_batch-transcribe-compare-chunk",
+            "--manifest",
+            str(manifest_path.resolve()),
+        ]
+        jobs.append((job_idx, cmd, result_path, Path(chunk[0]).name))
+        start_index += len(chunk)
+
+    completed_summaries: dict[int, dict] = {}
+    prompt_paths: list[str] = [""] * total_prompt_parts
+    prompt_items_by_file: list[dict | None] = [None] * len(files)
+    published_prompt_parts: set[int] = set()
+    prompt_ranges: list[tuple[int, int]] = []
+    prompt_start = 0
+    for size in prompt_chunk_sizes:
+        prompt_ranges.append((prompt_start, prompt_start + size))
+        prompt_start += size
+    pending_jobs = list(jobs)
+    running: dict[int, tuple[subprocess.Popen, Path, str, object, float]] = {}
+    child_job_handle = _create_kill_on_close_job(logger)
+
+    def _write_prompt_group_text(prompt_idx: int, prompt_text: str) -> Path:
+        internal_name = TXT_PROMPT_MAIN if total_prompt_parts <= 1 else f"网页搜歌提示词_第{prompt_idx:02d}组.txt"
+        is_placeholder = _is_prompt_placeholder_text(prompt_text)
+        internal_prompt = _write_text_safely(
+            output_root / internal_name,
+            prompt_text,
+            backup_existing=not is_placeholder,
+            skip_placeholder_over_final=is_placeholder,
+        )
+        target_prompt = internal_prompt
+        if published_prompt_root:
+            target_prompt = _write_text_safely(
+                published_prompt_root
+                / _published_prompt_name(
+                    published_prompt_label,
+                    prompt_idx,
+                    total_prompt_parts,
+                    force_label=prompt_publish_force_label,
+                ),
+                prompt_text,
+                backup_existing=not is_placeholder,
+                skip_placeholder_over_final=is_placeholder,
+                backup_root=published_prompt_root / BACKUP_DIR_NAME / time.strftime("%Y%m%d_%H%M%S"),
+            )
+        prompt_paths[prompt_idx - 1] = str(target_prompt.resolve())
+        return target_prompt
+
+    def _write_prompt_placeholder(prompt_idx: int, range_start: int, range_end: int) -> Path:
+        completed_items = sum(
+            1 for item_idx in range(range_start, range_end) if prompt_items_by_file[item_idx] is not None
+        )
+        return _write_prompt_group_text(
+            prompt_idx,
+            _build_prompt_placeholder_text(
+                prompt_idx,
+                total_prompt_parts,
+                range_start,
+                range_end,
+                completed_items,
+                range_end - range_start,
+            ),
+        )
+
+    def _write_initial_prompt_placeholders() -> None:
+        for prompt_idx, (range_start, range_end) in enumerate(prompt_ranges, 1):
+            target_prompt = _write_prompt_placeholder(prompt_idx, range_start, range_end)
+            logger.info("prompt group %s/%s placeholder: %s", prompt_idx, total_prompt_parts, target_prompt)
+
+    def _publish_ready_prompt_groups() -> None:
+        for prompt_idx, (range_start, range_end) in enumerate(prompt_ranges, 1):
+            if prompt_idx in published_prompt_parts:
+                continue
+            if any(prompt_items_by_file[item_idx] is None for item_idx in range(range_start, range_end)):
+                _write_prompt_placeholder(prompt_idx, range_start, range_end)
+                continue
+            prompt_items = [
+                item
+                for item in prompt_items_by_file[range_start:range_end]
+                if item is not None
+            ]
+            prompt_text = build_web_prompt(
+                prompt_items,
+                start_index=range_start + 1,
+                part_number=prompt_idx,
+                total_parts=total_prompt_parts,
+                numbered_output=prompt_numbered_output,
+            ).rstrip() + "\n"
+            target_prompt = _write_prompt_group_text(prompt_idx, prompt_text)
+            published_prompt_parts.add(prompt_idx)
+            logger.info("prompt group %s/%s ready: %s", prompt_idx, total_prompt_parts, target_prompt)
+            print(f"prompt ready: {prompt_idx}/{total_prompt_parts} {target_prompt}", flush=True)
+
+    def _start_available_jobs() -> None:
+        while pending_jobs and len(running) < max_parallel_windows:
+            part_idx, cmd, result_path, file_name = pending_jobs.pop(0)
+            log_handle = (run_root / f"job_{part_idx:02d}.log").open("w", encoding="utf-8", errors="ignore")
+            try:
+                process = subprocess.Popen(
+                    cmd,
+                    cwd=str(project_root),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_handle,
+                    stderr=subprocess.STDOUT,
+                    creationflags=creationflags,
+                    startupinfo=startupinfo,
+                )
+                _assign_process_to_job(child_job_handle, process, logger)
+                running[part_idx] = (
+                    process,
+                    result_path,
+                    file_name,
+                    log_handle,
+                    time.monotonic(),
+                )
+            except Exception:
+                try:
+                    log_handle.close()
+                except Exception:
+                    pass
+                raise
+            logger.info(
+                "started transcription job %s/%s: file=%s running=%s/%s",
+                part_idx,
+                total_jobs,
+                file_name,
+                len(running),
+                max_parallel_windows,
+            )
+
+    try:
+        _write_initial_prompt_placeholders()
+        _start_available_jobs()
+        while running:
+            now = time.monotonic()
+            for part_idx, (process, result_path, file_name, log_handle, started_at) in list(running.items()):
+                exit_code = process.poll()
+                if exit_code is None:
+                    if job_timeout_sec > 0 and now - started_at >= job_timeout_sec:
+                        logger.warning(
+                            "transcription job %s/%s timed out after %.1fs: file=%s",
+                            part_idx,
+                            total_jobs,
+                            now - started_at,
+                            file_name,
+                        )
+                        try:
+                            log_handle.write(f"\nTIMEOUT after {now - started_at:.1f}s\n")
+                            log_handle.flush()
+                        except Exception:
+                            pass
+                        _terminate_process_tree(process)
+                        try:
+                            log_handle.close()
+                        except Exception:
+                            pass
+                        summary = _fallback_chunk_summary(file_name, "超时")
+                        completed_summaries[part_idx] = summary
+                        prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
+                        _publish_ready_prompt_groups()
+                        completed_count = len(completed_summaries)
+                        percent = completed_count * 100.0 / max(1, len(files))
+                        print(
+                            f"progress: {completed_count}/{len(files)} ({percent:.1f}%) timeout={file_name} "
+                            f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                            flush=True,
+                        )
+                        del running[part_idx]
+                        _start_available_jobs()
+                    continue
+                try:
+                    log_handle.close()
+                except Exception:
+                    pass
+                if exit_code != 0 or not result_path.exists():
+                    logger.warning(
+                        "transcription job %s/%s failed: exit=%s file=%s result_exists=%s",
+                        part_idx,
+                        total_jobs,
+                        exit_code,
+                        file_name,
+                        result_path.exists(),
+                    )
+                    summary = _fallback_chunk_summary(file_name, "失败")
+                    completed_summaries[part_idx] = summary
+                    prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
+                    _publish_ready_prompt_groups()
+                    completed_count = len(completed_summaries)
+                    percent = completed_count * 100.0 / max(1, len(files))
+                    print(
+                        f"progress: {completed_count}/{len(files)} ({percent:.1f}%) failed={file_name} "
+                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                        flush=True,
+                    )
+                else:
+                    summary = json.loads(_read_text(result_path))
+                    completed_summaries[part_idx] = summary
+                    prompt_items = summary.get("prompt_items") or []
+                    if prompt_items:
+                        prompt_items_by_file[part_idx - 1] = prompt_items[0]
+                    _publish_ready_prompt_groups()
+                    completed_count = len(completed_summaries)
+                    percent = completed_count * 100.0 / max(1, len(files))
+                    print(
+                        f"progress: {completed_count}/{len(files)} ({percent:.1f}%) finished={file_name} "
+                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                        flush=True,
+                    )
+                del running[part_idx]
+                _start_available_jobs()
+            if running:
+                time.sleep(2)
+    except BaseException:
+        for process, _result_path, _file_name, log_handle, _started_at in running.values():
+            try:
+                log_handle.close()
+            except Exception:
+                pass
+            _terminate_process_tree(process)
+        _close_job_handle(child_job_handle)
+        raise
+
+    _publish_ready_prompt_groups()
+    chunk_summaries = [completed_summaries[idx] for idx in range(1, total_jobs + 1)]
+    merged_texts = [_read_text(summary["merged_txt"]).strip() for summary in chunk_summaries if summary.get("merged_txt")]
+    screenshot_texts = [
+        _read_text(summary["screenshot_manifest_txt"]).strip()
+        for summary in chunk_summaries
+        if summary.get("screenshot_manifest_txt")
+    ]
+    merged_txt = write_text(output_root / TXT_MERGED_LYRICS, "\n".join(text for text in merged_texts if text).strip() + "\n")
+    screenshot_txt = write_text(
+        output_root / TXT_SCREENSHOT_MANIFEST,
+        "\n".join(text for text in screenshot_texts if text).strip() + "\n",
+    )
+
+    index_path = _write_parallel_prompt_index(output_root, prompt_paths, len(files), prompt_chunk_sizes)
+    _close_job_handle(child_job_handle)
+    if _as_bool(songfind_cfg.get("cleanup_parallel_chunks"), default=True):
+        _remove_dir_if_safe(run_root, chunk_root)
+
+    return {
+        "files": len(files),
+        "models": specs,
+        "output_root": str(output_root.resolve()),
+        "primary_model": primary_label,
+        "merged_txt": str(merged_txt.resolve()),
+        "summary_csv": "",
+        "summary_json": "",
+        "web_search_prompt": index_path,
+        "web_search_prompt_files": prompt_paths,
+        "screenshot_manifest_json": "",
+        "screenshot_manifest_txt": str(screenshot_txt.resolve()),
+        "num_workers": child_workers,
+        "parallel_prompt_groups": total_prompt_parts,
+        "prompt_max_items_per_file": prompt_target_items,
+        "parallel_transcribe_workers": max_parallel_windows,
+        "parallel_job_timeout_sec": job_timeout_sec,
+        "parallel_transcription_jobs": total_jobs,
+        "chunk_sizes": prompt_chunk_sizes,
+    }

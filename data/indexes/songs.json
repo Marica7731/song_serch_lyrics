@@ -1,0 +1,13 @@
+[
+  {
+    "song_id": "sample-song-001",
+    "title": "サンプル曲",
+    "artist": "Demo Artist",
+    "lyrics_raw": "君が好きだ まだ会いたい 夜の風に歌う",
+    "lyrics_kana": "君が好きだ まだ会いたい 夜の風に歌う",
+    "lyrics_phoneme": "君が好きだ まだ会いたい 夜の風に歌う",
+    "melody_ref": "",
+    "audio_ref": "",
+    "melody_vector": []
+  }
+]

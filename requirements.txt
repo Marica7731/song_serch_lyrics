@@ -1,0 +1,13 @@
+PyYAML>=6.0
+numpy>=1.26
+librosa>=0.10
+soundfile>=0.12
+faster-whisper>=1.1.0
+demucs>=4.0.1
+silero-vad>=5.1.2
+faiss-cpu>=1.8.0
+jaconv>=0.3.4
+tqdm>=4.66
+openai-whisper>=20250625
+requests>=2.32
+beautifulsoup4>=4.14
