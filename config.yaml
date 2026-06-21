@@ -66,8 +66,9 @@ paths:
   index_root: "C:/Users/终焉/Documents/Codex/song_serch_lyrics/data/indexes"
 
 songfind:
-  prompt_split_threshold: 20
-  prompt_target_items: 8
+  prompt_split_threshold: 7
+  prompt_target_items: 7
+  prompt_publish_root_policy: "parent"
   parallel_prompt_groups: true
   parallel_transcribe_workers: 2
   parallel_chunk_workers: 1

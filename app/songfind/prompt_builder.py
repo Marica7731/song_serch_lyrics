@@ -6,6 +6,10 @@ JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
 LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 
 
+def _model_label(model: dict) -> str:
+    return f"{model.get('engine','')}.{model.get('model_size','')}".strip(".") or "model"
+
+
 def filter_models_by_label(model_items: list[dict], labels: set[str] | None = None) -> list[dict]:
     if not labels:
         return list(model_items)
@@ -33,7 +37,7 @@ def build_transcription_quality_warnings(model_items: list[dict]) -> list[str]:
     warnings = []
     seen = set()
     for item in model_items:
-        label = f"{item.get('engine', '')}.{item.get('model_size', '')}".strip(".") or "model"
+        label = _model_label(item)
         text = sanitize_search_text(item.get("text", ""))
         reason = _quality_warning_reason(text)
         if not reason:
@@ -127,6 +131,121 @@ def _phrase_score(text: str) -> float:
     return score
 
 
+def _fence_text(text: str) -> str:
+    return (text or "").replace("```", "'''").strip()
+
+
+def _format_codex_result_rule(
+    *,
+    output_with_filename: bool,
+    start_index: int,
+    end_index: int,
+    index_width: int,
+    numbered_output: bool,
+) -> list[str]:
+    start_example = f"{start_index:0{index_width}d}"
+    if output_with_filename:
+        return [
+            "输出一个 `text` 代码块，按输入顺序逐行写 `文件名 | 歌名 - 歌手`。",
+            "证据不足时写 `文件名 | 未确定 - 未确定`。",
+            "主结果里不要写链接、来源、解释或 Markdown 表格；证据写在代码块后的 `Verification` 表。",
+        ]
+    if not numbered_output:
+        return [
+            "输出一个 `text` 代码块，按输入顺序逐行写 `歌名 - 歌手`。",
+            "不要写编号和文件名；证据不足时写 `未确定 - 未确定`。",
+            "主结果里不要写链接、来源、解释或 Markdown 表格；证据写在代码块后的 `Verification` 表。",
+        ]
+    return [
+        f"输出一个 `text` 代码块，编号范围只能是 `{start_index:0{index_width}d}` 到 `{end_index:0{index_width}d}`。",
+        f"每行格式必须是 `{start_example}. 歌名 - 歌手`；证据不足时写 `{start_example}. 未确定 - 未确定`。",
+        f"编号至少 {index_width} 位补零，不能少号、跳号、重排或重新从 01 开始。",
+        "主结果里不要写文件名、链接、来源、解释或 Markdown 表格；证据写在代码块后的 `Verification` 表。",
+    ]
+
+
+def build_codex_prompt(
+    batch_items: list[dict],
+    output_with_filename: bool = False,
+    start_index: int = 1,
+    part_number: int = 1,
+    total_parts: int = 1,
+    numbered_output: bool = True,
+) -> str:
+    end_index = start_index + max(len(batch_items) - 1, 0)
+    index_width = max(2, len(str(end_index)))
+    range_label = f"{start_index:0{index_width}d}-{end_index:0{index_width}d}" if batch_items else "empty"
+    lines: list[str] = [
+        f"# Codex 搜歌任务 第 {part_number}/{total_parts} 组",
+        "",
+        "## 任务目标",
+        f"- 本组范围：{range_label}",
+        f"- 输入条目数：{len(batch_items)}",
+        "- 联网确认每个条目的最可能歌曲，优先用连续日文歌词搜索，再用官方曲名/歌手交叉验证。",
+        "- 不把直播主、翻唱页、歌词转载页或频道名当作原唱；VOCALOID/UTAU/CeVIO 优先写原曲作者和原始音源。",
+        "- 遇到质量警告、英文占比异常、单字重复或证据不足时，输出未确定，不要硬猜。",
+        "",
+        "## 输出要求",
+    ]
+    for rule in _format_codex_result_rule(
+        output_with_filename=output_with_filename,
+        start_index=start_index,
+        end_index=end_index,
+        index_width=index_width,
+        numbered_output=numbered_output,
+    ):
+        lines.append(f"- {rule}")
+    lines.extend(
+        [
+            "- 官方标题里的数字、小数、符号、括号要保留；非官方翻译、注音、引用编号和网页来源要删除。",
+            "- 动画、电影、游戏、角色/声优或版本信息只有确认有帮助时，放在歌手后的规范方括号。",
+            "",
+            "## 快速策略",
+            "- 先搜每个条目的 `建议搜索片段`，通常比整段转写更快。",
+            "- 如果搜不到，再从 `转写文本` 中选两句连续歌词组合搜索。",
+            "- 同一直播歌单可参考前后曲风和候选，但最终每条都要独立验证。",
+            "- 返回前自检行数必须等于本组条目数。",
+            "- 主结果代码块后追加 `## Verification` 表，列 `idx | confidence | query | source | note`，只写关键证据。",
+            "",
+            "## 条目",
+            "",
+        ]
+    )
+
+    for offset, item in enumerate(batch_items):
+        item_number = start_index + offset
+        item_label = f"{item_number:0{index_width}d}"
+        file_name = item.get("file_name", "")
+        lines.extend([f"### {item_label}. {file_name}", ""])
+        warning_lines = build_transcription_quality_warnings(item.get("models", []))
+        lines.append("**质量提示**")
+        if warning_lines:
+            lines.extend(warning_lines)
+        else:
+            lines.append("- 无明显质量警告")
+        lines.extend(["", "**建议搜索片段**"])
+        segments = item.get("segments", [])[:5]
+        if segments:
+            for segment in segments:
+                lines.append(f"- {segment}")
+        else:
+            lines.append("- 无")
+        lines.extend(["", "**转写文本**", ""])
+        transcript_lines = []
+        for model in item.get("models", []):
+            text = sanitize_search_text((model.get("text") or "").strip())
+            if not text:
+                continue
+            transcript_lines.append(f"[{_model_label(model)}] {text[:900]}")
+        if transcript_lines:
+            lines.extend(["```text", _fence_text("\n".join(transcript_lines)), "```"])
+        else:
+            lines.append("- 无有效转写")
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_web_prompt(
     batch_items: list[dict],
     output_with_filename: bool = False,
@@ -139,7 +258,7 @@ def build_web_prompt(
     for item in batch_items:
         transcript_lines = []
         for model in item.get("models", []):
-            label = f"{model.get('engine','')}.{model.get('model_size','')}".strip(".")
+            label = _model_label(model)
             text = sanitize_search_text((model.get("text") or "").strip())
             if not text:
                 continue

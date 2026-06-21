@@ -16,6 +16,8 @@ from app.db.build_index import build_song_db
 from app.pipeline import identify_video, run_fallback_lyrics
 from app.transcribe.multi_model import (
     PROMPT_PLACEHOLDER_MARKER,
+    MD_CODEX_PROMPT_INDEX,
+    MD_CODEX_PROMPT_MAIN,
     TXT_PROMPT_INDEX,
     TXT_PROMPT_MAIN,
     batch_transcribe_compare,
@@ -28,6 +30,7 @@ from app.utils.io import ensure_dir, write_json, write_text
 
 PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
+MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
 
 
 def _base_parser() -> argparse.ArgumentParser:
@@ -251,10 +254,13 @@ def _common_parent_for_files(file_paths: list[str]) -> Path:
         return Path(file_paths[0]).resolve().parent
 
 
-def _prompt_publish_root(root_dirs: list[str]) -> Path:
+def _prompt_publish_root(root_dirs: list[str], policy: str = "parent") -> Path:
     resolved = [Path(root_dir).resolve() for root_dir in root_dirs]
+    publish_policy = (policy or "parent").strip().lower()
     if len(resolved) == 1:
-        return resolved[0]
+        if publish_policy in {"selected", "selected_or_common_parent", "current"}:
+            return resolved[0]
+        return resolved[0].parent
     try:
         common = Path(os.path.commonpath([str(path) for path in resolved]))
     except ValueError:
@@ -268,7 +274,18 @@ def _cleanup_published_prompts(prompt_root: Path) -> None:
         _archive_published_prompt(stale, backup_root)
     for stale in prompt_root.glob("网页搜歌提示词_*_第*组.txt"):
         _archive_published_prompt(stale, backup_root)
-    for stale_name in [TXT_PROMPT_MAIN, TXT_PROMPT_INDEX, "web_search_prompt.txt", "web_search_prompt_index.txt"]:
+    for stale in prompt_root.glob("Codex搜歌任务_第*组.md"):
+        _archive_published_prompt(stale, backup_root)
+    for stale in prompt_root.glob("Codex搜歌任务_*_第*组.md"):
+        _archive_published_prompt(stale, backup_root)
+    for stale_name in [
+        TXT_PROMPT_MAIN,
+        TXT_PROMPT_INDEX,
+        MD_CODEX_PROMPT_MAIN,
+        MD_CODEX_PROMPT_INDEX,
+        "web_search_prompt.txt",
+        "web_search_prompt_index.txt",
+    ]:
         _archive_published_prompt(prompt_root / stale_name, backup_root)
 
 
@@ -330,26 +347,46 @@ def _publish_prompts_to_root(
     root_dirs: list[str],
     summaries: list[dict],
     cleanup: bool = True,
+    prompt_root_policy: str = "parent",
 ) -> dict[str, str | list[str]]:
-    prompt_root = ensure_dir(_prompt_publish_root(root_dirs))
+    prompt_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy))
     prompt_sources: list[tuple[str, int, str]] = []
+    codex_prompt_sources: list[tuple[str, int, str]] = []
     labels = _prompt_labels_for_roots(root_dirs)
     for summary in summaries:
         folder_name = labels.get(str(Path(summary["root_dir"]).resolve()), _folder_prompt_label(summary["root_dir"]))
         for folder_part_idx, prompt_path in enumerate(summary.get("web_search_prompt_files", []), 1):
             if prompt_path:
                 prompt_sources.append((folder_name, folder_part_idx, prompt_path))
+        for folder_part_idx, prompt_path in enumerate(summary.get("codex_prompt_files", []), 1):
+            if prompt_path:
+                codex_prompt_sources.append((folder_name, folder_part_idx, prompt_path))
     if cleanup:
         _cleanup_published_prompts(prompt_root)
-    if not prompt_sources:
-        return {"prompt_root": str(prompt_root.resolve()), "web_search_prompt": "", "web_search_prompt_files": []}
+    if not prompt_sources and not codex_prompt_sources:
+        return {
+            "prompt_root": str(prompt_root.resolve()),
+            "web_search_prompt": "",
+            "web_search_prompt_files": [],
+            "codex_prompt": "",
+            "codex_prompt_files": [],
+        }
 
+    codex_prompt_files: list[str] = []
     if len(prompt_sources) == 1:
         target = _write_published_prompt(prompt_root / TXT_PROMPT_MAIN, _read_text(prompt_sources[0][2]).rstrip() + "\n")
+        if len(codex_prompt_sources) == 1:
+            codex_target = _write_published_prompt(
+                prompt_root / MD_CODEX_PROMPT_MAIN,
+                _read_text(codex_prompt_sources[0][2]).rstrip() + "\n",
+            )
+            codex_prompt_files.append(str(codex_target.resolve()))
         return {
             "prompt_root": str(prompt_root.resolve()),
             "web_search_prompt": str(target.resolve()),
             "web_search_prompt_files": [str(target.resolve())],
+            "codex_prompt": codex_prompt_files[0] if codex_prompt_files else "",
+            "codex_prompt_files": codex_prompt_files,
         }
 
     prompt_files: list[str] = []
@@ -360,10 +397,18 @@ def _publish_prompts_to_root(
         )
         target_path = str(target.resolve())
         prompt_files.append(target_path)
+    for folder_name, folder_part_idx, source_path in codex_prompt_sources:
+        target = _write_published_prompt(
+            prompt_root / f"Codex搜歌任务_{folder_name}_第{folder_part_idx:02d}组.md",
+            _read_text(source_path).rstrip() + "\n",
+        )
+        codex_prompt_files.append(str(target.resolve()))
     return {
         "prompt_root": str(prompt_root.resolve()),
         "web_search_prompt": prompt_files[0],
         "web_search_prompt_files": prompt_files,
+        "codex_prompt": codex_prompt_files[0] if codex_prompt_files else "",
+        "codex_prompt_files": codex_prompt_files,
     }
 
 
@@ -441,7 +486,8 @@ def main() -> None:
                 print(f"[{idx}] {root_dir}", flush=True)
         if args.require_direct_videos:
             _validate_required_direct_video_roots(root_dirs, config)
-        prompt_root = ensure_dir(_prompt_publish_root(root_dirs))
+        prompt_root_policy = str(songfind_cfg.get("prompt_publish_root_policy", "parent"))
+        prompt_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy))
         _cleanup_published_prompts(prompt_root)
         prompt_labels = _prompt_labels_for_roots(root_dirs)
         force_labelled_prompts = len(root_dirs) > 1
@@ -471,7 +517,12 @@ def main() -> None:
                 **runner_kwargs,
             )
             summaries.append({"root_dir": root_dir, **summary})
-        published_prompts = _publish_prompts_to_root(root_dirs, summaries, cleanup=False)
+        published_prompts = _publish_prompts_to_root(
+            root_dirs,
+            summaries,
+            cleanup=False,
+            prompt_root_policy=prompt_root_policy,
+        )
         if len(summaries) == 1:
             print(json.dumps({**summaries[0], "published_prompts": published_prompts}, ensure_ascii=False, indent=2))
         else:
@@ -506,11 +557,14 @@ def main() -> None:
         )
         prompt_text = _read_text(summary["web_search_prompt"]).rstrip() + "\n"
         published_prompt = _write_published_prompt(common_parent / TXT_SINGLE_FILE_PROMPT, prompt_text)
+        codex_prompt_text = _read_text(summary["codex_prompt"]).rstrip() + "\n"
+        published_codex_prompt = _write_published_prompt(common_parent / MD_SINGLE_FILE_CODEX_PROMPT, codex_prompt_text)
         result = {
             **summary,
             "root_dir": str(common_parent.resolve()),
             "file_targets": files,
             "published_prompt": str(published_prompt.resolve()),
+            "published_codex_prompt": str(published_codex_prompt.resolve()),
         }
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
