@@ -1126,6 +1126,8 @@ def batch_transcribe_compare(
         "summary_json": final_paths["summary_json"],
         "web_search_prompt": final_paths["web_search_prompt"],
         "web_search_prompt_files": final_paths["web_search_prompt_files"],
+        "codex_prompt": final_paths["codex_prompt"],
+        "codex_prompt_files": final_paths["codex_prompt_files"],
         "screenshot_manifest_json": final_paths["screenshot_manifest_json"],
         "screenshot_manifest_txt": final_paths["screenshot_manifest_txt"],
         "num_workers": worker_count,
