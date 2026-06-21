@@ -192,6 +192,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 同时生成给网页模型使用的 TXT prompt 和给 Codex 多智能体分派使用的 Markdown prompt
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
+- Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 
 单曲文件入口的输出约定是：
 
