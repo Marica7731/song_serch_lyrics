@@ -39,6 +39,8 @@ EDL:
 7. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的 `V1-xxxx` 单文件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。
 8. 最终根目录只保留每个视频一个 `歌单_*.md`；过程 prompt 如果临时发布到根目录，完成后删除根目录副本。
 
+ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
+
 ## DOpus 手动链路
 
 DOpus 按钮仍保留给手动或临时场景：
