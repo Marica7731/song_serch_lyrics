@@ -95,14 +95,16 @@ Get-ChildItem -LiteralPath 'E:\clip\a' -File |
 缺少整份歌单时，对该视频文件夹跑本地转写：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标视频文件夹" --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标视频文件夹" --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups --no-publish-prompts
 ```
 
 单个缺口或多余切片大于等于 `5 MB` 时，走单曲识别：
 
 ```powershell
-py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1-xxxx_....mp4" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto
+py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1-xxxx_....mp4" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --no-publish-prompts
 ```
+
+Codex 常规链路默认加 `--no-publish-prompts`，让过程 prompt 只保留在视频目录内部的 `_lyrics_compare/` 或 `_single_song_compare/`。`E:\clip\a` 根目录只放最终 `歌单_*.md`；DOpus 手动链路需要根目录过程文件时，可以不加这个参数。
 
 ## 本次样例结果
 

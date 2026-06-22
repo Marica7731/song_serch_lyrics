@@ -78,6 +78,7 @@ def _base_parser() -> argparse.ArgumentParser:
     compare.add_argument("--no-expand-parent-folders", action="store_true", help="Do not expand a parent folder into first-level video folders.")
     compare.add_argument("--require-direct-videos", action="store_true", help="Refuse folder roots that do not contain video files directly. Useful for Directory Opus selected-folder buttons.")
     compare.add_argument("--direct-only", action="store_true", help="Scan only videos directly under each root folder, ignoring nested folders.")
+    compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under each output directory; do not publish or clean prompt copies in the parent/root folder.")
 
     file_compare = subparsers.add_parser("transcribe-files-compare", help="Transcribe selected video files and build a no-number song-search prompt")
     file_compare.add_argument("file_paths", nargs="*", help="One or more video files")
@@ -89,6 +90,7 @@ def _base_parser() -> argparse.ArgumentParser:
     file_compare.add_argument("--primary-model", default=None)
     file_compare.add_argument("--output-dir", default=None, help="Optional output directory for internal artifacts.")
     file_compare.add_argument("--numbered", action="store_true", help="Use numbered prompt output. Default is plain title - artist lines.")
+    file_compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under the internal output directory; do not copy them to the video folder.")
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -486,9 +488,11 @@ def main() -> None:
                 print(f"[{idx}] {root_dir}", flush=True)
         if args.require_direct_videos:
             _validate_required_direct_video_roots(root_dirs, config)
+        publish_prompts = not args.no_publish_prompts
         prompt_root_policy = str(songfind_cfg.get("prompt_publish_root_policy", "parent"))
-        prompt_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy))
-        _cleanup_published_prompts(prompt_root)
+        prompt_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy)) if publish_prompts else None
+        if prompt_root is not None:
+            _cleanup_published_prompts(prompt_root)
         prompt_labels = _prompt_labels_for_roots(root_dirs)
         force_labelled_prompts = len(root_dirs) > 1
         summaries = []
@@ -505,7 +509,7 @@ def main() -> None:
                 "primary_model": args.primary_model,
                 "num_workers": args.num_workers,
             }
-            if runner is batch_transcribe_compare_parallel_windows:
+            if runner is batch_transcribe_compare_parallel_windows and prompt_root is not None:
                 runner_kwargs.update(
                     {
                         "prompt_publish_root": prompt_root,
@@ -517,12 +521,14 @@ def main() -> None:
                 **runner_kwargs,
             )
             summaries.append({"root_dir": root_dir, **summary})
-        published_prompts = _publish_prompts_to_root(
-            root_dirs,
-            summaries,
-            cleanup=False,
-            prompt_root_policy=prompt_root_policy,
-        )
+        published_prompts = {}
+        if publish_prompts:
+            published_prompts = _publish_prompts_to_root(
+                root_dirs,
+                summaries,
+                cleanup=False,
+                prompt_root_policy=prompt_root_policy,
+            )
         if len(summaries) == 1:
             print(json.dumps({**summaries[0], "published_prompts": published_prompts}, ensure_ascii=False, indent=2))
         else:
@@ -555,16 +561,19 @@ def main() -> None:
             prompt_file_name=TXT_SINGLE_FILE_PROMPT,
             prompt_numbered_output=args.numbered,
         )
-        prompt_text = _read_text(summary["web_search_prompt"]).rstrip() + "\n"
-        published_prompt = _write_published_prompt(common_parent / TXT_SINGLE_FILE_PROMPT, prompt_text)
-        codex_prompt_text = _read_text(summary["codex_prompt"]).rstrip() + "\n"
-        published_codex_prompt = _write_published_prompt(common_parent / MD_SINGLE_FILE_CODEX_PROMPT, codex_prompt_text)
+        published_prompt = None
+        published_codex_prompt = None
+        if not args.no_publish_prompts:
+            prompt_text = _read_text(summary["web_search_prompt"]).rstrip() + "\n"
+            published_prompt = _write_published_prompt(common_parent / TXT_SINGLE_FILE_PROMPT, prompt_text)
+            codex_prompt_text = _read_text(summary["codex_prompt"]).rstrip() + "\n"
+            published_codex_prompt = _write_published_prompt(common_parent / MD_SINGLE_FILE_CODEX_PROMPT, codex_prompt_text)
         result = {
             **summary,
             "root_dir": str(common_parent.resolve()),
             "file_targets": files,
-            "published_prompt": str(published_prompt.resolve()),
-            "published_codex_prompt": str(published_codex_prompt.resolve()),
+            "published_prompt": str(published_prompt.resolve()) if published_prompt else "",
+            "published_codex_prompt": str(published_codex_prompt.resolve()) if published_codex_prompt else "",
         }
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
