@@ -100,6 +100,13 @@ ASR 模型测试：
 
 疑难歌词和错词检索线索长期保存在 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 
+2026-06-23 分 P 名补正规则：
+
+- `feat.` 统一放在歌手栏，例如 `ヒステリックナイトガール - PSYQUI feat. Such`，不要写成 `ヒステリックナイトガール feat. Such - PSYQUI`。
+- 角色、声优或版本演唱名义放在歌手后面，例如 `空の箱 - トゲナシトゲアリ (井芹仁菜、河原木桃香)`，不要放进歌名括号里。
+- 来源/作品信息不进入序号分 P 名；需要补来源时只放时间戳说明或正文备注。
+- 术力口/VOCALOID/UTAU/CeVIO 仍按 `歌名 - P主 feat. 音源`，例如 `メランコリック - Junky feat. 鏡音リン`。
+
 ## 发布目录
 
 默认 `prompt_publish_root_policy: parent`：
