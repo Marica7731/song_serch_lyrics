@@ -129,28 +129,15 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 也可以直接把一个或多个“里面直接有 mp4/mkv 等视频”的歌枠文件夹拖到 [run_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_folder_transcribe.bat) 上运行。这个入口是安全的选中文件夹入口，会拒绝 `E:\clip\a` 这类父目录，避免误扫整层目录。
 
-如果你确实想对 `E:\clip\a` 这种父目录下的所有一级视频文件夹批量跑，改用 [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)。
+本项目现在只维护这 3 个 DOpus 用户命令：
 
-如果你在 Directory Opus 里用按钮，用户命令文件在：
+- [搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，扫描同名 `Timeline *.ale/*.edl` 对，抓 YouTube 评论区/简介时间戳，数量和歌手完整时跳过 ASR，缺口和多余项写进 `网页版GPT评论预检大提示词.md` 的 ASR 队列建议。
+- [日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列。
+- [日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。
 
-- [日语歌曲批量转写_(当前文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(当前文件夹).ouc)
-- [日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/AppData/Roaming/GPSoftware/Directory%20Opus/UserCommands/日语歌曲批量转写_(选中文件夹).ouc)
-- [日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)
-- [日语歌曲批量转写_(整层父目录).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(整层父目录).ouc)
-- [搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)
-- [搜歌任务合并为网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌任务合并为网页版GPT大提示词.ouc)
+旧的 `日语歌曲批量转写_(当前文件夹)`、`日语歌曲批量转写_(整层父目录)`、`搜歌任务合并为网页版GPT大提示词` 不再作为本项目维护按钮。需要同类能力时直接走 CLI，避免 DOpus 按钮越来越多。
 
-几个 DOpus 入口的区别：
-
-- `日语歌曲批量转写_(当前文件夹)`：现在也是通用安全脚本；优先处理拖到按钮上的文件夹，其次处理文件列表选中文件夹，最后才处理当前面板文件夹。如果最后回退到 `E:\clip\a` 这类父目录，Python 侧仍会拒绝运行
-- `日语歌曲批量转写_(选中文件夹)`：支持两种用法，既可以选中文件列表里的多个视频文件夹后点击按钮，也可以把一个或多个视频文件夹直接拖到按钮上；按钮会优先读取 `clickData.func.command.files` 的拖入项，没有拖入项时再读取 `clickData.func.sourcetab.selected_dirs`
-- `日语歌曲单曲识别_(拖入文件)`：用于少量单曲视频文件；可以把一个或多个 `.mp4/.mkv/.webm/.flv/.avi/.mov` 直接拖到按钮上，也可以选中文件后点击按钮；输出 `单曲搜歌提示词.txt` 和 `单曲Codex搜歌任务.md`，网页 AI 仍只需返回无编号的 `歌名 - 歌手`，Codex 任务会额外要求给简短校验证据
-- `日语歌曲批量转写_(整层父目录)`：不看鼠标选中项，显式处理当前面板所在父目录，命令参数是 `"{sourcepath}\."`；只有确认要跑完整层目录时才用
-- `搜歌评论区预检并生成网页版GPT大提示词`：常规大任务优先入口；当前面板、拖入或选中一个根目录后，扫描同名 `Timeline *.ale/*.edl` 对，抓 YouTube 评论区/简介时间戳，数量和歌手完整时跳过 ASR，缺口和多余项写进 `网页版GPT评论预检大提示词.md` 的 ASR 队列建议
-- `搜歌任务合并为网页版GPT大提示词`：选中或拖入多个 `Codex搜歌任务*.md`、`网页搜歌提示词*.txt`、`*.edl`、`*.ale` 后，生成一个 `网页版GPT大搜歌提示词.md`，用于直接上传给网页版 GPT，并要求它按最终歌单 Markdown 格式输出每个视频的歌单
-- 多个选中文件夹会进入同一个父进程队列，按参数顺序串行跑；每个文件夹内部使用隐藏单视频 worker 队列，并由 `songfind.parallel_transcribe_workers` 限制并发
-- 默认配置 `songfind.prompt_publish_root_policy: parent` 会把提示词集中写到视频文件夹的上层目录；例如只拖入 `E:\clip\a\某个歌枠文件夹`，也会在 `E:\clip\a` 生成提示词。如果要恢复旧行为，让单个文件夹写回自身目录，可改成 `selected_or_common_parent`
-- 如果在 `E:\clip\a` 同时选中两个歌枠文件夹，输出的 `网页搜歌提示词_频道识别名_第XX组.txt` 和 `Codex搜歌任务_频道识别名_第XX组.md` 会集中写到 `E:\clip\a`
+多个选中文件夹会进入同一个父进程队列，按参数顺序串行跑；每个文件夹内部使用隐藏单视频 worker 队列，并由 `songfind.parallel_transcribe_workers` 限制并发。默认配置 `songfind.prompt_publish_root_policy: parent` 会把提示词集中写到视频文件夹的上层目录；例如只拖入 `E:\clip\a\某个歌枠文件夹`，也会在 `E:\clip\a` 生成提示词。
 
 DOpus 选中文件夹按钮核心逻辑：
 
@@ -174,7 +161,7 @@ End If
 cmd.RunCommand """C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_folder_transcribe.bat"" --targets-file """ & tempFile & """"
 ```
 
-`选中文件夹` 按钮如果既没有拖入文件夹，也没有选中文件夹，只会在 DOpus 脚本输出里提示错误，不会把当前目录当参数传入。`当前文件夹` 命令则会在没有拖入项/选中项时回退当前面板目录。两个入口都会把真实目录写入 UTF-8 临时清单并用 `--targets-file` 调用 bat，避免 `#`、`&`、日文符号或结尾反斜杠导致 Windows 命令行碎裂。
+`选中文件夹` 按钮如果既没有拖入文件夹，也没有选中文件夹，只会在 DOpus 脚本输出里提示错误，不会把当前目录当参数传入。按钮会把真实目录写入 UTF-8 临时清单并用 `--targets-file` 调用 bat，避免 `#`、`&`、日文符号或结尾反斜杠导致 Windows 命令行碎裂。
 
 DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒短锁，避免拖入多个文件夹时同一批目标被按钮重复触发出多个窗口。bat 入口仍会根据目标清单内容创建运行锁；运行锁会记录 owner PID，只有原进程仍存活才判定为重复任务。如果进程异常丢失，下一次启动会自动清理死锁并继续运行；如果重复窗口已经被打开，它会直接退出，不再停在 `Press any key`。
 
@@ -205,18 +192,6 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - Codex 多智能体用的 Markdown 写到共同父目录下的 `单曲Codex搜歌任务.md`
 - 内部 SRT、截图、合并歌词、缓存写到共同父目录下的 `_single_song_compare/`
 - prompt 主结果要求网页 AI 输出无编号的 `歌名 - 歌手`，适合少量单曲临时识别
-
-合并大提示词入口的输出约定是：
-
-- 默认输出到所选文件共同父目录下的 `网页版GPT大搜歌提示词.md`
-- 如果同名文件已存在，会先按既有 prompt 备份规则移动到 `_旧搜歌提示词备份/<时间>/`
-- 输入文件只接受 `.md/.txt/.edl/.ale`；DOpus 按钮会忽略其它项目
-- 生成的大提示词会要求网页版 GPT 输出每个视频的最终 Markdown：主歌单 `NN. 歌名 - 歌手`，然后追加开始时间版和起止时间版两份时间戳索引
-- 也可以直接用 CLI：
-
-```powershell
-py -3.11 -m app.cli merge-gpt-prompt "E:\clip\b\Codex搜歌任务_xxx.md" "E:\clip\b\Timeline 57.edl"
-```
 
 评论区预检大提示词入口的输出约定是：
 
@@ -381,10 +356,8 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [scripts/transcribe_lock_guard.ps1](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/transcribe_lock_guard.ps1)：批处理运行锁守卫；根据 targets 文件内容对应的锁目录记录 `owner_pid.txt`、`started.txt` 和 `targets.txt`，重复启动时先检查 owner PID 是否仍存活，死进程锁会自动清理，避免中断后同一文件夹一直“没反应”。
 - [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)：显式父目录入口；用于确认要处理 `E:\clip\a` 这类父目录下所有一级视频文件夹的场景。
 - [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：评论区预检入口；传入一个根目录，调用 `comment-timestamp-precheck` 生成 `网页版GPT评论预检大提示词.md`。
-- [dopus_user_commands/日语歌曲批量转写_(当前文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(当前文件夹).ouc)：DOpus 通用安全用户命令模板；优先拖入项，其次选中文件夹，最后当前文件夹，并统一通过 `--targets-file` 调用 bat；内置 45 秒短锁，避免拖入多文件夹时重复弹窗；短锁 key 使用不溢出的浮点累加哈希，兼容长日文路径。
 - [dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc)：DOpus 选中文件夹/拖入文件夹用户命令模板；用 `command.files` 接收拖到按钮上的文件夹，用 `selected_dirs` 读取真实选中目录，并用不溢出的短锁拦截同批重复触发；实际安装位置是 `C:\Users\终焉\AppData\Roaming\GPSoftware\Directory Opus\UserCommands\`。
 - [dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)：DOpus 单曲视频文件用户命令模板；用 `command.files` 接收拖到按钮上的视频文件，用 `selected_files` 读取真实选中文件，并调用 `run_files_transcribe.bat` 生成无编号 prompt。
-- [dopus_user_commands/日语歌曲批量转写_(整层父目录).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(整层父目录).ouc)：DOpus 整层父目录用户命令模板；用于有意跑完整层父目录，不用于普通多选文件夹。
 - [dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)：DOpus 评论区预检用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录，并调用 `run_comment_timestamp_precheck.bat`。
 
 6. 为什么现在不走 API 自动搜歌？
