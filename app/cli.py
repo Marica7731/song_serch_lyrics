@@ -31,6 +31,7 @@ from app.utils.io import ensure_dir, write_json, write_text
 PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
 MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
+MERGED_GPT_PROMPT = "网页版GPT大搜歌提示词.md"
 
 
 def _base_parser() -> argparse.ArgumentParser:
@@ -91,6 +92,11 @@ def _base_parser() -> argparse.ArgumentParser:
     file_compare.add_argument("--output-dir", default=None, help="Optional output directory for internal artifacts.")
     file_compare.add_argument("--numbered", action="store_true", help="Use numbered prompt output. Default is plain title - artist lines.")
     file_compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under the internal output directory; do not copy them to the video folder.")
+
+    merge_prompt = subparsers.add_parser("merge-gpt-prompt", help="Merge selected song-search prompts into one large web GPT prompt")
+    merge_prompt.add_argument("file_paths", nargs="*", help="Prompt/timeline files to merge")
+    merge_prompt.add_argument("--targets-file", default=None, help="UTF-8 text file with one prompt/timeline file per line. Used by Directory Opus.")
+    merge_prompt.add_argument("--output", default=None, help="Output file path. Defaults to the common parent directory.")
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -246,6 +252,133 @@ def _validate_video_file_targets(file_paths: list[str], config: dict) -> list[st
     if not files:
         raise SystemExit("transcribe-files-compare requires at least one video file")
     return files
+
+
+def _validate_prompt_merge_targets(file_paths: list[str]) -> list[Path]:
+    allowed_exts = {".md", ".txt", ".edl", ".ale"}
+    files: list[Path] = []
+    seen: set[str] = set()
+    invalid: list[str] = []
+    for raw_path in file_paths:
+        path = Path(raw_path.strip().strip('"')).resolve()
+        key = str(path).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if not path.is_file() or path.suffix.lower() not in allowed_exts:
+            invalid.append(str(path))
+            continue
+        files.append(path)
+    if invalid:
+        raise SystemExit("Invalid merge prompt targets:\n" + "\n".join(f"  - {path}" for path in invalid))
+    if not files:
+        raise SystemExit("merge-gpt-prompt requires at least one .md/.txt/.edl/.ale file")
+    return files
+
+
+def _common_parent_for_paths(paths: list[Path]) -> Path:
+    parents = [str(path.resolve().parent) for path in paths]
+    try:
+        return Path(os.path.commonpath(parents))
+    except ValueError:
+        return paths[0].resolve().parent
+
+
+def _prompt_file_kind(path: Path) -> str:
+    name = path.name
+    if name.lower().endswith(".edl"):
+        return "timeline-edl"
+    if name.lower().endswith(".ale"):
+        return "timeline-ale"
+    if name.startswith("Codex搜歌任务") or name.startswith("单曲Codex搜歌任务"):
+        return "codex-task"
+    if name.startswith("网页搜歌提示词") or name.startswith("单曲搜歌提示词"):
+        return "web-prompt"
+    return "reference"
+
+
+def _fence_prompt_text(text: str) -> str:
+    return (text or "").replace("```", "'''").rstrip()
+
+
+def _build_merged_gpt_prompt(files: list[Path]) -> str:
+    lines: list[str] = [
+        "# 网页版 GPT 大搜歌提示词",
+        "",
+        "## 任务",
+        "",
+        "请根据下面合并的搜歌任务、网页提示词和 Timeline 文件，识别每个来源视频的完整歌单，并输出可直接保存为最终歌单 Markdown 的内容。",
+        "",
+        "## 输出要求",
+        "",
+        "1. 按每个来源视频分别输出一份最终歌单。",
+        "2. 每份先写建议文件名，格式为 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
+        "3. 每份文件内容使用固定 Markdown 结构：标题、来源核对、一段主歌单 `text` 代码块、一段开始时间版索引 `text` 代码块、一段起止时间版索引 `text` 代码块。",
+        "4. 主歌单只允许写 `NN. 歌名 - 歌手`，不要写来源、链接、证据、评论作者、网页名、引用编号或罗马字。",
+        "5. 开始时间版索引格式为 `开始时间 NN. 歌名 / 歌手`；有动画、电影、游戏、CM 等来源时，在歌手后用一个 tab 追加 `「来源」`。",
+        "6. 起止时间版索引格式为 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`；来源写法同上。",
+        "7. 来源只写在时间戳索引里，且用 `「」` 包起来；纯歌曲不追加来源。",
+        "8. Timeline 的 EDL/ALE 只作为时间对齐依据。若评论区时间和 EDL 明显偏移，以 EDL 对齐后的切片时间为准。",
+        "9. 评论区、简介或转写内容只是候选，最终必须按官方/常用写法二次规范化：术力口按 `P主 feat. 音源`，不要把翻唱者、直播主或频道名写成歌手。",
+        "10. 如果某段仍无法确定，主歌单写 `NN. 未确定 - 未确定`，并在该视频内容后用简短备注列出对应编号和原因。",
+        "",
+        "## 输出模板",
+        "",
+        "~~~md",
+        "文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md",
+        "",
+        "# [YYYY-MM-DD][VIDEO_ID] VTuber",
+        "",
+        "来源核对：评论区/简介/ASR/Timeline 对齐说明。",
+        "",
+        "```text",
+        "01. 歌名 - 歌手",
+        "```",
+        "",
+        "```text",
+        "0:30:06 01. 歌名 / 歌手\t「来源」",
+        "```",
+        "",
+        "```text",
+        "0:30:06 ~ 0:32:30 01. 歌名 / 歌手\t「来源」",
+        "```",
+        "~~~",
+        "",
+        "## 输入文件",
+        "",
+    ]
+    for idx, path in enumerate(files, 1):
+        kind = _prompt_file_kind(path)
+        content = _read_text(path)
+        language = "markdown" if path.suffix.lower() == ".md" else "text"
+        lines.extend(
+            [
+                f"### {idx:03d}. {path.name}",
+                "",
+                f"- 类型：{kind}",
+                f"- 路径：{path}",
+                "",
+                f"```{language}",
+                _fence_prompt_text(content),
+                "```",
+                "",
+            ]
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _merge_gpt_prompt(file_paths: list[str], output: str | None = None) -> dict[str, str | int]:
+    files = _validate_prompt_merge_targets(file_paths)
+    output_path = Path(output).resolve() if output else _common_parent_for_paths(files) / MERGED_GPT_PROMPT
+    if output_path.is_dir():
+        output_path = output_path / MERGED_GPT_PROMPT
+    text = _build_merged_gpt_prompt(files)
+    written = _write_published_prompt(output_path, text)
+    return {
+        "files": len(files),
+        "output": str(written.resolve()),
+        "bytes": written.stat().st_size,
+    }
 
 
 def _common_parent_for_files(file_paths: list[str]) -> Path:
@@ -575,6 +708,12 @@ def main() -> None:
             "published_prompt": str(published_prompt.resolve()) if published_prompt else "",
             "published_codex_prompt": str(published_codex_prompt.resolve()) if published_codex_prompt else "",
         }
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "merge-gpt-prompt":
+        file_args = list(args.file_paths) + _read_targets_file(args.targets_file)
+        result = _merge_gpt_prompt(file_args, output=args.output)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
 

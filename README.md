@@ -137,6 +137,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 - [日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/AppData/Roaming/GPSoftware/Directory%20Opus/UserCommands/日语歌曲批量转写_(选中文件夹).ouc)
 - [日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)
 - [日语歌曲批量转写_(整层父目录).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(整层父目录).ouc)
+- [搜歌任务合并为网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌任务合并为网页版GPT大提示词.ouc)
 
 几个 DOpus 入口的区别：
 
@@ -144,6 +145,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 - `日语歌曲批量转写_(选中文件夹)`：支持两种用法，既可以选中文件列表里的多个视频文件夹后点击按钮，也可以把一个或多个视频文件夹直接拖到按钮上；按钮会优先读取 `clickData.func.command.files` 的拖入项，没有拖入项时再读取 `clickData.func.sourcetab.selected_dirs`
 - `日语歌曲单曲识别_(拖入文件)`：用于少量单曲视频文件；可以把一个或多个 `.mp4/.mkv/.webm/.flv/.avi/.mov` 直接拖到按钮上，也可以选中文件后点击按钮；输出 `单曲搜歌提示词.txt` 和 `单曲Codex搜歌任务.md`，网页 AI 仍只需返回无编号的 `歌名 - 歌手`，Codex 任务会额外要求给简短校验证据
 - `日语歌曲批量转写_(整层父目录)`：不看鼠标选中项，显式处理当前面板所在父目录，命令参数是 `"{sourcepath}\."`；只有确认要跑完整层目录时才用
+- `搜歌任务合并为网页版GPT大提示词`：选中或拖入多个 `Codex搜歌任务*.md`、`网页搜歌提示词*.txt`、`*.edl`、`*.ale` 后，生成一个 `网页版GPT大搜歌提示词.md`，用于直接上传给网页版 GPT，并要求它按最终歌单 Markdown 格式输出每个视频的歌单
 - 多个选中文件夹会进入同一个父进程队列，按参数顺序串行跑；每个文件夹内部使用隐藏单视频 worker 队列，并由 `songfind.parallel_transcribe_workers` 限制并发
 - 默认配置 `songfind.prompt_publish_root_policy: parent` 会把提示词集中写到视频文件夹的上层目录；例如只拖入 `E:\clip\a\某个歌枠文件夹`，也会在 `E:\clip\a` 生成提示词。如果要恢复旧行为，让单个文件夹写回自身目录，可改成 `selected_or_common_parent`
 - 如果在 `E:\clip\a` 同时选中两个歌枠文件夹，输出的 `网页搜歌提示词_频道识别名_第XX组.txt` 和 `Codex搜歌任务_频道识别名_第XX组.md` 会集中写到 `E:\clip\a`
@@ -201,6 +203,18 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - Codex 多智能体用的 Markdown 写到共同父目录下的 `单曲Codex搜歌任务.md`
 - 内部 SRT、截图、合并歌词、缓存写到共同父目录下的 `_single_song_compare/`
 - prompt 主结果要求网页 AI 输出无编号的 `歌名 - 歌手`，适合少量单曲临时识别
+
+合并大提示词入口的输出约定是：
+
+- 默认输出到所选文件共同父目录下的 `网页版GPT大搜歌提示词.md`
+- 如果同名文件已存在，会先按既有 prompt 备份规则移动到 `_旧搜歌提示词备份/<时间>/`
+- 输入文件只接受 `.md/.txt/.edl/.ale`；DOpus 按钮会忽略其它项目
+- 生成的大提示词会要求网页版 GPT 输出每个视频的最终 Markdown：主歌单 `NN. 歌名 - 歌手`，然后追加开始时间版和起止时间版两份时间戳索引
+- 也可以直接用 CLI：
+
+```powershell
+py -3.11 -m app.cli merge-gpt-prompt "E:\clip\b\Codex搜歌任务_xxx.md" "E:\clip\b\Timeline 57.edl"
+```
 
 如果你想显式指定模型列表，可以这样写：
 

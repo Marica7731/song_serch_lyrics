@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<usercommand backcol="none" hide_from_menu="no" textcol="none">
+	<label>搜歌任务合并为网页版GPT大提示词</label>
+	<tip>选中或拖入 Codex搜歌任务、网页搜歌提示词、EDL/ALE 文件，合并成一个可上传网页版 GPT 的大提示词</tip>
+	<icon1>#usercommand</icon1>
+	<function type="script">
+		<instruction>@script VBScript</instruction>
+		<instruction>Option Explicit</instruction>
+		<instruction>Function IsSupportedFile(ByRef fso, ByVal path)</instruction>
+		<instruction>    Dim ext</instruction>
+		<instruction>    ext = LCase(fso.GetExtensionName(path))</instruction>
+		<instruction>    IsSupportedFile = (ext = &quot;md&quot; Or ext = &quot;txt&quot; Or ext = &quot;edl&quot; Or ext = &quot;ale&quot;)</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function OnClick(ByRef clickData)</instruction>
+		<instruction>    DOpus.ClearOutput</instruction>
+		<instruction>    Dim cmd, selectedFiles, fileItem, filePath, targetText, fileCount, skippedCount, sourceMode</instruction>
+		<instruction>    Dim shell, fso, stream, tempDir, tempFile, stamp</instruction>
+		<instruction>    Set cmd = clickData.func.command</instruction>
+		<instruction>    Set fso = CreateObject(&quot;Scripting.FileSystemObject&quot;)</instruction>
+		<instruction>    targetText = &quot;&quot;</instruction>
+		<instruction>    fileCount = 0</instruction>
+		<instruction>    skippedCount = 0</instruction>
+		<instruction>    sourceMode = &quot;拖入文件&quot;</instruction>
+		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
+		<instruction>        For Each fileItem In cmd.files</instruction>
+		<instruction>            filePath = CStr(fileItem.realpath)</instruction>
+		<instruction>            If Not fileItem.is_dir And IsSupportedFile(fso, filePath) Then</instruction>
+		<instruction>                targetText = targetText &amp; filePath &amp; vbCrLf</instruction>
+		<instruction>                fileCount = fileCount + 1</instruction>
+		<instruction>            Else</instruction>
+		<instruction>                skippedCount = skippedCount + 1</instruction>
+		<instruction>            End If</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If fileCount = 0 Then</instruction>
+		<instruction>        sourceMode = &quot;选中文件&quot;</instruction>
+		<instruction>        Set selectedFiles = clickData.func.sourcetab.selected_files</instruction>
+		<instruction>        For Each fileItem In selectedFiles</instruction>
+		<instruction>            filePath = CStr(fileItem.realpath)</instruction>
+		<instruction>            If Not fileItem.is_dir And IsSupportedFile(fso, filePath) Then</instruction>
+		<instruction>                targetText = targetText &amp; filePath &amp; vbCrLf</instruction>
+		<instruction>                fileCount = fileCount + 1</instruction>
+		<instruction>            Else</instruction>
+		<instruction>                skippedCount = skippedCount + 1</instruction>
+		<instruction>            End If</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If fileCount = 0 Then</instruction>
+		<instruction>        DOpus.Output &quot;错误：请选中或拖入 .md/.txt/.edl/.ale 文件。&quot;</instruction>
+		<instruction>        If skippedCount &gt; 0 Then DOpus.Output &quot;已忽略不支持项目数量=&quot; &amp; skippedCount</instruction>
+		<instruction>        Exit Function</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If skippedCount &gt; 0 Then DOpus.Output &quot;已忽略不支持项目数量=&quot; &amp; skippedCount</instruction>
+		<instruction>    DOpus.Output &quot;合并网页版 GPT 大提示词：&quot; &amp; sourceMode &amp; &quot;数量=&quot; &amp; fileCount</instruction>
+		<instruction>    Set shell = CreateObject(&quot;WScript.Shell&quot;)</instruction>
+		<instruction>    tempDir = shell.ExpandEnvironmentStrings(&quot;%TEMP%&quot;)</instruction>
+		<instruction>    stamp = Year(Now) &amp; Right(&quot;0&quot; &amp; Month(Now), 2) &amp; Right(&quot;0&quot; &amp; Day(Now), 2) &amp; &quot;_&quot; &amp; Replace(CStr(Timer), &quot;.&quot;, &quot;_&quot;)</instruction>
+		<instruction>    tempFile = fso.BuildPath(tempDir, &quot;music_id_prompt_merge_targets_&quot; &amp; stamp &amp; &quot;.txt&quot;)</instruction>
+		<instruction>    Set stream = CreateObject(&quot;ADODB.Stream&quot;)</instruction>
+		<instruction>    stream.Type = 2</instruction>
+		<instruction>    stream.Charset = &quot;utf-8&quot;</instruction>
+		<instruction>    stream.Open</instruction>
+		<instruction>    stream.WriteText targetText</instruction>
+		<instruction>    stream.SaveToFile tempFile, 2</instruction>
+		<instruction>    stream.Close</instruction>
+		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_merge_gpt_prompt.bat&quot;&quot; --targets-file &quot;&quot;&quot; &amp; tempFile &amp; &quot;&quot;&quot;&quot;</instruction>
+		<instruction>End Function</instruction>
+	</function>
+</usercommand>
