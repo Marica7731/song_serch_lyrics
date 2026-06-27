@@ -98,6 +98,19 @@ def _base_parser() -> argparse.ArgumentParser:
     merge_prompt.add_argument("--targets-file", default=None, help="UTF-8 text file with one prompt/timeline file per line. Used by Directory Opus.")
     merge_prompt.add_argument("--output", default=None, help="Output file path. Defaults to the common parent directory.")
 
+    comment_precheck = subparsers.add_parser(
+        "comment-timestamp-precheck",
+        help="Fetch YouTube comment timestamps and build one web GPT precheck prompt",
+    )
+    comment_precheck.add_argument("root_dir", help="Root folder containing video folders plus same-stem ALE/EDL pairs")
+    comment_precheck.add_argument("--edl", default=None, help="EDL path. Provide with --ale to force one timeline pair.")
+    comment_precheck.add_argument("--ale", default=None, help="ALE path. Provide with --edl to force one timeline pair.")
+    comment_precheck.add_argument("--output", default=None, help="Output prompt path. Defaults under root_dir.")
+    comment_precheck.add_argument("--video-id", action="append", default=None, help="Only precheck this YouTube video ID. Can be repeated.")
+    comment_precheck.add_argument("--limit-videos", type=int, default=None, help="Only precheck the first N videos after ALE/EDL grouping.")
+    comment_precheck.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
+    comment_precheck.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build ALE/EDL grouping prompt.")
+
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
     return parser
@@ -714,6 +727,22 @@ def main() -> None:
     if args.command == "merge-gpt-prompt":
         file_args = list(args.file_paths) + _read_targets_file(args.targets_file)
         result = _merge_gpt_prompt(file_args, output=args.output)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "comment-timestamp-precheck":
+        from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
+
+        result = prepare_comment_timestamp_prompt(
+            root_dir=args.root_dir,
+            edl_path=args.edl,
+            ale_path=args.ale,
+            output_path=args.output,
+            video_ids=args.video_id,
+            limit_videos=args.limit_videos,
+            fetch_comments=not args.no_fetch_comments,
+            max_time_drift_seconds=args.max_time_drift_seconds,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
 

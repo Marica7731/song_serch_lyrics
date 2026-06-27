@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<usercommand backcol="none" hide_from_menu="no" textcol="none">
+	<label>搜歌评论区预检并生成网页版GPT大提示词</label>
+	<tip>扫描一个根目录内同名 ALE/EDL，抓 YouTube 评论区时间戳；数量完整跳过 ASR，缺口或多余项写入大提示词队列建议</tip>
+	<icon1>#usercommand</icon1>
+	<function type="script">
+		<instruction>@script VBScript</instruction>
+		<instruction>Option Explicit</instruction>
+		<instruction>Function NormalizeDirPath(ByVal rawPath)</instruction>
+		<instruction>    NormalizeDirPath = CStr(rawPath)</instruction>
+		<instruction>    Do While Len(NormalizeDirPath) &gt; 3 And Right(NormalizeDirPath, 1) = &quot;\&quot;</instruction>
+		<instruction>        NormalizeDirPath = Left(NormalizeDirPath, Len(NormalizeDirPath) - 1)</instruction>
+		<instruction>    Loop</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function AppendRoot(ByRef targetText, ByVal rootPath)</instruction>
+		<instruction>    If Len(rootPath) = 0 Then Exit Function</instruction>
+		<instruction>    If InStr(1, vbCrLf &amp; targetText, vbCrLf &amp; rootPath &amp; vbCrLf, vbTextCompare) = 0 Then</instruction>
+		<instruction>        targetText = targetText &amp; rootPath &amp; vbCrLf</instruction>
+		<instruction>    End If</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function CountRoots(ByVal targetText)</instruction>
+		<instruction>    Dim lines, line, count</instruction>
+		<instruction>    lines = Split(targetText, vbCrLf)</instruction>
+		<instruction>    count = 0</instruction>
+		<instruction>    For Each line In lines</instruction>
+		<instruction>        If Len(Trim(line)) &gt; 0 Then count = count + 1</instruction>
+		<instruction>    Next</instruction>
+		<instruction>    CountRoots = count</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function FirstRoot(ByVal targetText)</instruction>
+		<instruction>    Dim lines, line</instruction>
+		<instruction>    lines = Split(targetText, vbCrLf)</instruction>
+		<instruction>    For Each line In lines</instruction>
+		<instruction>        If Len(Trim(line)) &gt; 0 Then</instruction>
+		<instruction>            FirstRoot = Trim(line)</instruction>
+		<instruction>            Exit Function</instruction>
+		<instruction>        End If</instruction>
+		<instruction>    Next</instruction>
+		<instruction>    FirstRoot = &quot;&quot;</instruction>
+		<instruction>End Function</instruction>
+		<instruction>Function OnClick(ByRef clickData)</instruction>
+		<instruction>    DOpus.ClearOutput</instruction>
+		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs</instruction>
+		<instruction>    Set cmd = clickData.func.command</instruction>
+		<instruction>    targetText = &quot;&quot;</instruction>
+		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
+		<instruction>        For Each item In cmd.files</instruction>
+		<instruction>            If item.is_dir Then AppendRoot targetText, NormalizeDirPath(item.realpath)</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If CountRoots(targetText) = 0 Then</instruction>
+		<instruction>        Set selectedDirs = clickData.func.sourcetab.selected_dirs</instruction>
+		<instruction>        For Each item In selectedDirs</instruction>
+		<instruction>            AppendRoot targetText, NormalizeDirPath(item.realpath)</instruction>
+		<instruction>        Next</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    If CountRoots(targetText) = 0 Then</instruction>
+		<instruction>        AppendRoot targetText, NormalizeDirPath(clickData.func.sourcetab.path)</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    rootCount = CountRoots(targetText)</instruction>
+		<instruction>    If rootCount &lt;&gt; 1 Then</instruction>
+		<instruction>        DOpus.Output &quot;错误：评论区预检一次只处理一个根目录。当前目录数量=&quot; &amp; rootCount</instruction>
+		<instruction>        Exit Function</instruction>
+		<instruction>    End If</instruction>
+		<instruction>    rootDir = FirstRoot(targetText)</instruction>
+		<instruction>    DOpus.Output &quot;搜歌评论区预检根目录：&quot; &amp; rootDir</instruction>
+		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot;</instruction>
+		<instruction>End Function</instruction>
+	</function>
+</usercommand>
