@@ -198,7 +198,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 默认扫描根目录下所有同名 `.ale/.edl` 对，例如 `Timeline 42.ale` 自动配 `Timeline 42.edl`
 - 默认输出到根目录下的 `网页版GPT评论预检大提示词.md`
 - EDL 输出时间戳取每条事件后两个时间码 `rec_in/rec_out`；前两个 `src_in/src_out` 只用于和评论区原直播时间做偏差校验
-- `评论数 == EDL数 == 本地切片数` 且每行有歌手时标记 `comment_ok`，不启动 ASR
+- `评论数 == EDL数 == 本地切片数` 且每行有歌手时标记 `comment_ok`，不启动 ASR；但提示词仍要求网页版 GPT 搜索核对歌名、歌手和作品/版本来源，不能直接照抄评论区
 - 评论少于 EDL/本地数时，列出缺口 EDL 段作为 ASR 队列；评论多于 EDL/本地数时，列出多余评论时间戳作为补切/单曲 ASR 队列候选
 - 也可以直接用 CLI：
 
