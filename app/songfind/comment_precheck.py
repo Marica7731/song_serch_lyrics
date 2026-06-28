@@ -349,12 +349,32 @@ def _time_drift_reasons(
         return []
     drifted: list[str] = []
     for idx, (event, song) in enumerate(zip(events, comment_songs, strict=False), 1):
-        drift = abs(_time_to_seconds(song.time) - _time_to_seconds(event.src_in))
+        drift = _comment_source_drift_seconds(song.time, event.src_in)
+        if drift is None:
+            continue
         if drift > max_time_drift_seconds:
             drifted.append(f"{idx:02d} 段评论时间 {song.time} 与 EDL source {event.src_in} 相差 {drift}s")
     if not drifted:
         return []
     return [f"评论区时间戳与 EDL source 时间偏差过大：{'；'.join(drifted)}"]
+
+
+def _comment_source_drift_seconds(comment_time: str, source_time: str) -> int | None:
+    comment_seconds = _time_to_seconds(comment_time)
+    source_seconds = _timecode_to_seconds(source_time)
+    # Compound clips can export a zero source time even when comment timestamps are valid.
+    if source_seconds == 0 and comment_seconds > 0:
+        return None
+    candidates = [abs(comment_seconds - (source_seconds + 3600 * offset)) for offset in range(-6, 7)]
+    return min(candidates)
+
+
+def _timecode_to_seconds(value: str) -> int:
+    parts = [int(part) for part in value.split(":")]
+    if len(parts) == 4:
+        hours, minutes, seconds, _frames = parts
+        return hours * 3600 + minutes * 60 + seconds
+    return _time_to_seconds(value)
 
 
 def _count_video_files(folder: Path | None) -> int:
