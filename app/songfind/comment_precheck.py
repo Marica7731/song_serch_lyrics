@@ -282,6 +282,7 @@ def _build_video_precheck(
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
+    comment_songs = _prefer_complete_artist_candidates(comment_songs, expected_count)
     missing_artist_count = sum(1 for item in comment_songs if not item.has_artist)
     reasons: list[str] = []
     if fetch_error:
@@ -328,6 +329,15 @@ def _build_video_precheck(
         comment_songs=comment_songs,
         fetch_error=fetch_error,
     )
+
+
+def _prefer_complete_artist_candidates(comment_songs: list[CommentSong], expected_count: int) -> list[CommentSong]:
+    if expected_count <= 0:
+        return comment_songs
+    with_artist = [item for item in comment_songs if item.has_artist]
+    if len(with_artist) >= expected_count:
+        return with_artist
+    return comment_songs
 
 
 def _time_drift_reasons(
@@ -499,15 +509,18 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     for comment in comments:
         for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
+            line = INDEX_RE.sub("", line, count=1).strip()
             match = TIMESTAMP_RE.search(line)
             if not match:
                 continue
             tail = _strip_leading_timeline_decorations(line[match.end() :])
-            tail = INDEX_RE.sub("", tail).strip()
+            tail = INDEX_RE.sub("", tail, count=1).strip()
             if not tail or _is_obviously_non_song_text(tail):
                 continue
             title, artist = _split_title_artist(tail)
             if _is_bad_song_field(title) or _is_bad_song_field(artist) or _is_non_song_section_pair(title, artist):
+                continue
+            if artist == "未記載" and _is_obviously_non_song_title_candidate(title):
                 continue
             songs.append(CommentSong(time=_normalize_comment_time(match.group(0)), title=title, artist=artist, raw=line))
     return songs
@@ -804,14 +817,51 @@ def _is_obviously_non_song_text(text: str) -> bool:
     return False
 
 
+def _is_obviously_non_song_title_candidate(text: str) -> bool:
+    value = _normalize_section_marker(text)
+    if not value:
+        return True
+    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk|mc|雑談|告知|お知らせ", value, flags=re.I):
+        return True
+    return bool(
+        re.search(
+            r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん)",
+            text or "",
+            flags=re.I,
+        )
+    )
+
+
+def _song_key(text: str) -> str:
+    value = _strip_trailing_latin_annotation(text or "")
+    value = _normalize_timeline_marker_chars(value)
+    value = re.sub(r"\s+", "", value).lower()
+    return re.sub(r"[\[\]（）()【】「」『』\"'“”‘’・･,，.。:：;；!！?？~～\-—–−_/／|｜￤∣丨]", "", value)
+
+
+def _is_near_duplicate_song(left: CommentSong, right: CommentSong) -> bool:
+    if _song_key(left.title) != _song_key(right.title):
+        return False
+    return abs(_time_to_seconds(left.time) - _time_to_seconds(right.time)) <= 3
+
+
 def _dedupe_comment_songs(songs: list[CommentSong]) -> list[CommentSong]:
     deduped: list[CommentSong] = []
-    seen: set[tuple[str, str, str]] = set()
     for song in songs:
-        key = (song.time, song.title, song.artist)
-        if key in seen:
+        duplicate_index = next(
+            (
+                idx
+                for idx, existing in enumerate(deduped)
+                if _is_near_duplicate_song(existing, song)
+                and (existing.artist == song.artist or existing.has_artist or song.has_artist)
+            ),
+            None,
+        )
+        if duplicate_index is not None:
+            existing = deduped[duplicate_index]
+            if song.has_artist and not existing.has_artist:
+                deduped[duplicate_index] = song
             continue
-        seen.add(key)
         deduped.append(song)
     return deduped
 

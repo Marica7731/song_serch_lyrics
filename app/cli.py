@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -32,6 +33,13 @@ PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
 MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
 MERGED_GPT_PROMPT = "网页版GPT大搜歌提示词.md"
+
+
+def _configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def _base_parser() -> argparse.ArgumentParser:
@@ -561,6 +569,7 @@ def _publish_prompts_to_root(
 
 
 def main() -> None:
+    _configure_stdio()
     parser = _base_parser()
     args = parser.parse_args()
     config = _apply_cli_overrides(load_config(args.config), args)
