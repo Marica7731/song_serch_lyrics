@@ -197,6 +197,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 
 - 默认扫描根目录下所有同名 `.ale/.edl` 对，例如 `Timeline 42.ale` 自动配 `Timeline 42.edl`
 - 默认输出到根目录下的 `网页版GPT评论预检大提示词.md`
+- 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
 - EDL 输出时间戳取每条事件后两个时间码 `rec_in/rec_out`；前两个 `src_in/src_out` 只用于和评论区原直播时间做偏差校验
 - `评论数 == EDL数 == 本地切片数` 且每行有歌手时标记 `comment_ok`，不启动 ASR；但提示词仍要求网页版 GPT 搜索核对歌名、歌手和作品/版本来源，不能直接照抄评论区
 - 评论少于 EDL/本地数时，列出缺口 EDL 段作为 ASR 队列；评论多于 EDL/本地数时，列出多余评论时间戳作为补切/单曲 ASR 队列候选
@@ -348,7 +349,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 - [app/transcribe/multi_model.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/transcribe/multi_model.py)：批量转写主流程、单视频隐藏 worker 队列、主窗口进度回报、Windows Job Object 关闭联动、提示词按 `prompt_target_items` 拆分、分组 prompt 完成即发布、低质转写检测与有时间预算的自动重跑、单视频子进程超时/失败占位兜底、SRT/prompt 覆盖前备份，以及阻止占位 prompt 覆盖已有正式 prompt；会识别 `🐯` 噪声、短句循环和单字重复崩坏；与 `app.cli` 连接。
 - [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、规范作品来源/角色声优/版本演唱名义方括号、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `英文占比异常` 的质量提示。
-- [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳、判断 `comment_ok` / `needs_asr`，并生成单个网页版 GPT 预检大提示词。
+- [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳，兼容全角/折叠/两行时间轴和多分隔符候选，判断 `comment_ok` / `needs_asr`，并生成单个网页版 GPT 预检大提示词。
 - [app/cli.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/cli.py)：CLI 参数入口；支持父目录展开、多个文件夹串行处理、根目录 prompt 归档清理/命名/发布、`--targets-file`、`--language` 语言覆盖、`--parallel-prompt-groups`、`--no-parallel-prompt-groups`、`--direct-only`、`--require-direct-videos` 和内部子进程命令。
 - [config.yaml](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/config.yaml)：默认启用并行 prompt 模式，并配置 prompt 每组目标数量、最多同时运行隐藏 worker 数、每个隐藏 worker 内部线程数、低质重跑次数/时间预算和单视频子进程超时阈值。
 - [run_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_folder_transcribe.bat)：DOpus/拖拽选中文件夹入口；支持一次传入多个视频文件夹，按文件夹串行运行；支持 `--targets-file` 目标清单以避开 Windows 命令行路径转义问题；调用锁守卫做同批目标去重，并拒绝无直接视频的父目录。

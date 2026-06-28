@@ -19,7 +19,11 @@ EDL_EVENT_RE = re.compile(
     r"(?P<rec_out>\d{2}:\d{2}:\d{2}:\d{2})"
 )
 TIMESTAMP_RE = re.compile(r"(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)")
-INDEX_RE = re.compile(r"^\s*(?:\d{1,3}[.)、\s]+)+")
+INDEX_RE = re.compile(r"^\s*(?:[#＃]?\d{1,3}[)）、:：]\s*|[#＃]?\d{1,3}[.．]\s+)")
+TIMESTAMP_TOKEN_RE = re.compile(r"(?<!\d)(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[\]】)）])?(?!\d)")
+BRACKET_OPEN = "([{（［【「『"
+BRACKET_CLOSE = ")]}）］】」』"
+SEPARATOR_CHARS = "/／|｜￤∣丨"
 
 
 @dataclass(frozen=True)
@@ -493,29 +497,311 @@ def _extract_description_candidates(data: Any) -> list[str]:
 def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     songs: list[CommentSong] = []
     for comment in comments:
-        for raw_line in comment.splitlines():
+        for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
             match = TIMESTAMP_RE.search(line)
             if not match:
                 continue
-            tail = line[match.end() :].strip(" \t-–—:：.、")
+            tail = _strip_leading_timeline_decorations(line[match.end() :])
             tail = INDEX_RE.sub("", tail).strip()
-            if not tail:
+            if not tail or _is_obviously_non_song_text(tail):
                 continue
             title, artist = _split_title_artist(tail)
+            if _is_bad_song_field(title) or _is_bad_song_field(artist) or _is_non_song_section_pair(title, artist):
+                continue
             songs.append(CommentSong(time=_normalize_comment_time(match.group(0)), title=title, artist=artist, raw=line))
     return songs
 
 
 def _split_title_artist(text: str) -> tuple[str, str]:
-    for sep in (" / ", "／", " - ", " – ", " — ", "／"):
-        if sep in text:
-            left, right = text.split(sep, 1)
-            return left.strip(), right.strip()
-    if "/" in text:
-        left, right = text.split("/", 1)
-        return left.strip(), right.strip()
-    return text.strip(), "未記載"
+    parsed = _extract_song_artist_core(text)
+    if parsed:
+        return parsed
+    return _clean_song_or_artist_part(text), "未記載"
+
+
+def _normalize_comment_text(text: str) -> str:
+    return (
+        _normalize_timeline_marker_chars(text or "")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("\u00a0", " ")
+        .replace("\u200b", "")
+    )
+
+
+def _normalize_timeline_marker_chars(text: str) -> str:
+    return (
+        (text or "").translate(str.maketrans("０１２３４５６７８９", "0123456789"))
+        .replace("：", ":")
+        .replace("．", ".")
+        .replace("＃", "#")
+    )
+
+
+def _split_collapsed_timeline_line(line: str) -> list[str]:
+    source = _normalize_timeline_marker_chars(line or "").strip()
+    if not source:
+        return []
+    positions: list[int] = []
+    for match in TIMESTAMP_TOKEN_RE.finditer(source):
+        token = re.sub(r"^[\[【(（]\s*|\s*[\]】)）]$", "", match.group(0))
+        if TIMESTAMP_RE.fullmatch(token):
+            positions.append(match.start())
+    positions = sorted(set(positions))
+    if len(positions) <= 1:
+        return [source]
+    result: list[str] = []
+    if positions[0] > 0:
+        prefix = source[: positions[0]].strip()
+        if prefix:
+            result.append(prefix)
+    for idx, start in enumerate(positions):
+        end = positions[idx + 1] if idx + 1 < len(positions) else len(source)
+        chunk = source[start:end].strip()
+        if chunk:
+            result.append(chunk)
+    return result
+
+
+def _split_collapsed_timeline_lines(text: str) -> list[str]:
+    lines: list[str] = []
+    normalized = _normalize_comment_text(text)
+    for line in normalized.splitlines():
+        value = re.sub(r"[ \t]+", " ", line).strip()
+        if not value:
+            continue
+        lines.extend(_split_collapsed_timeline_line(value))
+    return lines
+
+
+def _merge_split_timeline_lines(text: str) -> list[str]:
+    raw_lines = [_strip_weird_leading_chars(item) for item in _split_collapsed_timeline_lines(text)]
+    raw_lines = [item for item in raw_lines if item]
+    merged: list[str] = []
+    idx = 0
+    while idx < len(raw_lines):
+        line = raw_lines[idx]
+        next_line = raw_lines[idx + 1] if idx + 1 < len(raw_lines) else ""
+        if _is_song_artist_only_line(line) and _is_timestamp_only_line(next_line):
+            timestamp = _extract_primary_timestamp(next_line)
+            if timestamp:
+                merged.append(f"{timestamp} {line}")
+                idx += 2
+                continue
+        if _is_timestamp_only_line(line):
+            timestamp = _extract_primary_timestamp(line)
+            if timestamp and next_line and not _is_timestamp_only_line(next_line) and not _is_obviously_non_song_text(next_line):
+                merged.append(f"{timestamp} {next_line}")
+                idx += 2
+                continue
+        merged.append(line)
+        idx += 1
+    return merged
+
+
+def _strip_weird_leading_chars(text: str) -> str:
+    return re.sub(r"^[\s\uFE0F\u200E\u200F\u2060\u00A0\u3000]+", "", text or "").strip()
+
+
+def _is_timestamp_only_line(text: str) -> bool:
+    value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
+    value = re.sub(r"^[♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+    return bool(re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)*", value))
+
+
+def _extract_primary_timestamp(text: str) -> str:
+    match = TIMESTAMP_RE.search(_normalize_timeline_marker_chars(text or ""))
+    return match.group(0) if match else ""
+
+
+def _is_song_artist_only_line(text: str) -> bool:
+    value = _strip_leading_timeline_decorations(text)
+    if not value or TIMESTAMP_RE.search(value) or _is_timestamp_only_line(value) or _is_obviously_non_song_text(value):
+        return False
+    return _extract_song_artist_core(value) is not None
+
+
+def _strip_leading_timeline_decorations(text: str) -> str:
+    value = _normalize_timeline_marker_chars(text or "").strip()
+    for _ in range(4):
+        original = value
+        value = re.sub(r"^(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[\]】)）])?(?:[\s\u3000]*[;；,，、~～\-—–−:：]+\s*)?", "", value).strip()
+        value = re.sub(r"^(?:Re\s*[:：]\s*|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
+        value = re.sub(r"^\d{1,3}\s*(?:曲\s*[\/／]|[,，\-—–−:：]\s*|[.)．。、]\s+)", "", value).strip()
+        value = re.sub(r"^[\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+        if value == original:
+            break
+    return value.strip(" \t-–—:：.、")
+
+
+def _contains_japanese(text: str) -> bool:
+    return bool(re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text or ""))
+
+
+def _contains_latin(text: str) -> bool:
+    return bool(re.search(r"[A-Za-z]", text or ""))
+
+
+def _looks_like_latin_annotation(text: str) -> bool:
+    value = (text or "").strip()
+    if not value or not _contains_latin(value) or _contains_japanese(value):
+        return False
+    return bool(re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,:'’\"“”&+_\-/!?~～()[\]（）［］#＃♯♭★☆♪♫♡♥◎・･=×∞]+", value))
+
+
+def _strip_trailing_latin_annotation(text: str) -> str:
+    value = (text or "").strip()
+    match = re.search(r"([\s\u3000]+)[(（［\[]([^()（）\[\]［］]{1,120})[)）］\]]\s*$", value)
+    if not match:
+        return value
+    before = value[: match.start()].strip()
+    content = match.group(2).strip()
+    if before and _contains_japanese(before) and _looks_like_latin_annotation(content):
+        return before
+    return value
+
+
+def _clean_song_or_artist_part(text: str) -> str:
+    value = _strip_trailing_latin_annotation(text or "")
+    preserve_trailing_double_slash = bool(re.search(r"[A-Za-z0-9)\]）]//\s*$", value))
+    value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?|encore|アンコール)\s*", "", value, flags=re.I).strip()
+    value = re.sub(r"^[\[［]+|[\]］]+$", "", value).strip()
+    value = re.sub(r"^[\-—–−/／|｜￤∣丨:：;；]+|[\-—–−/／|｜￤∣丨:：;；]+$", "", value).strip()
+    if preserve_trailing_double_slash and not value.endswith("//"):
+        value = f"{value}//"
+    return value
+
+
+def _clean_artist_part(text: str) -> str:
+    value = _clean_song_or_artist_part(text)
+    value = re.sub(r"\s*[❄✨⭐★☆]*\s*(?:チャレンジ|challenge)\s*$", "", value, flags=re.I).strip()
+    value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
+    value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
+    value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
+    return value
+
+
+def _split_with_metadata(text: str) -> str:
+    value = (text or "").strip()
+    match = _find_spaced_delimiter_outside_brackets(value, "|｜￤∣丨")
+    if not match:
+        return _clean_artist_part(value)
+    artist = _clean_artist_part(value[: match[0]])
+    metadata = _clean_song_or_artist_part(value[match[0] + match[1] :]).strip("[]【】")
+    return f"{artist} [{metadata}]" if artist and metadata else artist
+
+
+def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
+    raw = re.sub(r"\s*[\(（]\s*\d{4}\s*(?:[\/.\-年]\s*\d{1,2})\s*(?:[\/.\-月]\s*\d{1,2})?\s*日?\s*[\)）]\s*$", "", (text or "").strip())
+    if not raw:
+        return None
+    delimiter = _find_spaced_double_slash_outside_brackets(raw)
+    if delimiter > 0:
+        parsed = (_clean_song_or_artist_part(raw[:delimiter]), _split_with_metadata(raw[delimiter + 2 :]))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    delimiter_match = _find_spaced_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
+    if delimiter_match:
+        idx, length = delimiter_match
+        parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + length :]))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    match = re.match(r"^(.+)\s+[-—–−]\s+(.+)$", raw)
+    if match:
+        parsed = (_clean_song_or_artist_part(match.group(1)), _split_with_metadata(match.group(2)))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    idx = _find_last_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
+    if idx > 0 and idx < len(raw) - 1:
+        parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + 1 :]))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    return None
+
+
+def _find_spaced_double_slash_outside_brackets(text: str) -> int:
+    source = text or ""
+    depth = 0
+    for idx in range(len(source) - 1):
+        ch = source[idx]
+        if ch in BRACKET_OPEN:
+            depth += 1
+        elif ch in BRACKET_CLOSE:
+            depth = max(0, depth - 1)
+        elif depth == 0 and source[idx : idx + 2] == "//" and _is_space(source[idx - 1 : idx]) and _is_space(source[idx + 2 : idx + 3]):
+            return idx
+    return -1
+
+
+def _find_spaced_delimiter_outside_brackets(text: str, delimiters: str) -> tuple[int, int] | None:
+    source = text or ""
+    depth = 0
+    for idx, ch in enumerate(source):
+        if ch in BRACKET_OPEN:
+            depth += 1
+        elif ch in BRACKET_CLOSE:
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in delimiters and _is_space(source[idx - 1 : idx]) and _is_space(source[idx + 1 : idx + 2]):
+            return idx, 1
+    return None
+
+
+def _find_last_delimiter_outside_brackets(text: str, delimiters: str) -> int:
+    source = text or ""
+    depth = 0
+    found = -1
+    for idx, ch in enumerate(source):
+        if ch in BRACKET_OPEN:
+            depth += 1
+        elif ch in BRACKET_CLOSE:
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch in delimiters:
+            found = idx
+    return found
+
+
+def _is_space(text: str) -> bool:
+    return bool(re.fullmatch(r"[\s\u3000]", text or ""))
+
+
+def _is_bad_song_field(text: str) -> bool:
+    value = (text or "").strip()
+    if not value or re.fullmatch(r"(歌名|歌手|编号|未確定|未确定)", value, flags=re.I):
+        return True
+    if TIMESTAMP_RE.fullmatch(value):
+        return True
+    if re.fullmatch(r"(talk|mc|雑談|聊天|感想|开场|開始|结束|終了|告知|返场|休息)", value, flags=re.I):
+        return True
+    return False
+
+
+def _normalize_section_marker(text: str) -> str:
+    return re.sub(r"[\s\u3000_\-—–−/／|｜￤∣丨:：;；,，.。!！?？~～・･]+", "", text or "").lower()
+
+
+def _is_non_song_section_marker(text: str) -> bool:
+    key = _normalize_section_marker(text)
+    return bool(re.fullmatch(r"(opening|open|op|start|starting|intro|introduction|幕開け|開幕|開始|オープニング|closing|close|end|ending|ed|outro|閉幕|終幕|終了|エンディング)", key))
+
+
+def _is_non_song_section_pair(title: str, artist: str) -> bool:
+    return bool(title and artist and _is_non_song_section_marker(title) and _is_non_song_section_marker(artist))
+
+
+def _is_obviously_non_song_text(text: str) -> bool:
+    value = _strip_weird_leading_chars(text)
+    if not value:
+        return True
+    if re.fullmatch(r"(開始|结束|終了|end|start|talk|mc|雑談|聊天|感想|告知|返场|休息)", value, flags=re.I):
+        return True
+    if re.search(r"(?:宣伝|告知|お知らせ)\s*$", value):
+        return True
+    if value.startswith("編集中です"):
+        return True
+    if re.fullmatch(r'".+"', value):
+        return True
+    return False
 
 
 def _dedupe_comment_songs(songs: list[CommentSong]) -> list[CommentSong]:
