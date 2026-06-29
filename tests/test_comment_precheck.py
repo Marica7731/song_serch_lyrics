@@ -9,6 +9,7 @@ from app.songfind.comment_precheck import (
     CommentSong,
     TimelineEvent,
     VideoPrecheck,
+    build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
     _extract_video_date,
@@ -160,6 +161,33 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词_第01组.md", "网页版GPT评论预检大提示词_第02组.md"])
             self.assertIn("第 1/2 组", outputs[0].read_text(encoding="utf-8"))
             self.assertIn("第 2/2 组", outputs[1].read_text(encoding="utf-8"))
+
+    def test_builds_comment_songlist_mini_without_end_time_index(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        text = build_comment_songlist_mini(
+            Path("E:/clip/test"),
+            [
+                VideoPrecheck(
+                    video_id="abc123DEF45",
+                    date="2026-06-29",
+                    folder_name="[2026-06-29][abc123DEF45] folder",
+                    expected_count=1,
+                    local_file_count=1,
+                    comment_song_count=1,
+                    missing_artist_count=0,
+                    decision="comment_ok",
+                    reasons=[],
+                    events=[event],
+                    comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+                )
+            ],
+        )
+
+        self.assertTrue(text.startswith("文件名：歌单_[2026-06-29][abc123DEF45]_VTuber.md"))
+        self.assertIn("文件名：歌单_[2026-06-29][abc123DEF45]_VTuber.md", text)
+        self.assertIn("01. Song - Artist", text)
+        self.assertIn("0:08:53 01. Song / Artist", text)
+        self.assertNotIn("0:08:53 ~", text)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

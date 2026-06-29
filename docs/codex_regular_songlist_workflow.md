@@ -50,9 +50,10 @@ DOpus 按钮仍保留给手动或临时场景：
 
 - 少量单曲文件：用 `单曲识别（拖入文件）`，输出 `单曲搜歌提示词.txt`；单曲入口不自动删除 5MB 以下文件。
 - 明确要转写一个或多个视频文件夹：用 `批量识别（选中文件夹）`；点击时会删除选中文件夹内 5MB 以下直属视频切片，不生成 `Codex搜歌任务*.md`，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡生成 `网页版GPT批量识别大提示词_第XX组.md`，同一场不会拆到两个大 MD。
+- 只测试评论区/简介时间戳歌单获取：用 `全文件评论获取`；点击后只输出 `评论区时间戳歌单_mini.md`，每场是可保存为 `歌单_*.md` 的 mini 格式，只含主歌单和开始时间索引，不生成 ASR targets，不跑 ASR。
 - 常规大任务优先用 `全文件夹识别`：在包含视频文件夹和同名 `Timeline *.ale/*.edl` 的根目录点击，先按每 3 个视频文件夹生成 `网页版GPT评论预检大提示词_第XX组.md`，再直接对所有匹配文件夹跑 ASR。缺 ALE/EDL、缺视频文件夹或 `EDL数 != 本地切片数` 会直接报错。
 
-本项目 DOpus 模板以后只维护这三条：`全文件夹识别`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
+本项目 DOpus 模板以后只维护这四条：`全文件夹识别`、`全文件评论获取`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
 
 Codex 常规链路不默认走 DOpus。只有评论/简介没有歌单、EDL 对齐缺项或用户要单曲兜底时，才调用 CLI 生成临时 prompt。
 
@@ -111,6 +112,12 @@ python -m app.cli full-folder-identify E:\clip\b --models openai_whisper:medium 
 
 ```powershell
 python -m app.cli comment-timestamp-precheck E:\clip\b --limit-videos 2 --output "E:\clip\b\网页版GPT评论预检大提示词_测试.md"
+```
+
+只抓评论区/简介时间戳歌单 mini 版：
+
+```powershell
+python -m app.cli comment-songlist-mini E:\clip\b --output "E:\clip\b\评论区时间戳歌单_mini.md"
 ```
 
 缺少整份歌单时，对该视频文件夹跑本地转写：

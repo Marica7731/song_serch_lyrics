@@ -163,6 +163,72 @@ def prepare_comment_timestamp_prompt(
     }
 
 
+def prepare_comment_songlist_mini(
+    root_dir: str | Path,
+    output_path: str | Path | None = None,
+    video_ids: list[str] | None = None,
+    limit_videos: int | None = None,
+    fetch_comments: bool = True,
+    max_time_drift_seconds: int = 120,
+) -> dict[str, Any]:
+    root = Path(root_dir).resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"root_dir not found: {root}")
+    timeline_pairs = _resolve_timeline_pairs(root, None, None)
+    out = Path(output_path).resolve() if output_path else root / "评论区时间戳歌单_mini.md"
+
+    folders = _discover_video_folders(root)
+    events = _group_all_timeline_pairs(timeline_pairs)
+    selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
+    checks: list[VideoPrecheck] = []
+    for video_id in selected_ids:
+        folder = folders.get(video_id)
+        grouped_events = events.get(video_id, [])
+        comment_songs: list[CommentSong] = []
+        fetch_error = ""
+        if fetch_comments:
+            try:
+                comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
+            except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
+                fetch_error = f"{type(exc).__name__}: {exc}"
+        checks.append(
+            _build_video_precheck(
+                video_id,
+                folder,
+                grouped_events,
+                comment_songs,
+                fetch_error,
+                max_time_drift_seconds=max_time_drift_seconds,
+            )
+        )
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(build_comment_songlist_mini(root, checks).rstrip() + "\n", encoding="utf-8")
+    return {
+        "root_dir": str(root),
+        "output": str(out),
+        "video_count": len(checks),
+        "comment_complete_count": sum(1 for item in checks if item.decision == "comment_ok"),
+        "needs_check_count": sum(1 for item in checks if item.decision != "comment_ok"),
+        "comment_song_total": sum(item.comment_song_count for item in checks),
+        "items": [
+            {
+                "video_id": item.video_id,
+                "date": item.date,
+                "folder_name": item.folder_name,
+                "expected_count": item.expected_count,
+                "local_file_count": item.local_file_count,
+                "comment_song_count": item.comment_song_count,
+                "missing_artist_count": item.missing_artist_count,
+                "decision": item.decision,
+                "reasons": item.reasons,
+                "fetch_error": item.fetch_error,
+            }
+            for item in checks
+        ],
+    }
+
+
 def _write_precheck_prompts(
     root: Path,
     timeline_pairs: list[TimelinePair],
@@ -1045,17 +1111,19 @@ def build_precheck_prompt(
         "",
         "## 固定输出格式",
         "",
-        "1. 每个视频单独输出一份最终歌单，文件名格式 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
-        "2. 主歌单只写 `NN. 歌名 - 歌手`，不要写来源。",
-        "3. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
-        "4. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
-        "5. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "6. 即使评论区数量等于 EDL 切片数，也只能视为最低置信时间戳候选；仍要结合 ASR/截图/OCR/线上歌词页和官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
-        "7. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
-        "8. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
-        "9. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
-        "10. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
-        "11. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
+        "0. 最终回答只允许输出可直接保存的 Markdown 文件内容。禁止写开场说明、处理进度、识别总结、证据散文、`我会...`、`已完成...`、`现在进入...` 等对话文字。",
+        "1. 每个视频单独输出一份最终歌单，文件名格式 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`；每份先写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
+        "2. 每份 Markdown 必须包含标题、来源核对、主歌单 `text` 代码块、开始时间版索引 `text` 代码块、起止时间版索引 `text` 代码块。",
+        "3. 主歌单只写 `NN. 歌名 - 歌手`，不要写来源；代码块必须使用三反引号 `text`。",
+        "4. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
+        "5. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
+        "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
+        "7. 即使评论区数量等于 EDL 切片数，也只能视为最低置信时间戳候选；仍要结合 ASR/截图/OCR/线上歌词页和官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
+        "8. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
+        "9. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
+        "10. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
+        "11. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
+        "12. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
         "",
         "## 输入文件",
         "",
@@ -1084,6 +1152,44 @@ def build_precheck_prompt(
     for item in checks:
         lines.extend(_format_video_section(item))
     return "\n".join(lines)
+
+
+def build_comment_songlist_mini(root: Path, checks: list[VideoPrecheck]) -> str:
+    lines: list[str] = []
+    for item in checks:
+        lines.extend(_format_comment_songlist_mini_section(item))
+    return "\n".join(lines)
+
+
+def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
+    date = item.date or "YYYY-MM-DD"
+    filename = f"歌单_[{date}][{item.video_id}]_VTuber.md"
+    title = f"[{date}][{item.video_id}] VTuber"
+    reasons = "；".join(item.reasons) if item.reasons else "评论候选数量完整；仍需 ASR/线上强来源复核"
+    lines = [
+        f"文件名：{filename}",
+        "",
+        f"# {title}",
+        "",
+        f"来源核对：评论区/简介时间戳自动抓取 mini 版；判定={_display_precheck_decision(item.decision)}；{reasons}",
+        "",
+        "```text",
+    ]
+    if item.comment_songs:
+        for idx, song in enumerate(item.comment_songs, 1):
+            artist = song.artist if song.artist else "未記載"
+            lines.append(f"{idx:02d}. {song.title} - {artist}")
+    else:
+        lines.append("01. 未抓到可用评论区时间戳候选 - 未記載")
+    lines.extend(["```", "", "```text"])
+    if item.comment_songs:
+        for idx, song in enumerate(item.comment_songs, 1):
+            artist = song.artist if song.artist else "未記載"
+            lines.append(f"{song.time} {idx:02d}. {song.title} / {artist}")
+    else:
+        lines.append("未抓到可用评论区时间戳候选。")
+    lines.extend(["```", ""])
+    return lines
 
 
 def _format_video_section(item: VideoPrecheck) -> list[str]:

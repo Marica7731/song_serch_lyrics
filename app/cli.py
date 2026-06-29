@@ -127,6 +127,17 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_precheck.add_argument("--strict", action="store_true", help="Fail when ALE/EDL, video folders, or local slice counts are missing/mismatched.")
     comment_precheck.add_argument("--asr-targets", choices=["needs_asr", "all", "none"], default="needs_asr", help="Which checked folders to write into the ASR targets file.")
 
+    comment_mini = subparsers.add_parser(
+        "comment-songlist-mini",
+        help="Fetch YouTube comment timestamps and write mini final-format songlists without ASR",
+    )
+    comment_mini.add_argument("root_dir", help="Root folder containing video folders, optionally plus same-stem ALE/EDL pairs")
+    comment_mini.add_argument("--output", default=None, help="Output Markdown path. Defaults under root_dir.")
+    comment_mini.add_argument("--video-id", action="append", default=None, help="Only fetch this YouTube video ID. Can be repeated.")
+    comment_mini.add_argument("--limit-videos", type=int, default=None, help="Only fetch the first N videos after folder/ALE grouping.")
+    comment_mini.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
+    comment_mini.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build empty mini songlists.")
+
     full_folder = subparsers.add_parser(
         "full-folder-identify",
         help="Strict full-folder flow: timestamped comment prompts then ASR for all matched folders",
@@ -674,15 +685,16 @@ def _build_merged_web_prompt_markdown(
         "",
         "## 输出要求",
         "",
+        "0. 最终回答只允许输出可直接保存的 Markdown 文件内容。禁止写开场说明、处理进度、识别总结、证据散文、`我会...`、`已完成...`、`现在进入...` 等对话文字。",
         "1. 每个文件夹直接输出一份可保存为 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 的完整 Markdown，不要只输出裸主结果代码块。",
-        "2. 每份 Markdown 先写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`，再写标题、来源核对和主歌单 `text` 代码块。",
-        "3. 主歌单代码块格式沿用内嵌 prompt 的编号范围和 `NN. 歌名 - 歌手` 要求；不要在主歌单里写链接、证据编号或网页名。",
+        "2. 每份 Markdown 先写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`，再写标题、来源核对和主歌单 `text` 代码块；不要把多个文件合并成一段说明。",
+        "3. 主歌单代码块必须使用三反引号 `text`，格式沿用内嵌 prompt 的编号范围和 `NN. 歌名 - 歌手` 要求；不要在主歌单里写链接、证据编号或网页名。",
         "4. 如果某个文件夹存在多个 prompt 分组，按分组顺序连续处理，不要重排；最后合并成同一份 Markdown 的一个连续主歌单代码块。",
-        "5. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
+        "5. 每个视频文件夹输出完一份完整 Markdown 后，直接继续下一份 `文件名：...`；如果只有一份，也只输出这一份 Markdown，不要补解释。",
+        "6. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "",
         "## 每个文件夹输出模板",
         "",
-        "~~~markdown",
         "文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md",
         "",
         "# [YYYY-MM-DD][VIDEO_ID] VTuber",
@@ -694,7 +706,6 @@ def _build_merged_web_prompt_markdown(
         "02. 歌名 - 歌手",
         "",
         "```",
-        "~~~",
         "",
         "## 输入文件夹",
         "",
@@ -1002,6 +1013,20 @@ def main() -> None:
             videos_per_prompt=args.videos_per_prompt,
             strict=args.strict,
             asr_targets=args.asr_targets,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "comment-songlist-mini":
+        from app.songfind.comment_precheck import prepare_comment_songlist_mini
+
+        result = prepare_comment_songlist_mini(
+            root_dir=args.root_dir,
+            output_path=args.output,
+            video_ids=args.video_id,
+            limit_videos=args.limit_videos,
+            fetch_comments=not args.no_fetch_comments,
+            max_time_drift_seconds=args.max_time_drift_seconds,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
