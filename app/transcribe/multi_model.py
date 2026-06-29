@@ -750,6 +750,7 @@ def _write_prompt_outputs(
     force_single_prompt: bool = False,
     prompt_file_name: str = TXT_PROMPT_MAIN,
     prompt_numbered_output: bool = True,
+    write_codex_prompts: bool = True,
 ) -> tuple[str, list[str], str, list[str]]:
     _cleanup_prompt_outputs(output_root)
     codex_prompt_file_name = (
@@ -767,22 +768,24 @@ def _write_prompt_outputs(
             ),
             backup_existing=True,
         )
-        codex_prompt_path = _write_text_safely(
-            output_root / codex_prompt_file_name,
-            build_codex_prompt(
-                web_prompt_items,
-                start_index=start_index,
-                part_number=part_number,
-                total_parts=total_parts,
-                numbered_output=prompt_numbered_output,
-            ),
-            backup_existing=True,
-        )
+        codex_prompt_path = None
+        if write_codex_prompts:
+            codex_prompt_path = _write_text_safely(
+                output_root / codex_prompt_file_name,
+                build_codex_prompt(
+                    web_prompt_items,
+                    start_index=start_index,
+                    part_number=part_number,
+                    total_parts=total_parts,
+                    numbered_output=prompt_numbered_output,
+                ),
+                backup_existing=True,
+            )
         return (
             str(prompt_path.resolve()),
             [str(prompt_path.resolve())],
-            str(codex_prompt_path.resolve()),
-            [str(codex_prompt_path.resolve())],
+            str(codex_prompt_path.resolve()) if codex_prompt_path else "",
+            [str(codex_prompt_path.resolve())] if codex_prompt_path else [],
         )
 
     chunk_sizes = _build_prompt_chunk_sizes(
@@ -802,22 +805,24 @@ def _write_prompt_outputs(
             ),
             backup_existing=True,
         )
-        codex_prompt_path = _write_text_safely(
-            output_root / MD_CODEX_PROMPT_MAIN,
-            build_codex_prompt(
-                web_prompt_items,
-                start_index=start_index,
-                part_number=part_number,
-                total_parts=total_parts,
-                numbered_output=prompt_numbered_output,
-            ),
-            backup_existing=True,
-        )
+        codex_prompt_path = None
+        if write_codex_prompts:
+            codex_prompt_path = _write_text_safely(
+                output_root / MD_CODEX_PROMPT_MAIN,
+                build_codex_prompt(
+                    web_prompt_items,
+                    start_index=start_index,
+                    part_number=part_number,
+                    total_parts=total_parts,
+                    numbered_output=prompt_numbered_output,
+                ),
+                backup_existing=True,
+            )
         return (
             str(prompt_path.resolve()),
             [str(prompt_path.resolve())],
-            str(codex_prompt_path.resolve()),
-            [str(codex_prompt_path.resolve())],
+            str(codex_prompt_path.resolve()) if codex_prompt_path else "",
+            [str(codex_prompt_path.resolve())] if codex_prompt_path else [],
         )
 
     total_parts = len(chunk_sizes)
@@ -861,19 +866,21 @@ def _write_prompt_outputs(
         )
         resolved = str(path.resolve())
         prompt_paths.append(resolved)
-        codex_path = _write_text_safely(
-            output_root / f"Codex搜歌任务_第{part_idx + 1:02d}组.md",
-            build_codex_prompt(
-                chunk,
-                start_index=start_index,
-                part_number=part_idx + 1,
-                total_parts=total_parts,
-                numbered_output=prompt_numbered_output,
-            ),
-            backup_existing=True,
-        )
-        codex_resolved = str(codex_path.resolve())
-        codex_prompt_paths.append(codex_resolved)
+        codex_resolved = ""
+        if write_codex_prompts:
+            codex_path = _write_text_safely(
+                output_root / f"Codex搜歌任务_第{part_idx + 1:02d}组.md",
+                build_codex_prompt(
+                    chunk,
+                    start_index=start_index,
+                    part_number=part_idx + 1,
+                    total_parts=total_parts,
+                    numbered_output=prompt_numbered_output,
+                ),
+                backup_existing=True,
+            )
+            codex_resolved = str(codex_path.resolve())
+            codex_prompt_paths.append(codex_resolved)
         index_lines.extend(
             [
                 f"part {part_idx + 1:02d}: items {start_index:02d}-{end_index:02d}",
@@ -892,10 +899,12 @@ def _write_prompt_outputs(
     index_text = "\n".join(index_lines).rstrip() + "\n"
     index_path = _write_text_safely(output_root / TXT_PROMPT_MAIN, index_text, backup_existing=True)
     _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
-    md_index_text = "\n".join(md_index_lines).rstrip() + "\n"
-    md_index_path = _write_text_safely(output_root / MD_CODEX_PROMPT_MAIN, md_index_text, backup_existing=True)
-    _write_text_safely(output_root / MD_CODEX_PROMPT_INDEX, md_index_text, backup_existing=True)
-    return str(index_path.resolve()), prompt_paths, str(md_index_path.resolve()), codex_prompt_paths
+    md_index_path = None
+    if write_codex_prompts:
+        md_index_text = "\n".join(md_index_lines).rstrip() + "\n"
+        md_index_path = _write_text_safely(output_root / MD_CODEX_PROMPT_MAIN, md_index_text, backup_existing=True)
+        _write_text_safely(output_root / MD_CODEX_PROMPT_INDEX, md_index_text, backup_existing=True)
+    return str(index_path.resolve()), prompt_paths, str(md_index_path.resolve()) if md_index_path else "", codex_prompt_paths
 
 
 def _write_compare_outputs(
@@ -912,6 +921,7 @@ def _write_compare_outputs(
     force_single_prompt: bool = False,
     prompt_file_name: str = TXT_PROMPT_MAIN,
     prompt_numbered_output: bool = True,
+    write_codex_prompts: bool = True,
 ) -> dict[str, str | list[str]]:
     merged_lines: list[str] = []
     summary_rows = []
@@ -995,6 +1005,7 @@ def _write_compare_outputs(
         force_single_prompt=force_single_prompt,
         prompt_file_name=prompt_file_name,
         prompt_numbered_output=prompt_numbered_output,
+        write_codex_prompts=write_codex_prompts,
     )
     return {
         "merged_txt": str(merged_txt.resolve()),
@@ -1027,6 +1038,7 @@ def batch_transcribe_compare(
     force_single_prompt: bool = False,
     prompt_file_name: str = TXT_PROMPT_MAIN,
     prompt_numbered_output: bool = True,
+    write_codex_prompts: bool = True,
     include_prompt_items: bool = False,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
@@ -1077,7 +1089,22 @@ def batch_transcribe_compare(
         }
         for future in as_completed(future_map):
             idx = future_map[future]
-            ordered_outputs[idx] = future.result()
+            try:
+                ordered_outputs[idx] = future.result()
+            except Exception as exc:  # noqa: BLE001 - keep batch output moving on one bad ASR item.
+                file_name = Path(files[idx]).name if idx < len(files) else f"item_{idx + 1}"
+                logger.exception("batch compare failed for %s; using fallback prompt item", file_name)
+                fallback = _fallback_prompt_item(file_name, f"失败：{type(exc).__name__}: {exc}")
+                ordered_outputs[idx] = {
+                    "file_result": {
+                        "file_path": str(Path(files[idx]).resolve()) if idx < len(files) else file_name,
+                        "models": fallback["models"],
+                        "screenshots": [],
+                    },
+                    "merged_lines": [f"===== {file_name} =====", fallback["segments"][0], ""],
+                    "summary_rows": [],
+                    "prompt_item": fallback,
+                }
             completed = sum(1 for item in ordered_outputs if item)
             partial_paths = _write_compare_outputs(
                 output_root,
@@ -1093,6 +1120,7 @@ def batch_transcribe_compare(
                 force_single_prompt=force_single_prompt,
                 prompt_file_name=prompt_file_name,
                 prompt_numbered_output=prompt_numbered_output,
+                write_codex_prompts=write_codex_prompts,
             )
             logger.info(
                 "batch compare progress: %s/%s files written; prompt=%s",
@@ -1115,6 +1143,7 @@ def batch_transcribe_compare(
         force_single_prompt=force_single_prompt,
         prompt_file_name=prompt_file_name,
         prompt_numbered_output=prompt_numbered_output,
+        write_codex_prompts=write_codex_prompts,
     )
     summary = {
         "files": len(files),
@@ -1213,6 +1242,8 @@ def _write_parallel_prompt_index(
     index_text = "\n".join(index_lines).rstrip() + "\n"
     index_path = _write_text_safely(output_root / TXT_PROMPT_MAIN, index_text, backup_existing=True)
     _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
+    if not any(codex_prompt_paths):
+        return str(index_path.resolve()), ""
     md_index_text = "\n".join(md_index_lines).rstrip() + "\n"
     md_index_path = _write_text_safely(output_root / MD_CODEX_PROMPT_MAIN, md_index_text, backup_existing=True)
     _write_text_safely(output_root / MD_CODEX_PROMPT_INDEX, md_index_text, backup_existing=True)
@@ -1275,6 +1306,7 @@ def batch_transcribe_compare_from_manifest(manifest_path: str) -> dict:
         force_single_prompt=True,
         prompt_file_name=manifest["prompt_file_name"],
         prompt_numbered_output=bool(manifest.get("prompt_numbered_output", True)),
+        write_codex_prompts=bool(manifest.get("write_codex_prompts", True)),
         include_prompt_items=True,
     )
     result_path = Path(manifest["result_path"])
@@ -1295,6 +1327,7 @@ def batch_transcribe_compare_parallel_windows(
     prompt_publish_label: str | None = None,
     prompt_publish_force_label: bool = False,
     prompt_numbered_output: bool = True,
+    write_codex_prompts: bool = True,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
     files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
@@ -1332,6 +1365,7 @@ def batch_transcribe_compare_parallel_windows(
             primary_model=primary_model,
             num_workers=num_workers,
             prompt_numbered_output=prompt_numbered_output,
+            write_codex_prompts=write_codex_prompts,
         )
 
     logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
@@ -1402,6 +1436,7 @@ def batch_transcribe_compare_parallel_windows(
             "prompt_total_parts": total_jobs,
             "prompt_file_name": prompt_file_name,
             "prompt_numbered_output": prompt_numbered_output,
+            "write_codex_prompts": write_codex_prompts,
             "result_path": str(result_path.resolve()),
         }
         write_json(manifest_path, manifest)
@@ -1428,6 +1463,7 @@ def batch_transcribe_compare_parallel_windows(
         prompt_start += size
     pending_jobs = list(jobs)
     running: dict[int, tuple[subprocess.Popen, Path, str, object, float]] = {}
+    retry_counts: dict[int, int] = {}
     child_job_handle = _create_kill_on_close_job(logger)
 
     def _write_prompt_group_text(prompt_idx: int, prompt_text: str, codex_prompt_text: str | None = None) -> Path:
@@ -1440,15 +1476,16 @@ def batch_transcribe_compare_parallel_windows(
             backup_existing=not is_placeholder,
             skip_placeholder_over_final=is_placeholder,
         )
-        codex_text = codex_prompt_text if codex_prompt_text is not None else prompt_text
-        internal_codex_prompt = _write_text_safely(
-            output_root / internal_codex_name,
-            codex_text,
-            backup_existing=not is_placeholder,
-            skip_placeholder_over_final=is_placeholder,
-        )
         target_prompt = internal_prompt
-        target_codex_prompt = internal_codex_prompt
+        target_codex_prompt = None
+        codex_text = codex_prompt_text if codex_prompt_text is not None else prompt_text
+        if write_codex_prompts:
+            target_codex_prompt = _write_text_safely(
+                output_root / internal_codex_name,
+                codex_text,
+                backup_existing=not is_placeholder,
+                skip_placeholder_over_final=is_placeholder,
+            )
         if published_prompt_root:
             target_prompt = _write_text_safely(
                 published_prompt_root
@@ -1463,21 +1500,22 @@ def batch_transcribe_compare_parallel_windows(
                 skip_placeholder_over_final=is_placeholder,
                 backup_root=published_prompt_root / BACKUP_DIR_NAME / time.strftime("%Y%m%d_%H%M%S"),
             )
-            target_codex_prompt = _write_text_safely(
-                published_prompt_root
-                / _published_codex_prompt_name(
-                    published_prompt_label,
-                    prompt_idx,
-                    total_prompt_parts,
-                    force_label=prompt_publish_force_label,
-                ),
-                codex_text,
-                backup_existing=not is_placeholder,
-                skip_placeholder_over_final=is_placeholder,
-                backup_root=published_prompt_root / BACKUP_DIR_NAME / time.strftime("%Y%m%d_%H%M%S"),
-            )
+            if write_codex_prompts:
+                target_codex_prompt = _write_text_safely(
+                    published_prompt_root
+                    / _published_codex_prompt_name(
+                        published_prompt_label,
+                        prompt_idx,
+                        total_prompt_parts,
+                        force_label=prompt_publish_force_label,
+                    ),
+                    codex_text,
+                    backup_existing=not is_placeholder,
+                    skip_placeholder_over_final=is_placeholder,
+                    backup_root=published_prompt_root / BACKUP_DIR_NAME / time.strftime("%Y%m%d_%H%M%S"),
+                )
         prompt_paths[prompt_idx - 1] = str(target_prompt.resolve())
-        codex_prompt_paths[prompt_idx - 1] = str(target_codex_prompt.resolve())
+        codex_prompt_paths[prompt_idx - 1] = str(target_codex_prompt.resolve()) if target_codex_prompt else ""
         return target_prompt
 
     def _write_prompt_placeholder(prompt_idx: int, range_start: int, range_end: int) -> Path:
@@ -1522,13 +1560,15 @@ def batch_transcribe_compare_parallel_windows(
                 total_parts=total_prompt_parts,
                 numbered_output=prompt_numbered_output,
             ).rstrip() + "\n"
-            codex_prompt_text = build_codex_prompt(
-                prompt_items,
-                start_index=range_start + 1,
-                part_number=prompt_idx,
-                total_parts=total_prompt_parts,
-                numbered_output=prompt_numbered_output,
-            ).rstrip() + "\n"
+            codex_prompt_text = None
+            if write_codex_prompts:
+                codex_prompt_text = build_codex_prompt(
+                    prompt_items,
+                    start_index=range_start + 1,
+                    part_number=prompt_idx,
+                    total_parts=total_prompt_parts,
+                    numbered_output=prompt_numbered_output,
+                ).rstrip() + "\n"
             target_prompt = _write_prompt_group_text(prompt_idx, prompt_text, codex_prompt_text)
             published_prompt_parts.add(prompt_idx)
             logger.info("prompt group %s/%s ready: %s", prompt_idx, total_prompt_parts, target_prompt)
@@ -1572,6 +1612,20 @@ def batch_transcribe_compare_parallel_windows(
                 max_parallel_windows,
             )
 
+    def _retry_job_once(part_idx: int, reason: str) -> bool:
+        if retry_counts.get(part_idx, 0) >= 1:
+            return False
+        retry_counts[part_idx] = retry_counts.get(part_idx, 0) + 1
+        job = next((item for item in jobs if item[0] == part_idx), None)
+        if job is None:
+            return False
+        _job_idx, _cmd, result_path, file_name = job
+        result_path.unlink(missing_ok=True)
+        pending_jobs.insert(0, job)
+        logger.warning("retrying transcription job %s/%s once after %s: file=%s", part_idx, total_jobs, reason, file_name)
+        print(f"retry once: {part_idx}/{total_jobs} {file_name} reason={reason}", flush=True)
+        return True
+
     try:
         _write_initial_prompt_placeholders()
         _start_available_jobs()
@@ -1598,6 +1652,10 @@ def batch_transcribe_compare_parallel_windows(
                             log_handle.close()
                         except Exception:
                             pass
+                        if _retry_job_once(part_idx, "timeout"):
+                            del running[part_idx]
+                            _start_available_jobs()
+                            continue
                         summary = _fallback_chunk_summary(file_name, "超时")
                         completed_summaries[part_idx] = summary
                         prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
@@ -1625,6 +1683,10 @@ def batch_transcribe_compare_parallel_windows(
                         file_name,
                         result_path.exists(),
                     )
+                    if _retry_job_once(part_idx, "failed"):
+                        del running[part_idx]
+                        _start_available_jobs()
+                        continue
                     summary = _fallback_chunk_summary(file_name, "失败")
                     completed_summaries[part_idx] = summary
                     prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]

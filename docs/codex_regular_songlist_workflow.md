@@ -37,7 +37,7 @@ EDL:
 3. 不需要等待本地渲染完成才抓候选歌单。只要视频文件夹名里已经有 YouTube ID，就先用普通 YouTube 网页请求读取网页内嵌简介，并用 `youtubei/v1/next` 拉第一页评论；不用 `yt-dlp`，避免和下载任务冲突。
 4. 评论或简介只作为候选来源。最终仍要按项目 prompt 规则联网二次核验：修正错字、艺名大小写、原曲作者、VOCALOID/UTAU/CeVIO 原始音源，不把翻唱者、直播主、链接或评论作者写进歌手栏。
 5. 评论候选解析会先做本地低风险清洗：兼容全角数字/冒号、同一行多个时间戳、时间戳与曲目分成两行、多种分隔符 `/／|｜￤∣丨`、开闭幕章节过滤、数字/小数歌名保护和 `DISH//` 这类正式斜杠保护。
-6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再按数量、歌手字段和时间戳对齐 EDL 与本地 `V1-xxxx` 文件。只有 `EDL 数量 == 本地切片数量 == 最佳评论歌单数量`、评论候选每行都有歌手、评论时间与 EDL `src_in` 没有明显大偏移时，才跳过 ASR。跳过 ASR 不等于直接照抄评论区，仍要让 GPT 搜索核对歌名、歌手和作品/版本来源。
+6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再按数量、歌手字段和时间戳对齐 EDL 与本地 `V1-xxxx` 文件。即使 `EDL 数量 == 本地切片数量 == 最佳评论歌单数量`，评论也只作为候选；`全文件夹识别` 仍会跑 ASR，让 GPT 结合评论、ASR 和官方/可信来源核对歌名、歌手和作品/版本来源。
 7. 没有候选歌单时，才对相关视频文件夹跑本地转写提示词，再把每组 5-7 首交给子智能体并行搜索。
 8. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的 `V1-xxxx` 单文件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。
 9. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
@@ -48,11 +48,11 @@ ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [
 
 DOpus 按钮仍保留给手动或临时场景：
 
-- 少量单曲文件：用 `日语歌曲单曲识别_(拖入文件)`，输出 `单曲搜歌提示词.txt` 和 `单曲Codex搜歌任务.md`。
-- 明确要转写一个或多个视频文件夹：用 `日语歌曲批量转写_(选中文件夹)`。
-- 常规大任务优先用 `搜歌评论区预检并生成网页版GPT大提示词`：在包含视频文件夹和同名 `Timeline *.ale/*.edl` 的根目录点击，生成一个 `网页版GPT评论预检大提示词.md`。评论区数量和歌手完整时跳过 ASR；需要 ASR 时同时生成 `ASR需要转写_文件夹targets.txt` 和 `下一步_本地ASR命令.txt`，下一步直接跑本地转写，不需要人工从提示词里找缺口。
+- 少量单曲文件：用 `单曲识别（拖入文件）`，输出 `单曲搜歌提示词.txt`；单曲入口不自动删除 5MB 以下文件。
+- 明确要转写一个或多个视频文件夹：用 `批量识别（选中文件夹）`；点击时会删除选中文件夹内 5MB 以下直属视频切片，并且不生成 `Codex搜歌任务*.md`。
+- 常规大任务优先用 `全文件夹识别`：在包含视频文件夹和同名 `Timeline *.ale/*.edl` 的根目录点击，先按每 3 个视频文件夹生成 `网页版GPT评论预检大提示词_第XX组.md`，再直接对所有匹配文件夹跑 ASR。缺 ALE/EDL、缺视频文件夹或 `EDL数 != 本地切片数` 会直接报错。
 
-本项目 DOpus 模板以后只维护这三条：`搜歌评论区预检并生成网页版GPT大提示词`、`日语歌曲批量转写_(选中文件夹)`、`日语歌曲单曲识别_(拖入文件)`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
+本项目 DOpus 模板以后只维护这三条：`全文件夹识别`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
 
 Codex 常规链路不默认走 DOpus。只有评论/简介没有歌单、EDL 对齐缺项或用户要单曲兜底时，才调用 CLI 生成临时 prompt。
 
@@ -60,7 +60,7 @@ Codex 常规链路不默认走 DOpus。只有评论/简介没有歌单、EDL 对
 
 以本地切片数量和 EDL 事件数作为第一校验：
 
-- `EDL 数量 == 本地切片数量 == 评论歌单数量`，且评论候选每行都有歌手、评论时间与 EDL `src_in` 没有明显大偏移：跳过 ASR，进入搜索证据核对、命名规范化和最终歌单生成。
+- `全文件夹识别` 要求 `EDL 数量 == 本地切片数量`，评论歌单数量只作为候选质量信号；即使评论候选完整，也会继续跑 ASR，最终由评论时间戳、ASR、截图/OCR和官方/可信来源交叉核对。
 - `评论歌单数量 < EDL/本地切片数量`：评论缺歌，通常就是本地切片有内容但评论区没写。先按 EDL 缺口列出事件、时间段和 `V1-xxxx` 文件；如果缺口文件小于 `5 MB`，按明显短空片段或误切片直接删除，不进入单曲识别；如果大于等于 `5 MB`，直接把这些缺口单文件加入 ASR 队列，不重新识别整个文件夹。
 - `评论歌单数量 > EDL/本地切片数量`：先确认是不是把多条评论/简介混合了，或把 MC、スパチャ、开场/结束说明当成歌曲。只有最佳单条评论/简介仍然真实多歌，且能根据评论时间准确定位原视频片段时，才提示补切并加入单曲 ASR 队列；无法定位时提示用户确认是否需要补切。
 - `本地切片数量 > EDL/评论歌单数量`：本地多切片。逐个检查多出的文件大小：小于 `5 MB` 视为明显短空片段或误切片，直接删除；大于等于 `5 MB` 不删，走单曲识别。
@@ -101,10 +101,10 @@ Get-ChildItem -LiteralPath 'E:\clip\a' -File |
   Where-Object { $_.Name -like 'Codex搜歌任务_*.md' -or $_.Name -like '网页搜歌提示词_*.txt' }
 ```
 
-评论区预检并生成一个大提示词：
+全文件夹严格识别：
 
 ```powershell
-python -m app.cli comment-timestamp-precheck E:\clip\b
+python -m app.cli full-folder-identify E:\clip\b --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
 ```
 
 轻量测试前两个视频，不跑 ASR、不请求模型识别歌名：
@@ -116,16 +116,16 @@ python -m app.cli comment-timestamp-precheck E:\clip\b --limit-videos 2 --output
 缺少整份歌单时，对该视频文件夹跑本地转写：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标视频文件夹" --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups --no-publish-prompts
+py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标视频文件夹" --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups --no-publish-prompts --no-codex-prompts
 ```
 
 单个缺口或多余切片大于等于 `5 MB` 时，走单曲识别：
 
 ```powershell
-py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1-xxxx_....mp4" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --no-publish-prompts
+py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1-xxxx_....mp4" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --no-publish-prompts --no-codex-prompts
 ```
 
-Codex 常规链路默认加 `--no-publish-prompts`，让过程 prompt 只保留在视频目录内部的 `_lyrics_compare/` 或 `_single_song_compare/`。`E:\clip\a` 根目录只放最终 `歌单_*.md`；DOpus 手动链路需要根目录过程文件时，可以不加这个参数。
+常规链路默认加 `--no-publish-prompts --no-codex-prompts`，让过程 prompt 只保留网页模型需要的 TXT/MD 预检文件。`E:\clip\a` 根目录只放最终 `歌单_*.md` 和必要的网页 GPT 预检文件。
 
 ## 本次样例结果
 

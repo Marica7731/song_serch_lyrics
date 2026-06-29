@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
-	<label>搜歌评论区预检并生成网页版GPT大提示词</label>
-	<tip>扫描一个根目录内同名 ALE/EDL，抓 YouTube 评论区时间戳；数量完整跳过 ASR，需要 ASR 时生成 targets 和下一步本地命令</tip>
+	<label>全文件夹识别</label>
+	<tip>扫描根目录同名 ALE/EDL，抓评论时间戳并按 3 个文件夹拆 MD，然后直接跑全量 ASR</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -59,11 +59,11 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootCount = CountRoots(targetText)</instruction>
 		<instruction>    If rootCount &lt;&gt; 1 Then</instruction>
-		<instruction>        DOpus.Output &quot;错误：评论区预检一次只处理一个根目录。当前目录数量=&quot; &amp; rootCount</instruction>
+		<instruction>        DOpus.Output &quot;错误：全文件夹识别一次只处理一个根目录。当前目录数量=&quot; &amp; rootCount</instruction>
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
-		<instruction>    DOpus.Output &quot;搜歌评论区预检根目录：&quot; &amp; rootDir</instruction>
+		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot;</instruction>
 		<instruction>End Function</instruction>
 	</function>

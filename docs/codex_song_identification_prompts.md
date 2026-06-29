@@ -1,28 +1,28 @@
-# Codex 搜歌提示词与并行识别流程
+# 网页搜歌提示词与并行识别流程
 
 ## 功能说明
 
-本项目会在保留 `网页搜歌提示词*.txt` 的同时，额外生成 `Codex搜歌任务*.md`。TXT 面向网页 AI，输出规则更严格；Markdown 面向 Codex 主线程和子智能体，按编号分块展示质量提示、建议搜索片段和转写文本，并要求子智能体在主结果后给 `Verification` 表，便于主线程复核。
+本项目默认生成 `网页搜歌提示词*.txt`，DOpus 按钮不再生成 `Codex搜歌任务*.md`。TXT 面向网页 AI，输出规则更严格，并明确要求线上歌词页、转载页、翻唱页和聚合搜索结果只作参考，必须结合官方/可信来源和 ASR 上下文核对。
 
 ## 使用方法
 
 批量文件夹转写：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标歌枠文件夹" --recursive --device auto --language auto --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标歌枠文件夹" --recursive --device auto --language auto --parallel-prompt-groups --no-codex-prompts
 ```
 
 少量单曲文件转写：
 
 ```powershell
-py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\sample1.mp4" "E:\clip\a\sample2.mp4" --device auto --language auto
+py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\sample1.mp4" "E:\clip\a\sample2.mp4" --device auto --language auto --no-codex-prompts
 ```
 
 识别阶段建议：
 
-- 主线程读取发布根目录下的 `Codex搜歌任务*.md`。
-- 每个 Markdown 分组分配给一个子智能体，只负责该文件的编号范围。
-- 子智能体输出主结果 `text` 代码块，并追加 `Verification` 表，列出关键搜索词、来源和置信度。
+- 主线程读取发布根目录下的 `网页搜歌提示词*.txt`，按分组交给网页 GPT 或人工核对。
+- 如确实要派给子智能体，直接把对应 TXT prompt 内容作为任务输入，不依赖额外 Markdown 文件。
+- 子智能体输出主结果 `text` 代码块，并追加关键搜索词、来源和置信度，供主线程复核。
 - 主线程按全局编号合并所有结果，复查低置信度和 `未确定 - 未确定`。
 
 ## 拆分策略
@@ -40,7 +40,7 @@ songfind:
 - `prompt_target_items: 7`：超过 7 首后按约 7 首一组均分，避免尾组只有 1 首。
 - 样例：14 首拆成 `7+7`，21 首拆成 `7+7+7`，28 首拆成 `7+7+7+7`，27 首拆成 `7+7+7+6`。
 
-当前样例里单个 7 首 TXT 文件约 16-23 KB；对应 Markdown 适合一个 Codex 子智能体独立搜索，速度和复核成本比较平衡。
+当前样例里单个 7 首 TXT 文件约 16-23 KB；这个粒度适合网页 GPT 或一个子智能体独立搜索，速度和复核成本比较平衡。
 
 ## 实测结论
 
@@ -76,9 +76,9 @@ ASR 模型测试：
 
 1. 主线程先解析视频目录名、YouTube ID、本地切片数量和 EDL 事件数量。
 2. 主线程用普通网页请求读取 YouTube 评论区/简介候选，不用 `yt-dlp`，避免和下载任务冲突。
-3. 评论区或简介能覆盖完整数量时，只做二次核验和格式规范化，不跑 ASR。
-4. 评论区/简介只缺 1-2 段时，只对缺口切片跑 `transcribe-files-compare --no-publish-prompts`，并把单曲交给子智能体识别。
-5. 完全没有可用候选时，才对该视频文件夹跑 `batch-transcribe-compare --no-publish-prompts`，并按每组约 5-7 首交给子智能体并行识别。
+3. 评论区或简介能覆盖完整数量时，也只作为候选；全文件夹按钮仍会跑 ASR，再做二次核验和格式规范化。
+4. 评论区/简介只缺 1-2 段时，缺口信息保留在预检 MD；单独补洞时对缺口切片跑 `transcribe-files-compare --no-publish-prompts --no-codex-prompts`。
+5. 完全没有可用候选时，对该视频文件夹跑 `batch-transcribe-compare --no-publish-prompts --no-codex-prompts`，并按每组约 5-7 首交给网页 GPT 或子智能体并行识别。
 6. 主线程在子智能体搜索时继续做 EDL 对齐、输出文件整理、低置信项复核和最终格式统一。
 
 本次多智能体分工结论：
@@ -118,24 +118,22 @@ ASR 模型测试：
 发布根目录常见文件：
 
 - `网页搜歌提示词_频道识别名_第XX组.txt`
-- `Codex搜歌任务_频道识别名_第XX组.md`
 - `网页搜歌提示词.txt`
-- `Codex搜歌任务.md`
 - `单曲搜歌提示词.txt`
-- `单曲Codex搜歌任务.md`
+- DOpus 按钮默认不生成 `Codex搜歌任务*.md` 或 `单曲Codex搜歌任务.md`
 
 低频中间产物仍在 `_lyrics_compare/` 或 `_single_song_compare/` 下。
 
 ## 文件说明
 
-- `app/songfind/prompt_builder.py`：生成网页 TXT prompt 和 Codex Markdown prompt。
+- `app/songfind/prompt_builder.py`：生成网页 TXT prompt，并降低线上歌词站置信度。
 - `app/transcribe/multi_model.py`：批量转写、分组、内部 prompt 写入、并行模式实时发布。
 - `app/cli.py`：CLI 参数、发布根目录策略、根目录 prompt 汇总复制。
 - `config.yaml`：默认分组大小和发布目录策略。
 
 ## 注意事项
 
-- Markdown prompt 是给 Codex 多智能体用的，不替代网页 TXT prompt。
+- DOpus 按钮默认只产网页 TXT/评论预检 MD；如需多智能体，直接分派 TXT prompt 内容。
 - 子智能体只负责识别，不应修改仓库文件。
 - `Verification` 表只保留关键证据，避免拖慢主线程合并。
 - 如果转写质量提示显示疑似崩坏，优先要求截图/OCR 或输出未确定。
@@ -153,4 +151,4 @@ py -3.11 -c "from app.transcribe.multi_model import _build_prompt_chunk_sizes as
 py -3.11 -c "from app.cli import _prompt_publish_root; print(_prompt_publish_root([r'E:\clip\a\folder1']))"
 ```
 
-真实验证需要用小样本视频目录跑一次 `batch-transcribe-compare`，确认发布根目录同时出现 TXT 和 Markdown prompt。
+真实验证需要用小样本视频目录跑一次 `batch-transcribe-compare --no-codex-prompts`，确认发布根目录只出现网页 TXT prompt，不出现 `Codex搜歌任务*.md`。

@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -8,11 +9,14 @@ from app.songfind.comment_precheck import (
     CommentSong,
     TimelineEvent,
     VideoPrecheck,
+    build_precheck_prompt,
     _comment_source_drift_seconds,
     _extract_video_date,
     _extract_video_id,
     _format_video_section,
     _parse_timestamp_songs,
+    _write_precheck_prompts,
+    prepare_comment_timestamp_prompt,
     _select_best_comment_songs,
 )
 
@@ -95,6 +99,61 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertLess(section.index("EDL source in/out"), section.index("EDL record in/out"))
         self.assertIn("0:02:49 ~ 0:05:46", section)
         self.assertIn("0:34:03 ~ 0:37:00", section)
+
+    def test_precheck_prompt_marks_online_lyrics_as_weak_reference(self):
+        text = build_precheck_prompt(
+            Path("E:/clip/test"),
+            [],
+            [],
+            part_number=2,
+            total_parts=3,
+            full_video_count=8,
+        )
+
+        self.assertIn("第 2/3 组", text)
+        self.assertIn("线上歌词页只作为弱参考", text)
+
+    def test_writes_precheck_prompt_in_video_chunks(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        checks = [
+            VideoPrecheck(
+                video_id=f"video{i:02d}ABCDE",
+                date="2026-06-29",
+                folder_name=f"folder{i}",
+                expected_count=1,
+                local_file_count=1,
+                comment_song_count=1,
+                missing_artist_count=0,
+                decision="comment_ok",
+                reasons=[],
+                events=[event],
+                comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+            )
+            for i in range(4)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outputs = _write_precheck_prompts(root, [], checks, root / "网页版GPT评论预检大提示词.md", videos_per_prompt=3)
+
+            self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词_第01组.md", "网页版GPT评论预检大提示词_第02组.md"])
+            self.assertIn("第 1/2 组", outputs[0].read_text(encoding="utf-8"))
+            self.assertIn("第 2/2 组", outputs[1].read_text(encoding="utf-8"))
+
+    def test_strict_precheck_fails_on_missing_local_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][abc123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            (root / "[2026-06-29][abc123DEF45] folder").mkdir()
+
+            with self.assertRaisesRegex(ValueError, "本地视频切片为 0"):
+                prepare_comment_timestamp_prompt(root, fetch_comments=False, strict=True)
 
 
 if __name__ == "__main__":

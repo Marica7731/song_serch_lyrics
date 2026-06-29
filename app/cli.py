@@ -88,6 +88,8 @@ def _base_parser() -> argparse.ArgumentParser:
     compare.add_argument("--require-direct-videos", action="store_true", help="Refuse folder roots that do not contain video files directly. Useful for Directory Opus selected-folder buttons.")
     compare.add_argument("--direct-only", action="store_true", help="Scan only videos directly under each root folder, ignoring nested folders.")
     compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under each output directory; do not publish or clean prompt copies in the parent/root folder.")
+    compare.add_argument("--no-codex-prompts", action="store_true", help="Do not write Codex task Markdown prompts.")
+    compare.add_argument("--delete-small-direct-videos-mb", type=float, default=0.0, help="Delete direct video files smaller than this size before scanning. Intended for folder buttons; single-file mode is excluded.")
 
     file_compare = subparsers.add_parser("transcribe-files-compare", help="Transcribe selected video files and build a no-number song-search prompt")
     file_compare.add_argument("file_paths", nargs="*", help="One or more video files")
@@ -100,6 +102,7 @@ def _base_parser() -> argparse.ArgumentParser:
     file_compare.add_argument("--output-dir", default=None, help="Optional output directory for internal artifacts.")
     file_compare.add_argument("--numbered", action="store_true", help="Use numbered prompt output. Default is plain title - artist lines.")
     file_compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under the internal output directory; do not copy them to the video folder.")
+    file_compare.add_argument("--no-codex-prompts", action="store_true", help="Do not write Codex task Markdown prompts.")
 
     merge_prompt = subparsers.add_parser("merge-gpt-prompt", help="Merge selected song-search prompts into one large web GPT prompt")
     merge_prompt.add_argument("file_paths", nargs="*", help="Prompt/timeline files to merge")
@@ -108,7 +111,7 @@ def _base_parser() -> argparse.ArgumentParser:
 
     comment_precheck = subparsers.add_parser(
         "comment-timestamp-precheck",
-        help="Fetch YouTube comment timestamps and build one web GPT precheck prompt",
+        help="Fetch YouTube comment timestamps and build web GPT precheck prompts",
     )
     comment_precheck.add_argument("root_dir", help="Root folder containing video folders plus same-stem ALE/EDL pairs")
     comment_precheck.add_argument("--edl", default=None, help="EDL path. Provide with --ale to force one timeline pair.")
@@ -118,6 +121,25 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_precheck.add_argument("--limit-videos", type=int, default=None, help="Only precheck the first N videos after ALE/EDL grouping.")
     comment_precheck.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
     comment_precheck.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build ALE/EDL grouping prompt.")
+    comment_precheck.add_argument("--videos-per-prompt", type=int, default=None, help="Split output prompt Markdown every N video folders.")
+    comment_precheck.add_argument("--strict", action="store_true", help="Fail when ALE/EDL, video folders, or local slice counts are missing/mismatched.")
+    comment_precheck.add_argument("--asr-targets", choices=["needs_asr", "all", "none"], default="needs_asr", help="Which checked folders to write into the ASR targets file.")
+
+    full_folder = subparsers.add_parser(
+        "full-folder-identify",
+        help="Strict full-folder flow: timestamped comment prompts then ASR for all matched folders",
+    )
+    full_folder.add_argument("root_dir", help="Root folder containing video folders plus same-stem ALE/EDL pairs")
+    full_folder.add_argument("--models", default=None, help="Comma list like openai_whisper:medium")
+    full_folder.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"])
+    full_folder.add_argument("--language", default=None, choices=["ja", "en", "auto"])
+    full_folder.add_argument("--num-workers", type=int, default=None)
+    full_folder.add_argument("--parallel-transcribe-workers", type=int, default=None)
+    full_folder.add_argument("--primary-model", default=None)
+    full_folder.add_argument("--videos-per-prompt", type=int, default=3)
+    full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
+    full_folder.add_argument("--no-fetch-comments", action="store_true")
+    full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -141,6 +163,29 @@ def _resolve_output_dir(config: dict) -> Path:
 
 def _video_exts(config: dict) -> set[str]:
     return {ext.lower() for ext in config["batch"]["exts"]}
+
+
+def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: float) -> list[str]:
+    if not max_mb or max_mb <= 0:
+        return []
+    limit_bytes = int(max_mb * 1024 * 1024)
+    exts = _video_exts(config)
+    deleted: list[str] = []
+    for raw_root in root_dirs:
+        root = Path(raw_root).resolve()
+        if not root.is_dir():
+            continue
+        for child in root.iterdir():
+            if not child.is_file() or child.suffix.lower() not in exts:
+                continue
+            try:
+                if child.stat().st_size < limit_bytes:
+                    child.unlink()
+                    deleted.append(str(child))
+                    print(f"deleted small video < {max_mb:g}MB: {child}", flush=True)
+            except OSError as exc:
+                raise SystemExit(f"Failed to delete small video file: {child}\n{exc}") from exc
+    return deleted
 
 
 def _has_direct_videos(path: Path, exts: set[str]) -> bool:
@@ -643,6 +688,11 @@ def main() -> None:
                 print(f"[{idx}] {root_dir}", flush=True)
         if args.require_direct_videos:
             _validate_required_direct_video_roots(root_dirs, config)
+        deleted_small_videos = _delete_small_direct_videos(
+            root_dirs,
+            config,
+            getattr(args, "delete_small_direct_videos_mb", 0.0),
+        )
         publish_prompts = not args.no_publish_prompts
         prompt_root_policy = str(songfind_cfg.get("prompt_publish_root_policy", "parent"))
         prompt_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy)) if publish_prompts else None
@@ -663,6 +713,7 @@ def main() -> None:
                 "config_overrides": runner_config_overrides,
                 "primary_model": args.primary_model,
                 "num_workers": args.num_workers,
+                "write_codex_prompts": not args.no_codex_prompts,
             }
             if runner is batch_transcribe_compare_parallel_windows and prompt_root is not None:
                 runner_kwargs.update(
@@ -685,9 +736,9 @@ def main() -> None:
                 prompt_root_policy=prompt_root_policy,
             )
         if len(summaries) == 1:
-            print(json.dumps({**summaries[0], "published_prompts": published_prompts}, ensure_ascii=False, indent=2))
+            print(json.dumps({**summaries[0], "published_prompts": published_prompts, "deleted_small_videos": deleted_small_videos}, ensure_ascii=False, indent=2))
         else:
-            print(json.dumps({"folders": len(summaries), "published_prompts": published_prompts, "results": summaries}, ensure_ascii=False, indent=2))
+            print(json.dumps({"folders": len(summaries), "published_prompts": published_prompts, "deleted_small_videos": deleted_small_videos, "results": summaries}, ensure_ascii=False, indent=2))
         return
 
     if args.command == "transcribe-files-compare":
@@ -715,14 +766,16 @@ def main() -> None:
             force_single_prompt=True,
             prompt_file_name=TXT_SINGLE_FILE_PROMPT,
             prompt_numbered_output=args.numbered,
+            write_codex_prompts=not args.no_codex_prompts,
         )
         published_prompt = None
         published_codex_prompt = None
         if not args.no_publish_prompts:
             prompt_text = _read_text(summary["web_search_prompt"]).rstrip() + "\n"
             published_prompt = _write_published_prompt(common_parent / TXT_SINGLE_FILE_PROMPT, prompt_text)
-            codex_prompt_text = _read_text(summary["codex_prompt"]).rstrip() + "\n"
-            published_codex_prompt = _write_published_prompt(common_parent / MD_SINGLE_FILE_CODEX_PROMPT, codex_prompt_text)
+            if summary.get("codex_prompt"):
+                codex_prompt_text = _read_text(summary["codex_prompt"]).rstrip() + "\n"
+                published_codex_prompt = _write_published_prompt(common_parent / MD_SINGLE_FILE_CODEX_PROMPT, codex_prompt_text)
         result = {
             **summary,
             "root_dir": str(common_parent.resolve()),
@@ -751,8 +804,71 @@ def main() -> None:
             limit_videos=args.limit_videos,
             fetch_comments=not args.no_fetch_comments,
             max_time_drift_seconds=args.max_time_drift_seconds,
+            videos_per_prompt=args.videos_per_prompt,
+            strict=args.strict,
+            asr_targets=args.asr_targets,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "full-folder-identify":
+        from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
+
+        runner_config_overrides = {}
+        if args.language:
+            runner_config_overrides.setdefault("asr", {})["language"] = args.language
+        if args.parallel_transcribe_workers is not None:
+            runner_config_overrides.setdefault("songfind", {})["parallel_transcribe_workers"] = args.parallel_transcribe_workers
+        if not runner_config_overrides:
+            runner_config_overrides = None
+        candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
+        deleted_small_videos = _delete_small_direct_videos(
+            candidate_video_roots,
+            config,
+            getattr(args, "delete_small_direct_videos_mb", 0.0),
+        )
+        precheck = prepare_comment_timestamp_prompt(
+            root_dir=args.root_dir,
+            fetch_comments=not args.no_fetch_comments,
+            max_time_drift_seconds=args.max_time_drift_seconds,
+            videos_per_prompt=args.videos_per_prompt,
+            strict=True,
+            asr_targets="all",
+        )
+        targets = _read_targets_file(precheck.get("asr_targets", ""))
+        if not targets:
+            raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
+        songfind_cfg = config.get("songfind", {})
+        parallel_prompt_groups = bool(songfind_cfg.get("parallel_prompt_groups", False))
+        runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
+        summaries = []
+        for idx, root_dir in enumerate(targets, 1):
+            print(f"[{idx}/{len(targets)}] full-folder ASR: {root_dir}", flush=True)
+            summary = runner(
+                root_dir=root_dir,
+                recursive=False,
+                model_specs=parse_model_specs(args.models),
+                device=args.device,
+                config_path=args.config,
+                config_overrides=runner_config_overrides,
+                primary_model=args.primary_model,
+                num_workers=args.num_workers,
+                write_codex_prompts=False,
+            )
+            summaries.append({"root_dir": root_dir, **summary})
+        print(
+            json.dumps(
+                {
+                    "root_dir": str(Path(args.root_dir).resolve()),
+                    "precheck": precheck,
+                    "deleted_small_videos": deleted_small_videos,
+                    "folders": len(summaries),
+                    "results": summaries,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
         return
 
     if args.command == "_batch-transcribe-compare-chunk":

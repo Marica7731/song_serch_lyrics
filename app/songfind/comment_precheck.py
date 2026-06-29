@@ -85,6 +85,9 @@ def prepare_comment_timestamp_prompt(
     limit_videos: int | None = None,
     fetch_comments: bool = True,
     max_time_drift_seconds: int = 120,
+    videos_per_prompt: int | None = None,
+    strict: bool = False,
+    asr_targets: str = "needs_asr",
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -117,10 +120,17 @@ def prepare_comment_timestamp_prompt(
             )
         )
 
-    prompt = build_precheck_prompt(root, timeline_pairs, checks)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(prompt.rstrip() + "\n", encoding="utf-8")
-    asr_targets, asr_command = _write_asr_followup_files(root, checks)
+    if strict:
+        _raise_strict_precheck_errors(root, timeline_pairs, selected_ids, checks)
+
+    output_paths = _write_precheck_prompts(
+        root,
+        timeline_pairs,
+        checks,
+        out,
+        videos_per_prompt=videos_per_prompt,
+    )
+    asr_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
 
     return {
         "root_dir": str(root),
@@ -128,8 +138,9 @@ def prepare_comment_timestamp_prompt(
             {"stem": pair.stem, "edl": str(pair.edl), "ale": str(pair.ale)}
             for pair in timeline_pairs
         ],
-        "output": str(out),
-        "asr_targets": str(asr_targets) if asr_targets else "",
+        "output": str(output_paths[0]) if output_paths else "",
+        "outputs": [str(path) for path in output_paths],
+        "asr_targets": str(asr_targets_path) if asr_targets_path else "",
         "asr_command": str(asr_command) if asr_command else "",
         "video_count": len(checks),
         "comment_ok_count": sum(1 for item in checks if item.decision == "comment_ok"),
@@ -150,6 +161,63 @@ def prepare_comment_timestamp_prompt(
             for item in checks
         ],
     }
+
+
+def _write_precheck_prompts(
+    root: Path,
+    timeline_pairs: list[TimelinePair],
+    checks: list[VideoPrecheck],
+    output_path: Path,
+    videos_per_prompt: int | None = None,
+) -> list[Path]:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if not videos_per_prompt or videos_per_prompt <= 0 or len(checks) <= videos_per_prompt:
+        prompt = build_precheck_prompt(root, timeline_pairs, checks)
+        output_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
+        return [output_path]
+
+    outputs: list[Path] = []
+    total_parts = (len(checks) + videos_per_prompt - 1) // videos_per_prompt
+    for part_idx in range(total_parts):
+        chunk = checks[part_idx * videos_per_prompt : (part_idx + 1) * videos_per_prompt]
+        chunk_path = output_path.with_name(f"{output_path.stem}_第{part_idx + 1:02d}组{output_path.suffix}")
+        prompt = build_precheck_prompt(
+            root,
+            timeline_pairs,
+            chunk,
+            part_number=part_idx + 1,
+            total_parts=total_parts,
+            full_video_count=len(checks),
+        )
+        chunk_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
+        outputs.append(chunk_path)
+    return outputs
+
+
+def _raise_strict_precheck_errors(
+    root: Path,
+    timeline_pairs: list[TimelinePair],
+    selected_ids: list[str],
+    checks: list[VideoPrecheck],
+) -> None:
+    errors: list[str] = []
+    if not timeline_pairs:
+        errors.append(f"根目录缺少同名 .edl/.ale 对：{root}")
+    if not selected_ids:
+        errors.append("ALE/EDL 未匹配到任何视频 ID")
+    for item in checks:
+        if not item.folder_path or not item.folder_path.is_dir():
+            errors.append(f"{item.video_id}: 根目录缺少对应视频文件夹")
+        if item.expected_count <= 0:
+            errors.append(f"{item.video_id}: ALE/EDL 未匹配到切片")
+        if item.local_file_count <= 0:
+            errors.append(f"{item.video_id}: 本地视频切片为 0")
+        if item.expected_count and item.local_file_count != item.expected_count:
+            errors.append(
+                f"{item.video_id}: EDL 数 {item.expected_count} 与本地切片数 {item.local_file_count} 不一致"
+            )
+    if errors:
+        raise ValueError("严格预检失败：\n" + "\n".join(f"- {line}" for line in errors))
 
 
 def _resolve_timeline_pairs(root: Path, edl_path: str | Path | None, ale_path: str | Path | None) -> list[TimelinePair]:
@@ -947,13 +1015,21 @@ def _dedupe_comment_songs(songs: list[CommentSong]) -> list[CommentSong]:
     return deduped
 
 
-def build_precheck_prompt(root: Path, timeline_pairs: list[TimelinePair], checks: list[VideoPrecheck]) -> str:
+def build_precheck_prompt(
+    root: Path,
+    timeline_pairs: list[TimelinePair],
+    checks: list[VideoPrecheck],
+    part_number: int = 1,
+    total_parts: int = 1,
+    full_video_count: int | None = None,
+) -> str:
+    title_suffix = f" 第 {part_number}/{total_parts} 组" if total_parts > 1 else ""
     lines: list[str] = [
-        "# 网页版 GPT 评论区预检大搜歌提示词",
+        f"# 网页版 GPT 评论区预检大搜歌提示词{title_suffix}",
         "",
         "## 任务",
         "",
-        "请根据下面的 YouTube 评论区/简介时间戳候选与 Timeline 对齐结果，输出最终歌单 Markdown。评论区只作为候选，不能直接照抄；歌名、歌手、来源必须通过官方/可信页面二次核对和规范化。",
+        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区、线上歌词站、简介和 ASR 都只是候选证据，不能直接照抄；歌名、歌手、来源必须通过官方/可信页面二次核对和规范化。",
         "",
         "## 固定输出格式",
         "",
@@ -962,16 +1038,20 @@ def build_precheck_prompt(root: Path, timeline_pairs: list[TimelinePair], checks
         "3. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "4. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
         "5. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "6. 判定为 `comment_ok` 的视频，评论区数量已等于 EDL 切片数且每行有歌手，不需要 ASR；但仍必须搜索核对歌名、歌手和作品/版本来源，修正评论区错字、错人、翻唱者误写原唱等问题。",
-        "7. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
-        "8. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
-        "9. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
+        "6. 即使评论区数量等于 EDL 切片数，也只能视为时间戳候选；仍要结合 ASR/截图/OCR/官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
+        "7. 线上歌词页只作为弱参考：歌词站可能有错字、翻译、罗马字、翻唱页或错误歌手；不能因为某个歌词页命中就盲信，必须用官方曲名/歌手、发行页、MV、作品官网或多个可信来源交叉确认。",
+        "8. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
+        "9. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
+        "10. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
         "",
         "## 输入文件",
         "",
         f"- 根目录：{root}",
         f"- Timeline 对数：{len(timeline_pairs)}",
+        f"- 本提示词视频数：{len(checks)}",
     ]
+    if full_video_count is not None and total_parts > 1:
+        lines.append(f"- 全部视频数：{full_video_count}")
     for pair in timeline_pairs:
         lines.append(f"- {pair.stem}: EDL={pair.edl} / ALE={pair.ale}")
     lines.extend([
@@ -1047,12 +1127,18 @@ def _format_asr_queue_suggestions(item: VideoPrecheck) -> list[str]:
     return suggestions
 
 
-def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck]) -> tuple[Path | None, Path | None]:
-    targets = [
-        item.folder_path
-        for item in checks
-        if item.decision == "needs_asr" and item.folder_path and item.folder_path.is_dir()
-    ]
+def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str = "needs_asr") -> tuple[Path | None, Path | None]:
+    mode = (mode or "needs_asr").strip().lower()
+    if mode not in {"needs_asr", "all", "none"}:
+        raise ValueError("asr_targets must be one of: needs_asr, all, none")
+    if mode == "none":
+        return None, None
+    targets = []
+    for item in checks:
+        if not item.folder_path or not item.folder_path.is_dir():
+            continue
+        if mode == "all" or item.decision == "needs_asr":
+            targets.append(item.folder_path)
     targets = list(dict.fromkeys(targets))
     if not targets:
         return None, None

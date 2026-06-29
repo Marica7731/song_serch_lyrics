@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
-	<label>日语歌曲批量转写_(选中文件夹)</label>
-	<tip>可点击处理文件列表里选中的视频文件夹，也可把一个或多个视频文件夹拖到按钮上；不会把当前父目录 E:\clip\a 当成参数</tip>
+	<label>批量识别（选中文件夹）</label>
+	<tip>处理选中或拖入的视频文件夹；删除 5MB 以下切片，转写后只生成网页搜歌提示词</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -74,7 +74,7 @@
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    If skippedCount &gt; 0 Then DOpus.Output &quot;已忽略非文件夹项目数量=&quot; &amp; skippedCount</instruction>
-		<instruction>    DOpus.Output &quot;日语歌曲批量转写：&quot; &amp; sourceMode &amp; &quot;数量=&quot; &amp; folderCount</instruction>
+		<instruction>    DOpus.Output &quot;批量识别：&quot; &amp; sourceMode &amp; &quot;数量=&quot; &amp; folderCount</instruction>
 		<instruction>    Set shell = CreateObject(&quot;WScript.Shell&quot;)</instruction>
 		<instruction>    Set fso = CreateObject(&quot;Scripting.FileSystemObject&quot;)</instruction>
 		<instruction>    tempDir = shell.ExpandEnvironmentStrings(&quot;%TEMP%&quot;)</instruction>
