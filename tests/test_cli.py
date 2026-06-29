@@ -53,6 +53,8 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("第 1/2 组", first)
             self.assertIn("只输出一个合并 Markdown 文件", first)
             self.assertIn("歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md", first)
+            self.assertIn("songlist_vtuber_group01_merged.md", first)
+            self.assertIn("附件的实际文件名必须使用短 ASCII 英文名", first)
             self.assertIn("## [YYYY-MM-DD][VIDEO_ID] VTuber", first)
             self.assertIn("开始时间索引", first)
             self.assertIn("起止时间索引", first)
