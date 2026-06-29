@@ -89,6 +89,34 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(songs[0].title, "ロキ")
         self.assertEqual(songs[0].artist, "みきとP")
 
+    def test_parses_number_start_end_song_blocks_using_start_time(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "《 セットリスト 》",
+                        "1",
+                        "4:55~",
+                        "7:52",
+                        "├ \"超\" インフルエンサー→☆ (松永依織)",
+                        "└ (Chou Influencer)",
+                        "2",
+                        "14:52~",
+                        "19:07",
+                        "└ ロキ / Loki (みきとP)",
+                        "3",
+                        "19:08~",
+                        "23:37",
+                        "└ 右肩の蝶 / Migikata no Chou (のりP)",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual([song.time for song in songs], ["0:04:55", "0:14:52", "0:19:08"])
+        self.assertEqual([song.title for song in songs], ['"超" インフルエンサー→☆', "ロキ", "右肩の蝶"])
+        self.assertEqual([song.artist for song in songs], ["松永依織", "みきとP", "のりP"])
+
     def test_prompt_lists_source_time_before_record_reference(self):
         event = TimelineEvent(
             2,

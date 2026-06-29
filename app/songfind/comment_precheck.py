@@ -811,6 +811,21 @@ def _merge_split_timeline_lines(text: str) -> list[str]:
     while idx < len(raw_lines):
         line = raw_lines[idx]
         next_line = raw_lines[idx + 1] if idx + 1 < len(raw_lines) else ""
+        next2_line = raw_lines[idx + 2] if idx + 2 < len(raw_lines) else ""
+        next3_line = raw_lines[idx + 3] if idx + 3 < len(raw_lines) else ""
+        if (
+            _is_index_only_line(line)
+            and _is_start_timestamp_marker_line(next_line)
+            and _is_timestamp_only_line(next2_line)
+            and next3_line
+            and not _is_timestamp_only_line(next3_line)
+            and not _is_obviously_non_song_text(next3_line)
+        ):
+            timestamp = _extract_primary_timestamp(next_line)
+            if timestamp:
+                merged.append(f"{timestamp} {next3_line}")
+                idx += 4
+                continue
         if _is_song_artist_only_line(line) and _is_timestamp_only_line(next_line):
             timestamp = _extract_primary_timestamp(next_line)
             if timestamp:
@@ -830,6 +845,17 @@ def _merge_split_timeline_lines(text: str) -> list[str]:
 
 def _strip_weird_leading_chars(text: str) -> str:
     return re.sub(r"^[\s\uFE0F\u200E\u200F\u2060\u00A0\u3000]+", "", text or "").strip()
+
+
+def _is_index_only_line(text: str) -> bool:
+    value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
+    return bool(re.fullmatch(r"#?\d{1,3}[.)、:：]?", value))
+
+
+def _is_start_timestamp_marker_line(text: str) -> bool:
+    value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
+    value = re.sub(r"^[♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+    return bool(re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?\s*[~～]", value))
 
 
 def _is_timestamp_only_line(text: str) -> bool:
@@ -946,6 +972,14 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
     idx = _find_last_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
     if idx > 0 and idx < len(raw) - 1:
         parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + 1 :]))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    trailing_artist = re.match(r"^(.+?)\s*[\(（]([^()（）]{1,80})[\)）]\s*$", raw)
+    if trailing_artist and not _looks_like_latin_annotation(trailing_artist.group(2)):
+        parsed = (
+            _clean_song_or_artist_part(trailing_artist.group(1)),
+            _clean_artist_part(trailing_artist.group(2)),
+        )
         if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
             return parsed
     return None
