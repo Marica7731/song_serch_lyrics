@@ -131,7 +131,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 本项目现在只维护这 3 个 DOpus 用户命令：
 
-- [搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，扫描同名 `Timeline *.ale/*.edl` 对，抓 YouTube 评论区/简介时间戳，数量和歌手完整时跳过 ASR，缺口和多余项写进 `网页版GPT评论预检大提示词.md` 的 ASR 队列建议。
+- [搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，扫描同名 `Timeline *.ale/*.edl` 对，抓 YouTube 评论区/简介时间戳。数量和歌手完整时跳过 ASR；需要 ASR 时会同时生成 `ASR需要转写_文件夹targets.txt` 和 `下一步_本地ASR命令.txt`。
 - [日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列。
 - [日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。
 
@@ -198,9 +198,9 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 默认扫描根目录下所有同名 `.ale/.edl` 对，例如 `Timeline 42.ale` 自动配 `Timeline 42.edl`
 - 默认输出到根目录下的 `网页版GPT评论预检大提示词.md`
 - 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
-- EDL 输出时间戳取每条事件后两个时间码 `rec_in/rec_out`；前两个 `src_in/src_out` 只用于和评论区原直播时间做偏差校验
+- EDL 输出给歌单/提示词的时间戳取每条事件前两个时间码 `src_in/src_out`，也就是原视频内部时间；后两个 `rec_in/rec_out` 只作为 Timeline 全局定位参考
 - `评论数 == EDL数 == 本地切片数` 且每行有歌手时标记 `comment_ok`，不启动 ASR；但提示词仍要求网页版 GPT 搜索核对歌名、歌手和作品/版本来源，不能直接照抄评论区
-- 评论少于 EDL/本地数时，列出缺口 EDL 段作为 ASR 队列；评论多于 EDL/本地数时，列出多余评论时间戳作为补切/单曲 ASR 队列候选
+- 评论少于 EDL/本地数、缺歌手或明显错位时，列出缺口 EDL 段作为 ASR 队列，并生成可直接运行的 ASR targets/命令文件；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 
 ```powershell
@@ -356,7 +356,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [run_files_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_files_transcribe.bat)：DOpus/拖拽单曲视频文件入口；支持一次传入多个视频文件，按文件列表运行转写；输出 `单曲搜歌提示词.txt`，prompt 不要求编号，只要求 `歌名 - 歌手`。
 - [scripts/transcribe_lock_guard.ps1](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/transcribe_lock_guard.ps1)：批处理运行锁守卫；根据 targets 文件内容对应的锁目录记录 `owner_pid.txt`、`started.txt` 和 `targets.txt`，重复启动时先检查 owner PID 是否仍存活，死进程锁会自动清理，避免中断后同一文件夹一直“没反应”。
 - [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)：显式父目录入口；用于确认要处理 `E:\clip\a` 这类父目录下所有一级视频文件夹的场景。
-- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：评论区预检入口；传入一个根目录，调用 `comment-timestamp-precheck` 生成 `网页版GPT评论预检大提示词.md`。
+- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：评论区预检入口；传入一个根目录，调用 `comment-timestamp-precheck` 生成 `网页版GPT评论预检大提示词.md`，需要 ASR 时同时落 `ASR需要转写_文件夹targets.txt` 和 `下一步_本地ASR命令.txt`。
 - [dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲批量转写_(选中文件夹).ouc)：DOpus 选中文件夹/拖入文件夹用户命令模板；用 `command.files` 接收拖到按钮上的文件夹，用 `selected_dirs` 读取真实选中目录，并用不溢出的短锁拦截同批重复触发；实际安装位置是 `C:\Users\终焉\AppData\Roaming\GPSoftware\Directory Opus\UserCommands\`。
 - [dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/日语歌曲单曲识别_(拖入文件).ouc)：DOpus 单曲视频文件用户命令模板；用 `command.files` 接收拖到按钮上的视频文件，用 `selected_files` 读取真实选中文件，并调用 `run_files_transcribe.bat` 生成无编号 prompt。
 - [dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/搜歌评论区预检并生成网页版GPT大提示词.ouc)：DOpus 评论区预检用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录，并调用 `run_comment_timestamp_precheck.bat`。

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>搜歌评论区预检并生成网页版GPT大提示词</label>
-	<tip>扫描一个根目录内同名 ALE/EDL，抓 YouTube 评论区时间戳；数量完整跳过 ASR，缺口或多余项写入大提示词队列建议</tip>
+	<tip>扫描一个根目录内同名 ALE/EDL，抓 YouTube 评论区时间戳；数量完整跳过 ASR，需要 ASR 时生成 targets 和下一步本地命令</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>

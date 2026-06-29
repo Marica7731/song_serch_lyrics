@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import Any
 
 
-VIDEO_ID_RE = re.compile(r"\[(?P<date>\d{4}-\d{2}-\d{2})\]\[(?P<id>[A-Za-z0-9_-]{6,})\]")
+STANDARD_VIDEO_FOLDER_RE = re.compile(r"\[(?P<date>\d{4}-\d{2}-\d{2})\]\[(?P<id>[A-Za-z0-9_-]{11})\]")
+LOOSE_VIDEO_ID_RE = re.compile(r"\[(?P<id>[A-Za-z0-9_-]{11})\]")
+DATE_RE = re.compile(r"\[(?P<date>\d{4}-\d{2}-\d{2}|\d{8})\]")
 EDL_EVENT_RE = re.compile(
     r"^\s*(?P<num>\d{3,})\s+\S+\s+\S+\s+\S+\s+"
     r"(?P<src_in>\d{2}:\d{2}:\d{2}:\d{2})\s+"
@@ -63,6 +65,7 @@ class VideoPrecheck:
     reasons: list[str]
     events: list[TimelineEvent]
     comment_songs: list[CommentSong]
+    folder_path: Path | None = None
     fetch_error: str = ""
 
 
@@ -100,7 +103,7 @@ def prepare_comment_timestamp_prompt(
         fetch_error = ""
         if fetch_comments:
             try:
-                comment_songs = fetch_youtube_timestamp_songs(video_id)
+                comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
             except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
@@ -117,6 +120,7 @@ def prepare_comment_timestamp_prompt(
     prompt = build_precheck_prompt(root, timeline_pairs, checks)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(prompt.rstrip() + "\n", encoding="utf-8")
+    asr_targets, asr_command = _write_asr_followup_files(root, checks)
 
     return {
         "root_dir": str(root),
@@ -125,6 +129,8 @@ def prepare_comment_timestamp_prompt(
             for pair in timeline_pairs
         ],
         "output": str(out),
+        "asr_targets": str(asr_targets) if asr_targets else "",
+        "asr_command": str(asr_command) if asr_command else "",
         "video_count": len(checks),
         "comment_ok_count": sum(1 for item in checks if item.decision == "comment_ok"),
         "needs_asr_count": sum(1 for item in checks if item.decision == "needs_asr"),
@@ -171,9 +177,9 @@ def _discover_video_folders(root: Path) -> dict[str, Path]:
     for child in sorted(root.iterdir()):
         if not child.is_dir():
             continue
-        match = VIDEO_ID_RE.search(child.name)
-        if match:
-            folders[match.group("id")] = child
+        video_id = _extract_video_id(child.name)
+        if video_id:
+            folders[video_id] = child
     return folders
 
 
@@ -240,8 +246,7 @@ def group_events_by_video(
     groups: dict[str, list[TimelineEvent]] = {}
     for pos, event in enumerate(edl_events):
         source = ale_sources[pos] if pos < len(ale_sources) else ""
-        match = VIDEO_ID_RE.search(source)
-        video_id = match.group("id") if match else "UNKNOWN"
+        video_id = _extract_video_id(source) or "UNKNOWN"
         timeline_event = TimelineEvent(
             index=int(event["index"]),
             timeline=timeline,
@@ -294,7 +299,7 @@ def _build_video_precheck(
     if comment_songs and expected_count and len(comment_songs) < expected_count:
         reasons.append(f"评论区时间戳数量少 {expected_count - len(comment_songs)} 行；缺口 EDL 段直接进入 ASR")
     if comment_songs and expected_count and len(comment_songs) > expected_count:
-        reasons.append(f"评论区时间戳数量多 {len(comment_songs) - expected_count} 行；多余时间戳作为补切/单曲 ASR 队列候选")
+        reasons.append(f"评论区时间戳数量多 {len(comment_songs) - expected_count} 行；先核对是否漏切或评论误标")
     if local_file_count and expected_count and local_file_count < expected_count:
         reasons.append(f"本地切片数量少 {expected_count - local_file_count} 个；需要补切或确认忽略")
     if local_file_count and expected_count and local_file_count > expected_count:
@@ -312,9 +317,7 @@ def _build_video_precheck(
     folder_name = ""
     if folder:
         folder_name = folder.name
-        match = VIDEO_ID_RE.search(folder.name)
-        if match:
-            date = match.group("date")
+        date = _extract_video_date(folder.name)
     return VideoPrecheck(
         video_id=video_id,
         date=date,
@@ -327,8 +330,30 @@ def _build_video_precheck(
         reasons=reasons,
         events=events,
         comment_songs=comment_songs,
+        folder_path=folder,
         fetch_error=fetch_error,
     )
+
+
+def _extract_video_id(text: str) -> str:
+    standard = STANDARD_VIDEO_FOLDER_RE.search(text)
+    if standard:
+        return standard.group("id")
+    loose = LOOSE_VIDEO_ID_RE.search(text)
+    return loose.group("id") if loose else ""
+
+
+def _extract_video_date(text: str) -> str:
+    standard = STANDARD_VIDEO_FOLDER_RE.search(text)
+    if standard:
+        return standard.group("date")
+    match = DATE_RE.search(text)
+    if not match:
+        return ""
+    value = match.group("date")
+    if len(value) == 8:
+        return f"{value[:4]}-{value[4:6]}-{value[6:]}"
+    return value
 
 
 def _prefer_complete_artist_candidates(comment_songs: list[CommentSong], expected_count: int) -> list[CommentSong]:
@@ -385,6 +410,10 @@ def _count_video_files(folder: Path | None) -> int:
 
 
 def fetch_youtube_timestamp_songs(video_id: str) -> list[CommentSong]:
+    return _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), [])
+
+
+def fetch_youtube_timestamp_song_sources(video_id: str) -> list[list[CommentSong]]:
     html = _http_get(f"https://www.youtube.com/watch?v={video_id}&hl=ja&persist_hl=1")
     api_key = _extract_re(html, r'"INNERTUBE_API_KEY":"([^"]+)"')
     client_version = _extract_re(html, r'"INNERTUBE_CLIENT_VERSION":"([^"]+)"') or "2.20260601.00.00"
@@ -406,7 +435,40 @@ def fetch_youtube_timestamp_songs(video_id: str) -> list[CommentSong]:
         response = _http_post_json(f"https://www.youtube.com/youtubei/v1/next?prettyPrint=false&key={api_key}", payload)
         comments.extend(_extract_comment_texts(response))
     comments.extend(_extract_description_candidates(initial_data))
-    return _dedupe_comment_songs(_parse_timestamp_songs(comments))
+    sources: list[list[CommentSong]] = []
+    for comment in comments:
+        songs = _dedupe_comment_songs(_parse_timestamp_songs([comment]))
+        if songs:
+            sources.append(songs)
+    return sources
+
+
+def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[TimelineEvent]) -> list[CommentSong]:
+    if not sources:
+        return []
+    if not events:
+        return max(sources, key=lambda songs: (len(songs), sum(1 for song in songs if song.has_artist)))
+    expected = len(events)
+    return min(
+        sources,
+        key=lambda songs: (
+            abs(len(songs) - expected),
+            _comment_event_total_drift(songs, events),
+            sum(1 for song in songs if not song.has_artist),
+            -len(songs),
+        ),
+    )
+
+
+def _comment_event_total_drift(songs: list[CommentSong], events: list[TimelineEvent]) -> int:
+    if not songs or not events:
+        return 10**9
+    total = 0
+    for song, event in zip(songs, events, strict=False):
+        drift = _comment_source_drift_seconds(song.time, event.src_in)
+        total += 10**6 if drift is None else min(drift, 10**6)
+    total += abs(len(songs) - len(events)) * 10_000
+    return total
 
 
 def _http_get(url: str) -> str:
@@ -900,7 +962,7 @@ def build_precheck_prompt(root: Path, timeline_pairs: list[TimelinePair], checks
         "2. 主歌单只写 `NN. 歌名 - 歌手`，不要写来源。",
         "3. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "4. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
-        "5. 时间戳以 EDL 的 record in/out 为准，也就是 EDL 每条事件后两个时间码；不要使用前两个 source in/out。",
+        "5. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
         "6. 判定为 `comment_ok` 的视频，评论区数量已等于 EDL 切片数且每行有歌手，不需要 ASR；但仍必须搜索核对歌名、歌手和作品/版本来源，修正评论区错字、错人、翻唱者误写原唱等问题。",
         "7. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
         "8. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
@@ -942,17 +1004,20 @@ def _format_video_section(item: VideoPrecheck) -> list[str]:
         f"- 判定：{item.decision}",
         f"- 原因：{'；'.join(item.reasons) if item.reasons else '评论区数量和歌手字段完整'}",
         "",
-        "### EDL record in/out 对齐",
+        "### EDL source in/out 对齐（视频内时间）",
         "",
         "```text",
     ]
+    for idx, event in enumerate(item.events, 1):
+        lines.append(f"{idx:02d}. [{event.timeline} #{event.index:03d}] {event.src_in} ~ {event.src_out}")
+    lines.extend(["```", "", "### EDL record in/out 参考（Timeline 全局时间）", "", "```text"])
     for idx, event in enumerate(item.events, 1):
         lines.append(f"{idx:02d}. [{event.timeline} #{event.index:03d}] {event.rec_in} ~ {event.rec_out}")
     lines.extend(["```", "", "### 评论区/简介时间戳候选", "", "```text"])
     if item.comment_songs:
         for idx, song in enumerate(item.comment_songs, 1):
             artist = song.artist if song.artist else "未記載"
-            suffix = " [多余候选，补切后进入单曲 ASR 队列]" if idx > item.expected_count else ""
+            suffix = " [多余候选，需核对是否漏切或评论误标]" if idx > item.expected_count else ""
             lines.append(f"{idx:02d}. {song.time} {song.title} / {artist}{suffix}")
     else:
         lines.append("未抓到可用评论区时间戳候选。")
@@ -969,18 +1034,41 @@ def _format_asr_queue_suggestions(item: VideoPrecheck) -> list[str]:
     suggestions: list[str] = []
     if not item.comment_songs:
         for idx, event in enumerate(item.events, 1):
-            suggestions.append(f"{idx:02d}. 缺评论候选：[{event.timeline} #{event.index:03d}] {event.rec_in} ~ {event.rec_out}")
+            suggestions.append(f"{idx:02d}. 缺评论候选：[{event.timeline} #{event.index:03d}] {event.src_in} ~ {event.src_out}")
         return suggestions
     if len(item.comment_songs) < len(item.events):
         for idx, event in enumerate(item.events[len(item.comment_songs) :], len(item.comment_songs) + 1):
-            suggestions.append(f"{idx:02d}. 评论缺口：[{event.timeline} #{event.index:03d}] {event.rec_in} ~ {event.rec_out}")
+            suggestions.append(f"{idx:02d}. 评论缺口：[{event.timeline} #{event.index:03d}] {event.src_in} ~ {event.src_out}")
     if len(item.comment_songs) > len(item.events):
         for idx, song in enumerate(item.comment_songs[len(item.events) :], len(item.events) + 1):
-            suggestions.append(f"{idx:02d}. 评论多出：{song.time} {song.title} / {song.artist}；补切后加入单曲 ASR 队列")
+            suggestions.append(f"{idx:02d}. 评论多出：{song.time} {song.title} / {song.artist}；先核对是否漏切或评论误标，确认漏切后再加入单曲 ASR 队列")
     for idx, song in enumerate(item.comment_songs, 1):
         if not song.has_artist:
             suggestions.append(f"{idx:02d}. 缺歌手：{song.time} {song.title}；需要 ASR/网页核对补足歌手")
     return suggestions
+
+
+def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck]) -> tuple[Path | None, Path | None]:
+    targets = [
+        item.folder_path
+        for item in checks
+        if item.decision == "needs_asr" and item.folder_path and item.folder_path.is_dir()
+    ]
+    targets = list(dict.fromkeys(targets))
+    if not targets:
+        return None, None
+    targets_path = root / "ASR需要转写_文件夹targets.txt"
+    command_path = root / "下一步_本地ASR命令.txt"
+    targets_path.write_text("\n".join(str(path) for path in targets) + "\n", encoding="utf-8")
+    command = (
+        f'cd /d "{Path(__file__).resolve().parents[2]}"\n'
+        f'python -m app.cli batch-transcribe-compare --targets-file "{targets_path}" '
+        "--models openai_whisper:medium --primary-model openai_whisper.medium "
+        "--device auto --language auto --num-workers 1 --parallel-prompt-groups "
+        "--parallel-transcribe-workers 2 --no-publish-prompts\n"
+    )
+    command_path.write_text(command, encoding="utf-8")
+    return targets_path, command_path
 
 
 def _format_timecode(value: str) -> str:
