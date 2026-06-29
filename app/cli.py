@@ -90,6 +90,7 @@ def _base_parser() -> argparse.ArgumentParser:
     compare.add_argument("--no-publish-prompts", action="store_true", help="Keep prompt files only under each output directory; do not publish or clean prompt copies in the parent/root folder.")
     compare.add_argument("--no-codex-prompts", action="store_true", help="Do not write Codex task Markdown prompts.")
     compare.add_argument("--delete-small-direct-videos-mb", type=float, default=0.0, help="Delete direct video files smaller than this size before scanning. Intended for folder buttons; single-file mode is excluded.")
+    compare.add_argument("--merged-md-folders-per-file", type=int, default=0, help="After multiple folders finish, write merged web-GPT Markdown prompts with this many folders per file.")
 
     file_compare = subparsers.add_parser("transcribe-files-compare", help="Transcribe selected video files and build a no-number song-search prompt")
     file_compare.add_argument("file_paths", nargs="*", help="One or more video files")
@@ -613,6 +614,85 @@ def _publish_prompts_to_root(
     }
 
 
+def _chunk_list(items: list, chunk_size: int) -> list[list]:
+    if chunk_size <= 0:
+        return [items]
+    return [items[idx : idx + chunk_size] for idx in range(0, len(items), chunk_size)]
+
+
+def _build_merged_web_prompt_markdown(
+    entries: list[dict],
+    part_number: int,
+    total_parts: int,
+) -> str:
+    lines: list[str] = [
+        f"# 网页版 GPT 批量识别大提示词 第 {part_number}/{total_parts} 组",
+        "",
+        "## 任务",
+        "",
+        "下面按视频文件夹汇总了本地 ASR 生成的网页搜歌 prompt。请逐个文件夹处理，保持每个内嵌 prompt 自己的编号范围和输出格式；不要把不同文件夹的编号混在一起。",
+        "线上歌词页、转载页、翻唱页和聚合搜索结果只能作为参考，必须结合 ASR 上下文、官方曲名/歌手、发行页/MV/作品页或多个可信来源交叉确认。",
+        "",
+        "## 输出要求",
+        "",
+        "1. 每个文件夹单独输出一段主结果 `text` 代码块。",
+        "2. 主结果格式沿用内嵌 prompt 的要求，不要额外输出链接、证据编号或网页名。",
+        "3. 如果某个文件夹存在多个 prompt 分组，按分组顺序连续处理，不要重排。",
+        "",
+        "## 输入文件夹",
+        "",
+    ]
+    for folder_idx, entry in enumerate(entries, 1):
+        root_dir = entry.get("root_dir", "")
+        prompt_files = [path for path in entry.get("web_search_prompt_files", []) if path]
+        lines.extend(
+            [
+                f"### {folder_idx:02d}. {Path(root_dir).name or root_dir}",
+                "",
+                f"- 文件夹：{root_dir}",
+                f"- prompt 文件数：{len(prompt_files)}",
+                "",
+            ]
+        )
+        if not prompt_files:
+            lines.extend(["```text", "该文件夹未生成可用网页 prompt。", "```", ""])
+            continue
+        for prompt_idx, prompt_path in enumerate(prompt_files, 1):
+            lines.extend(
+                [
+                    f"#### prompt {prompt_idx:02d}: {Path(prompt_path).name}",
+                    "",
+                    "```text",
+                    _fence_prompt_text(_read_text(prompt_path)),
+                    "```",
+                    "",
+                ]
+            )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _write_merged_web_prompt_markdowns(
+    prompt_root: Path,
+    summaries: list[dict],
+    folders_per_file: int,
+) -> list[str]:
+    if folders_per_file <= 0 or len(summaries) <= 1:
+        return []
+    groups = _chunk_list(summaries, folders_per_file)
+    outputs: list[str] = []
+    total_parts = len(groups)
+    for idx, group in enumerate(groups, 1):
+        name = (
+            "网页版GPT批量识别大提示词.md"
+            if total_parts <= 1
+            else f"网页版GPT批量识别大提示词_第{idx:02d}组.md"
+        )
+        text = _build_merged_web_prompt_markdown(group, idx, total_parts)
+        path = _write_published_prompt(prompt_root / name, text)
+        outputs.append(str(path.resolve()))
+    return outputs
+
+
 def main() -> None:
     _configure_stdio()
     parser = _base_parser()
@@ -735,10 +815,18 @@ def main() -> None:
                 cleanup=False,
                 prompt_root_policy=prompt_root_policy,
             )
+        merged_md_files: list[str] = []
+        if getattr(args, "merged_md_folders_per_file", 0) > 0:
+            merged_root = ensure_dir(_prompt_publish_root(root_dirs, policy=prompt_root_policy))
+            merged_md_files = _write_merged_web_prompt_markdowns(
+                merged_root,
+                summaries,
+                args.merged_md_folders_per_file,
+            )
         if len(summaries) == 1:
-            print(json.dumps({**summaries[0], "published_prompts": published_prompts, "deleted_small_videos": deleted_small_videos}, ensure_ascii=False, indent=2))
+            print(json.dumps({**summaries[0], "published_prompts": published_prompts, "merged_markdown_prompts": merged_md_files, "deleted_small_videos": deleted_small_videos}, ensure_ascii=False, indent=2))
         else:
-            print(json.dumps({"folders": len(summaries), "published_prompts": published_prompts, "deleted_small_videos": deleted_small_videos, "results": summaries}, ensure_ascii=False, indent=2))
+            print(json.dumps({"folders": len(summaries), "published_prompts": published_prompts, "merged_markdown_prompts": merged_md_files, "deleted_small_videos": deleted_small_videos, "results": summaries}, ensure_ascii=False, indent=2))
         return
 
     if args.command == "transcribe-files-compare":

@@ -1,0 +1,45 @@
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.cli import _write_merged_web_prompt_markdowns
+
+
+class BatchMergedPromptTests(unittest.TestCase):
+    def test_writes_merged_markdown_every_three_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summaries = []
+            for idx in range(4):
+                folder = root / f"folder{idx + 1}"
+                folder.mkdir()
+                prompt = folder / f"网页搜歌提示词_第01组.txt"
+                prompt.write_text(f"prompt text {idx + 1}\n```unsafe fence\n", encoding="utf-8")
+                summaries.append(
+                    {
+                        "root_dir": str(folder),
+                        "web_search_prompt_files": [str(prompt)],
+                    }
+                )
+
+            outputs = _write_merged_web_prompt_markdowns(root, summaries, folders_per_file=3)
+
+            self.assertEqual(
+                [Path(path).name for path in outputs],
+                ["网页版GPT批量识别大提示词_第01组.md", "网页版GPT批量识别大提示词_第02组.md"],
+            )
+            first = Path(outputs[0]).read_text(encoding="utf-8")
+            second = Path(outputs[1]).read_text(encoding="utf-8")
+            self.assertIn("第 1/2 组", first)
+            self.assertIn("folder1", first)
+            self.assertIn("folder3", first)
+            self.assertNotIn("```unsafe", first)
+            self.assertIn("第 2/2 组", second)
+            self.assertIn("folder4", second)
+
+
+if __name__ == "__main__":
+    unittest.main()

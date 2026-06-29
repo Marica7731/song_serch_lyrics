@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>批量识别（选中文件夹）</label>
-	<tip>处理选中或拖入的视频文件夹；删除 5MB 以下切片，转写后只生成网页搜歌提示词</tip>
+	<tip>处理选中或拖入的视频文件夹；删除 5MB 以下切片，并按每 3 个文件夹生成批量大 MD</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>

@@ -91,7 +91,7 @@ echo Default hidden transcription concurrency is capped by config songfind.paral
 echo This entry only processes videos directly under the selected folders; it refuses parent folders such as E:\clip\a.
 echo.
 
-py -3.11 -m app.cli batch-transcribe-compare %* --direct-only --no-expand-parent-folders --require-direct-videos --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups --no-codex-prompts --delete-small-direct-videos-mb 5
+py -3.11 -m app.cli batch-transcribe-compare %* --direct-only --no-expand-parent-folders --require-direct-videos --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups --no-codex-prompts --delete-small-direct-videos-mb 5 --merged-md-folders-per-file 3
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
   echo.
