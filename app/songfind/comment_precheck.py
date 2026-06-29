@@ -591,7 +591,6 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     for comment in comments:
         for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
-            line = INDEX_RE.sub("", line, count=1).strip()
             match = TIMESTAMP_RE.search(line)
             if not match:
                 continue

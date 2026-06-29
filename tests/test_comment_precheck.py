@@ -12,6 +12,7 @@ from app.songfind.comment_precheck import (
     _extract_video_date,
     _extract_video_id,
     _format_video_section,
+    _parse_timestamp_songs,
     _select_best_comment_songs,
 )
 
@@ -43,6 +44,24 @@ class CommentSourceDriftTests(unittest.TestCase):
         alternate_comment = [CommentSong("0:21:59", "雨傘", "TOKIO", "")]
 
         self.assertEqual(_select_best_comment_songs([alternate_comment, complete_source], events), complete_source)
+
+    def test_parses_timestamp_before_song_index_without_truncating_minutes(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "08:53      01.  曖昧劣情Lover (Aimai Retsujou Lover) // 電ポルP (koyori)",
+                        "17:48      02.  エイリアンズ (Aliens) // キリンジ (Kirinji)",
+                        "26:16      03.  This Love // Angela Aki",
+                        "1:03:30    08. 蝶々結び (Choucho Musubi) // Aimer",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual([song.time for song in songs], ["0:08:53", "0:17:48", "0:26:16", "1:03:30"])
+        self.assertEqual([song.title for song in songs], ["曖昧劣情Lover", "エイリアンズ", "This Love", "蝶々結び"])
+        self.assertEqual([song.artist for song in songs], ["電ポルP", "キリンジ", "Angela Aki", "Aimer"])
 
     def test_prompt_lists_source_time_before_record_reference(self):
         event = TimelineEvent(
