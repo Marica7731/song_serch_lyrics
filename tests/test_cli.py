@@ -5,7 +5,8 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.cli import _balanced_prompt_entry_groups, _select_embeddable_web_prompt_files, _write_merged_web_prompt_markdowns
+from app.cli import _balanced_prompt_entry_groups, _build_merged_web_prompt_markdown, _select_embeddable_web_prompt_files, _write_merged_web_prompt_markdowns
+from app.songfind.comment_precheck import TimelineEvent
 
 
 class BatchMergedPromptTests(unittest.TestCase):
@@ -50,8 +51,11 @@ class BatchMergedPromptTests(unittest.TestCase):
             first = Path(outputs[0]).read_text(encoding="utf-8")
             second = Path(outputs[1]).read_text(encoding="utf-8")
             self.assertIn("第 1/2 组", first)
-            self.assertIn("完整 Markdown", first)
-            self.assertIn("歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md", first)
+            self.assertIn("只输出一个合并 Markdown 文件", first)
+            self.assertIn("歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md", first)
+            self.assertIn("## [YYYY-MM-DD][VIDEO_ID] VTuber", first)
+            self.assertIn("开始时间索引", first)
+            self.assertIn("起止时间索引", first)
             self.assertIn("秦基博", first)
             self.assertIn("ONE OK ROCK", first)
             self.assertIn("folder1", first)
@@ -92,6 +96,45 @@ class BatchMergedPromptTests(unittest.TestCase):
                 sorted(entry["root_dir"] for group in groups for entry in group),
                 sorted(expected_counts),
             )
+
+    def test_merged_markdown_includes_standard_timestamp_blocks_and_edl_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            prompt = folder / "网页搜歌提示词_第01组.txt"
+            self._write_prompt_with_song_count(prompt, 1)
+            text = _build_merged_web_prompt_markdown(
+                [
+                    {
+                        "root_dir": str(folder),
+                        "web_search_prompt_files": [str(prompt)],
+                        "timeline_events": [
+                            TimelineEvent(
+                                1,
+                                "Timeline 1",
+                                "abc123DEF45",
+                                "source.mp4",
+                                rec_in="0:00:00",
+                                rec_out="0:01:00",
+                                src_in="00:04:55:00",
+                                src_out="00:07:52:00",
+                            )
+                        ],
+                    }
+                ],
+                1,
+                1,
+            )
+
+            self.assertIn("文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md", text)
+            self.assertIn("## [YYYY-MM-DD][VIDEO_ID] VTuber", text)
+            self.assertIn("YouTube：https://www.youtube.com/watch?v=VIDEO_ID", text)
+            self.assertIn("对齐：使用 EDL source in/out", text)
+            self.assertIn("0:30:06 01. 歌名 / 歌手", text)
+            self.assertIn("0:30:06 ~ 0:32:30 01. 歌名 / 歌手", text)
+            self.assertIn("#### EDL source in/out 对齐", text)
+            self.assertIn("01. 0:04:55 ~ 0:07:52", text)
 
 
 if __name__ == "__main__":

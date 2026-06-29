@@ -183,7 +183,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；网页提示词明确要求 ASR 定位本地唱段，线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
-- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型按每个视频文件夹直接输出完整 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 内容，而不是只输出裸主结果代码块；同一场不会被拆到两个大 MD
+- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；同一场不会被拆到两个大 MD
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)

@@ -670,6 +670,55 @@ def _balanced_prompt_entry_groups(entries: list[dict], max_folders_per_group: in
     ]
 
 
+def _extract_video_id_from_text(text: str) -> str:
+    match = re.search(r"\[([A-Za-z0-9_-]{11})\]", text or "")
+    return match.group(1) if match else ""
+
+
+def _format_edl_source_time(value: str) -> str:
+    parts = (value or "").split(":")
+    if len(parts) == 4:
+        hour, minute, second, _frame = parts
+        return f"{int(hour)}:{minute}:{second}"
+    if len(parts) == 3:
+        hour, minute, second = parts
+        return f"{int(hour)}:{minute}:{second}"
+    return value or "未确认时间"
+
+
+def _load_timeline_events_by_video(root: Path) -> dict[str, list]:
+    try:
+        from app.songfind.comment_precheck import TimelinePair, _group_all_timeline_pairs
+    except Exception:  # noqa: BLE001 - timeline context is optional for generic batch prompts.
+        return {}
+    pairs = []
+    for edl in sorted(root.glob("*.edl")):
+        ale = edl.with_suffix(".ale")
+        if ale.is_file():
+            pairs.append(TimelinePair(stem=edl.stem, edl=edl, ale=ale))
+    if not pairs:
+        return {}
+    try:
+        return _group_all_timeline_pairs(pairs)
+    except Exception:  # noqa: BLE001 - keep prompt generation usable without timeline metadata.
+        return {}
+
+
+def _attach_timeline_events(prompt_root: Path, summaries: list[dict]) -> list[dict]:
+    events_by_video = _load_timeline_events_by_video(prompt_root)
+    if not events_by_video:
+        return summaries
+    enriched: list[dict] = []
+    for entry in summaries:
+        root_dir = entry.get("root_dir", "")
+        video_id = _extract_video_id_from_text(Path(root_dir).name or root_dir)
+        if video_id and video_id in events_by_video:
+            enriched.append({**entry, "timeline_events": events_by_video[video_id]})
+        else:
+            enriched.append(entry)
+    return enriched
+
+
 def _build_merged_web_prompt_markdown(
     entries: list[dict],
     part_number: int,
@@ -686,25 +735,44 @@ def _build_merged_web_prompt_markdown(
         "## 输出要求",
         "",
         "0. 最终回答只允许输出可直接保存的 Markdown 文件内容。禁止写开场说明、处理进度、识别总结、证据散文、`我会...`、`已完成...`、`现在进入...` 等对话文字。",
-        "1. 每个文件夹直接输出一份可保存为 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 的完整 Markdown，不要只输出裸主结果代码块。",
-        "2. 每份 Markdown 先写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`，再写标题、来源核对和主歌单 `text` 代码块；不要把多个文件合并成一段说明。",
-        "3. 主歌单代码块必须使用三反引号 `text`，格式沿用内嵌 prompt 的编号范围和 `NN. 歌名 - 歌手` 要求；不要在主歌单里写链接、证据编号或网页名。",
-        "4. 如果某个文件夹存在多个 prompt 分组，按分组顺序连续处理，不要重排；最后合并成同一份 Markdown 的一个连续主歌单代码块。",
-        "5. 每个视频文件夹输出完一份完整 Markdown 后，直接继续下一份 `文件名：...`；如果只有一份，也只输出这一份 Markdown，不要补解释。",
-        "6. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
+        "1. 最终只输出一个合并 Markdown 文件，不要拆成多个文件，不要输出 zip，不要要求我再复制多份。",
+        "2. 文件开头写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`，再写一个总标题；不要写多个 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
+        "3. 每个视频文件夹在合并 Markdown 里写成一个二级标题 section：`## [YYYY-MM-DD][VIDEO_ID] VTuber`。二级标题必须包含对应 11 位 YouTube ID，方便导入工具按 section 匹配。",
+        "4. 每个 section 必须包含 YouTube 链接、来源、对齐、主歌单 `text` 代码块、开始时间索引 `text` 代码块、起止时间索引 `text` 代码块。",
+        "5. 主歌单代码块必须是该 section 的第一个 `text` 代码块，格式沿用内嵌 prompt 的编号范围和 `NN. 歌名 - 歌手` 要求；不要在主歌单里写链接、证据编号、网页名、罗马字翻译或非官方括号说明。",
+        "6. 开始时间索引格式为 `开始时间 NN. 歌名 / 歌手`；起止时间索引格式为 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`。必须使用本输入区的 `EDL source in/out 对齐`，不要使用 EDL record in/out。",
+        "7. 如果本输入区没有 EDL source in/out 对齐，仍要输出两段时间戳索引，时间写 `未确认时间`，不能省略索引代码块。",
+        "8. 如果某个文件夹存在多个 prompt 分组，按分组顺序连续处理，不要重排；最后合并成同一个 section 的一个连续主歌单代码块。",
+        "9. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "",
-        "## 每个文件夹输出模板",
+        "## 合并 Markdown 输出模板",
         "",
-        "文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md",
+        "文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md",
         "",
-        "# [YYYY-MM-DD][VIDEO_ID] VTuber",
+        "# [YYYY-MM-DD] VTuber 歌单 第XX组",
         "",
-        "来源核对：ASR/线上歌词/官方页核对说明。评论区/简介仅作最低置信候选。",
+        "## [YYYY-MM-DD][VIDEO_ID] VTuber",
+        "",
+        "YouTube：https://www.youtube.com/watch?v=VIDEO_ID",
+        "",
+        "来源：ASR 连续歌词与线上歌词页、官方/音乐平台曲名信息交叉核对；评论区/简介仅作最低置信候选。",
+        "",
+        "对齐：使用 EDL source in/out；数量一致。",
         "",
         "```text",
         "01. 歌名 - 歌手",
         "02. 歌名 - 歌手",
         "",
+        "```",
+        "",
+        "```text",
+        "0:30:06 01. 歌名 / 歌手",
+        "0:33:10 02. 歌名 / 歌手",
+        "```",
+        "",
+        "```text",
+        "0:30:06 ~ 0:32:30 01. 歌名 / 歌手",
+        "0:33:10 ~ 0:37:20 02. 歌名 / 歌手",
         "```",
         "",
         "## 输入文件夹",
@@ -722,6 +790,16 @@ def _build_merged_web_prompt_markdown(
                 "",
             ]
         )
+        timeline_events = entry.get("timeline_events") or []
+        if timeline_events:
+            lines.extend(["#### EDL source in/out 对齐（最终时间戳索引必须使用这里）", "", "```text"])
+            for event_idx, event in enumerate(timeline_events, 1):
+                start = _format_edl_source_time(getattr(event, "src_in", ""))
+                end = _format_edl_source_time(getattr(event, "src_out", ""))
+                lines.append(f"{event_idx:02d}. {start} ~ {end}")
+            lines.extend(["```", ""])
+        else:
+            lines.extend(["#### EDL source in/out 对齐", "", "```text", "未提供。时间戳索引时间写 `未确认时间`，但索引代码块不能省略。", "```", ""])
         if not prompt_files:
             lines.extend(["```text", "该文件夹未生成可用网页 prompt。", "```", ""])
             continue
@@ -796,6 +874,7 @@ def _write_merged_web_prompt_markdowns(
 ) -> list[str]:
     if folders_per_file <= 0 or len(summaries) <= 1:
         return []
+    summaries = _attach_timeline_events(prompt_root, summaries)
     groups = _balanced_prompt_entry_groups(summaries, folders_per_file)
     outputs: list[str] = []
     total_parts = len(groups)
