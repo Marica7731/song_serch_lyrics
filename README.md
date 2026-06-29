@@ -181,7 +181,8 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 每个视频会在 `_lyrics_compare/screenshots/<视频名>/` 下保留约每 40 秒一张的截图，不做 OCR
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
-- 按钮只生成给网页模型使用的 prompt；网页提示词明确要求线上歌词站只作参考，不可盲信
+- 按钮只生成给网页模型使用的 prompt；网页提示词明确要求 ASR 定位本地唱段，线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
+- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型按每个视频文件夹直接输出完整 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 内容，而不是只输出裸主结果代码块
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
@@ -335,11 +336,11 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - 拆分模式下根目录只放真正要复制给 AI 的 prompt 文件，不再额外生成索引 txt/md；内部索引仍保留在 `_lyrics_compare/网页搜歌提示词.txt`
 - 编号会全局连续，不会每个分组从 01 重新开始
 - prompt 示例：7 首生成 1 个 prompt，14 首拆成 7+7，21 首拆成 7+7+7，28 首拆成 7+7+7+7，40 首拆成 7+7+7+7+6+6
-- TXT prompt 会要求网页模型最终先输出主结果 `text` 代码块；若存在未确定项，再追加一个 `text` 代码块列出未确定文件。网页模型必须把线上歌词页当作参考，不能盲信单一歌词站
+- 普通 TXT prompt 会要求网页模型最终先输出主结果 `text` 代码块；若存在未确定项，再追加一个 `text` 代码块列出未确定文件。全文件夹分组大 MD 会进一步要求网页模型把每个视频文件夹包装成完整 `歌单_*.md` 内容。网页模型必须把线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
 - 用户补充未确定项后，prompt 会要求网页模型重新输出完整编号范围，保留已确认行并替换补充行，不能只输出补充的单项
 - 术力口/VOCALOID 曲会优先要求原创曲和原始音源歌姬，例如 `秘蜜〜黒の誓い〜 - ひとしずくP feat. 鏡音リン・鏡音レン`
 - prompt 会要求标准化官方歌名和歌手名：保留官方括号，删除非官方注音/罗马字/英文对照，按原唱或原曲作者优先，不把翻唱者或直播主误写成歌手
-- 日本个人艺人有日文标准名时会优先使用日文名，例如 `MIKA NAKASHIMA` 规范为 `中島美嘉`；官方拉丁字母艺名或团体名则保留原大小写
+- 日本个人艺人有日文标准名时会优先使用日文名，例如 `MIKA NAKASHIMA` 规范为 `中島美嘉`；日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不加空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；官方拉丁字母艺名或团体名则保留原大小写和英文单词空格，例如 `ONE OK ROCK`
 - 来源、角色/声优或版本演唱名义可以作为尾部方括号进入主结果，例如 `歌名 - 歌手 [ゲーム XXX]`、`歌名 - 歌手 [角色名、声优名]`；方括号禁止用于网页名、引用编号、搜索证据或解释
 - `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ`、`My Hero Academia` 相关歌曲不追加作品来源尾注，例如输出 `空に歌えば - amazarashi`，不输出 `[TVアニメ 僕のヒーローアカデミア]`
 - `screenshots/...` 和 `截图清单.txt` 只提供辅助截图，不参与 OCR 和自动判断
