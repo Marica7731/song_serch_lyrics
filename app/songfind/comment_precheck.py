@@ -791,7 +791,7 @@ def _strip_leading_timeline_decorations(text: str) -> str:
         value = re.sub(r"^(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[\]】)）])?(?:[\s\u3000]*[;；,，、~～\-—–−:：]+\s*)?", "", value).strip()
         value = re.sub(r"^(?:Re\s*[:：]\s*|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
         value = re.sub(r"^\d{1,3}\s*(?:曲\s*[\/／]|[,，\-—–−:：]\s*|[.)．。、]\s+)", "", value).strip()
-        value = re.sub(r"^[\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+        value = re.sub(r"^[\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
         if value == original:
             break
     return value.strip(" \t-–—:：.、")
@@ -837,6 +837,9 @@ def _clean_song_or_artist_part(text: str) -> str:
 
 def _clean_artist_part(text: str) -> str:
     value = _clean_song_or_artist_part(text)
+    romanized_with_japanese = re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,:'’\"“”&+_\-/!?~～#＃♯♭★☆♪♫♡♥◎・･=×∞]+\s*[\(（]([^()（）]{1,80})[\)）]", value)
+    if romanized_with_japanese and _contains_japanese(romanized_with_japanese.group(1)):
+        value = romanized_with_japanese.group(1).strip()
     value = re.sub(r"\s*[❄✨⭐★☆]*\s*(?:チャレンジ|challenge)\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
@@ -972,6 +975,15 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
         return True
     if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk|mc|雑談|告知|お知らせ", value, flags=re.I):
         return True
+    raw = text or ""
+    if len(raw) >= 18 and re.search(
+        r"(?:ちゃん|さん|くん|良すぎ|よすぎ|すぎて|しました|でした|ですね|ですよ|ありがとう|おつかれ|お疲れ|最高|晩酌|寄り酔い|するする|with\s+JOY子)",
+        raw,
+        flags=re.I,
+    ):
+        return True
+    if re.search(r"[\U0001F300-\U0001FAFF]", raw) and len(raw) >= 12:
+        return True
     return bool(
         re.search(
             r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん)",
@@ -1029,7 +1041,7 @@ def build_precheck_prompt(
         "",
         "## 任务",
         "",
-        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区、线上歌词站、简介和 ASR 都只是候选证据，不能直接照抄；歌名、歌手、来源必须通过官方/可信页面二次核对和规范化。",
+        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区/简介时间戳是最弱候选，只能辅助排序和发现缺口；ASR 提供本地歌词上下文；线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源，歌名、歌手、来源必须据此二次核对和规范化。",
         "",
         "## 固定输出格式",
         "",
@@ -1038,8 +1050,8 @@ def build_precheck_prompt(
         "3. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "4. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
         "5. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "6. 即使评论区数量等于 EDL 切片数，也只能视为时间戳候选；仍要结合 ASR/截图/OCR/官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
-        "7. 线上歌词页只作为弱参考：歌词站可能有错字、翻译、罗马字、翻唱页或错误歌手；不能因为某个歌词页命中就盲信，必须用官方曲名/歌手、发行页、MV、作品官网或多个可信来源交叉确认。",
+        "6. 即使评论区数量等于 EDL 切片数，也只能视为最低置信时间戳候选；仍要结合 ASR/截图/OCR/线上歌词页和官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
+        "7. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
         "8. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
         "9. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
         "10. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
@@ -1062,11 +1074,11 @@ def build_precheck_prompt(
         "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |",
     ])
     for item in checks:
-        reasons = "；".join(item.reasons) if item.reasons else "评论区数量和歌手字段完整"
+        reasons = "；".join(item.reasons) if item.reasons else "评论候选数量完整，但仍需 ASR/线上强来源复核"
         timelines = ", ".join(sorted({event.timeline for event in item.events})) or "-"
         lines.append(
             f"| {item.video_id} | {item.date or '-'} | {timelines} | {item.expected_count} | {item.local_file_count} | "
-            f"{item.comment_song_count} | {item.missing_artist_count} | {item.decision} | {reasons} |"
+            f"{item.comment_song_count} | {item.missing_artist_count} | {_display_precheck_decision(item.decision)} | {reasons} |"
         )
     for item in checks:
         lines.extend(_format_video_section(item))
@@ -1080,8 +1092,8 @@ def _format_video_section(item: VideoPrecheck) -> list[str]:
         f"## {title}",
         "",
         f"- 视频ID：{item.video_id}",
-        f"- 判定：{item.decision}",
-        f"- 原因：{'；'.join(item.reasons) if item.reasons else '评论区数量和歌手字段完整'}",
+        f"- 判定：{_display_precheck_decision(item.decision)}",
+        f"- 原因：{'；'.join(item.reasons) if item.reasons else '评论候选数量完整，但仍需 ASR/线上强来源复核'}",
         "",
         "### EDL source in/out 对齐（视频内时间）",
         "",
@@ -1092,7 +1104,7 @@ def _format_video_section(item: VideoPrecheck) -> list[str]:
     lines.extend(["```", "", "### EDL record in/out 参考（Timeline 全局时间）", "", "```text"])
     for idx, event in enumerate(item.events, 1):
         lines.append(f"{idx:02d}. [{event.timeline} #{event.index:03d}] {event.rec_in} ~ {event.rec_out}")
-    lines.extend(["```", "", "### 评论区/简介时间戳候选", "", "```text"])
+    lines.extend(["```", "", "### 最低置信评论区/简介时间戳候选（不得直接定稿）", "", "```text"])
     if item.comment_songs:
         for idx, song in enumerate(item.comment_songs, 1):
             artist = song.artist if song.artist else "未記載"
@@ -1105,6 +1117,12 @@ def _format_video_section(item: VideoPrecheck) -> list[str]:
     if queue_lines:
         lines.extend(["", "### ASR 队列建议", "", "```text", *queue_lines, "```"])
     return lines
+
+
+def _display_precheck_decision(decision: str) -> str:
+    if decision == "comment_ok":
+        return "comment_candidate_complete"
+    return decision
 
 
 def _format_asr_queue_suggestions(item: VideoPrecheck) -> list[str]:

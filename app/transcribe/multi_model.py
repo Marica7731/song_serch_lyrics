@@ -1240,13 +1240,11 @@ def _write_parallel_prompt_index(
         )
         start = end + 1
     index_text = "\n".join(index_lines).rstrip() + "\n"
-    index_path = _write_text_safely(output_root / TXT_PROMPT_MAIN, index_text, backup_existing=True)
-    _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
+    index_path = _write_text_safely(output_root / TXT_PROMPT_INDEX, index_text, backup_existing=True)
     if not any(codex_prompt_paths):
         return str(index_path.resolve()), ""
     md_index_text = "\n".join(md_index_lines).rstrip() + "\n"
-    md_index_path = _write_text_safely(output_root / MD_CODEX_PROMPT_MAIN, md_index_text, backup_existing=True)
-    _write_text_safely(output_root / MD_CODEX_PROMPT_INDEX, md_index_text, backup_existing=True)
+    md_index_path = _write_text_safely(output_root / MD_CODEX_PROMPT_INDEX, md_index_text, backup_existing=True)
     return str(index_path.resolve()), str(md_index_path.resolve())
 
 

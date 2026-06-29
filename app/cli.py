@@ -30,6 +30,7 @@ from app.utils.io import ensure_dir, write_json, write_text
 
 
 PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
+PRECHECK_PROMPT_BACKUP_DIR = "_旧预检提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
 MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
 MERGED_GPT_PROMPT = "网页版GPT大搜歌提示词.md"
@@ -141,6 +142,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
+    full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -631,7 +633,7 @@ def _build_merged_web_prompt_markdown(
         "## 任务",
         "",
         "下面按视频文件夹汇总了本地 ASR 生成的网页搜歌 prompt。请逐个文件夹处理，保持每个内嵌 prompt 自己的编号范围和输出格式；不要把不同文件夹的编号混在一起。",
-        "线上歌词页、转载页、翻唱页和聚合搜索结果只能作为参考，必须结合 ASR 上下文、官方曲名/歌手、发行页/MV/作品页或多个可信来源交叉确认。",
+        "证据优先级：ASR 连续歌词用于定位本地唱段；线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源；评论区/简介只作最低置信候选，不能压过 ASR 或线上核对结果。",
         "",
         "## 输出要求",
         "",
@@ -644,7 +646,7 @@ def _build_merged_web_prompt_markdown(
     ]
     for folder_idx, entry in enumerate(entries, 1):
         root_dir = entry.get("root_dir", "")
-        prompt_files = [path for path in entry.get("web_search_prompt_files", []) if path]
+        prompt_files = _select_embeddable_web_prompt_files(entry.get("web_search_prompt_files", []))
         lines.extend(
             [
                 f"### {folder_idx:02d}. {Path(root_dir).name or root_dir}",
@@ -669,6 +671,56 @@ def _build_merged_web_prompt_markdown(
                 ]
             )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _select_embeddable_web_prompt_files(paths: list[str]) -> list[str]:
+    selected: list[str] = []
+    for value in paths:
+        if not value:
+            continue
+        path = Path(value)
+        if path.name.endswith("_索引.txt"):
+            continue
+        try:
+            text = _read_text(path)
+        except OSError:
+            continue
+        if _looks_like_prompt_index(text):
+            continue
+        if "转写文本:" not in text:
+            continue
+        selected.append(str(path.resolve()))
+    return selected
+
+
+def _looks_like_prompt_index(text: str) -> bool:
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return bool(lines and lines[0] == "Prompt parts")
+
+
+def _archive_full_folder_precheck_outputs(root: Path, precheck: dict) -> dict[str, list[str] | str]:
+    backup_root = root / PRECHECK_PROMPT_BACKUP_DIR / time.strftime("%Y%m%d_%H%M%S")
+    candidates: list[str] = []
+    candidates.extend(precheck.get("outputs") or [])
+    for key in ("output", "asr_targets", "asr_command"):
+        value = precheck.get(key)
+        if value:
+            candidates.append(value)
+    archived: list[str] = []
+    seen: set[Path] = set()
+    for value in candidates:
+        path = Path(value).resolve()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        try:
+            path.relative_to(root)
+        except ValueError:
+            continue
+        archived_path = _archive_published_prompt(path, backup_root)
+        if archived_path:
+            archived.append(str(archived_path.resolve()))
+    return {"archive_dir": str(backup_root.resolve()) if archived else "", "files": archived}
 
 
 def _write_merged_web_prompt_markdowns(
@@ -944,11 +996,19 @@ def main() -> None:
                 write_codex_prompts=False,
             )
             summaries.append({"root_dir": root_dir, **summary})
+        merged_md_files = _write_merged_web_prompt_markdowns(
+            Path(args.root_dir).resolve(),
+            summaries,
+            args.merged_md_folders_per_file,
+        )
+        archived_precheck = _archive_full_folder_precheck_outputs(Path(args.root_dir).resolve(), precheck)
         print(
             json.dumps(
                 {
                     "root_dir": str(Path(args.root_dir).resolve()),
                     "precheck": precheck,
+                    "merged_markdown_prompts": merged_md_files,
+                    "archived_precheck": archived_precheck,
                     "deleted_small_videos": deleted_small_videos,
                     "folders": len(summaries),
                     "results": summaries,

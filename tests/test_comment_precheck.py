@@ -67,6 +67,27 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([song.title for song in songs], ["曖昧劣情Lover", "エイリアンズ", "This Love", "蝶々結び"])
         self.assertEqual([song.artist for song in songs], ["電ポルP", "キリンジ", "Angela Aki", "Aimer"])
 
+    def test_rejects_timestamped_regular_comment_sentences(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "1:45:24 むあんちゃん with JOY子の寄り酔いも",
+                        "2:49:33 COOLな酔いどれ知らずも良すぎてするする晩酌が進みました🍶",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(songs, [])
+
+    def test_strips_tree_glyph_before_song_title(self):
+        songs = _parse_timestamp_songs(["0:19:07 └ ロキ / Loki (みきとP)"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "ロキ")
+        self.assertEqual(songs[0].artist, "みきとP")
+
     def test_prompt_lists_source_time_before_record_reference(self):
         event = TimelineEvent(
             2,
@@ -100,7 +121,7 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("0:02:49 ~ 0:05:46", section)
         self.assertIn("0:34:03 ~ 0:37:00", section)
 
-    def test_precheck_prompt_marks_online_lyrics_as_weak_reference(self):
+    def test_precheck_prompt_marks_comments_as_lowest_confidence(self):
         text = build_precheck_prompt(
             Path("E:/clip/test"),
             [],
@@ -111,7 +132,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         )
 
         self.assertIn("第 2/3 组", text)
-        self.assertIn("线上歌词页只作为弱参考", text)
+        self.assertIn("评论区/简介时间戳是最弱候选", text)
+        self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
 
     def test_writes_precheck_prompt_in_video_chunks(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")

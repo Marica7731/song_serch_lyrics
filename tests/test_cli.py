@@ -5,10 +5,20 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.cli import _write_merged_web_prompt_markdowns
+from app.cli import _select_embeddable_web_prompt_files, _write_merged_web_prompt_markdowns
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_merged_markdown_skips_prompt_indexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            body = root / "网页搜歌提示词.txt"
+            body.write_text("文件: sample.mp4\n转写文本:\n[openai_whisper.medium] 歌詞\n", encoding="utf-8")
+            index = root / "网页搜歌提示词_索引.txt"
+            index.write_text("Prompt parts\n\npart 01\n", encoding="utf-8")
+
+            self.assertEqual(_select_embeddable_web_prompt_files([str(index), str(body)]), [str(body.resolve())])
+
     def test_writes_merged_markdown_every_three_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
