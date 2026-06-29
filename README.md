@@ -132,7 +132,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 本项目现在只维护这 3 个 DOpus 用户命令：
 
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，要求根目录存在同名 `Timeline *.ale/*.edl` 对，抓 YouTube 评论区/简介时间戳，按每 3 个视频文件夹拆出评论预检 MD，然后对所有匹配文件夹直接跑 ASR。缺 ALE/EDL、缺视频文件夹或 EDL 数和本地切片数不一致会直接报错。
-- [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每 3 个文件夹额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
+- [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
 
 旧的 `日语歌曲批量转写_(当前文件夹)`、`日语歌曲批量转写_(整层父目录)`、`搜歌任务合并为网页版GPT大提示词` 不再作为本项目维护按钮。需要同类能力时直接走 CLI，避免 DOpus 按钮越来越多。
@@ -177,12 +177,12 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 
 - 每个视频只输出 `1` 个 `.srt`，来自第一个模型
 - `.srt` 会收进 `_lyrics_compare/srt/`，不再散在视频旁边
-- 常用的 `网页搜歌提示词*.txt` 会直接写到配置指定的发布根目录；默认是传入视频文件夹的共同父目录，单个文件夹也写到父目录。多文件夹批量按钮还会按每 3 个文件夹生成 `网页版GPT批量识别大提示词_第XX组.md`，DOpus 按钮默认不再生成或发布 `Codex搜歌任务*.md`
+- 常用的 `网页搜歌提示词*.txt` 会直接写到配置指定的发布根目录；默认是传入视频文件夹的共同父目录，单个文件夹也写到父目录。多文件夹批量按钮还会按每组最多 3 个文件夹、首数尽量均衡生成 `网页版GPT批量识别大提示词_第XX组.md`，DOpus 按钮默认不再生成或发布 `Codex搜歌任务*.md`
 - 每个视频会在 `_lyrics_compare/screenshots/<视频名>/` 下保留约每 40 秒一张的截图，不做 OCR
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；网页提示词明确要求 ASR 定位本地唱段，线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
-- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型按每个视频文件夹直接输出完整 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 内容，而不是只输出裸主结果代码块
+- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型按每个视频文件夹直接输出完整 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md` 内容，而不是只输出裸主结果代码块；同一场不会被拆到两个大 MD
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
@@ -352,7 +352,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳，兼容全角/折叠/两行时间轴和多分隔符候选，支持严格数量校验、每 3 个视频拆分预检 MD、全量 ASR targets，并把评论区/简介标成最低置信候选。
 - [app/cli.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/cli.py)：CLI 参数入口；支持父目录展开、多个文件夹串行处理、根目录 prompt 归档清理/命名/发布、`full-folder-identify`、`--targets-file`、`--language` 语言覆盖、`--parallel-prompt-groups`、`--no-codex-prompts`、`--delete-small-direct-videos-mb`、`--merged-md-folders-per-file`、`--direct-only`、`--require-direct-videos` 和内部子进程命令。
 - [config.yaml](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/config.yaml)：默认启用并行 prompt 模式，并配置 prompt 每组目标数量、最多同时运行隐藏 worker 数、每个隐藏 worker 内部线程数、低质重跑次数/时间预算和单视频子进程超时阈值。
-- [run_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_folder_transcribe.bat)：DOpus/拖拽选中文件夹入口；支持一次传入多个视频文件夹，按文件夹串行运行；支持 `--targets-file` 目标清单以避开 Windows 命令行路径转义问题；调用锁守卫做同批目标去重，拒绝无直接视频的父目录，并按每 3 个文件夹生成批量大 MD。
+- [run_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_folder_transcribe.bat)：DOpus/拖拽选中文件夹入口；支持一次传入多个视频文件夹，按文件夹串行运行；支持 `--targets-file` 目标清单以避开 Windows 命令行路径转义问题；调用锁守卫做同批目标去重，拒绝无直接视频的父目录，并按每组最多 3 个文件夹、首数尽量均衡生成批量大 MD。
 - [run_files_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_files_transcribe.bat)：DOpus/拖拽单曲视频文件入口；支持一次传入多个视频文件，按文件列表运行转写；输出 `单曲搜歌提示词.txt`，prompt 不要求编号，只要求 `歌名 - 歌手`。
 - [scripts/transcribe_lock_guard.ps1](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/transcribe_lock_guard.ps1)：批处理运行锁守卫；根据 targets 文件内容对应的锁目录记录 `owner_pid.txt`、`started.txt` 和 `targets.txt`，重复启动时先检查 owner PID 是否仍存活，死进程锁会自动清理，避免中断后同一文件夹一直“没反应”。
 - [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)：显式父目录入口；用于确认要处理 `E:\clip\a` 这类父目录下所有一级视频文件夹的场景。

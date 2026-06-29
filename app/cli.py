@@ -623,6 +623,42 @@ def _chunk_list(items: list, chunk_size: int) -> list[list]:
     return [items[idx : idx + chunk_size] for idx in range(0, len(items), chunk_size)]
 
 
+def _count_web_prompt_songs(entry: dict) -> int:
+    count = 0
+    prompt_files = _select_embeddable_web_prompt_files(entry.get("web_search_prompt_files", []))
+    for prompt_path in prompt_files:
+        try:
+            count += _read_text(prompt_path).count("转写文本:")
+        except OSError:
+            continue
+    return count
+
+
+def _balanced_prompt_entry_groups(entries: list[dict], max_folders_per_group: int) -> list[list[dict]]:
+    if max_folders_per_group <= 0 or len(entries) <= max_folders_per_group:
+        return [entries]
+    group_count = (len(entries) + max_folders_per_group - 1) // max_folders_per_group
+    groups: list[dict] = [{"items": [], "songs": 0} for _ in range(group_count)]
+    weighted_entries = [
+        (idx, entry, _count_web_prompt_songs(entry))
+        for idx, entry in enumerate(entries)
+    ]
+    weighted_entries.sort(key=lambda item: (item[2], -item[0]), reverse=True)
+    for idx, entry, song_count in weighted_entries:
+        available_groups = [
+            group
+            for group in groups
+            if len(group["items"]) < max_folders_per_group
+        ]
+        target = min(available_groups, key=lambda group: (group["songs"], len(group["items"])))
+        target["items"].append((idx, entry))
+        target["songs"] += song_count
+    return [
+        [entry for _, entry in sorted(group["items"], key=lambda item: item[0])]
+        for group in groups
+    ]
+
+
 def _build_merged_web_prompt_markdown(
     entries: list[dict],
     part_number: int,
@@ -749,7 +785,7 @@ def _write_merged_web_prompt_markdowns(
 ) -> list[str]:
     if folders_per_file <= 0 or len(summaries) <= 1:
         return []
-    groups = _chunk_list(summaries, folders_per_file)
+    groups = _balanced_prompt_entry_groups(summaries, folders_per_file)
     outputs: list[str] = []
     total_parts = len(groups)
     for idx, group in enumerate(groups, 1):
