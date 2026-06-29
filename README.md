@@ -183,7 +183,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；网页提示词明确要求 ASR 定位本地唱段，线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
-- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；同一场不会被拆到两个大 MD
+- `全文件夹识别` 生成的 `网页版GPT批量识别大提示词_第XX组.md` 会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；普通主歌单不带作品/角色/版本来源，来源只写进两段时间戳索引；同一场不会被拆到两个大 MD
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
@@ -344,14 +344,14 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - 术力口/VOCALOID 曲会优先要求原创曲和原始音源歌姬，例如 `秘蜜〜黒の誓い〜 - ひとしずくP feat. 鏡音リン・鏡音レン`
 - prompt 会要求标准化官方歌名和歌手名：保留官方括号，删除非官方注音/罗马字/英文对照，按原唱或原曲作者优先，不把翻唱者或直播主误写成歌手
 - 日本个人艺人有日文标准名时会优先使用日文名，例如 `MIKA NAKASHIMA` 规范为 `中島美嘉`；日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不加空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；官方拉丁字母艺名或团体名则保留原大小写和英文单词空格，例如 `ONE OK ROCK`
-- 来源、角色/声优或版本演唱名义可以作为尾部方括号进入主结果，例如 `歌名 - 歌手 [ゲーム XXX]`、`歌名 - 歌手 [角色名、声优名]`；方括号禁止用于网页名、引用编号、搜索证据或解释
+- 在最终标准歌单里，普通主歌单不带作品、角色/声优或版本来源；这些来源只允许写进开始时间索引和起止时间索引，放在歌手后用 `「」` 标注。方括号禁止用于网页名、引用编号、搜索证据或解释
 - `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ`、`My Hero Academia` 相关歌曲不追加作品来源尾注，例如输出 `空に歌えば - amazarashi`，不输出 `[TVアニメ 僕のヒーローアカデミア]`
 - `screenshots/...` 和 `截图清单.txt` 只提供辅助截图，不参与 OCR 和自动判断
 
 ## 本次相关文件清单
 
 - [app/transcribe/multi_model.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/transcribe/multi_model.py)：批量转写主流程、单视频隐藏 worker 队列、主窗口进度回报、Windows Job Object 关闭联动、提示词按 `prompt_target_items` 拆分、分组 prompt 完成即发布、低质转写检测与有时间预算的自动重跑、单视频子进程超时/失败重试一次后占位兜底、SRT/prompt 覆盖前备份、可关闭 Codex Markdown prompt，以及阻止占位 prompt 覆盖已有正式 prompt；会识别 `🐯` 噪声、短句循环和单字重复崩坏；与 `app.cli` 连接。
-- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、ASR 定位本地唱段、线上歌词/官方页强核对、评论候选最低置信、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、规范作品来源/角色声优/版本演唱名义方括号、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `英文占比异常` 的质量提示。
+- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、ASR 定位本地唱段、线上歌词/官方页强核对、评论候选最低置信、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、标准歌单主结果不写来源、时间戳索引单独承载来源、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `英文占比异常` 的质量提示。
 - [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳，兼容全角/折叠/两行时间轴和多分隔符候选，支持严格数量校验、每 3 个视频拆分预检 MD、全量 ASR targets，并把评论区/简介标成最低置信候选；也支持 `评论区时间戳歌单_mini.md` 这种只含主歌单和开始时间索引的评论获取测试输出。
 - [app/cli.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/cli.py)：CLI 参数入口；支持父目录展开、多个文件夹串行处理、根目录 prompt 归档清理/命名/发布、`full-folder-identify`、`comment-songlist-mini`、`--targets-file`、`--language` 语言覆盖、`--parallel-prompt-groups`、`--no-codex-prompts`、`--delete-small-direct-videos-mb`、`--merged-md-folders-per-file`、`--direct-only`、`--require-direct-videos` 和内部子进程命令。
 - [config.yaml](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/config.yaml)：默认启用并行 prompt 模式，并配置 prompt 每组目标数量、最多同时运行隐藏 worker 数、每个隐藏 worker 内部线程数、低质重跑次数/时间预算和单视频子进程超时阈值。
