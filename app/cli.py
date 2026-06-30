@@ -156,7 +156,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
     full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
     full_folder.add_argument("--wait-poll-seconds", type=float, default=30.0, help="Render-wait polling interval for full-folder-identify.")
-    full_folder.add_argument("--wait-stable-seconds", type=float, default=90.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
+    full_folder.add_argument("--wait-stable-seconds", type=float, default=8.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
     full_folder.add_argument("--wait-timeout-seconds", type=float, default=0.0, help="Maximum render-wait time. 0 means wait forever.")
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
