@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件评论获取</label>
-	<tip>扫描根目录视频文件夹，实时抓 YouTube 评论区/简介时间戳歌单，输出 mini 版歌单，不跑 ASR</tip>
+	<tip>扫描当前目录或所选 ALE/EDL 所在目录的全部同名时间线对，实时抓 YouTube 评论区/简介时间戳歌单，不跑 ASR</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
 		<instruction>Option Explicit</instruction>
+		<instruction>Function IsTimelineFile(ByVal rawPath)</instruction>
+		<instruction>    Dim lowerPath</instruction>
+		<instruction>    lowerPath = LCase(CStr(rawPath))</instruction>
+		<instruction>    IsTimelineFile = (Right(lowerPath, 4) = &quot;.ale&quot; Or Right(lowerPath, 4) = &quot;.edl&quot;)</instruction>
+		<instruction>End Function</instruction>
 		<instruction>Function NormalizeDirPath(ByVal rawPath)</instruction>
 		<instruction>    NormalizeDirPath = CStr(rawPath)</instruction>
 		<instruction>    Do While Len(NormalizeDirPath) &gt; 3 And Right(NormalizeDirPath, 1) = &quot;\&quot;</instruction>
@@ -40,12 +45,14 @@
 		<instruction>End Function</instruction>
 		<instruction>Function OnClick(ByRef clickData)</instruction>
 		<instruction>    DOpus.ClearOutput</instruction>
-		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs</instruction>
+		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs, fso</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
+		<instruction>    Set fso = CreateObject(&quot;Scripting.FileSystemObject&quot;)</instruction>
 		<instruction>    targetText = &quot;&quot;</instruction>
 		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
 		<instruction>        For Each item In cmd.files</instruction>
 		<instruction>            If item.is_dir Then AppendRoot targetText, NormalizeDirPath(item.realpath)</instruction>
+		<instruction>            If Not item.is_dir And IsTimelineFile(item.realpath) Then AppendRoot targetText, NormalizeDirPath(fso.GetParentFolderName(CStr(item.realpath)))</instruction>
 		<instruction>        Next</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    If CountRoots(targetText) = 0 Then</instruction>

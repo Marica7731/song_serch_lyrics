@@ -155,7 +155,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
     full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
-    full_folder.add_argument("--wait-poll-seconds", type=float, default=30.0, help="Render-wait polling interval for full-folder-identify.")
+    full_folder.add_argument("--wait-poll-seconds", type=float, default=2.0, help="Render-wait polling interval for full-folder-identify.")
     full_folder.add_argument("--wait-stable-seconds", type=float, default=8.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
     full_folder.add_argument("--wait-timeout-seconds", type=float, default=0.0, help="Maximum render-wait time. 0 means wait forever.")
 
@@ -1261,6 +1261,19 @@ def main() -> None:
             target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
+            print("先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。", flush=True)
+            initial_precheck = prepare_comment_timestamp_prompt(
+                root_dir=args.root_dir,
+                fetch_comments=not args.no_fetch_comments,
+                max_time_drift_seconds=args.max_time_drift_seconds,
+                videos_per_prompt=args.videos_per_prompt,
+                strict=False,
+                asr_targets="none",
+            )
+            print(
+                f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
+                flush=True,
+            )
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             pending = list(target_ids)
             states: dict[str, dict] = {}

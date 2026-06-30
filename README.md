@@ -132,7 +132,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 本项目现在只维护这 4 个 DOpus 用户命令：
 
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。每个视频文件夹在本地切片数等于 EDL 段数、文件大小/mtime 稳定后立刻跑 ASR；其余文件夹继续等待，直到全部跑完后再抓 YouTube 评论区/简介时间戳、生成预检归档和合并大提示词。
-- [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入或选中一个根目录后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
+- [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
 
@@ -199,10 +199,10 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 
 - 默认扫描根目录下所有同名 `.ale/.edl` 对，例如 `Timeline 42.ale` 自动配 `Timeline 42.edl`
 - 默认按每 3 个视频文件夹输出 `网页版GPT评论预检大提示词_第XX组.md`；3 个以内时输出单个 `网页版GPT评论预检大提示词.md`
-- `全文件评论获取` 不生成 GPT 预检提示词、不生成 ASR targets、不跑 ASR；只输出 `评论区时间戳歌单_mini.md`，每场直接给 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`、主歌单 `text` 代码块和开始时间索引 `text` 代码块
+- `全文件评论获取` 不生成 GPT 预检提示词、不生成 ASR targets、不跑 ASR；只输出 `评论区时间戳歌单_mini.md`，每场直接给 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`、主歌单 `text` 代码块和开始时间索引 `text` 代码块。按钮可直接在 `E:\clip\a` 这种根目录点击，也可选中/拖入 `Timeline 69.ale`、`Timeline 69.edl` 等文件，脚本会取其父目录并扫描该目录下全部同名 `.ale/.edl` 对
 - 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
 - EDL 输出给歌单/提示词的时间戳取每条事件前两个时间码 `src_in/src_out`，也就是原视频内部时间；后两个 `rec_in/rec_out` 只作为 Timeline 全局定位参考
-- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为
+- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 
