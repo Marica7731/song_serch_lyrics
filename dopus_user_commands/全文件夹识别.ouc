@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件夹识别</label>
-	<tip>扫描根目录同名 ALE/EDL，抓评论时间戳并按 3 个文件夹拆 MD，然后直接跑全量 ASR</tip>
+	<tip>扫描根目录同名 ALE/EDL，等待各视频文件夹渲染稳定后逐个跑 ASR，最后生成合并大提示词</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>

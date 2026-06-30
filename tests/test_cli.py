@@ -5,7 +5,13 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.cli import _balanced_prompt_entry_groups, _build_merged_web_prompt_markdown, _select_embeddable_web_prompt_files, _write_merged_web_prompt_markdowns
+from app.cli import (
+    _balanced_prompt_entry_groups,
+    _build_merged_web_prompt_markdown,
+    _full_folder_ready_targets,
+    _select_embeddable_web_prompt_files,
+    _write_merged_web_prompt_markdowns,
+)
 from app.songfind.comment_precheck import TimelineEvent
 
 
@@ -140,6 +146,77 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("0:30:06 ~ 0:32:30 01. 歌名 / 歌手\t「来源」", text)
             self.assertIn("#### EDL source in/out 对齐", text)
             self.assertIn("01. 0:04:55 ~ 0:07:52", text)
+
+    def test_full_folder_wait_requires_matching_count_and_stability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] sample"
+            folder.mkdir()
+            first = folder / "001.mp4"
+            first.write_bytes(b"a" * 10)
+            config = {"batch": {"exts": [".mp4"]}}
+            expected_counts = {"abc123DEF45": 2}
+            states = {}
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                expected_counts,
+                config,
+                states,
+                stable_seconds=5,
+                now=100,
+            )
+            self.assertEqual(ready, [])
+            self.assertIn("1/2", statuses["abc123DEF45"])
+
+            second = folder / "002.mp4"
+            second.write_bytes(b"b" * 10)
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                expected_counts,
+                config,
+                states,
+                stable_seconds=5,
+                now=110,
+            )
+            self.assertEqual(ready, [])
+            self.assertIn("0/5s", statuses["abc123DEF45"])
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                expected_counts,
+                config,
+                states,
+                stable_seconds=5,
+                now=116,
+            )
+            self.assertEqual(ready, [("abc123DEF45", folder)])
+            self.assertIn("已稳定", statuses["abc123DEF45"])
+
+    def test_full_folder_wait_honors_min_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] sample"
+            folder.mkdir()
+            (folder / "001.mp4").write_bytes(b"a" * 4)
+            config = {"batch": {"exts": [".mp4"]}}
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                {"abc123DEF45": 1},
+                config,
+                {},
+                stable_seconds=0,
+                min_size_bytes=5,
+                now=100,
+            )
+
+            self.assertEqual(ready, [])
+            self.assertIn("仍过小", statuses["abc123DEF45"])
 
 
 if __name__ == "__main__":

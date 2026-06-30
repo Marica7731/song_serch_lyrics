@@ -154,6 +154,10 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
+    full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
+    full_folder.add_argument("--wait-poll-seconds", type=float, default=30.0, help="Render-wait polling interval for full-folder-identify.")
+    full_folder.add_argument("--wait-stable-seconds", type=float, default=90.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
+    full_folder.add_argument("--wait-timeout-seconds", type=float, default=0.0, help="Maximum render-wait time. 0 means wait forever.")
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -177,6 +181,16 @@ def _resolve_output_dir(config: dict) -> Path:
 
 def _video_exts(config: dict) -> set[str]:
     return {ext.lower() for ext in config["batch"]["exts"]}
+
+
+def _direct_video_files(path: Path, exts: set[str]) -> list[Path]:
+    try:
+        return sorted(
+            [child for child in path.iterdir() if child.is_file() and child.suffix.lower() in exts],
+            key=lambda item: item.name.lower(),
+        )
+    except OSError:
+        return []
 
 
 def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: float) -> list[str]:
@@ -203,10 +217,7 @@ def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: floa
 
 
 def _has_direct_videos(path: Path, exts: set[str]) -> bool:
-    try:
-        return any(child.is_file() and child.suffix.lower() in exts for child in path.iterdir())
-    except OSError:
-        return False
+    return bool(_direct_video_files(path, exts))
 
 
 def _has_nested_videos(path: Path, exts: set[str]) -> bool:
@@ -719,6 +730,86 @@ def _attach_timeline_events(prompt_root: Path, summaries: list[dict]) -> list[di
     return enriched
 
 
+def _resolve_full_folder_wait_targets(root: Path) -> tuple[list[str], dict[str, int]]:
+    from app.songfind.comment_precheck import _group_all_timeline_pairs, _resolve_timeline_pairs
+
+    timeline_pairs = _resolve_timeline_pairs(root, None, None)
+    events_by_video = _group_all_timeline_pairs(timeline_pairs)
+    ordered_ids = [video_id for video_id in events_by_video if video_id != "UNKNOWN"]
+    expected_counts = {video_id: len(events_by_video.get(video_id, [])) for video_id in ordered_ids}
+    return ordered_ids, expected_counts
+
+
+def _folder_by_video_id(root: Path) -> dict[str, Path]:
+    from app.songfind.comment_precheck import _discover_video_folders
+
+    return _discover_video_folders(root)
+
+
+def _video_file_snapshot(files: list[Path]) -> tuple[tuple[str, int, int], ...]:
+    snapshot: list[tuple[str, int, int]] = []
+    for file_path in files:
+        stat = file_path.stat()
+        snapshot.append((file_path.name, stat.st_size, stat.st_mtime_ns))
+    return tuple(snapshot)
+
+
+def _full_folder_ready_targets(
+    root: Path,
+    pending_video_ids: list[str],
+    expected_counts: dict[str, int],
+    config: dict,
+    states: dict[str, dict],
+    stable_seconds: float,
+    min_size_bytes: int = 0,
+    now: float | None = None,
+) -> tuple[list[tuple[str, Path]], dict[str, str]]:
+    now = time.monotonic() if now is None else now
+    exts = _video_exts(config)
+    folders = _folder_by_video_id(root)
+    ready: list[tuple[str, Path]] = []
+    statuses: dict[str, str] = {}
+    for video_id in pending_video_ids:
+        expected = expected_counts.get(video_id, 0)
+        folder = folders.get(video_id)
+        if not folder or not folder.is_dir():
+            states.pop(video_id, None)
+            statuses[video_id] = f"等待文件夹：{video_id}"
+            continue
+        files = _direct_video_files(folder, exts)
+        if expected <= 0:
+            states.pop(video_id, None)
+            statuses[video_id] = f"EDL 未匹配到切片：{video_id}"
+            continue
+        if len(files) != expected:
+            states.pop(video_id, None)
+            statuses[video_id] = f"等待切片数：{folder.name} {len(files)}/{expected}"
+            continue
+        if min_size_bytes > 0:
+            small_files = [item.name for item in files if item.stat().st_size < min_size_bytes]
+            if small_files:
+                states.pop(video_id, None)
+                statuses[video_id] = f"等待文件超过 {min_size_bytes} bytes：{folder.name} {len(small_files)} 个仍过小"
+                continue
+        snapshot = _video_file_snapshot(files)
+        state = states.get(video_id)
+        if not state or state.get("snapshot") != snapshot:
+            states[video_id] = {"snapshot": snapshot, "stable_since": now}
+            if stable_seconds <= 0:
+                ready.append((video_id, folder))
+                statuses[video_id] = f"已就绪：{folder.name}"
+            else:
+                statuses[video_id] = f"等待稳定：{folder.name} 0/{stable_seconds:.0f}s"
+            continue
+        stable_for = now - float(state.get("stable_since", now))
+        if stable_for >= stable_seconds:
+            ready.append((video_id, folder))
+            statuses[video_id] = f"已稳定：{folder.name}"
+        else:
+            statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s"
+    return ready, statuses
+
+
 def _build_merged_web_prompt_markdown(
     entries: list[dict],
     part_number: int,
@@ -1122,29 +1213,15 @@ def main() -> None:
             runner_config_overrides.setdefault("songfind", {})["parallel_transcribe_workers"] = args.parallel_transcribe_workers
         if not runner_config_overrides:
             runner_config_overrides = None
-        candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
-        deleted_small_videos = _delete_small_direct_videos(
-            candidate_video_roots,
-            config,
-            getattr(args, "delete_small_direct_videos_mb", 0.0),
-        )
-        precheck = prepare_comment_timestamp_prompt(
-            root_dir=args.root_dir,
-            fetch_comments=not args.no_fetch_comments,
-            max_time_drift_seconds=args.max_time_drift_seconds,
-            videos_per_prompt=args.videos_per_prompt,
-            strict=True,
-            asr_targets="all",
-        )
-        targets = _read_targets_file(precheck.get("asr_targets", ""))
-        if not targets:
-            raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
+        root = Path(args.root_dir).resolve()
         songfind_cfg = config.get("songfind", {})
         parallel_prompt_groups = bool(songfind_cfg.get("parallel_prompt_groups", False))
         runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
         summaries = []
-        for idx, root_dir in enumerate(targets, 1):
-            print(f"[{idx}/{len(targets)}] full-folder ASR: {root_dir}", flush=True)
+        deleted_small_videos: list[str] = []
+
+        def run_ready_folder(root_dir: str, idx: int, total: int) -> None:
+            print(f"[{idx}/{total}] full-folder ASR: {root_dir}", flush=True)
             summary = runner(
                 root_dir=root_dir,
                 recursive=False,
@@ -1157,16 +1234,104 @@ def main() -> None:
                 write_codex_prompts=False,
             )
             summaries.append({"root_dir": root_dir, **summary})
+
+        if args.no_wait_for_stable_files:
+            candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
+            deleted_small_videos.extend(
+                _delete_small_direct_videos(
+                    candidate_video_roots,
+                    config,
+                    getattr(args, "delete_small_direct_videos_mb", 0.0),
+                )
+            )
+            precheck = prepare_comment_timestamp_prompt(
+                root_dir=args.root_dir,
+                fetch_comments=not args.no_fetch_comments,
+                max_time_drift_seconds=args.max_time_drift_seconds,
+                videos_per_prompt=args.videos_per_prompt,
+                strict=True,
+                asr_targets="all",
+            )
+            targets = _read_targets_file(precheck.get("asr_targets", ""))
+            if not targets:
+                raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
+            for idx, root_dir in enumerate(targets, 1):
+                run_ready_folder(root_dir, idx, len(targets))
+        else:
+            target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
+            if not target_ids:
+                raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
+            min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
+            pending = list(target_ids)
+            states: dict[str, dict] = {}
+            started_at = time.monotonic()
+            last_status_print = 0.0
+            processed_count = 0
+            print(
+                f"等待渲染完成：{len(pending)} 个视频文件夹。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。",
+                flush=True,
+            )
+            while pending:
+                now = time.monotonic()
+                if args.wait_timeout_seconds and now - started_at > args.wait_timeout_seconds:
+                    raise SystemExit(f"等待渲染超时，仍未就绪：{', '.join(pending)}")
+                ready, statuses = _full_folder_ready_targets(
+                    root,
+                    pending,
+                    expected_counts,
+                    config,
+                    states,
+                    stable_seconds=max(args.wait_stable_seconds, 0.0),
+                    min_size_bytes=min_size_bytes,
+                    now=now,
+                )
+                if ready:
+                    ready_ids = {video_id for video_id, _folder in ready}
+                    for video_id, folder in sorted(ready, key=lambda item: target_ids.index(item[0])):
+                        if video_id not in pending:
+                            continue
+                        pending.remove(video_id)
+                        processed_count += 1
+                        deleted_small_videos.extend(
+                            _delete_small_direct_videos(
+                                [str(folder)],
+                                config,
+                                getattr(args, "delete_small_direct_videos_mb", 0.0),
+                            )
+                        )
+                        expected = expected_counts.get(video_id, 0)
+                        direct_count = len(_direct_video_files(folder, _video_exts(config)))
+                        if direct_count != expected:
+                            raise SystemExit(
+                                f"{video_id}: 稳定后删除小文件导致切片数不一致，EDL={expected} 本地={direct_count}"
+                            )
+                        run_ready_folder(str(folder), processed_count, len(target_ids))
+                    states = {key: value for key, value in states.items() if key not in ready_ids}
+                    continue
+                if now - last_status_print >= max(args.wait_poll_seconds, 1.0):
+                    last_status_print = now
+                    print("等待状态：", flush=True)
+                    for video_id in pending:
+                        print(f"  - {statuses.get(video_id, video_id)}", flush=True)
+                time.sleep(max(args.wait_poll_seconds, 1.0))
+            precheck = prepare_comment_timestamp_prompt(
+                root_dir=args.root_dir,
+                fetch_comments=not args.no_fetch_comments,
+                max_time_drift_seconds=args.max_time_drift_seconds,
+                videos_per_prompt=args.videos_per_prompt,
+                strict=True,
+                asr_targets="all",
+            )
         merged_md_files = _write_merged_web_prompt_markdowns(
-            Path(args.root_dir).resolve(),
+            root,
             summaries,
             args.merged_md_folders_per_file,
         )
-        archived_precheck = _archive_full_folder_precheck_outputs(Path(args.root_dir).resolve(), precheck)
+        archived_precheck = _archive_full_folder_precheck_outputs(root, precheck)
         print(
             json.dumps(
                 {
-                    "root_dir": str(Path(args.root_dir).resolve()),
+                    "root_dir": str(root),
                     "precheck": precheck,
                     "merged_markdown_prompts": merged_md_files,
                     "archived_precheck": archived_precheck,
