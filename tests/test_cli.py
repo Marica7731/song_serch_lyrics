@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import sys
+import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -154,6 +155,7 @@ class BatchMergedPromptTests(unittest.TestCase):
             folder.mkdir()
             first = folder / "001.mp4"
             first.write_bytes(b"a" * 10)
+            os.utime(first, (100, 100))
             config = {"batch": {"exts": [".mp4"]}}
             expected_counts = {"abc123DEF45": 2}
             states = {}
@@ -172,6 +174,7 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             second = folder / "002.mp4"
             second.write_bytes(b"b" * 10)
+            os.utime(second, (110, 110))
             ready, statuses = _full_folder_ready_targets(
                 root,
                 ["abc123DEF45"],
@@ -193,6 +196,31 @@ class BatchMergedPromptTests(unittest.TestCase):
                 stable_seconds=5,
                 now=116,
             )
+            self.assertEqual(ready, [("abc123DEF45", folder)])
+            self.assertIn("已稳定", statuses["abc123DEF45"])
+
+    def test_full_folder_wait_uses_file_mtime_not_first_observed_time(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] sample"
+            folder.mkdir()
+            first = folder / "001.mp4"
+            second = folder / "002.mp4"
+            first.write_bytes(b"a" * 10)
+            second.write_bytes(b"b" * 10)
+            os.utime(first, (100, 100))
+            os.utime(second, (100, 100))
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                {"abc123DEF45": 2},
+                {"batch": {"exts": [".mp4"]}},
+                {},
+                stable_seconds=5,
+                now=200,
+            )
+
             self.assertEqual(ready, [("abc123DEF45", folder)])
             self.assertIn("已稳定", statuses["abc123DEF45"])
 

@@ -764,7 +764,7 @@ def _full_folder_ready_targets(
     min_size_bytes: int = 0,
     now: float | None = None,
 ) -> tuple[list[tuple[str, Path]], dict[str, str]]:
-    now = time.monotonic() if now is None else now
+    now = time.time() if now is None else now
     exts = _video_exts(config)
     folders = _folder_by_video_id(root)
     ready: list[tuple[str, Path]] = []
@@ -792,16 +792,17 @@ def _full_folder_ready_targets(
                 statuses[video_id] = f"等待文件超过 {min_size_bytes} bytes：{folder.name} {len(small_files)} 个仍过小"
                 continue
         snapshot = _video_file_snapshot(files)
+        latest_change = max((item[2] / 1_000_000_000 for item in snapshot), default=now)
+        stable_for = max(0.0, now - latest_change)
         state = states.get(video_id)
         if not state or state.get("snapshot") != snapshot:
-            states[video_id] = {"snapshot": snapshot, "stable_since": now}
-            if stable_seconds <= 0:
+            states[video_id] = {"snapshot": snapshot}
+            if stable_seconds <= 0 or stable_for >= stable_seconds:
                 ready.append((video_id, folder))
-                statuses[video_id] = f"已就绪：{folder.name}"
+                statuses[video_id] = f"已稳定：{folder.name}"
             else:
-                statuses[video_id] = f"等待稳定：{folder.name} 0/{stable_seconds:.0f}s"
+                statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s"
             continue
-        stable_for = now - float(state.get("stable_since", now))
         if stable_for >= stable_seconds:
             ready.append((video_id, folder))
             statuses[video_id] = f"已稳定：{folder.name}"
@@ -1296,7 +1297,7 @@ def main() -> None:
                     states,
                     stable_seconds=max(args.wait_stable_seconds, 0.0),
                     min_size_bytes=min_size_bytes,
-                    now=now,
+                    now=time.time(),
                 )
                 if ready:
                     ready_ids = {video_id for video_id, _folder in ready}
