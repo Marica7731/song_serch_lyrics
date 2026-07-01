@@ -7,6 +7,7 @@ import os
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.cli import (
+    _archive_full_folder_precheck_outputs,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
     _full_folder_ready_targets,
@@ -75,6 +76,31 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("folder4", second)
             self.assertNotIn("```unsafe", first)
             self.assertIn("第 2/2 组", second)
+
+    def test_full_folder_precheck_archive_keeps_live_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            precheck_md = root / "网页版GPT评论预检大提示词.md"
+            targets = root / "ASR需要转写_文件夹targets.txt"
+            command = root / "下一步_本地ASR命令.txt"
+            precheck_md.write_text("live prompt\n", encoding="utf-8")
+            targets.write_text("folder\n", encoding="utf-8")
+            command.write_text("cmd\n", encoding="utf-8")
+
+            archived = _archive_full_folder_precheck_outputs(
+                root,
+                {
+                    "output": str(precheck_md),
+                    "outputs": [str(precheck_md)],
+                    "asr_targets": str(targets),
+                    "asr_command": str(command),
+                },
+            )
+
+            self.assertTrue(precheck_md.is_file())
+            self.assertFalse(targets.exists())
+            self.assertFalse(command.exists())
+            self.assertEqual(len(archived["files"]), 2)
 
     def test_balances_seven_folders_by_song_count_without_splitting_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

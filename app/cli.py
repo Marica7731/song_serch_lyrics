@@ -730,6 +730,19 @@ def _attach_timeline_events(prompt_root: Path, summaries: list[dict]) -> list[di
     return enriched
 
 
+def _asr_prompt_files_by_video_id(summaries: list[dict]) -> dict[str, list[str]]:
+    prompts_by_video: dict[str, list[str]] = {}
+    for entry in summaries:
+        root_dir = entry.get("root_dir", "")
+        video_id = _extract_video_id_from_text(Path(root_dir).name or root_dir)
+        if not video_id:
+            continue
+        prompt_files = _select_embeddable_web_prompt_files(entry.get("web_search_prompt_files", []))
+        if prompt_files:
+            prompts_by_video[video_id] = prompt_files
+    return prompts_by_video
+
+
 def _resolve_full_folder_wait_targets(root: Path) -> tuple[list[str], dict[str, int]]:
     from app.songfind.comment_precheck import _group_all_timeline_pairs, _resolve_timeline_pairs
 
@@ -939,8 +952,9 @@ def _looks_like_prompt_index(text: str) -> bool:
 def _archive_full_folder_precheck_outputs(root: Path, precheck: dict) -> dict[str, list[str] | str]:
     backup_root = root / PRECHECK_PROMPT_BACKUP_DIR / time.strftime("%Y%m%d_%H%M%S")
     candidates: list[str] = []
-    candidates.extend(precheck.get("outputs") or [])
-    for key in ("output", "asr_targets", "asr_command"):
+    # Keep the updated comment precheck Markdown in place: during full-folder ASR
+    # it is the live user-facing prompt and is refreshed after each completed folder.
+    for key in ("asr_targets", "asr_command"):
         value = precheck.get(key)
         if value:
             candidates.append(value)
@@ -1220,6 +1234,22 @@ def main() -> None:
         runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
         summaries = []
         deleted_small_videos: list[str] = []
+        latest_precheck: dict = {}
+
+        def refresh_precheck_with_asr(strict: bool = False, asr_targets: str = "none") -> dict:
+            nonlocal latest_precheck
+            latest_precheck = prepare_comment_timestamp_prompt(
+                root_dir=args.root_dir,
+                fetch_comments=not args.no_fetch_comments,
+                max_time_drift_seconds=args.max_time_drift_seconds,
+                videos_per_prompt=args.videos_per_prompt,
+                strict=strict,
+                asr_targets=asr_targets,
+                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(summaries),
+            )
+            outputs = latest_precheck.get("outputs") or [latest_precheck.get("output", "")]
+            print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
+            return latest_precheck
 
         def run_ready_folder(root_dir: str, idx: int, total: int) -> None:
             print(f"[{idx}/{total}] full-folder ASR: {root_dir}", flush=True)
@@ -1235,6 +1265,7 @@ def main() -> None:
                 write_codex_prompts=False,
             )
             summaries.append({"root_dir": root_dir, **summary})
+            refresh_precheck_with_asr(strict=False, asr_targets="none")
 
         if args.no_wait_for_stable_files:
             candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
@@ -1253,11 +1284,13 @@ def main() -> None:
                 strict=True,
                 asr_targets="all",
             )
+            latest_precheck = precheck
             targets = _read_targets_file(precheck.get("asr_targets", ""))
             if not targets:
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
             for idx, root_dir in enumerate(targets, 1):
                 run_ready_folder(root_dir, idx, len(targets))
+            precheck = refresh_precheck_with_asr(strict=True, asr_targets="all")
         else:
             target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
             if not target_ids:
@@ -1270,7 +1303,9 @@ def main() -> None:
                 videos_per_prompt=args.videos_per_prompt,
                 strict=False,
                 asr_targets="none",
+                asr_prompt_files_by_video_id={},
             )
+            latest_precheck = initial_precheck
             print(
                 f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
                 flush=True,
@@ -1335,13 +1370,15 @@ def main() -> None:
                 videos_per_prompt=args.videos_per_prompt,
                 strict=True,
                 asr_targets="all",
+                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(summaries),
             )
+            latest_precheck = precheck
         merged_md_files = _write_merged_web_prompt_markdowns(
             root,
             summaries,
             args.merged_md_folders_per_file,
         )
-        archived_precheck = _archive_full_folder_precheck_outputs(root, precheck)
+        archived_precheck = _archive_full_folder_precheck_outputs(root, latest_precheck or precheck)
         print(
             json.dumps(
                 {

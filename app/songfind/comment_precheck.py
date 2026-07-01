@@ -88,6 +88,7 @@ def prepare_comment_timestamp_prompt(
     videos_per_prompt: int | None = None,
     strict: bool = False,
     asr_targets: str = "needs_asr",
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -129,6 +130,7 @@ def prepare_comment_timestamp_prompt(
         checks,
         out,
         videos_per_prompt=videos_per_prompt,
+        asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
     )
     asr_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
 
@@ -235,10 +237,16 @@ def _write_precheck_prompts(
     checks: list[VideoPrecheck],
     output_path: Path,
     videos_per_prompt: int | None = None,
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> list[Path]:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if not videos_per_prompt or videos_per_prompt <= 0 or len(checks) <= videos_per_prompt:
-        prompt = build_precheck_prompt(root, timeline_pairs, checks)
+        prompt = build_precheck_prompt(
+            root,
+            timeline_pairs,
+            checks,
+            asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
+        )
         output_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
         return [output_path]
 
@@ -254,6 +262,7 @@ def _write_precheck_prompts(
             part_number=part_idx + 1,
             total_parts=total_parts,
             full_video_count=len(checks),
+            asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
         )
         chunk_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
         outputs.append(chunk_path)
@@ -1134,6 +1143,7 @@ def build_precheck_prompt(
     part_number: int = 1,
     total_parts: int = 1,
     full_video_count: int | None = None,
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> str:
     title_suffix = f" 第 {part_number}/{total_parts} 组" if total_parts > 1 else ""
     lines: list[str] = [
@@ -1184,7 +1194,12 @@ def build_precheck_prompt(
             f"{item.comment_song_count} | {item.missing_artist_count} | {_display_precheck_decision(item.decision)} | {reasons} |"
         )
     for item in checks:
-        lines.extend(_format_video_section(item))
+        asr_prompt_files = (
+            None
+            if asr_prompt_files_by_video_id is None
+            else asr_prompt_files_by_video_id.get(item.video_id, [])
+        )
+        lines.extend(_format_video_section(item, asr_prompt_files=asr_prompt_files))
     return "\n".join(lines)
 
 
@@ -1226,7 +1241,7 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
     return lines
 
 
-def _format_video_section(item: VideoPrecheck) -> list[str]:
+def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | None = None) -> list[str]:
     title = item.folder_name or item.video_id
     lines = [
         "",
@@ -1257,7 +1272,58 @@ def _format_video_section(item: VideoPrecheck) -> list[str]:
     queue_lines = _format_asr_queue_suggestions(item)
     if queue_lines:
         lines.extend(["", "### ASR 队列建议", "", "```text", *queue_lines, "```"])
+    if asr_prompt_files is not None:
+        lines.extend(_format_asr_prompt_section(asr_prompt_files))
     return lines
+
+
+def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
+    prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
+    lines = ["", "### 本地 ASR 提示（随运行增量写入）", ""]
+    if not prompt_files:
+        return [
+            *lines,
+            "```text",
+            "尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。",
+            "```",
+        ]
+    for idx, prompt_path in enumerate(prompt_files, 1):
+        path = Path(prompt_path)
+        lines.extend(
+            [
+                f"#### ASR prompt {idx:02d}: {path.name}",
+                "",
+                "```text",
+                _fence_text(path.read_text(encoding="utf-8", errors="replace")),
+                "```",
+                "",
+            ]
+        )
+    return lines
+
+
+def _select_embeddable_asr_prompt_files(paths: list[str]) -> list[str]:
+    selected: list[str] = []
+    for value in paths:
+        if not value:
+            continue
+        path = Path(value)
+        if path.name.endswith("_索引.txt"):
+            continue
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "转写文本:" not in text:
+            continue
+        selected.append(str(path.resolve()))
+    return selected
+
+
+def _fence_text(text: str) -> str:
+    return (text or "").replace("```", "``\\`")
 
 
 def _display_precheck_decision(decision: str) -> str:
