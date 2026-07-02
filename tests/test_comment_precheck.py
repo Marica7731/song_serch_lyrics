@@ -163,6 +163,7 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("第 2/3 组", text)
         self.assertIn("评论区/简介时间戳是最弱候选", text)
         self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
+        self.assertIn("需人工核对：未识别到的未确定歌曲", text)
 
     def test_precheck_prompt_embeds_completed_asr_prompts_when_provided(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
@@ -225,6 +226,62 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词_第01组.md", "网页版GPT评论预检大提示词_第02组.md"])
             self.assertIn("第 1/2 组", outputs[0].read_text(encoding="utf-8"))
             self.assertIn("第 2/2 组", outputs[1].read_text(encoding="utf-8"))
+
+    def test_writes_precheck_prompt_filters_empty_shell_videos(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        valid = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-06-29",
+            folder_name="valid",
+            expected_count=1,
+            local_file_count=1,
+            comment_song_count=1,
+            missing_artist_count=0,
+            decision="comment_ok",
+            reasons=[],
+            events=[event],
+            comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+        )
+        empty_shell = VideoPrecheck(
+            video_id="emptyABCDE1",
+            date="2026-06-29",
+            folder_name="empty",
+            expected_count=0,
+            local_file_count=20,
+            comment_song_count=0,
+            missing_artist_count=0,
+            decision="needs_asr",
+            reasons=["未抓到可用评论区时间戳歌单", "ALE/EDL 未匹配到该视频切片"],
+            events=[],
+            comment_songs=[],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            outputs = _write_precheck_prompts(root, [], [valid, empty_shell], root / "网页版GPT评论预检大提示词.md", videos_per_prompt=1)
+
+            self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词.md"])
+            text = outputs[0].read_text(encoding="utf-8")
+            self.assertIn("abc123DEF45", text)
+            self.assertNotIn("emptyABCDE1", text)
+
+    def test_writes_precheck_prompt_rejects_all_empty_shell_videos(self):
+        empty_shell = VideoPrecheck(
+            video_id="emptyABCDE1",
+            date="2026-06-29",
+            folder_name="empty",
+            expected_count=0,
+            local_file_count=20,
+            comment_song_count=0,
+            missing_artist_count=0,
+            decision="needs_asr",
+            reasons=["未抓到可用评论区时间戳歌单", "ALE/EDL 未匹配到该视频切片"],
+            events=[],
+            comment_songs=[],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "缺少 EDL/ALE 对齐、评论候选和已完成 ASR"):
+                _write_precheck_prompts(root, [], [empty_shell], root / "网页版GPT评论预检大提示词.md")
 
     def test_builds_comment_songlist_mini_without_end_time_index(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")

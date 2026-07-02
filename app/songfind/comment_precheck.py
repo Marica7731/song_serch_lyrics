@@ -132,6 +132,11 @@ def prepare_comment_timestamp_prompt(
         videos_per_prompt=videos_per_prompt,
         asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
     )
+    prompt_checks = [
+        item
+        for item in checks
+        if _has_precheck_prompt_payload(item, asr_prompt_files_by_video_id)
+    ]
     asr_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
 
     return {
@@ -145,6 +150,8 @@ def prepare_comment_timestamp_prompt(
         "asr_targets": str(asr_targets_path) if asr_targets_path else "",
         "asr_command": str(asr_command) if asr_command else "",
         "video_count": len(checks),
+        "prompt_video_count": len(prompt_checks),
+        "skipped_empty_prompt_count": len(checks) - len(prompt_checks),
         "comment_ok_count": sum(1 for item in checks if item.decision == "comment_ok"),
         "needs_asr_count": sum(1 for item in checks if item.decision == "needs_asr"),
         "items": [
@@ -239,21 +246,29 @@ def _write_precheck_prompts(
     videos_per_prompt: int | None = None,
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> list[Path]:
+    embeddable_checks = [
+        item
+        for item in checks
+        if _has_precheck_prompt_payload(item, asr_prompt_files_by_video_id)
+    ]
+    if not embeddable_checks:
+        raise ValueError("没有可生成网页 GPT 预检提示词的视频：所有视频都缺少 EDL/ALE 对齐、评论候选和已完成 ASR。")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    if not videos_per_prompt or videos_per_prompt <= 0 or len(checks) <= videos_per_prompt:
+    if not videos_per_prompt or videos_per_prompt <= 0 or len(embeddable_checks) <= videos_per_prompt:
         prompt = build_precheck_prompt(
             root,
             timeline_pairs,
-            checks,
+            embeddable_checks,
+            full_video_count=len(checks),
             asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
         )
         output_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
         return [output_path]
 
     outputs: list[Path] = []
-    total_parts = (len(checks) + videos_per_prompt - 1) // videos_per_prompt
+    total_parts = (len(embeddable_checks) + videos_per_prompt - 1) // videos_per_prompt
     for part_idx in range(total_parts):
-        chunk = checks[part_idx * videos_per_prompt : (part_idx + 1) * videos_per_prompt]
+        chunk = embeddable_checks[part_idx * videos_per_prompt : (part_idx + 1) * videos_per_prompt]
         chunk_path = output_path.with_name(f"{output_path.stem}_第{part_idx + 1:02d}组{output_path.suffix}")
         prompt = build_precheck_prompt(
             root,
@@ -267,6 +282,17 @@ def _write_precheck_prompts(
         chunk_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
         outputs.append(chunk_path)
     return outputs
+
+
+def _has_precheck_prompt_payload(
+    item: VideoPrecheck,
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
+) -> bool:
+    if item.events or item.comment_songs:
+        return True
+    if asr_prompt_files_by_video_id is None:
+        return False
+    return bool(_select_embeddable_asr_prompt_files(asr_prompt_files_by_video_id.get(item.video_id, [])))
 
 
 def _raise_strict_precheck_errors(
@@ -1168,6 +1194,7 @@ def build_precheck_prompt(
         "10. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
         "11. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "12. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
+        "13. 每个视频末尾必须追加 `## 需人工核对：未识别到的未确定歌曲`。列出无法确定歌名/歌手/对应切片的编号、时间段和原因；没有未确定项时写 `无`，不要省略该节。",
         "",
         "## 输入文件",
         "",
