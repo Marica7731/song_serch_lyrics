@@ -1243,8 +1243,25 @@ def main() -> None:
         parallel_prompt_groups = bool(songfind_cfg.get("parallel_prompt_groups", False))
         runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
         summaries = []
+        summary_by_root: dict[str, dict] = {}
         deleted_small_videos: list[str] = []
         latest_precheck: dict = {}
+
+        def current_summaries() -> list[dict]:
+            ordered: list[dict] = []
+            seen: set[str] = set()
+            for item in summaries:
+                root_dir = str(Path(str(item.get("root_dir", ""))).resolve())
+                if root_dir in summary_by_root:
+                    ordered.append(summary_by_root[root_dir])
+                    seen.add(root_dir)
+                else:
+                    ordered.append(item)
+                    seen.add(root_dir)
+            for root_dir, item in summary_by_root.items():
+                if root_dir not in seen:
+                    ordered.append(item)
+            return ordered
 
         def refresh_precheck_with_asr(strict: bool = False, asr_targets: str = "none") -> dict:
             nonlocal latest_precheck
@@ -1255,7 +1272,7 @@ def main() -> None:
                 videos_per_prompt=args.videos_per_prompt,
                 strict=strict,
                 asr_targets=asr_targets,
-                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(summaries),
+                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
             )
             outputs = latest_precheck.get("outputs") or [latest_precheck.get("output", "")]
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
@@ -1263,6 +1280,12 @@ def main() -> None:
 
         def run_ready_folder(root_dir: str, idx: int, total: int) -> None:
             print(f"[{idx}/{total}] full-folder ASR: {root_dir}", flush=True)
+            resolved_root = str(Path(root_dir).resolve())
+
+            def sync_partial_asr(partial_summary: dict) -> None:
+                summary_by_root[resolved_root] = {"root_dir": root_dir, **partial_summary}
+                refresh_precheck_with_asr(strict=False, asr_targets="none")
+
             summary = runner(
                 root_dir=root_dir,
                 recursive=False,
@@ -1273,8 +1296,10 @@ def main() -> None:
                 primary_model=args.primary_model,
                 num_workers=args.num_workers,
                 write_codex_prompts=False,
+                progress_callback=sync_partial_asr,
             )
-            summaries.append({"root_dir": root_dir, **summary})
+            summary_by_root[resolved_root] = {"root_dir": root_dir, **summary}
+            summaries.append(summary_by_root[resolved_root])
             refresh_precheck_with_asr(strict=False, asr_targets="none")
 
         if args.no_wait_for_stable_files:
@@ -1380,7 +1405,7 @@ def main() -> None:
                 videos_per_prompt=args.videos_per_prompt,
                 strict=True,
                 asr_targets="all",
-                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(summaries),
+                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
             )
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)

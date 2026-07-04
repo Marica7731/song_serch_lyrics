@@ -131,7 +131,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 本项目现在只维护这 4 个 DOpus 用户命令：
 
-- [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`；每个视频文件夹在本地切片数等于 EDL 段数、文件大小/mtime 稳定后立刻跑 ASR，并把 ASR 结果同步回同一套评论预检大提示词；其余文件夹继续等待，直到全部跑完。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
+- [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务优先入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`；每个视频文件夹在本地切片数等于 EDL 段数、文件大小/mtime 稳定后立刻跑 ASR，并把已完成的单首/分组 ASR 结果增量同步回同一套评论预检大提示词；其余文件夹继续等待，直到全部跑完。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
@@ -203,7 +203,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
 - EDL 输出给歌单/提示词的时间戳取每条事件前两个时间码 `src_in/src_out`，也就是原视频内部时间；后两个 `rec_in/rec_out` 只作为 Timeline 全局定位参考
 - 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。提示词也要求网页模型在每个视频末尾写 `需人工核对：未识别到的未确定歌曲`，明确列出无法确定的编号/时间段/原因
-- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为
+- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。评论区/简介会先写入预检 MD；ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套预检 MD。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 
@@ -361,7 +361,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [run_comment_songlist_mini.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_songlist_mini.bat)：DOpus 全文件评论获取入口；传入一个根目录，调用 `comment-songlist-mini`，只抓评论区/简介时间戳歌单并写出 mini 版 Markdown，不跑 ASR。
 - [scripts/transcribe_lock_guard.ps1](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/transcribe_lock_guard.ps1)：批处理运行锁守卫；根据 targets 文件内容对应的锁目录记录 `owner_pid.txt`、`started.txt` 和 `targets.txt`，重复启动时先检查 owner PID 是否仍存活，死进程锁会自动清理，避免中断后同一文件夹一直“没反应”。
 - [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)：显式父目录入口；用于确认要处理 `E:\clip\a` 这类父目录下所有一级视频文件夹的场景。
-- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：全文件夹识别入口；传入一个根目录，调用 `full-folder-identify`，严格校验 ALE/EDL 和本地切片数量，按 3 个视频文件夹拆分评论预检 MD，先抓评论区/简介时间戳，再等待本地切片稳定并跑全量 ASR；ASR 完成一个文件夹就同步回同一套评论预检 MD。
+- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：全文件夹识别入口；传入一个根目录，调用 `full-folder-identify`，严格校验 ALE/EDL 和本地切片数量，按 3 个视频文件夹拆分评论预检 MD，先抓评论区/简介时间戳，再等待本地切片稳定并跑全量 ASR；ASR 每完成一首或一个 prompt 分组就同步回同一套评论预检 MD。
 - [dopus_user_commands/全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：DOpus 评论获取测试用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录，并调用 `run_comment_songlist_mini.bat`。
 - [dopus_user_commands/批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：DOpus 选中文件夹/拖入文件夹用户命令模板；用 `command.files` 接收拖到按钮上的文件夹，用 `selected_dirs` 读取真实选中目录，并用不溢出的短锁拦截同批重复触发；实际安装位置是 `C:\Users\终焉\AppData\Roaming\GPSoftware\Directory Opus\UserCommands\`。
 - [dopus_user_commands/单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：DOpus 单曲视频文件用户命令模板；用 `command.files` 接收拖到按钮上的视频文件，用 `selected_files` 读取真实选中文件，并调用 `run_files_transcribe.bat` 生成无编号 prompt。

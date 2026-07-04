@@ -1040,6 +1040,7 @@ def batch_transcribe_compare(
     prompt_numbered_output: bool = True,
     write_codex_prompts: bool = True,
     include_prompt_items: bool = False,
+    progress_callback=None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
     files = files_override or scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
@@ -1128,6 +1129,16 @@ def batch_transcribe_compare(
                 len(files),
                 partial_paths["web_search_prompt"],
             )
+            if progress_callback:
+                progress_callback(
+                    {
+                        "files": len(files),
+                        "completed": completed,
+                        "output_root": str(output_root.resolve()),
+                        "web_search_prompt": partial_paths["web_search_prompt"],
+                        "web_search_prompt_files": partial_paths["web_search_prompt_files"],
+                    }
+                )
 
     final_paths = _write_compare_outputs(
         output_root,
@@ -1326,6 +1337,7 @@ def batch_transcribe_compare_parallel_windows(
     prompt_publish_force_label: bool = False,
     prompt_numbered_output: bool = True,
     write_codex_prompts: bool = True,
+    progress_callback=None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
     files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
@@ -1364,6 +1376,7 @@ def batch_transcribe_compare_parallel_windows(
             num_workers=num_workers,
             prompt_numbered_output=prompt_numbered_output,
             write_codex_prompts=write_codex_prompts,
+            progress_callback=progress_callback,
         )
 
     logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
@@ -1463,6 +1476,28 @@ def batch_transcribe_compare_parallel_windows(
     running: dict[int, tuple[subprocess.Popen, Path, str, object, float]] = {}
     retry_counts: dict[int, int] = {}
     child_job_handle = _create_kill_on_close_job(logger)
+
+    def _completed_child_prompt_files() -> list[str]:
+        files_out: list[str] = []
+        for idx in range(1, total_jobs + 1):
+            summary = completed_summaries.get(idx)
+            if not summary:
+                continue
+            files_out.extend(str(path) for path in summary.get("web_search_prompt_files", []) if path)
+        return files_out
+
+    def _notify_progress(completed_count: int) -> None:
+        if not progress_callback:
+            return
+        progress_callback(
+            {
+                "files": len(files),
+                "completed": completed_count,
+                "output_root": str(output_root.resolve()),
+                "web_search_prompt": str((output_root / TXT_PROMPT_MAIN).resolve()),
+                "web_search_prompt_files": _completed_child_prompt_files() or [path for path in prompt_paths if path],
+            }
+        )
 
     def _write_prompt_group_text(prompt_idx: int, prompt_text: str, codex_prompt_text: str | None = None) -> Path:
         internal_name = TXT_PROMPT_MAIN if total_prompt_parts <= 1 else f"网页搜歌提示词_第{prompt_idx:02d}组.txt"
@@ -1659,6 +1694,7 @@ def batch_transcribe_compare_parallel_windows(
                         prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
                         _publish_ready_prompt_groups()
                         completed_count = len(completed_summaries)
+                        _notify_progress(completed_count)
                         percent = completed_count * 100.0 / max(1, len(files))
                         print(
                             f"progress: {completed_count}/{len(files)} ({percent:.1f}%) timeout={file_name} "
@@ -1690,6 +1726,7 @@ def batch_transcribe_compare_parallel_windows(
                     prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
                     _publish_ready_prompt_groups()
                     completed_count = len(completed_summaries)
+                    _notify_progress(completed_count)
                     percent = completed_count * 100.0 / max(1, len(files))
                     print(
                         f"progress: {completed_count}/{len(files)} ({percent:.1f}%) failed={file_name} "
@@ -1704,6 +1741,7 @@ def batch_transcribe_compare_parallel_windows(
                         prompt_items_by_file[part_idx - 1] = prompt_items[0]
                     _publish_ready_prompt_groups()
                     completed_count = len(completed_summaries)
+                    _notify_progress(completed_count)
                     percent = completed_count * 100.0 / max(1, len(files))
                     print(
                         f"progress: {completed_count}/{len(files)} ({percent:.1f}%) finished={file_name} "
