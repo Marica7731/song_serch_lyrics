@@ -89,6 +89,58 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(songs[0].title, "ロキ")
         self.assertEqual(songs[0].artist, "みきとP")
 
+    def test_parses_bracketed_timestamp_without_leaking_closing_bracket(self):
+        songs = _parse_timestamp_songs(["[0:04:49] 1. 最後の恋 // 奥華子"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "最後の恋")
+        self.assertEqual(songs[0].artist, "奥華子")
+
+    def test_strips_emoji_and_decorated_indices(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:05:05💎01.💙⚡This game / 鈴木このみ",
+                "0:11:11 ⟦01⟧ No Logic//ジミーサムP",
+            ]
+        )
+
+        self.assertEqual([song.title for song in songs], ["This game", "No Logic"])
+        self.assertEqual([song.artist for song in songs], ["鈴木このみ", "ジミーサムP"])
+
+    def test_parses_by_artist_and_strips_square_romanization(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:06:20 01. フレア by sumika",
+                "00:09:38 01. シニカルナイトプラン[Cynical Night Plan] / Ayase",
+                "0:13:23 02. にじいろ by 絢香",
+            ]
+        )
+
+        self.assertEqual([song.title for song in songs], ["フレア", "シニカルナイトプラン", "にじいろ"])
+        self.assertEqual([song.artist for song in songs], ["sumika", "Ayase", "絢香"])
+
+    def test_filters_common_non_song_timestamp_sections(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:00:43　声入り",
+                "┗━━ 0:14:32　Talk_01",
+                "01:23 ご挨拶",
+                "0:03:04 💬アナウンス",
+                "0:10:02 自己紹介",
+                "0:12:39 リアクションタンク / もちめあ入り",
+                "0:20:26 ハモリが、すげぇです！",
+                "1:18:02 スクショタイム / 大きい姿",
+                "0:48:10 MaiR→七海うらら",
+                "0:02:44 ・ スタート",
+                "0:03:45 はのはー",
+                "0:09:56　魔法／tayori",
+            ]
+        )
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "魔法")
+        self.assertEqual(songs[0].artist, "tayori")
+
     def test_parses_number_start_end_song_blocks_using_start_time(self):
         songs = _parse_timestamp_songs(
             [

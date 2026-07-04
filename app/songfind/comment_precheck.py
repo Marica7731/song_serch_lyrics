@@ -21,7 +21,13 @@ EDL_EVENT_RE = re.compile(
     r"(?P<rec_out>\d{2}:\d{2}:\d{2}:\d{2})"
 )
 TIMESTAMP_RE = re.compile(r"(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)")
-INDEX_RE = re.compile(r"^\s*(?:[#＃]?\d{1,3}[)）、:：]\s*|[#＃]?\d{1,3}[.．]\s+)")
+INDEX_RE = re.compile(
+    r"^\s*(?:"
+    r"[⟦［\[]\s*#?[\d０-９]{1,3}\s*[⟧］\]]\s*"
+    r"|[#＃]?[\d０-９]{1,3}[)）、:：]\s*"
+    r"|[#＃]?[\d０-９]{1,3}[.．]\s*"
+    r")"
+)
 TIMESTAMP_TOKEN_RE = re.compile(r"(?<!\d)(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[\]】)）])?(?!\d)")
 BRACKET_OPEN = "([{（［【「『"
 BRACKET_CLOSE = ")]}）］】」』"
@@ -764,11 +770,16 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
             if not match:
                 continue
             tail = _strip_leading_timeline_decorations(line[match.end() :])
-            tail = INDEX_RE.sub("", tail, count=1).strip()
+            tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
             if not tail or _is_obviously_non_song_text(tail):
                 continue
             title, artist = _split_title_artist(tail)
-            if _is_bad_song_field(title) or _is_bad_song_field(artist) or _is_non_song_section_pair(title, artist):
+            if (
+                _is_bad_song_field(title)
+                or _is_bad_song_field(artist)
+                or _is_non_song_section_pair(title, artist)
+                or _is_obviously_non_song_activity_title(title)
+            ):
                 continue
             if artist == "未記載" and _is_obviously_non_song_title_candidate(title):
                 continue
@@ -915,10 +926,11 @@ def _strip_leading_timeline_decorations(text: str) -> str:
     value = _normalize_timeline_marker_chars(text or "").strip()
     for _ in range(4):
         original = value
+        value = re.sub(r"^[\]】)）⟧］」』]+\s*", "", value).strip()
         value = re.sub(r"^(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[\]】)）])?(?:[\s\u3000]*[;；,，、~～\-—–−:：]+\s*)?", "", value).strip()
         value = re.sub(r"^(?:Re\s*[:：]\s*|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
         value = re.sub(r"^\d{1,3}\s*(?:曲\s*[\/／]|[,，\-—–−:：]\s*|[.)．。、]\s+)", "", value).strip()
-        value = re.sub(r"^[\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
+        value = re.sub(r"^[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
         if value == original:
             break
     return value.strip(" \t-–—:：.、")
@@ -941,7 +953,7 @@ def _looks_like_latin_annotation(text: str) -> bool:
 
 def _strip_trailing_latin_annotation(text: str) -> str:
     value = (text or "").strip()
-    match = re.search(r"([\s\u3000]+)[(（［\[]([^()（）\[\]［］]{1,120})[)）］\]]\s*$", value)
+    match = re.search(r"([\s\u3000]*)[(（［\[]([^()（）\[\]［］]{1,120})[)）］\]]\s*$", value)
     if not match:
         return value
     before = value[: match.start()].strip()
@@ -1001,6 +1013,11 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
             return parsed
     match = re.match(r"^(.+)\s+[-—–−]\s+(.+)$", raw)
     if match:
+        parsed = (_clean_song_or_artist_part(match.group(1)), _split_with_metadata(match.group(2)))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    match = re.match(r"^(.+?)\s+by\s+(.+)$", raw, flags=re.I)
+    if match and (len(match.group(2).strip()) >= 3 or _contains_japanese(match.group(2))):
         parsed = (_clean_song_or_artist_part(match.group(1)), _split_with_metadata(match.group(2)))
         if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
             return parsed
@@ -1071,6 +1088,8 @@ def _is_bad_song_field(text: str) -> bool:
         return True
     if TIMESTAMP_RE.fullmatch(value):
         return True
+    if re.fullmatch(r"[\W_]+", value, flags=re.UNICODE):
+        return True
     if re.fullmatch(r"(talk|mc|雑談|聊天|感想|开场|開始|结束|終了|告知|返场|休息)", value, flags=re.I):
         return True
     return False
@@ -1082,7 +1101,7 @@ def _normalize_section_marker(text: str) -> str:
 
 def _is_non_song_section_marker(text: str) -> bool:
     key = _normalize_section_marker(text)
-    return bool(re.fullmatch(r"(opening|open|op|start|starting|intro|introduction|幕開け|開幕|開始|オープニング|closing|close|end|ending|ed|outro|閉幕|終幕|終了|エンディング)", key))
+    return bool(re.fullmatch(r"(opening|open|op|start|starting|intro|introduction|幕開け|開幕|開始|オープニング|声入り|ご挨拶|挨拶|アナウンス|自己紹介|closing|close|end|ending|ed|outro|閉幕|終幕|終了|エンディング)", key))
 
 
 def _is_non_song_section_pair(title: str, artist: str) -> bool:
@@ -1093,7 +1112,7 @@ def _is_obviously_non_song_text(text: str) -> bool:
     value = _strip_weird_leading_chars(text)
     if not value:
         return True
-    if re.fullmatch(r"(開始|结束|終了|end|start|talk|mc|雑談|聊天|感想|告知|返场|休息)", value, flags=re.I):
+    if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け)", value, flags=re.I):
         return True
     if re.search(r"(?:宣伝|告知|お知らせ)\s*$", value):
         return True
@@ -1108,7 +1127,7 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
     value = _normalize_section_marker(text)
     if not value:
         return True
-    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk|mc|雑談|告知|お知らせ", value, flags=re.I):
+    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|アカペラver|はのは[ー〜～]*", value, flags=re.I):
         return True
     raw = text or ""
     if len(raw) >= 18 and re.search(
@@ -1121,7 +1140,19 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
         return True
     return bool(
         re.search(
-            r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん)",
+            r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん|歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね)",
+            text or "",
+            flags=re.I,
+        )
+    )
+
+
+def _is_obviously_non_song_activity_title(text: str) -> bool:
+    if re.fullmatch(r"\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*[→⇒]\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*", text or ""):
+        return True
+    return bool(
+        re.search(
+            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね|声がかかる|自己啓発|放送📻)",
             text or "",
             flags=re.I,
         )
