@@ -7,6 +7,7 @@ import os
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.cli import (
+    _archive_full_folder_legacy_merged_prompts,
     _archive_full_folder_precheck_outputs,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
@@ -101,6 +102,21 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertFalse(targets.exists())
             self.assertFalse(command.exists())
             self.assertEqual(len(archived["files"]), 2)
+
+    def test_full_folder_archives_legacy_merged_prompts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = root / "网页版GPT批量识别大提示词_第01组.md"
+            live = root / "网页版GPT评论预检大提示词_第01组.md"
+            legacy.write_text("old merged prompt\n", encoding="utf-8")
+            live.write_text("live precheck prompt\n", encoding="utf-8")
+
+            archived = _archive_full_folder_legacy_merged_prompts(root)
+
+            self.assertFalse(legacy.exists())
+            self.assertTrue(live.is_file())
+            self.assertEqual(len(archived["files"]), 1)
+            self.assertTrue(Path(archived["files"][0]).is_file())
 
     def test_balances_seven_folders_by_song_count_without_splitting_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

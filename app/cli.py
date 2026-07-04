@@ -975,6 +975,16 @@ def _archive_full_folder_precheck_outputs(root: Path, precheck: dict) -> dict[st
     return {"archive_dir": str(backup_root.resolve()) if archived else "", "files": archived}
 
 
+def _archive_full_folder_legacy_merged_prompts(root: Path) -> dict[str, list[str] | str]:
+    backup_root = root / PRECHECK_PROMPT_BACKUP_DIR / time.strftime("%Y%m%d_%H%M%S")
+    archived: list[str] = []
+    for stale in sorted(root.glob("网页版GPT批量识别大提示词*.md")):
+        archived_path = _archive_published_prompt(stale, backup_root)
+        if archived_path:
+            archived.append(str(archived_path.resolve()))
+    return {"archive_dir": str(backup_root.resolve()) if archived else "", "files": archived}
+
+
 def _write_merged_web_prompt_markdowns(
     prompt_root: Path,
     summaries: list[dict],
@@ -1373,18 +1383,15 @@ def main() -> None:
                 asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(summaries),
             )
             latest_precheck = precheck
-        merged_md_files = _write_merged_web_prompt_markdowns(
-            root,
-            summaries,
-            args.merged_md_folders_per_file,
-        )
+        legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)
         archived_precheck = _archive_full_folder_precheck_outputs(root, latest_precheck or precheck)
         print(
             json.dumps(
                 {
                     "root_dir": str(root),
                     "precheck": precheck,
-                    "merged_markdown_prompts": merged_md_files,
+                    "merged_markdown_prompts": [],
+                    "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,
                     "deleted_small_videos": deleted_small_videos,
                     "folders": len(summaries),
