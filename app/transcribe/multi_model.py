@@ -1126,6 +1126,76 @@ def _write_compare_outputs(
     }
 
 
+def build_existing_srt_prompt_summary(
+    root_dir: str,
+    recursive: bool = False,
+    config_path: str | None = None,
+    config_overrides: dict | None = None,
+    primary_model: str | None = None,
+    prompt_numbered_output: bool = True,
+) -> dict:
+    config = override_config(load_config(config_path), config_overrides)
+    files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    specs = parse_model_specs(None)
+    output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
+    srt_root = ensure_dir(output_root / "srt")
+    songfind_cfg = config.get("songfind", {})
+    prompt_target_items = max(
+        1,
+        int(
+            songfind_cfg.get(
+                "prompt_target_items",
+                songfind_cfg.get("prompt_max_items", songfind_cfg.get("prompt_group_size", 10)),
+            )
+        ),
+    )
+    prompt_split_threshold = max(
+        1,
+        int(songfind_cfg.get("prompt_split_threshold", min(20, prompt_target_items * 2))),
+    )
+    primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
+    resume_start_index = _resume_start_index_from_existing_srts(files, srt_root, primary_label)
+    if resume_start_index <= 0:
+        return {
+            "root_dir": str(Path(root_dir).resolve()),
+            "files": len(files),
+            "existing_srt_prefill_count": 0,
+            "resume_start_index": 1,
+            "asr_prompt_status": (
+                f"ASR 未完成：未发现可回填的连续已有 SRT；将从 01/{max(1, len(files))} 开始转写。"
+                if files
+                else "ASR 未完成：未发现本地视频文件。"
+            ),
+            "web_search_prompt": "",
+            "web_search_prompt_files": [],
+            "codex_prompt": "",
+            "codex_prompt_files": [],
+        }
+    outputs = _existing_srt_outputs_for_prefix(files, srt_root, primary_label, resume_start_index)
+    paths = _write_compare_outputs(
+        output_root,
+        outputs,
+        primary_label,
+        split_threshold=prompt_split_threshold,
+        target_items_per_group=prompt_target_items,
+        export_transcription_summary=False,
+        export_screenshot_manifest_json=False,
+        prompt_numbered_output=prompt_numbered_output,
+        write_codex_prompts=False,
+    )
+    return {
+        "root_dir": str(Path(root_dir).resolve()),
+        "files": len(files),
+        "existing_srt_prefill_count": resume_start_index,
+        "resume_start_index": resume_start_index + 1,
+        "asr_prompt_status": (
+            f"ASR 未完成：已回填已有 SRT 1~{resume_start_index:02d}/{len(files):02d}；"
+            f"将从 {resume_start_index + 1:02d} 开始重跑。"
+        ),
+        **paths,
+    }
+
+
 def batch_transcribe_compare(
     root_dir: str,
     recursive: bool = True,

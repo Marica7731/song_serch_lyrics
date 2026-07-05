@@ -9,6 +9,7 @@ from app.songfind.comment_precheck import (
     CommentSong,
     TimelineEvent,
     VideoPrecheck,
+    ASR_PROMPT_STATUS_PREFIX,
     build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
@@ -16,6 +17,7 @@ from app.songfind.comment_precheck import (
     _extract_video_date,
     _extract_video_id,
     _format_video_section,
+    _format_asr_prompt_section,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -25,6 +27,13 @@ from app.songfind.comment_precheck import (
 
 
 class CommentSourceDriftTests(unittest.TestCase):
+    def test_asr_prompt_section_includes_incomplete_status(self):
+        lines = _format_asr_prompt_section([f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~34/35；将从 35 开始重跑。"])
+        text = "\n".join(lines)
+
+        self.assertIn("ASR 未完成：已回填已有 SRT", text)
+        self.assertNotIn("尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。", text)
+
     def test_ignores_zero_source_time_for_compound_clips(self):
         self.assertIsNone(_comment_source_drift_seconds("0:12:29", "00:00:00:00"))
 

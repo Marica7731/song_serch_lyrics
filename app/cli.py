@@ -24,6 +24,7 @@ from app.transcribe.multi_model import (
     batch_transcribe_compare,
     batch_transcribe_compare_from_manifest,
     batch_transcribe_compare_parallel_windows,
+    build_existing_srt_prompt_summary,
     parse_model_specs,
 )
 from app.utils.io import ensure_dir, write_json, write_text
@@ -34,6 +35,7 @@ PRECHECK_PROMPT_BACKUP_DIR = "_旧预检提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
 MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
 MERGED_GPT_PROMPT = "网页版GPT大搜歌提示词.md"
+ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 
 
 def _configure_stdio() -> None:
@@ -738,8 +740,14 @@ def _asr_prompt_files_by_video_id(summaries: list[dict]) -> dict[str, list[str]]
         if not video_id:
             continue
         prompt_files = _select_embeddable_web_prompt_files(entry.get("web_search_prompt_files", []))
+        status = str(entry.get("asr_prompt_status") or "").strip()
+        values: list[str] = []
+        if status:
+            values.append(f"{ASR_PROMPT_STATUS_PREFIX}{status}")
         if prompt_files:
-            prompts_by_video[video_id] = prompt_files
+            values.extend(prompt_files)
+        if values:
+            prompts_by_video[video_id] = values
     return prompts_by_video
 
 
@@ -1281,6 +1289,27 @@ def main() -> None:
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
             return latest_precheck
 
+        def prefill_existing_srt_prompts(video_ids: list[str]) -> None:
+            folders = _folder_by_video_id(root)
+            changed = False
+            for video_id in video_ids:
+                folder = folders.get(video_id)
+                if not folder:
+                    continue
+                resolved_root = str(folder.resolve())
+                summary = build_existing_srt_prompt_summary(
+                    str(folder),
+                    recursive=False,
+                    config_path=args.config,
+                    config_overrides=runner_config_overrides,
+                    primary_model=args.primary_model,
+                )
+                if summary.get("web_search_prompt_files") or summary.get("asr_prompt_status"):
+                    summary_by_root[resolved_root] = summary
+                    changed = True
+            if changed:
+                refresh_precheck_with_asr(strict=False, asr_targets="none")
+
         def run_ready_folder(root_dir: str, idx: int, total: int) -> None:
             print(f"[{idx}/{total}] full-folder ASR: {root_dir}", flush=True)
             resolved_root = str(Path(root_dir).resolve())
@@ -1326,6 +1355,7 @@ def main() -> None:
             targets = _read_targets_file(precheck.get("asr_targets", ""))
             if not targets:
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
+            prefill_existing_srt_prompts([_extract_video_id_from_text(Path(target).name) for target in targets])
             for idx, root_dir in enumerate(targets, 1):
                 run_ready_folder(root_dir, idx, len(targets))
             precheck = refresh_precheck_with_asr(strict=True, asr_targets="all")
@@ -1348,6 +1378,7 @@ def main() -> None:
                 f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
                 flush=True,
             )
+            prefill_existing_srt_prompts(target_ids)
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             pending = list(target_ids)
             states: dict[str, dict] = {}

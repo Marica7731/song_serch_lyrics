@@ -1415,16 +1415,23 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     return lines
 
 
+ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
+
+
 def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
     prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
     lines = ["", "### 本地 ASR 提示（随运行增量写入）", ""]
+    status_lines = [
+        value.removeprefix(ASR_PROMPT_STATUS_PREFIX).strip()
+        for value in asr_prompt_files
+        if value.startswith(ASR_PROMPT_STATUS_PREFIX)
+    ]
+    if status_lines:
+        lines.extend(["```text", *[line for line in status_lines if line], "```", ""])
     if not prompt_files:
-        return [
-            *lines,
-            "```text",
-            "尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。",
-            "```",
-        ]
+        if status_lines:
+            return lines
+        return [*lines, "```text", "尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。", "```"]
     for idx, prompt_path in enumerate(prompt_files, 1):
         path = Path(prompt_path)
         lines.extend(
@@ -1444,6 +1451,8 @@ def _select_embeddable_asr_prompt_files(paths: list[str]) -> list[str]:
     selected: list[str] = []
     for value in paths:
         if not value:
+            continue
+        if value.startswith(ASR_PROMPT_STATUS_PREFIX):
             continue
         path = Path(value)
         if path.name.endswith("_索引.txt"):
