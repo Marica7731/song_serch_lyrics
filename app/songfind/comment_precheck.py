@@ -1439,12 +1439,20 @@ def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
                 f"#### ASR prompt {idx:02d}: {path.name}",
                 "",
                 "```text",
-                _fence_text(path.read_text(encoding="utf-8", errors="replace")),
+                _fence_text(_extract_asr_prompt_evidence(path.read_text(encoding="utf-8", errors="replace"))),
                 "```",
                 "",
             ]
         )
     return lines
+
+
+def _extract_asr_prompt_evidence(text: str) -> str:
+    lines = (text or "").splitlines()
+    for idx, line in enumerate(lines):
+        if line.startswith("文件:"):
+            return "\n".join(lines[idx:]).strip()
+    return (text or "").strip()
 
 
 def _select_embeddable_asr_prompt_files(paths: list[str]) -> list[str]:

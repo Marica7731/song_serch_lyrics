@@ -16,6 +16,7 @@ from app.songfind.comment_precheck import (
     _extract_comment_reply_continuation_tokens,
     _extract_video_date,
     _extract_video_id,
+    _extract_asr_prompt_evidence,
     _format_video_section,
     _format_asr_prompt_section,
     _merge_ordered_comment_song_sources,
@@ -33,6 +34,24 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertIn("ASR 未完成：已回填已有 SRT", text)
         self.assertNotIn("尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。", text)
+
+    def test_extract_asr_prompt_evidence_strips_repeated_instructions(self):
+        source = "\n".join(
+            [
+                "你现在要帮我根据下面这些歌曲转写结果识别歌名。",
+                "2.13 角色歌/声优歌要先区分基础歌名、官方歌手名义和来源说明。",
+                "",
+                "文件: V1-0001_sample.mp4",
+                "转写文本:",
+                "[existing_srt.openai_whisper.medium] 歌詞",
+            ]
+        )
+
+        evidence = _extract_asr_prompt_evidence(source)
+
+        self.assertTrue(evidence.startswith("文件: V1-0001_sample.mp4"))
+        self.assertIn("转写文本:", evidence)
+        self.assertNotIn("2.13 角色歌", evidence)
 
     def test_ignores_zero_source_time_for_compound_clips(self):
         self.assertIsNone(_comment_source_drift_seconds("0:12:29", "00:00:00:00"))
