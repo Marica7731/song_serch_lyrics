@@ -12,9 +12,11 @@ from app.songfind.comment_precheck import (
     build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
+    _extract_comment_reply_continuation_tokens,
     _extract_video_date,
     _extract_video_id,
     _format_video_section,
+    _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
     prepare_comment_timestamp_prompt,
@@ -49,6 +51,43 @@ class CommentSourceDriftTests(unittest.TestCase):
         alternate_comment = [CommentSong("0:21:59", "雨傘", "TOKIO", "")]
 
         self.assertEqual(_select_best_comment_songs([alternate_comment, complete_source], events), complete_source)
+
+    def test_extracts_reply_continuation_tokens_only_from_reply_renderers(self):
+        data = {
+            "commentThreadRenderer": {
+                "replies": {
+                    "commentRepliesRenderer": {
+                        "contents": [
+                            {
+                                "continuationItemRenderer": {
+                                    "continuationEndpoint": {
+                                        "continuationCommand": {"token": "reply-token"}
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                }
+            },
+            "continuationItemRenderer": {
+                "continuationEndpoint": {
+                    "continuationCommand": {"token": "next-comments-token"}
+                }
+            },
+        }
+
+        self.assertEqual(_extract_comment_reply_continuation_tokens(data), ["reply-token"])
+
+    def test_merges_ordered_multipart_comment_song_sources(self):
+        part1 = [CommentSong(f"0:{idx:02d}:00", f"Song {idx:03d}", "未記載", "") for idx in range(1, 11)]
+        overlapping = [CommentSong(f"0:{idx:02d}:30", f"Chapter {idx:03d}", "未記載", "") for idx in range(5, 15)]
+        part2 = [CommentSong(f"1:{idx:02d}:00", f"Song {idx + 10:03d}", "未記載", "") for idx in range(1, 11)]
+
+        merged = _merge_ordered_comment_song_sources([part1, overlapping, part2])
+
+        self.assertEqual(len(merged), 20)
+        self.assertEqual(merged[0].title, "Song 001")
+        self.assertEqual(merged[-1].title, "Song 020")
 
     def test_parses_timestamp_before_song_index_without_truncating_minutes(self):
         songs = _parse_timestamp_songs(
@@ -95,6 +134,12 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(len(songs), 1)
         self.assertEqual(songs[0].title, "最後の恋")
         self.assertEqual(songs[0].artist, "奥華子")
+
+    def test_strips_plain_numeric_song_index_after_timestamp(self):
+        songs = _parse_timestamp_songs(["00:02:46    001 銀河鉄道999"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "銀河鉄道999")
 
     def test_strips_emoji_and_decorated_indices(self):
         songs = _parse_timestamp_songs(

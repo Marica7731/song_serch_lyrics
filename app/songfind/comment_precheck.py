@@ -26,6 +26,7 @@ INDEX_RE = re.compile(
     r"[⟦［\[]\s*#?[\d０-９]{1,3}\s*[⟧］\]]\s*"
     r"|[#＃]?[\d０-９]{1,3}[)）、:：]\s*"
     r"|[#＃]?[\d０-９]{1,3}[.．]\s*"
+    r"|[#＃]?[\d０-９]{1,3}\s+"
     r")"
 )
 TIMESTAMP_TOKEN_RE = re.compile(r"(?<!\d)(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[\]】)）])?(?!\d)")
@@ -596,26 +597,16 @@ def fetch_youtube_timestamp_song_sources(video_id: str) -> list[list[CommentSong
     continuation = _find_comments_continuation(initial_data)
     comments: list[str] = []
     if continuation:
-        payload = {
-            "context": {
-                "client": {
-                    "clientName": "WEB",
-                    "clientVersion": client_version,
-                    "hl": "ja",
-                    "gl": "JP",
-                }
-            },
-            "continuation": continuation,
-        }
-        response = _http_post_json(f"https://www.youtube.com/youtubei/v1/next?prettyPrint=false&key={api_key}", payload)
+        response = _fetch_youtube_continuation(api_key, client_version, continuation)
         comments.extend(_extract_comment_texts(response))
+        comments.extend(_fetch_comment_reply_texts(api_key, client_version, response))
     comments.extend(_extract_description_candidates(initial_data))
     sources: list[list[CommentSong]] = []
     for comment in comments:
         songs = _dedupe_comment_songs(_parse_timestamp_songs([comment]))
         if songs:
             sources.append(songs)
-    return sources
+    return _with_merged_ordered_comment_source(sources)
 
 
 def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[TimelineEvent]) -> list[CommentSong]:
@@ -633,6 +624,34 @@ def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[Ti
             -len(songs),
         ),
     )
+
+
+def _with_merged_ordered_comment_source(sources: list[list[CommentSong]]) -> list[list[CommentSong]]:
+    merged = _merge_ordered_comment_song_sources(sources)
+    if not merged:
+        return sources
+    largest_source_len = max((len(source) for source in sources), default=0)
+    if len(merged) <= largest_source_len:
+        return sources
+    return [merged, *sources]
+
+
+def _merge_ordered_comment_song_sources(sources: list[list[CommentSong]]) -> list[CommentSong]:
+    long_sources = [source for source in sources if len(source) >= 10]
+    if len(long_sources) < 2:
+        return []
+    merged: list[CommentSong] = []
+    last_seconds = -1
+    for source in sorted(long_sources, key=lambda songs: _time_to_seconds(songs[0].time)):
+        start_seconds = _time_to_seconds(source[0].time)
+        end_seconds = _time_to_seconds(source[-1].time)
+        if start_seconds <= last_seconds:
+            continue
+        if end_seconds <= start_seconds:
+            continue
+        merged.extend(source)
+        last_seconds = end_seconds
+    return _dedupe_comment_songs(merged) if len(merged) >= 20 else []
 
 
 def _comment_event_total_drift(songs: list[CommentSong], events: list[TimelineEvent]) -> int:
@@ -657,6 +676,21 @@ def _http_post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     req = urllib.request.Request(url, data=body, headers={**_headers(), "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=20) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _fetch_youtube_continuation(api_key: str, client_version: str, continuation: str) -> dict[str, Any]:
+    payload = {
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": client_version,
+                "hl": "ja",
+                "gl": "JP",
+            }
+        },
+        "continuation": continuation,
+    }
+    return _http_post_json(f"https://www.youtube.com/youtubei/v1/next?prettyPrint=false&key={api_key}", payload)
 
 
 def _headers() -> dict[str, str]:
@@ -723,6 +757,49 @@ def _find_comments_continuation(data: Any) -> str:
 def _looks_like_comments_continuation(item: dict[str, Any]) -> bool:
     text = json.dumps(item, ensure_ascii=False)
     return "comment" in text.lower() or "コメント" in text
+
+
+def _fetch_comment_reply_texts(
+    api_key: str,
+    client_version: str,
+    comments_response: dict[str, Any],
+    max_continuations: int = 20,
+) -> list[str]:
+    comments: list[str] = []
+    seen: set[str] = set()
+    pending = _extract_comment_reply_continuation_tokens(comments_response)
+    while pending and len(seen) < max_continuations:
+        token = pending.pop(0)
+        if token in seen:
+            continue
+        seen.add(token)
+        response = _fetch_youtube_continuation(api_key, client_version, token)
+        comments.extend(_extract_comment_texts(response))
+        for next_token in _extract_comment_reply_continuation_tokens(response):
+            if next_token not in seen:
+                pending.append(next_token)
+    return comments
+
+
+def _extract_comment_reply_continuation_tokens(data: Any) -> list[str]:
+    tokens: list[str] = []
+    for item in _walk_dicts(data):
+        replies = item.get("commentRepliesRenderer")
+        if not isinstance(replies, dict):
+            continue
+        contents = replies.get("contents")
+        if not isinstance(contents, list):
+            continue
+        for content in contents:
+            if not isinstance(content, dict):
+                continue
+            renderer = content.get("continuationItemRenderer")
+            if not isinstance(renderer, dict):
+                continue
+            token = renderer.get("continuationEndpoint", {}).get("continuationCommand", {}).get("token")
+            if token:
+                tokens.append(token)
+    return tokens
 
 
 def _walk_dicts(value: Any):
