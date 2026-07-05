@@ -261,6 +261,9 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("评论区/简介时间戳是最弱候选", text)
         self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
         self.assertIn("需人工核对：未识别到的未确定歌曲", text)
+        self.assertIn("只有当最终歌单里实际存在未确定项", text)
+        self.assertIn("unknown_song_search_group01.md", text)
+        self.assertIn("禁止生成这个文件，禁止输出空壳", text)
 
     def test_precheck_prompt_embeds_completed_asr_prompts_when_provided(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
