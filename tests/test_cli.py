@@ -12,6 +12,7 @@ from app.cli import (
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
     _full_folder_ready_targets,
+    _select_full_folder_asr_target_ids,
     _select_embeddable_web_prompt_files,
     _write_merged_web_prompt_markdowns,
 )
@@ -24,6 +25,19 @@ class BatchMergedPromptTests(unittest.TestCase):
         for idx in range(song_count):
             lines.extend([f"文件: sample{idx + 1}.mp4", "转写文本:", f"prompt text {idx + 1}"])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def test_selects_needs_asr_targets_for_comment_covered_mode(self):
+        target_ids = ["aaa11111111", "bbb22222222", "ccc33333333"]
+        precheck = {
+            "items": [
+                {"video_id": "aaa11111111", "decision": "comment_ok"},
+                {"video_id": "bbb22222222", "decision": "needs_asr"},
+                {"video_id": "ccc33333333", "decision": "comment_ok"},
+            ]
+        }
+
+        self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "all"), target_ids)
+        self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
 
     def test_merged_markdown_skips_prompt_indexes(self):
         with tempfile.TemporaryDirectory() as tmp:

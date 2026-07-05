@@ -20,6 +20,7 @@ from app.songfind.comment_precheck import (
     _format_video_section,
     _format_asr_prompt_section,
     _asr_prompt_title_status,
+    _balanced_precheck_groups,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -369,6 +370,35 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词_第01组.md", "网页版GPT评论预检大提示词_第02组.md"])
             self.assertIn("第 1/2 组", outputs[0].read_text(encoding="utf-8"))
             self.assertIn("第 2/2 组", outputs[1].read_text(encoding="utf-8"))
+
+    def test_balanced_precheck_groups_by_song_count_without_splitting_video(self):
+        checks = [
+            VideoPrecheck(
+                video_id=f"video{i:02d}ABCDE",
+                date="2026-06-29",
+                folder_name=f"folder{i}",
+                expected_count=count,
+                local_file_count=count,
+                comment_song_count=count,
+                missing_artist_count=0,
+                decision="comment_ok",
+                reasons=[],
+                events=[TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")],
+                comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+            )
+            for i, count in enumerate([35, 27, 45, 36, 4, 14, 8], 1)
+        ]
+
+        groups = _balanced_precheck_groups(checks, 3)
+        group_counts = [sum(item.expected_count for item in group) for group in groups]
+
+        self.assertEqual(len(groups), 3)
+        self.assertTrue(all(len(group) <= 3 for group in groups))
+        self.assertEqual(
+            sorted(item.video_id for group in groups for item in group),
+            sorted(item.video_id for item in checks),
+        )
+        self.assertLess(max(group_counts) - min(group_counts), 15)
 
     def test_writes_precheck_prompt_filters_empty_shell_videos(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")

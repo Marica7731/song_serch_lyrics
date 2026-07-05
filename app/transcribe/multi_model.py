@@ -1217,6 +1217,7 @@ def batch_transcribe_compare(
     write_codex_prompts: bool = True,
     include_prompt_items: bool = False,
     progress_callback=None,
+    progress_context: dict | None = None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
     files = files_override or scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
@@ -1323,9 +1324,10 @@ def batch_transcribe_compare(
                 write_codex_prompts=write_codex_prompts,
             )
             logger.info(
-                "batch compare progress: %s/%s files written; prompt=%s",
+                "batch compare progress: %s/%s files written%s; prompt=%s",
                 completed,
                 len(files),
+                _global_progress_text(progress_context, completed),
                 partial_paths["web_search_prompt"],
             )
             if progress_callback:
@@ -1472,6 +1474,34 @@ def _published_codex_prompt_name(label: str, part_idx: int, total_parts: int, fo
     return f"Codex搜歌任务_{clean_label}_第{part_idx:02d}组.md"
 
 
+def _progress_context_value(progress_context: dict | None, key: str, default: int = 0) -> int:
+    if not progress_context:
+        return default
+    try:
+        return int(progress_context.get(key, default) or default)
+    except (TypeError, ValueError):
+        return default
+
+
+def _global_progress_text(progress_context: dict | None, folder_completed: int) -> str:
+    total_files = _progress_context_value(progress_context, "total_files", 0)
+    if total_files <= 0:
+        return ""
+    completed_before = _progress_context_value(progress_context, "total_completed_before", 0)
+    total_completed = min(total_files, completed_before + max(0, folder_completed))
+    percent = total_completed * 100.0 / max(1, total_files)
+    return f" total_progress={total_completed}/{total_files} ({percent:.1f}%)"
+
+
+def _global_file_index_text(progress_context: dict | None, folder_file_index: int) -> str:
+    total_files = _progress_context_value(progress_context, "total_files", 0)
+    if total_files <= 0:
+        return ""
+    completed_before = _progress_context_value(progress_context, "total_completed_before", 0)
+    total_index = min(total_files, completed_before + max(1, folder_file_index))
+    return f" total_index={total_index}/{total_files}"
+
+
 def _build_prompt_placeholder_text(
     prompt_idx: int,
     total_prompt_parts: int,
@@ -1537,6 +1567,7 @@ def batch_transcribe_compare_parallel_windows(
     prompt_numbered_output: bool = True,
     write_codex_prompts: bool = True,
     progress_callback=None,
+    progress_context: dict | None = None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
     files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
@@ -1580,6 +1611,7 @@ def batch_transcribe_compare_parallel_windows(
             prompt_numbered_output=prompt_numbered_output,
             write_codex_prompts=write_codex_prompts,
             progress_callback=progress_callback,
+            progress_context=progress_context,
         )
 
     logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
@@ -1844,9 +1876,10 @@ def batch_transcribe_compare_parallel_windows(
                     pass
                 raise
             logger.info(
-                "started transcription job file_index=%s/%s actual_jobs=%s file=%s running=%s/%s",
+                "started transcription job file_index=%s/%s%s actual_jobs=%s file=%s running=%s/%s",
                 part_idx,
                 original_file_count,
+                _global_file_index_text(progress_context, part_idx),
                 total_jobs,
                 file_name,
                 len(running),
@@ -1914,7 +1947,8 @@ def batch_transcribe_compare_parallel_windows(
                         percent = effective_completed * 100.0 / max(1, original_file_count)
                         print(
                             f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) timeout={file_name} "
-                            f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                            f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
+                            f"{_global_progress_text(progress_context, effective_completed)}",
                             flush=True,
                         )
                         del running[part_idx]
@@ -1947,7 +1981,8 @@ def batch_transcribe_compare_parallel_windows(
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
                         f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) failed={file_name} "
-                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
+                        f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
                     )
                 else:
@@ -1963,7 +1998,8 @@ def batch_transcribe_compare_parallel_windows(
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
                         f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) finished={file_name} "
-                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
+                        f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
+                        f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
                     )
                 del running[part_idx]

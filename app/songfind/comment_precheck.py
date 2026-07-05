@@ -273,9 +273,9 @@ def _write_precheck_prompts(
         return [output_path]
 
     outputs: list[Path] = []
-    total_parts = (len(embeddable_checks) + videos_per_prompt - 1) // videos_per_prompt
-    for part_idx in range(total_parts):
-        chunk = embeddable_checks[part_idx * videos_per_prompt : (part_idx + 1) * videos_per_prompt]
+    groups = _balanced_precheck_groups(embeddable_checks, videos_per_prompt)
+    total_parts = len(groups)
+    for part_idx, chunk in enumerate(groups):
         chunk_path = output_path.with_name(f"{output_path.stem}_第{part_idx + 1:02d}组{output_path.suffix}")
         prompt = build_precheck_prompt(
             root,
@@ -289,6 +289,32 @@ def _write_precheck_prompts(
         chunk_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
         outputs.append(chunk_path)
     return outputs
+
+
+def _precheck_song_weight(item: VideoPrecheck) -> int:
+    return max(item.expected_count, item.local_file_count, item.comment_song_count, 1)
+
+
+def _balanced_precheck_groups(items: list[VideoPrecheck], max_folders_per_group: int) -> list[list[VideoPrecheck]]:
+    if max_folders_per_group <= 0 or len(items) <= max_folders_per_group:
+        return [items]
+    group_count = (len(items) + max_folders_per_group - 1) // max_folders_per_group
+    groups: list[dict[str, Any]] = [{"items": [], "songs": 0} for _ in range(group_count)]
+    weighted_items = [
+        (idx, item, _precheck_song_weight(item))
+        for idx, item in enumerate(items)
+    ]
+    weighted_items.sort(key=lambda entry: (entry[2], -entry[0]), reverse=True)
+    for idx, item, song_count in weighted_items:
+        available = [group for group in groups if len(group["items"]) < max_folders_per_group]
+        target = min(available, key=lambda group: (group["songs"], len(group["items"])))
+        target["items"].append((idx, item))
+        target["songs"] += song_count
+    return [
+        [item for _idx, item in sorted(group["items"], key=lambda entry: entry[0])]
+        for group in groups
+        if group["items"]
+    ]
 
 
 def _has_precheck_prompt_payload(
