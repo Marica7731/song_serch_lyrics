@@ -32,7 +32,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
         self.assertIn("folder=4/10", multi_model._folder_context_text(context))
         self.assertIn("total_progress=107/209", multi_model._global_started_progress_text(context, 45))
 
-    def test_resume_start_reuses_prefix_and_reruns_last_existing_srt(self):
+    def test_resume_start_uses_first_missing_srt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srt_root = root / "srt"
@@ -50,7 +50,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
-                3,
+                4,
             )
 
     def test_resume_ignores_empty_or_malformed_last_srt(self):
@@ -72,7 +72,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
-                0,
+                1,
             )
 
     def test_srt_to_plain_text_strips_indices_and_timestamps(self):
@@ -190,7 +190,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 processed,
-                ["V1-0004_sample.mp4", "V1-0005_sample.mp4"],
+                ["V1-0005_sample.mp4"],
             )
             prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
@@ -198,7 +198,43 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertIn("existing_srt.openai_whisper.medium", prompt_text)
             self.assertNotIn("前面第 1 到", prompt_text)
 
-    def test_existing_srt_prompt_prefill_excludes_resume_file(self):
+    def test_batch_transcribe_compare_skips_asr_when_all_srts_are_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / "_lyrics_compare"
+            srt_root = output_root / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 4):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": f"lyrics {idx}"}],
+                )
+            original = multi_model._process_video_for_compare
+
+            def fail_process(*_args, **_kwargs):
+                raise AssertionError("complete SRT prefix should not run ASR")
+
+            try:
+                multi_model._process_video_for_compare = fail_process
+                multi_model.batch_transcribe_compare(
+                    str(root),
+                    recursive=False,
+                    files_override=files,
+                    num_workers=1,
+                    write_codex_prompts=False,
+                )
+            finally:
+                multi_model._process_video_for_compare = original
+
+            prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
+            self.assertIn("V1-0001_sample.mp4", prompt_text)
+            self.assertIn("V1-0003_sample.mp4", prompt_text)
+
+    def test_existing_srt_prompt_prefill_includes_all_complete_srts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srt_root = root / "_lyrics_compare" / "srt"
@@ -215,9 +251,39 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             summary = build_existing_srt_prompt_summary(str(root), primary_model="openai_whisper.medium")
 
+            self.assertEqual(summary["existing_srt_prefill_count"], 3)
+            self.assertEqual(summary["resume_start_index"], 3)
+            self.assertNotIn("asr_prompt_status", summary)
+            prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
+            self.assertIn("V1-0001_sample.mp4", prompt_text)
+            self.assertIn("V1-0002_sample.mp4", prompt_text)
+            self.assertIn("V1-0003_sample.mp4", prompt_text)
+
+    def test_existing_srt_prompt_prefill_stops_before_malformed_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "_lyrics_compare" / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 4):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            for video in files[:2]:
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": "ok"}],
+                )
+            _primary_srt_path(srt_root, files[2], "openai_whisper.medium").write_text(
+                "1\n00:00:00,000 -->\n",
+                encoding="utf-8",
+            )
+
+            summary = build_existing_srt_prompt_summary(str(root), primary_model="openai_whisper.medium")
+
             self.assertEqual(summary["existing_srt_prefill_count"], 2)
             self.assertEqual(summary["resume_start_index"], 3)
-            self.assertIn("将从 03 开始重跑", summary["asr_prompt_status"])
+            self.assertIn("将从 03 开始继续", summary["asr_prompt_status"])
             prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0002_sample.mp4", prompt_text)

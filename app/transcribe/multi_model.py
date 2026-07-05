@@ -211,20 +211,37 @@ def _is_resume_srt_usable(path: Path) -> bool:
     if not path.is_file() or path.stat().st_size <= 0:
         return False
     text = _read_text_if_exists(path)
-    return "-->" in text and bool(re.search(r"^\s*1\s*$", text, flags=re.M))
+    if not text.strip():
+        return False
+    blocks = re.split(r"\n\s*\n", text.replace("\r\n", "\n").replace("\r", "\n"))
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if len(lines) < 3:
+            continue
+        time_line_index = next((idx for idx, line in enumerate(lines) if "-->" in line), -1)
+        if time_line_index < 0:
+            continue
+        time_line = lines[time_line_index]
+        if not re.search(r"\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}", time_line):
+            continue
+        if any(line for line in lines[time_line_index + 1 :] if not line.isdigit()):
+            return True
+    return False
 
 
 def _resume_start_index_from_existing_srts(files: list[str], srt_root: Path, primary_label: str) -> int:
-    if len(files) <= 1:
-        return 0
-    last_contiguous_srt_index = -1
     for idx, file_path in enumerate(files):
         if not _is_resume_srt_usable(_primary_srt_path(srt_root, file_path, primary_label)):
-            break
-        last_contiguous_srt_index = idx
-    if last_contiguous_srt_index < 0:
-        return 0
-    return last_contiguous_srt_index
+            return idx
+    return len(files)
+
+
+def _resume_start_text(resume_start_index: int, total_files: int) -> str:
+    if total_files <= 0:
+        return "none"
+    if resume_start_index >= total_files:
+        return f"complete/{total_files}"
+    return f"{resume_start_index + 1}/{total_files}"
 
 
 def _srt_to_plain_text(path: Path) -> str:
@@ -1183,17 +1200,19 @@ def build_existing_srt_prompt_summary(
         prompt_numbered_output=prompt_numbered_output,
         write_codex_prompts=False,
     )
-    return {
+    summary = {
         "root_dir": str(Path(root_dir).resolve()),
         "files": len(files),
         "existing_srt_prefill_count": resume_start_index,
-        "resume_start_index": resume_start_index + 1,
-        "asr_prompt_status": (
-            f"ASR 未完成：已回填已有 SRT 1~{resume_start_index:02d}/{len(files):02d}；"
-            f"将从 {resume_start_index + 1:02d} 开始重跑。"
-        ),
+        "resume_start_index": min(resume_start_index + 1, len(files)),
         **paths,
     }
+    if resume_start_index < len(files):
+        summary["asr_prompt_status"] = (
+            f"ASR 未完成：已回填已有 SRT 1~{resume_start_index:02d}/{len(files):02d}；"
+            f"将从 {resume_start_index + 1:02d} 开始继续。"
+        )
+    return summary
 
 
 def batch_transcribe_compare(
@@ -1249,11 +1268,13 @@ def batch_transcribe_compare(
     original_file_count = len(files)
     resume_start_index = _resume_start_index_from_existing_srts(files, srt_root, primary_label)
     if resume_start_index > 0:
-        logger.info(
-            "batch compare resume from file %s/%s after existing SRT scan",
-            resume_start_index + 1,
-            original_file_count,
-        )
+        if resume_start_index >= original_file_count:
+            logger.info("batch compare existing SRT scan complete: %s/%s files", original_file_count, original_file_count)
+        else:
+            logger.info(
+                "batch compare resume from file %s after existing SRT scan",
+                _resume_start_text(resume_start_index, original_file_count),
+            )
     files_to_run = files[resume_start_index:] if resume_start_index > 0 else files
     ordered_outputs: list[dict | None] = [None] * len(files)
     if resume_start_index > 0:
@@ -1267,7 +1288,7 @@ def batch_transcribe_compare(
         "batch compare start: files=%s original_files=%s resume_start=%s workers=%s separation=%s",
         len(files_to_run),
         original_file_count,
-        resume_start_index + 1,
+        _resume_start_text(resume_start_index, original_file_count),
         worker_count,
         config.get("separation", {}).get("enabled", False),
     )
@@ -1693,7 +1714,7 @@ def batch_transcribe_compare_parallel_windows(
         "parallel single-file queue start: files=%s original_files=%s resume_start=%s jobs=%s prompt_groups=%s prompt_sizes=%s child_workers=%s max_workers=%s",
         total_jobs,
         original_file_count,
-        resume_start_index + 1,
+        _resume_start_text(resume_start_index, original_file_count),
         total_jobs,
         total_prompt_parts,
         ",".join(str(size) for size in prompt_chunk_sizes),
@@ -1701,7 +1722,7 @@ def batch_transcribe_compare_parallel_windows(
         max_parallel_windows,
     )
     print(
-        f"parallel transcription start: files={total_jobs} original_files={original_file_count} resume_start={resume_start_index + 1} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
+        f"parallel transcription start: files={total_jobs} original_files={original_file_count} resume_start={_resume_start_text(resume_start_index, original_file_count)} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
         flush=True,
     )
 
