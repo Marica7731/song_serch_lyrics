@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.transcribe.multi_model as multi_model
+from app.songfind.prompt_builder import build_web_prompt
 from app.transcribe.multi_model import (
     TXT_PROMPT_MAIN,
     TXT_PROMPT_INDEX,
@@ -19,6 +20,20 @@ from app.transcribe.multi_model import (
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
+    def test_web_prompt_moves_feat_guest_to_artist_field(self):
+        text = build_web_prompt(
+            [
+                {
+                    "file_name": "sample.mp4",
+                    "models": [{"engine": "existing_srt", "model_size": "test", "text": "歌詞"}],
+                    "segments": ["歌詞"],
+                }
+            ]
+        )
+
+        self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
+        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
+
     def test_progress_context_text_is_short_and_visible(self):
         context = {
             "folder_video_id": "CYKCsHiTz3E",
