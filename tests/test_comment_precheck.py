@@ -19,6 +19,7 @@ from app.songfind.comment_precheck import (
     _extract_asr_prompt_evidence,
     _format_video_section,
     _format_asr_prompt_section,
+    _asr_prompt_title_status,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -34,6 +35,20 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertIn("ASR 未完成：已回填已有 SRT", text)
         self.assertNotIn("尚未完成 ASR；该视频文件夹转写完成后会自动写入这里。", text)
+
+    def test_asr_prompt_status_is_visible_in_section_title(self):
+        self.assertEqual(
+            _asr_prompt_title_status([
+                f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~42/45；将从 43 开始重跑。"
+            ]),
+            "ASR未完成 从43重跑",
+        )
+        self.assertEqual(
+            _asr_prompt_title_status([
+                f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：未发现可回填的连续已有 SRT；将从 01/36 开始转写。"
+            ]),
+            "ASR未完成 从01/36转写",
+        )
 
     def test_extract_asr_prompt_evidence_strips_repeated_instructions(self):
         source = "\n".join(

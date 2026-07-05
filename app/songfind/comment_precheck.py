@@ -1381,6 +1381,9 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
 
 def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | None = None) -> list[str]:
     title = item.folder_name or item.video_id
+    asr_title_status = _asr_prompt_title_status(asr_prompt_files or [])
+    if asr_title_status:
+        title = f"{title}【{asr_title_status}】"
     lines = [
         "",
         f"## {title}",
@@ -1416,6 +1419,22 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
 
 
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
+
+
+def _asr_prompt_title_status(asr_prompt_files: list[str]) -> str:
+    for value in asr_prompt_files:
+        if not value.startswith(ASR_PROMPT_STATUS_PREFIX):
+            continue
+        status = value.removeprefix(ASR_PROMPT_STATUS_PREFIX).strip()
+        match = re.search(r"将从\s*(\d+)\s*开始重跑", status)
+        if match:
+            return f"ASR未完成 从{int(match.group(1)):02d}重跑"
+        match = re.search(r"将从\s*(\d+)\s*/\s*(\d+)\s*开始转写", status)
+        if match:
+            return f"ASR未完成 从{int(match.group(1)):02d}/{int(match.group(2)):02d}转写"
+        if "ASR 未完成" in status:
+            return "ASR未完成"
+    return ""
 
 
 def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
