@@ -122,6 +122,8 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 multi_model._process_video_for_compare = original
 
             self.assertEqual([call["completed"] for call in calls], [1, 2])
+            self.assertIn("ASR 未完成", calls[0].get("asr_prompt_status", ""))
+            self.assertNotIn("asr_prompt_status", calls[1])
             self.assertTrue(all(call["web_search_prompt_files"] for call in calls))
             for call in calls:
                 text = Path(call["web_search_prompt_files"][0]).read_text(encoding="utf-8")

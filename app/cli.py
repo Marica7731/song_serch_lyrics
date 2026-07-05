@@ -1358,7 +1358,11 @@ def main() -> None:
             resolved_root = str(Path(root_dir).resolve())
 
             def sync_partial_asr(partial_summary: dict) -> None:
-                summary_by_root[resolved_root] = {"root_dir": root_dir, **partial_summary}
+                previous_status = str(summary_by_root.get(resolved_root, {}).get("asr_prompt_status") or "").strip()
+                merged_summary = {"root_dir": root_dir, **partial_summary}
+                if previous_status and not str(merged_summary.get("asr_prompt_status") or "").strip():
+                    merged_summary["asr_prompt_status"] = previous_status
+                summary_by_root[resolved_root] = merged_summary
                 refresh_precheck_with_asr(strict=False, asr_targets="none")
 
             progress_context = None

@@ -1331,15 +1331,17 @@ def batch_transcribe_compare(
                 partial_paths["web_search_prompt"],
             )
             if progress_callback:
-                progress_callback(
-                    {
-                        "files": len(files),
-                        "completed": completed,
-                        "output_root": str(output_root.resolve()),
-                        "web_search_prompt": partial_paths["web_search_prompt"],
-                        "web_search_prompt_files": partial_paths["web_search_prompt_files"],
-                    }
-                )
+                payload = {
+                    "files": len(files),
+                    "completed": completed,
+                    "output_root": str(output_root.resolve()),
+                    "web_search_prompt": partial_paths["web_search_prompt"],
+                    "web_search_prompt_files": partial_paths["web_search_prompt_files"],
+                }
+                status = _asr_incomplete_status(completed, len(files))
+                if status:
+                    payload["asr_prompt_status"] = status
+                progress_callback(payload)
 
     final_paths = _write_compare_outputs(
         output_root,
@@ -1493,13 +1495,34 @@ def _global_progress_text(progress_context: dict | None, folder_completed: int) 
     return f" total_progress={total_completed}/{total_files} ({percent:.1f}%)"
 
 
-def _global_file_index_text(progress_context: dict | None, folder_file_index: int) -> str:
+def _global_index_text(progress_context: dict | None, folder_file_index: int) -> str:
     total_files = _progress_context_value(progress_context, "total_files", 0)
     if total_files <= 0:
         return ""
     completed_before = _progress_context_value(progress_context, "total_completed_before", 0)
     total_index = min(total_files, completed_before + max(1, folder_file_index))
     return f" total_index={total_index}/{total_files}"
+
+
+def _folder_progress_text(completed: int, total: int) -> str:
+    percent = completed * 100.0 / max(1, total)
+    return f"folder_progress={completed}/{total} ({percent:.1f}%)"
+
+
+def _asr_incomplete_status(completed: int, total: int) -> str:
+    safe_total = max(0, total)
+    safe_completed = max(0, min(completed, safe_total))
+    if safe_total <= 0:
+        return "ASR 未完成：未发现本地视频文件。"
+    if safe_completed >= safe_total:
+        return ""
+    next_index = safe_completed + 1
+    if safe_completed <= 0:
+        return f"ASR 未完成：将从 01/{safe_total:02d} 开始转写。"
+    return (
+        f"ASR 未完成：已回填/完成 1~{safe_completed:02d}/{safe_total:02d}；"
+        f"将从 {next_index:02d} 开始继续。"
+    )
 
 
 def _build_prompt_placeholder_text(
@@ -1728,14 +1751,20 @@ def batch_transcribe_compare_parallel_windows(
     def _notify_progress(completed_count: int) -> None:
         if not progress_callback:
             return
+        effective_completed = min(original_file_count, resume_start_index + completed_count)
+        status = _asr_incomplete_status(effective_completed, original_file_count)
+        prompt_files = _completed_child_prompt_files() or [path for path in prompt_paths if path]
+        payload = {
+            "files": len(files),
+            "completed": effective_completed,
+            "output_root": str(output_root.resolve()),
+            "web_search_prompt": str((output_root / TXT_PROMPT_MAIN).resolve()),
+            "web_search_prompt_files": prompt_files,
+        }
+        if status:
+            payload["asr_prompt_status"] = status
         progress_callback(
-            {
-                "files": len(files),
-                "completed": min(original_file_count, resume_start_index + completed_count),
-                "output_root": str(output_root.resolve()),
-                "web_search_prompt": str((output_root / TXT_PROMPT_MAIN).resolve()),
-                "web_search_prompt_files": _completed_child_prompt_files() or [path for path in prompt_paths if path],
-            }
+            payload
         )
 
     def _write_prompt_group_text(prompt_idx: int, prompt_text: str, codex_prompt_text: str | None = None) -> Path:
@@ -1876,10 +1905,9 @@ def batch_transcribe_compare_parallel_windows(
                     pass
                 raise
             logger.info(
-                "started transcription job file_index=%s/%s%s actual_jobs=%s file=%s running=%s/%s",
-                part_idx,
-                original_file_count,
-                _global_file_index_text(progress_context, part_idx),
+                "started transcription job %s%s actual_jobs=%s file=%s running=%s/%s",
+                _folder_progress_text(part_idx, original_file_count),
+                _global_index_text(progress_context, part_idx),
                 total_jobs,
                 file_name,
                 len(running),
@@ -1909,6 +1937,7 @@ def batch_transcribe_compare_parallel_windows(
     try:
         _write_initial_prompt_placeholders()
         _publish_ready_prompt_groups()
+        _notify_progress(0)
         _start_available_jobs()
         while running:
             now = time.monotonic()
@@ -1946,7 +1975,7 @@ def batch_transcribe_compare_parallel_windows(
                         effective_completed = min(original_file_count, resume_start_index + completed_count)
                         percent = effective_completed * 100.0 / max(1, original_file_count)
                         print(
-                            f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) timeout={file_name} "
+                            f"progress: {_folder_progress_text(effective_completed, original_file_count)} timeout={file_name} "
                             f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                             f"{_global_progress_text(progress_context, effective_completed)}",
                             flush=True,
@@ -1980,7 +2009,7 @@ def batch_transcribe_compare_parallel_windows(
                     effective_completed = min(original_file_count, resume_start_index + completed_count)
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) failed={file_name} "
+                        f"progress: {_folder_progress_text(effective_completed, original_file_count)} failed={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                         f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
@@ -1997,7 +2026,7 @@ def batch_transcribe_compare_parallel_windows(
                     effective_completed = min(original_file_count, resume_start_index + completed_count)
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) finished={file_name} "
+                        f"progress: {_folder_progress_text(effective_completed, original_file_count)} finished={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                         f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
