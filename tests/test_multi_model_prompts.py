@@ -19,6 +19,19 @@ from app.transcribe.multi_model import (
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
+    def test_progress_context_text_is_short_and_visible(self):
+        context = {
+            "folder_video_id": "CYKCsHiTz3E",
+            "folder_index": 4,
+            "folder_count": 10,
+            "total_completed_before": 62,
+            "total_files": 209,
+        }
+
+        self.assertIn("video=CYKCsHiTz3E", multi_model._folder_context_text(context))
+        self.assertIn("folder=4/10", multi_model._folder_context_text(context))
+        self.assertIn("total_progress=107/209", multi_model._global_started_progress_text(context, 45))
+
     def test_resume_start_reuses_prefix_and_reruns_last_existing_srt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

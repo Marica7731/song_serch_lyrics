@@ -785,9 +785,11 @@ def _full_folder_progress_context(
     target_ids: list[str],
     expected_counts: dict[str, int],
     completed_before: int,
+    folder_label: str = "",
 ) -> dict:
     return {
         "folder_video_id": video_id,
+        "folder_label": folder_label,
         "folder_index": target_ids.index(video_id) + 1 if video_id in target_ids else 0,
         "folder_count": len(target_ids),
         "total_completed_before": completed_before,
@@ -1372,6 +1374,7 @@ def main() -> None:
                     active_target_ids,
                     active_expected_counts,
                     completed_slices_before,
+                    Path(root_dir).name,
                 )
             summary = runner(
                 root_dir=root_dir,

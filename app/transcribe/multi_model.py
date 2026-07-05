@@ -1495,6 +1495,16 @@ def _global_progress_text(progress_context: dict | None, folder_completed: int) 
     return f" total_progress={total_completed}/{total_files} ({percent:.1f}%)"
 
 
+def _global_started_progress_text(progress_context: dict | None, folder_file_index: int) -> str:
+    total_files = _progress_context_value(progress_context, "total_files", 0)
+    if total_files <= 0:
+        return ""
+    completed_before = _progress_context_value(progress_context, "total_completed_before", 0)
+    total_index = min(total_files, completed_before + max(1, folder_file_index))
+    percent = total_index * 100.0 / max(1, total_files)
+    return f" total_progress={total_index}/{total_files} ({percent:.1f}%)"
+
+
 def _global_index_text(progress_context: dict | None, folder_file_index: int) -> str:
     total_files = _progress_context_value(progress_context, "total_files", 0)
     if total_files <= 0:
@@ -1507,6 +1517,29 @@ def _global_index_text(progress_context: dict | None, folder_file_index: int) ->
 def _folder_progress_text(completed: int, total: int) -> str:
     percent = completed * 100.0 / max(1, total)
     return f"folder_progress={completed}/{total} ({percent:.1f}%)"
+
+
+def _folder_context_text(progress_context: dict | None) -> str:
+    if not progress_context:
+        return ""
+    video_id = str(progress_context.get("folder_video_id") or "").strip()
+    folder_index = _progress_context_value(progress_context, "folder_index", 0)
+    folder_count = _progress_context_value(progress_context, "folder_count", 0)
+    parts: list[str] = []
+    if video_id:
+        parts.append(f"video={video_id}")
+    if folder_index > 0 and folder_count > 0:
+        parts.append(f"folder={folder_index}/{folder_count}")
+    return (" " + " ".join(parts)) if parts else ""
+
+
+def _short_folder_label(progress_context: dict | None, fallback: str = "") -> str:
+    if not progress_context:
+        return fallback
+    label = str(progress_context.get("folder_label") or "").strip()
+    if not label:
+        return fallback
+    return label if len(label) <= 72 else label[:69] + "..."
 
 
 def _asr_incomplete_status(completed: int, total: int) -> str:
@@ -1872,8 +1905,21 @@ def batch_transcribe_compare_parallel_windows(
                 ).rstrip() + "\n"
             target_prompt = _write_prompt_group_text(prompt_idx, prompt_text, codex_prompt_text)
             published_prompt_parts.add(prompt_idx)
-            logger.info("prompt group %s/%s ready: %s", prompt_idx, total_prompt_parts, target_prompt)
-            print(f"prompt ready: {prompt_idx}/{total_prompt_parts} {target_prompt}", flush=True)
+            logger.info(
+                "prompt group %s/%s ready%s%s: %s",
+                prompt_idx,
+                total_prompt_parts,
+                _folder_context_text(progress_context),
+                _global_started_progress_text(progress_context, range_end),
+                target_prompt,
+            )
+            print(
+                f"prompt ready: {prompt_idx}/{total_prompt_parts}"
+                f"{_folder_context_text(progress_context)}"
+                f"{_global_started_progress_text(progress_context, range_end)} "
+                f"{_short_folder_label(progress_context, str(target_prompt))}",
+                flush=True,
+            )
 
     def _start_available_jobs() -> None:
         while pending_jobs and len(running) < max_parallel_windows:
@@ -1905,9 +1951,10 @@ def batch_transcribe_compare_parallel_windows(
                     pass
                 raise
             logger.info(
-                "started transcription job %s%s actual_jobs=%s file=%s running=%s/%s",
+                "started transcription job%s %s%s actual_jobs=%s file=%s running=%s/%s",
+                _folder_context_text(progress_context),
                 _folder_progress_text(part_idx, original_file_count),
-                _global_index_text(progress_context, part_idx),
+                _global_started_progress_text(progress_context, part_idx),
                 total_jobs,
                 file_name,
                 len(running),
@@ -1975,7 +2022,8 @@ def batch_transcribe_compare_parallel_windows(
                         effective_completed = min(original_file_count, resume_start_index + completed_count)
                         percent = effective_completed * 100.0 / max(1, original_file_count)
                         print(
-                            f"progress: {_folder_progress_text(effective_completed, original_file_count)} timeout={file_name} "
+                            f"progress:{_folder_context_text(progress_context)} "
+                            f"{_folder_progress_text(effective_completed, original_file_count)} timeout={file_name} "
                             f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                             f"{_global_progress_text(progress_context, effective_completed)}",
                             flush=True,
@@ -2009,7 +2057,8 @@ def batch_transcribe_compare_parallel_windows(
                     effective_completed = min(original_file_count, resume_start_index + completed_count)
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {_folder_progress_text(effective_completed, original_file_count)} failed={file_name} "
+                        f"progress:{_folder_context_text(progress_context)} "
+                        f"{_folder_progress_text(effective_completed, original_file_count)} failed={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                         f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
@@ -2026,7 +2075,8 @@ def batch_transcribe_compare_parallel_windows(
                     effective_completed = min(original_file_count, resume_start_index + completed_count)
                     percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {_folder_progress_text(effective_completed, original_file_count)} finished={file_name} "
+                        f"progress:{_folder_context_text(progress_context)} "
+                        f"{_folder_progress_text(effective_completed, original_file_count)} finished={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}"
                         f"{_global_progress_text(progress_context, effective_completed)}",
                         flush=True,
