@@ -11,13 +11,14 @@ from app.transcribe.multi_model import (
     TXT_PROMPT_INDEX,
     _primary_srt_path,
     _resume_start_index_from_existing_srts,
+    _srt_to_plain_text,
     _write_parallel_prompt_index,
     write_srt,
 )
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
-    def test_resume_start_rewinds_one_file_before_last_existing_srt(self):
+    def test_resume_start_reuses_prefix_and_reruns_last_existing_srt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srt_root = root / "srt"
@@ -35,7 +36,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
-                2,
+                3,
             )
 
     def test_resume_ignores_empty_or_malformed_last_srt(self):
@@ -59,6 +60,16 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
                 0,
             )
+
+    def test_srt_to_plain_text_strips_indices_and_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            srt_path = Path(tmp) / "sample.srt"
+            srt_path.write_text(
+                "1\n00:00:00,000 --> 00:00:01,000\n歌詞 A\n\n2\n00:00:01,000 --> 00:00:02,000\n歌詞 B\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(_srt_to_plain_text(srt_path), "歌詞 A\n歌詞 B")
 
     def test_parallel_prompt_index_does_not_overwrite_single_main_prompt(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -163,11 +174,13 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 processed,
-                ["V1-0003_sample.mp4", "V1-0004_sample.mp4", "V1-0005_sample.mp4"],
+                ["V1-0004_sample.mp4", "V1-0005_sample.mp4"],
             )
             prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
-            self.assertIn("前面第 1 到 2 首已经在上一轮输出过", prompt_text)
-            self.assertIn("这一次必须从 03 开始连续编号，到 05 结束", prompt_text)
+            self.assertIn("V1-0001_sample.mp4", prompt_text)
+            self.assertIn("V1-0005_sample.mp4", prompt_text)
+            self.assertIn("existing_srt.openai_whisper.medium", prompt_text)
+            self.assertNotIn("前面第 1 到", prompt_text)
 
 
 if __name__ == "__main__":

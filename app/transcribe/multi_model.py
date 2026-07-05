@@ -217,13 +217,96 @@ def _is_resume_srt_usable(path: Path) -> bool:
 def _resume_start_index_from_existing_srts(files: list[str], srt_root: Path, primary_label: str) -> int:
     if len(files) <= 1:
         return 0
-    last_srt_index = -1
+    last_contiguous_srt_index = -1
     for idx, file_path in enumerate(files):
-        if _is_resume_srt_usable(_primary_srt_path(srt_root, file_path, primary_label)):
-            last_srt_index = idx
-    if last_srt_index < 0:
+        if not _is_resume_srt_usable(_primary_srt_path(srt_root, file_path, primary_label)):
+            break
+        last_contiguous_srt_index = idx
+    if last_contiguous_srt_index < 0:
         return 0
-    return max(0, last_srt_index - 1)
+    return last_contiguous_srt_index
+
+
+def _srt_to_plain_text(path: Path) -> str:
+    text = _read_text_if_exists(path)
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.isdigit():
+            continue
+        if "-->" in line:
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _output_from_existing_srt(file_path: str, srt_path: Path, primary_label: str) -> dict:
+    video = Path(file_path)
+    text = _srt_to_plain_text(srt_path)
+    if not text:
+        text = "已有 SRT 无可用正文，请重跑该文件。"
+    model_item = {
+        "engine": "existing_srt",
+        "model_size": primary_label,
+        "text": text,
+        "confidence": 0.0,
+    }
+    segments = build_search_segments_from_models([model_item])
+    if not segments:
+        segments = [text]
+    prompt_item = {
+        "file_name": video.name,
+        "models": [model_item],
+        "segments": segments,
+    }
+    return {
+        "file_result": {
+            "file_path": str(video.resolve()),
+            "models": [model_item],
+            "screenshots": [],
+        },
+        "merged_lines": [
+            f"===== {video.name} =====",
+            f"[existing_srt.{primary_label}]",
+            text,
+            "",
+        ],
+        "summary_rows": [
+            {
+                "file": video.name,
+                "engine": "existing_srt",
+                "model_size": primary_label,
+                "confidence": 0.0,
+                "segments": 0,
+                "srt_path": str(srt_path.resolve()),
+                "input_path": str(video.resolve()),
+                "used_separation": False,
+                "screenshot_count": 0,
+                "rerun_reason": "resume_existing_srt",
+            }
+        ],
+        "prompt_item": prompt_item,
+    }
+
+
+def _existing_srt_outputs_for_prefix(
+    files: list[str],
+    srt_root: Path,
+    primary_label: str,
+    stop_index: int,
+) -> list[dict]:
+    outputs: list[dict] = []
+    for file_path in files[:stop_index]:
+        outputs.append(
+            _output_from_existing_srt(
+                file_path,
+                _primary_srt_path(srt_root, file_path, primary_label),
+                primary_label,
+            )
+        )
+    return outputs
 
 
 def get_media_duration(media_path: str) -> float:
@@ -1100,12 +1183,18 @@ def batch_transcribe_compare(
             resume_start_index + 1,
             original_file_count,
         )
-        files = files[resume_start_index:]
-        prompt_start_index += resume_start_index
+    files_to_run = files[resume_start_index:] if resume_start_index > 0 else files
     ordered_outputs: list[dict | None] = [None] * len(files)
+    if resume_start_index > 0:
+        ordered_outputs[:resume_start_index] = _existing_srt_outputs_for_prefix(
+            files,
+            srt_root,
+            primary_label,
+            resume_start_index,
+        )
     logger.info(
         "batch compare start: files=%s original_files=%s resume_start=%s workers=%s separation=%s",
-        len(files),
+        len(files_to_run),
         original_file_count,
         resume_start_index + 1,
         worker_count,
@@ -1125,8 +1214,8 @@ def batch_transcribe_compare(
                 screenshot_root,
                 srt_root,
                 logger,
-            ): idx
-            for idx, file_path in enumerate(files)
+            ): resume_start_index + idx
+            for idx, file_path in enumerate(files_to_run)
         }
         for future in as_completed(future_map):
             idx = future_map[future]
@@ -1387,8 +1476,6 @@ def batch_transcribe_compare_parallel_windows(
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     original_file_count = len(files)
     resume_start_index = _resume_start_index_from_existing_srts(files, srt_root, primary_label)
-    if resume_start_index > 0:
-        files = files[resume_start_index:]
     songfind_cfg = config.get("songfind", {})
     prompt_target_items = max(
         1,
@@ -1405,12 +1492,12 @@ def batch_transcribe_compare_parallel_windows(
     )
     configured_max_transcribe_workers = max(1, int(songfind_cfg.get("parallel_transcribe_workers", 2)))
     prompt_chunk_sizes = _build_parallel_prompt_chunk_sizes(
-        total_items=len(files),
+        total_items=original_file_count,
         split_threshold=prompt_split_threshold,
         target_items_per_group=prompt_target_items,
         max_parallel_windows=configured_max_transcribe_workers,
     )
-    if len(files) <= 1:
+    if original_file_count <= 1:
         return batch_transcribe_compare(
             root_dir,
             recursive=recursive,
@@ -1433,20 +1520,20 @@ def batch_transcribe_compare_parallel_windows(
     run_id = time.strftime("%Y%m%d_%H%M%S")
     chunk_root = ensure_dir(output_root / PARALLEL_CHUNK_ROOT)
     run_root = ensure_dir(chunk_root / run_id)
-    job_chunks = [[file_path] for file_path in files]
-    total_jobs = len(job_chunks)
+    job_entries = [(idx + 1, [files[idx]]) for idx in range(resume_start_index, len(files))]
+    total_jobs = len(job_entries)
     total_prompt_parts = len(prompt_chunk_sizes)
     child_workers = max(1, int(songfind_cfg.get("parallel_chunk_workers", 1)))
     if num_workers is not None:
         child_workers = max(1, int(num_workers))
-    max_parallel_windows = min(total_jobs, configured_max_transcribe_workers)
+    max_parallel_windows = min(max(1, total_jobs), configured_max_transcribe_workers)
     job_timeout_sec = max(0.0, float(songfind_cfg.get("parallel_job_timeout_sec", 600)))
     published_prompt_root = ensure_dir(Path(prompt_publish_root)) if prompt_publish_root else None
     published_prompt_label = prompt_publish_label or "folder"
 
     logger.info(
         "parallel single-file queue start: files=%s original_files=%s resume_start=%s jobs=%s prompt_groups=%s prompt_sizes=%s child_workers=%s max_workers=%s",
-        len(files),
+        total_jobs,
         original_file_count,
         resume_start_index + 1,
         total_jobs,
@@ -1456,7 +1543,7 @@ def batch_transcribe_compare_parallel_windows(
         max_parallel_windows,
     )
     print(
-        f"parallel transcription start: files={len(files)} original_files={original_file_count} resume_start={resume_start_index + 1} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
+        f"parallel transcription start: files={total_jobs} original_files={original_file_count} resume_start={resume_start_index + 1} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
         flush=True,
     )
 
@@ -1472,12 +1559,11 @@ def batch_transcribe_compare_parallel_windows(
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startupinfo.wShowWindow = subprocess.SW_HIDE
     jobs: list[tuple[int, list[str], Path, str]] = []
-    start_index = resume_start_index + 1
-    for job_idx, chunk in enumerate(job_chunks, 1):
-        chunk_output_root = ensure_dir(run_root / f"job_{job_idx:02d}")
-        prompt_file_name = f"网页搜歌提示词_单项_{job_idx:02d}.txt"
-        manifest_path = run_root / f"job_{job_idx:02d}.json"
-        result_path = run_root / f"job_{job_idx:02d}_result.json"
+    for part_idx, chunk in job_entries:
+        chunk_output_root = ensure_dir(run_root / f"job_{part_idx:04d}")
+        prompt_file_name = f"网页搜歌提示词_单项_{part_idx:04d}.txt"
+        manifest_path = run_root / f"job_{part_idx:04d}.json"
+        result_path = run_root / f"job_{part_idx:04d}_result.json"
         manifest = {
             "root_dir": str(Path(root_dir).resolve()),
             "files": chunk,
@@ -1489,9 +1575,9 @@ def batch_transcribe_compare_parallel_windows(
             "num_workers": child_workers,
             "output_root": str(chunk_output_root.resolve()),
             "artifact_root": str(output_root.resolve()),
-            "prompt_start_index": start_index,
-            "prompt_part_number": job_idx,
-            "prompt_total_parts": total_jobs,
+            "prompt_start_index": part_idx,
+            "prompt_part_number": part_idx,
+            "prompt_total_parts": original_file_count,
             "prompt_file_name": prompt_file_name,
             "prompt_numbered_output": prompt_numbered_output,
             "write_codex_prompts": write_codex_prompts,
@@ -1506,13 +1592,17 @@ def batch_transcribe_compare_parallel_windows(
             "--manifest",
             str(manifest_path.resolve()),
         ]
-        jobs.append((job_idx, cmd, result_path, Path(chunk[0]).name))
-        start_index += len(chunk)
+        jobs.append((part_idx, cmd, result_path, Path(chunk[0]).name))
 
     completed_summaries: dict[int, dict] = {}
     prompt_paths: list[str] = [""] * total_prompt_parts
     codex_prompt_paths: list[str] = [""] * total_prompt_parts
-    prompt_items_by_file: list[dict | None] = [None] * len(files)
+    prompt_items_by_file: list[dict | None] = [None] * original_file_count
+    existing_prefix_outputs: list[dict] = []
+    if resume_start_index > 0:
+        existing_prefix_outputs = _existing_srt_outputs_for_prefix(files, srt_root, primary_label, resume_start_index)
+        for idx, output in enumerate(existing_prefix_outputs):
+            prompt_items_by_file[idx] = output["prompt_item"]
     published_prompt_parts: set[int] = set()
     prompt_ranges: list[tuple[int, int]] = []
     prompt_start = 0
@@ -1526,7 +1616,7 @@ def batch_transcribe_compare_parallel_windows(
 
     def _completed_child_prompt_files() -> list[str]:
         files_out: list[str] = []
-        for idx in range(1, total_jobs + 1):
+        for idx, _chunk in job_entries:
             summary = completed_summaries.get(idx)
             if not summary:
                 continue
@@ -1539,7 +1629,7 @@ def batch_transcribe_compare_parallel_windows(
         progress_callback(
             {
                 "files": len(files),
-                "completed": completed_count,
+                "completed": min(original_file_count, resume_start_index + completed_count),
                 "output_root": str(output_root.resolve()),
                 "web_search_prompt": str((output_root / TXT_PROMPT_MAIN).resolve()),
                 "web_search_prompt_files": _completed_child_prompt_files() or [path for path in prompt_paths if path],
@@ -1684,8 +1774,9 @@ def batch_transcribe_compare_parallel_windows(
                     pass
                 raise
             logger.info(
-                "started transcription job %s/%s: file=%s running=%s/%s",
+                "started transcription job file_index=%s/%s actual_jobs=%s file=%s running=%s/%s",
                 part_idx,
+                original_file_count,
                 total_jobs,
                 file_name,
                 len(running),
@@ -1702,12 +1793,19 @@ def batch_transcribe_compare_parallel_windows(
         _job_idx, _cmd, result_path, file_name = job
         result_path.unlink(missing_ok=True)
         pending_jobs.insert(0, job)
-        logger.warning("retrying transcription job %s/%s once after %s: file=%s", part_idx, total_jobs, reason, file_name)
-        print(f"retry once: {part_idx}/{total_jobs} {file_name} reason={reason}", flush=True)
+        logger.warning(
+            "retrying transcription job file_index=%s/%s once after %s: file=%s",
+            part_idx,
+            original_file_count,
+            reason,
+            file_name,
+        )
+        print(f"retry once: {part_idx}/{original_file_count} {file_name} reason={reason}", flush=True)
         return True
 
     try:
         _write_initial_prompt_placeholders()
+        _publish_ready_prompt_groups()
         _start_available_jobs()
         while running:
             now = time.monotonic()
@@ -1742,9 +1840,10 @@ def batch_transcribe_compare_parallel_windows(
                         _publish_ready_prompt_groups()
                         completed_count = len(completed_summaries)
                         _notify_progress(completed_count)
-                        percent = completed_count * 100.0 / max(1, len(files))
+                        effective_completed = min(original_file_count, resume_start_index + completed_count)
+                        percent = effective_completed * 100.0 / max(1, original_file_count)
                         print(
-                            f"progress: {completed_count}/{len(files)} ({percent:.1f}%) timeout={file_name} "
+                            f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) timeout={file_name} "
                             f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
                             flush=True,
                         )
@@ -1774,9 +1873,10 @@ def batch_transcribe_compare_parallel_windows(
                     _publish_ready_prompt_groups()
                     completed_count = len(completed_summaries)
                     _notify_progress(completed_count)
-                    percent = completed_count * 100.0 / max(1, len(files))
+                    effective_completed = min(original_file_count, resume_start_index + completed_count)
+                    percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {completed_count}/{len(files)} ({percent:.1f}%) failed={file_name} "
+                        f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) failed={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
                         flush=True,
                     )
@@ -1789,9 +1889,10 @@ def batch_transcribe_compare_parallel_windows(
                     _publish_ready_prompt_groups()
                     completed_count = len(completed_summaries)
                     _notify_progress(completed_count)
-                    percent = completed_count * 100.0 / max(1, len(files))
+                    effective_completed = min(original_file_count, resume_start_index + completed_count)
+                    percent = effective_completed * 100.0 / max(1, original_file_count)
                     print(
-                        f"progress: {completed_count}/{len(files)} ({percent:.1f}%) finished={file_name} "
+                        f"progress: {effective_completed}/{original_file_count} ({percent:.1f}%) finished={file_name} "
                         f"running={len(running) - 1} prompts={len(published_prompt_parts)}/{total_prompt_parts}",
                         flush=True,
                     )
@@ -1810,8 +1911,15 @@ def batch_transcribe_compare_parallel_windows(
         raise
 
     _publish_ready_prompt_groups()
-    chunk_summaries = [completed_summaries[idx] for idx in range(1, total_jobs + 1)]
-    merged_texts = [_read_text(summary["merged_txt"]).strip() for summary in chunk_summaries if summary.get("merged_txt")]
+    chunk_summaries = [completed_summaries[idx] for idx, _chunk in job_entries if idx in completed_summaries]
+    merged_texts = [
+        "\n".join(output.get("merged_lines", [])).strip()
+        for output in existing_prefix_outputs
+        if output.get("merged_lines")
+    ]
+    merged_texts.extend(
+        _read_text(summary["merged_txt"]).strip() for summary in chunk_summaries if summary.get("merged_txt")
+    )
     screenshot_texts = [
         _read_text(summary["screenshot_manifest_txt"]).strip()
         for summary in chunk_summaries
@@ -1827,7 +1935,7 @@ def batch_transcribe_compare_parallel_windows(
         output_root,
         prompt_paths,
         codex_prompt_paths,
-        len(files),
+        original_file_count,
         prompt_chunk_sizes,
     )
     _close_job_handle(child_job_handle)
@@ -1835,7 +1943,7 @@ def batch_transcribe_compare_parallel_windows(
         _remove_dir_if_safe(run_root, chunk_root)
 
     return {
-        "files": len(files),
+        "files": original_file_count,
         "models": specs,
         "output_root": str(output_root.resolve()),
         "primary_model": primary_label,
