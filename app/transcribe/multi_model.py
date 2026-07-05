@@ -203,6 +203,29 @@ def write_srt(path: str | Path, segments: list[dict]) -> Path:
     return _write_text_safely(path, "\n".join(lines).strip() + "\n", backup_existing=True)
 
 
+def _primary_srt_path(srt_root: Path, video: str | Path, primary_label: str) -> Path:
+    return srt_root / f"{Path(video).stem}.{_slug(primary_label)}.srt"
+
+
+def _is_resume_srt_usable(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size <= 0:
+        return False
+    text = _read_text_if_exists(path)
+    return "-->" in text and bool(re.search(r"^\s*1\s*$", text, flags=re.M))
+
+
+def _resume_start_index_from_existing_srts(files: list[str], srt_root: Path, primary_label: str) -> int:
+    if len(files) <= 1:
+        return 0
+    last_srt_index = -1
+    for idx, file_path in enumerate(files):
+        if _is_resume_srt_usable(_primary_srt_path(srt_root, file_path, primary_label)):
+            last_srt_index = idx
+    if last_srt_index < 0:
+        return 0
+    return max(0, last_srt_index - 1)
+
+
 def get_media_duration(media_path: str) -> float:
     try:
         output = subprocess.check_output(
@@ -1068,9 +1091,26 @@ def batch_transcribe_compare(
     export_transcription_summary = _as_bool(songfind_cfg.get("export_transcription_summary"), default=False)
     export_screenshot_manifest_json = _as_bool(songfind_cfg.get("export_screenshot_manifest_json"), default=False)
     worker_count = max(1, int(num_workers or config.get("batch", {}).get("num_workers", 1)))
-    ordered_outputs: list[dict | None] = [None] * len(files)
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
-    logger.info("batch compare start: files=%s workers=%s separation=%s", len(files), worker_count, config.get("separation", {}).get("enabled", False))
+    original_file_count = len(files)
+    resume_start_index = _resume_start_index_from_existing_srts(files, srt_root, primary_label)
+    if resume_start_index > 0:
+        logger.info(
+            "batch compare resume from file %s/%s after existing SRT scan",
+            resume_start_index + 1,
+            original_file_count,
+        )
+        files = files[resume_start_index:]
+        prompt_start_index += resume_start_index
+    ordered_outputs: list[dict | None] = [None] * len(files)
+    logger.info(
+        "batch compare start: files=%s original_files=%s resume_start=%s workers=%s separation=%s",
+        len(files),
+        original_file_count,
+        resume_start_index + 1,
+        worker_count,
+        config.get("separation", {}).get("enabled", False),
+    )
 
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
         future_map = {
@@ -1343,6 +1383,12 @@ def batch_transcribe_compare_parallel_windows(
     files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
     specs = model_specs or parse_model_specs(None)
     output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
+    srt_root = ensure_dir(output_root / "srt")
+    primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
+    original_file_count = len(files)
+    resume_start_index = _resume_start_index_from_existing_srts(files, srt_root, primary_label)
+    if resume_start_index > 0:
+        files = files[resume_start_index:]
     songfind_cfg = config.get("songfind", {})
     prompt_target_items = max(
         1,
@@ -1390,7 +1436,6 @@ def batch_transcribe_compare_parallel_windows(
     job_chunks = [[file_path] for file_path in files]
     total_jobs = len(job_chunks)
     total_prompt_parts = len(prompt_chunk_sizes)
-    primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     child_workers = max(1, int(songfind_cfg.get("parallel_chunk_workers", 1)))
     if num_workers is not None:
         child_workers = max(1, int(num_workers))
@@ -1400,8 +1445,10 @@ def batch_transcribe_compare_parallel_windows(
     published_prompt_label = prompt_publish_label or "folder"
 
     logger.info(
-        "parallel single-file queue start: files=%s jobs=%s prompt_groups=%s prompt_sizes=%s child_workers=%s max_workers=%s",
+        "parallel single-file queue start: files=%s original_files=%s resume_start=%s jobs=%s prompt_groups=%s prompt_sizes=%s child_workers=%s max_workers=%s",
         len(files),
+        original_file_count,
+        resume_start_index + 1,
         total_jobs,
         total_prompt_parts,
         ",".join(str(size) for size in prompt_chunk_sizes),
@@ -1409,7 +1456,7 @@ def batch_transcribe_compare_parallel_windows(
         max_parallel_windows,
     )
     print(
-        f"parallel transcription start: files={len(files)} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
+        f"parallel transcription start: files={len(files)} original_files={original_file_count} resume_start={resume_start_index + 1} workers={max_parallel_windows} prompt_groups={total_prompt_parts}",
         flush=True,
     )
 
@@ -1425,7 +1472,7 @@ def batch_transcribe_compare_parallel_windows(
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startupinfo.wShowWindow = subprocess.SW_HIDE
     jobs: list[tuple[int, list[str], Path, str]] = []
-    start_index = 1
+    start_index = resume_start_index + 1
     for job_idx, chunk in enumerate(job_chunks, 1):
         chunk_output_root = ensure_dir(run_root / f"job_{job_idx:02d}")
         prompt_file_name = f"网页搜歌提示词_单项_{job_idx:02d}.txt"

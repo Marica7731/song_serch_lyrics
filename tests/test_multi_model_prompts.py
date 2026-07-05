@@ -6,10 +6,60 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.transcribe.multi_model as multi_model
-from app.transcribe.multi_model import TXT_PROMPT_MAIN, TXT_PROMPT_INDEX, _write_parallel_prompt_index
+from app.transcribe.multi_model import (
+    TXT_PROMPT_MAIN,
+    TXT_PROMPT_INDEX,
+    _primary_srt_path,
+    _resume_start_index_from_existing_srts,
+    _write_parallel_prompt_index,
+    write_srt,
+)
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
+    def test_resume_start_rewinds_one_file_before_last_existing_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "srt"
+            srt_root.mkdir()
+            files = []
+            for idx in range(1, 6):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            for video in files[:4]:
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": "ok"}],
+                )
+
+            self.assertEqual(
+                _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
+                2,
+            )
+
+    def test_resume_ignores_empty_or_malformed_last_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "srt"
+            srt_root.mkdir()
+            files = []
+            for idx in range(1, 5):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            write_srt(
+                _primary_srt_path(srt_root, files[0], "openai_whisper.medium"),
+                [{"start": 0.0, "end": 1.0, "text": "ok"}],
+            )
+            _primary_srt_path(srt_root, files[1], "openai_whisper.medium").write_text("", encoding="utf-8")
+            _primary_srt_path(srt_root, files[2], "openai_whisper.medium").write_text("partial", encoding="utf-8")
+
+            self.assertEqual(
+                _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
+                0,
+            )
+
     def test_parallel_prompt_index_does_not_overwrite_single_main_prompt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -64,6 +114,60 @@ class ParallelPromptIndexTests(unittest.TestCase):
             for call in calls:
                 text = Path(call["web_search_prompt_files"][0]).read_text(encoding="utf-8")
                 self.assertIn("转写文本:", text)
+
+    def test_batch_transcribe_compare_resumes_from_previous_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / "_lyrics_compare"
+            srt_root = output_root / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 6):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            for video in files[:4]:
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": "ok"}],
+                )
+            processed = []
+            original = multi_model._process_video_for_compare
+
+            def fake_process(file_path, *_args, **_kwargs):
+                processed.append(Path(file_path).name)
+                name = Path(file_path).name
+                prompt_item = multi_model._fallback_prompt_item(name, "测试")
+                return {
+                    "file_result": {
+                        "file_path": str(Path(file_path).resolve()),
+                        "models": prompt_item["models"],
+                        "screenshots": [],
+                    },
+                    "merged_lines": [f"===== {name} =====", prompt_item["segments"][0], ""],
+                    "summary_rows": [],
+                    "prompt_item": prompt_item,
+                }
+
+            try:
+                multi_model._process_video_for_compare = fake_process
+                multi_model.batch_transcribe_compare(
+                    str(root),
+                    recursive=False,
+                    files_override=files,
+                    num_workers=1,
+                    write_codex_prompts=False,
+                )
+            finally:
+                multi_model._process_video_for_compare = original
+
+            self.assertEqual(
+                processed,
+                ["V1-0003_sample.mp4", "V1-0004_sample.mp4", "V1-0005_sample.mp4"],
+            )
+            prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
+            self.assertIn("前面第 1 到 2 首已经在上一轮输出过", prompt_text)
+            self.assertIn("这一次必须从 03 开始连续编号，到 05 结束", prompt_text)
 
 
 if __name__ == "__main__":
