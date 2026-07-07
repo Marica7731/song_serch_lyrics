@@ -1306,6 +1306,9 @@ def build_precheck_prompt(
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> str:
     title_suffix = f" 第 {part_number}/{total_parts} 组" if total_parts > 1 else ""
+    group_asr_status = _asr_group_title_status(checks, asr_prompt_files_by_video_id)
+    if group_asr_status:
+        title_suffix = f"{title_suffix}【{group_asr_status}】"
     lines: list[str] = [
         f"# 网页版 GPT 评论区预检大搜歌提示词{title_suffix}",
         "",
@@ -1366,6 +1369,31 @@ def build_precheck_prompt(
         )
         lines.extend(_format_video_section(item, asr_prompt_files=asr_prompt_files))
     return "\n".join(lines)
+
+
+def _asr_group_title_status(
+    checks: list[VideoPrecheck],
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+) -> str:
+    if asr_prompt_files_by_video_id is None or not checks:
+        return ""
+    complete_count = 0
+    incomplete_count = 0
+    for item in checks:
+        asr_prompt_files = asr_prompt_files_by_video_id.get(item.video_id, [])
+        if _asr_prompt_title_status(asr_prompt_files):
+            incomplete_count += 1
+            continue
+        if _select_embeddable_asr_prompt_files(asr_prompt_files):
+            complete_count += 1
+        else:
+            incomplete_count += 1
+    total = complete_count + incomplete_count
+    if total <= 0:
+        return ""
+    if incomplete_count:
+        return f"ASR未完成 {complete_count}/{total}"
+    return f"ASR完成 {complete_count}/{total}"
 
 
 def build_comment_songlist_mini(root: Path, checks: list[VideoPrecheck]) -> str:

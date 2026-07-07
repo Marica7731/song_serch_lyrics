@@ -311,6 +311,71 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
 
+    def test_precheck_prompt_title_shows_group_asr_status(self):
+        event = TimelineEvent(1, "Timeline 1", "video000001", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        checks = [
+            VideoPrecheck(
+                video_id="video000001",
+                date="2026-07-06",
+                folder_name="folder1",
+                expected_count=1,
+                local_file_count=1,
+                comment_song_count=1,
+                missing_artist_count=0,
+                decision="comment_ok",
+                reasons=[],
+                events=[event],
+                comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+            ),
+            VideoPrecheck(
+                video_id="video000002",
+                date="2026-07-06",
+                folder_name="folder2",
+                expected_count=1,
+                local_file_count=1,
+                comment_song_count=1,
+                missing_artist_count=0,
+                decision="comment_ok",
+                reasons=[],
+                events=[event],
+                comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prompt = root / "网页搜歌提示词.txt"
+            prompt.write_text("文件: sample.mp4\n转写文本:\n[openai_whisper.medium] 歌詞\n", encoding="utf-8")
+
+            text = build_precheck_prompt(
+                root,
+                [],
+                checks,
+                part_number=1,
+                total_parts=2,
+                asr_prompt_files_by_video_id={
+                    "video000001": [str(prompt)],
+                    "video000002": [
+                        f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填/完成 1~25/29；将从 26 开始继续。"
+                    ],
+                },
+            )
+
+            self.assertTrue(text.startswith("# 网页版 GPT 评论区预检大搜歌提示词 第 1/2 组【ASR未完成 1/2】"))
+
+            complete_text = build_precheck_prompt(
+                root,
+                [],
+                checks,
+                part_number=2,
+                total_parts=2,
+                asr_prompt_files_by_video_id={
+                    "video000001": [str(prompt)],
+                    "video000002": [str(prompt)],
+                },
+            )
+
+            self.assertTrue(complete_text.startswith("# 网页版 GPT 评论区预检大搜歌提示词 第 2/2 组【ASR完成 2/2】"))
+
     def test_precheck_prompt_embeds_completed_asr_prompts_when_provided(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
         with tempfile.TemporaryDirectory() as tmp:
