@@ -97,6 +97,9 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("只允许写在两段时间戳索引里", first)
             self.assertIn("秦基博", first)
             self.assertIn("ONE OK ROCK", first)
+            self.assertIn("每个 section 末尾必须追加 `## 需人工核对：未识别到的未确定歌曲`", first)
+            self.assertIn("本组未确定歌曲汇总", first)
+            self.assertIn("禁止把这类条目写成已确定后又在汇总里写 `无`", first)
             self.assertIn("只有当最终主歌单", first)
             self.assertIn("unknown_song_search_group01.md", first)
             self.assertIn("禁止生成这个文件，禁止输出空壳", first)
@@ -216,6 +219,8 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("对齐：使用 EDL source in/out", text)
             self.assertIn("0:30:06 01. 歌名 / 歌手\t「来源」", text)
             self.assertIn("0:30:06 ~ 0:32:30 01. 歌名 / 歌手\t「来源」", text)
+            self.assertIn("## 需人工核对：未识别到的未确定歌曲", text)
+            self.assertIn("# 本组未确定歌曲汇总", text)
             self.assertIn("#### EDL source in/out 对齐", text)
             self.assertIn("01. 0:04:55 ~ 0:07:52", text)
 
