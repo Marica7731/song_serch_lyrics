@@ -313,6 +313,11 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("只有当最终歌单、时间戳索引、人工核对节或本组汇总里实际存在未确定项", text)
         self.assertIn("unknown_song_search_group01.md", text)
         self.assertIn("禁止生成这个文件，禁止输出空壳", text)
+        self.assertIn("前前前世", text)
+        self.assertIn("スパークル", text)
+        self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
+        self.assertIn("易混曲必须二次判定", text)
+        self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
         self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
 

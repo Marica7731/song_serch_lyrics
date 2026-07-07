@@ -33,6 +33,11 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
         self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
+        self.assertIn("前前前世", text)
+        self.assertIn("スパークル", text)
+        self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
+        self.assertIn("易混曲必须二次判定", text)
+        self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
 
     def test_progress_context_text_is_short_and_visible(self):
         context = {
