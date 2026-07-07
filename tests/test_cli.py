@@ -39,6 +39,18 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "all"), target_ids)
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
 
+    def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        all_command = (repo_root / "dopus_user_commands" / "全文件夹识别.ouc").read_text(encoding="utf-8")
+        comment_first_command = (
+            repo_root / "dopus_user_commands" / "全文件夹识别（评论优先）.ouc"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("--asr-mode all", all_command)
+        self.assertNotIn("clickData.func.qualifiers", all_command)
+        self.assertIn("--asr-mode needs_asr", comment_first_command)
+        self.assertNotIn("clickData.func.qualifiers", comment_first_command)
+
     def test_merged_markdown_skips_prompt_indexes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

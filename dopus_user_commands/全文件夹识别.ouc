@@ -40,7 +40,7 @@
 		<instruction>End Function</instruction>
 		<instruction>Function OnClick(ByRef clickData)</instruction>
 		<instruction>    DOpus.ClearOutput</instruction>
-		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs, qualifiers, asrModeArg</instruction>
+		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs, asrModeArg</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
 		<instruction>    targetText = &quot;&quot;</instruction>
 		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
@@ -64,15 +64,10 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
 		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
-		<instruction>    qualifiers = LCase(CStr(clickData.func.qualifiers))</instruction>
 		<instruction>    asrModeArg = &quot; --asr-mode all&quot;</instruction>
-		<instruction>    If InStr(qualifiers, &quot;right&quot;) &gt; 0 Then</instruction>
-		<instruction>        asrModeArg = &quot; --asr-mode needs_asr&quot;</instruction>
-		<instruction>        DOpus.Output &quot;右键模式：评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手才跑 ASR。&quot;</instruction>
-		<instruction>    Else</instruction>
-		<instruction>        DOpus.Output &quot;左键模式：所有匹配文件夹全量 ASR。&quot;</instruction>
-		<instruction>    End If</instruction>
+		<instruction>    DOpus.Output &quot;全量模式：所有匹配文件夹全量 ASR。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>
+
