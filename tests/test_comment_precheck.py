@@ -302,6 +302,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         )
 
         self.assertIn("第 2/3 组", text)
+        self.assertIn("每份第一行必须从行首写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`", text)
+        self.assertIn("前面禁止加 `#`、`##`、列表符号、引用符或代码块标记", text)
         self.assertIn("评论区/简介时间戳是最弱候选", text)
         self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
         self.assertIn("需人工核对：未识别到的未确定歌曲", text)
