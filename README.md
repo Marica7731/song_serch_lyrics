@@ -203,8 +203,8 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
 - EDL 输出给歌单/提示词的时间戳取每条事件前两个时间码 `src_in/src_out`，也就是原视频内部时间；后两个 `rec_in/rec_out` 只作为 Timeline 全局定位参考
 - 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。提示词也要求网页模型在每个视频末尾写 `需人工核对：未识别到的未确定歌曲`，明确列出无法确定的编号/时间段/原因
-- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。评论区/简介会先写入预检 MD；ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套预检 MD。ASR 控制台进度会在 `prompt ready`、`started transcription job` 和 `progress` 行显示 `video=...`、`folder=当前文件夹/总文件夹`、`folder_progress=当前文件夹进度` 和 `total_progress=整批 ASR 队列总进度`。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为；也可以加 `--asr-mode needs_asr` 跳过评论完整覆盖且歌手齐全的文件夹
-- 批量/全文件夹 ASR 中途闪退后再次点击按钮会扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，从最后一个可用 `.srt` 对应文件本身开始重跑；断点前已有 `.srt` 会先转换成 prompt item 回填到原分组，新的 ASR 每完成一首再覆盖对应位置。`全文件夹识别` 在初始评论预检后会先把所有目标文件夹已有 SRT 前缀同步进预检 MD，并写明 `ASR 未完成：已回填已有 SRT 1~NN/MM；将从 NN+1 开始重跑`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
+- `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹 ASR，其余文件夹继续等待。评论区/简介会先写入预检 MD；右键 `--asr-mode needs_asr` 会修复回原本预期：评论完整覆盖且歌手齐全的文件夹只写评论预检，不进入 ASR 队列，也不会被已有 SRT 回填标成 `ASR未完成`。ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套评论预检 MD。ASR 控制台进度会在 `prompt ready`、`started transcription job` 和 `progress` 行显示 `video=...`、`folder=当前文件夹/总文件夹`、`folder_progress=当前文件夹进度` 和 `total_progress=整批 ASR 队列总进度`。可用 `--no-wait-for-stable-files` 恢复旧的立即严格报错行为
+- 批量/全文件夹 ASR 中途闪退后再次点击按钮会扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，从最后一个可用 `.srt` 对应文件本身开始重跑；断点前已有 `.srt` 会先转换成 prompt item 回填到原分组，新的 ASR 每完成一首再覆盖对应位置。明显污染的 SRT，例如日文段落混入多段外语/西里尔字母或同一长句循环，会被视为不可用并从该切片开始重跑，避免脏结果继续回填进 MD。`全文件夹识别` 在初始评论预检后只会把本轮 ASR 队列内目标的已有 SRT 前缀同步进预检 MD，并写明 `ASR 未完成：已回填已有 SRT 1~NN/MM；将从 NN+1 开始重跑`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 
@@ -253,7 +253,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 - `.srt` 覆盖前也会自动备份到同级目录的 `_旧输出备份/<时间戳>/`，避免单个视频重跑结果变差时完全没有退路
 - 如果某段转写出现明显幻觉，例如反复输出 `サウンドゥ ホドリ`、`🐯` 出现 2 次以上、大量 emoji、外文噪声、短句循环或 `んんん` 这类单字重复，程序会按 `songfind.quality_retry_max_attempts` 最多重跑，默认只额外重跑 1 次；如果首轮转写已经超过 `songfind.quality_retry_time_budget_sec`，默认 120 秒，则跳过低质重跑，避免单个坏片段拖住整批任务
 - 每个隐藏单视频任务有 `songfind.parallel_job_timeout_sec` 超时兜底，默认 600 秒；超时或子进程失败时会重试一次，仍失败才在 prompt 中写入“转写超时/失败”的占位线，整批任务继续生成提示词
-- 提示词会在每个文件下追加 `转写质量提示`。`转写疑似崩坏` 表示歌词证据基本不可用，网页模型应索要截图/OCR或输出未确定；`英文占比异常` 表示日语唱段可能被 ASR 误译/幻觉成英文，只能当弱线索，必须用日文歌词或可信页面交叉验证。
+- 提示词会在每个文件下追加 `转写质量提示`。`转写疑似崩坏` 表示歌词证据基本不可用，网页模型应索要截图/OCR或输出未确定；`转写疑似污染` 表示日文段落混入多段外语/异文字，优先重跑或只把稳定日文短句当弱线索；`转写疑似循环` 表示同一长句重复出现，不能把重复段当作完整歌词；`英文占比异常` 表示日语唱段可能被 ASR 误译/幻觉成英文，只能当弱线索，必须用日文歌词或可信页面交叉验证。
 
 如果需要临时关闭多窗口模式：
 
@@ -353,8 +353,8 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 ## 本次相关文件清单
 
-- [app/transcribe/multi_model.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/transcribe/multi_model.py)：批量转写主流程、单视频隐藏 worker 队列、主窗口进度回报、Windows Job Object 关闭联动、提示词按 `prompt_target_items` 拆分、分组 prompt 完成即发布、低质转写检测与有时间预算的自动重跑、单视频子进程超时/失败重试一次后占位兜底、SRT/prompt 覆盖前备份、可关闭 Codex Markdown prompt，以及阻止占位 prompt 覆盖已有正式 prompt；全文件夹入口会传入整批 ASR 进度上下文，所以日志同时显示当前文件夹进度和 `total_progress`；会识别 `🐯` 噪声、短句循环和单字重复崩坏；与 `app.cli` 连接。
-- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、ASR 定位本地唱段、线上歌词/官方页强核对、评论候选最低置信、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、标准歌单主结果不写来源、时间戳索引单独承载来源、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `英文占比异常` 的质量提示。
+- [app/transcribe/multi_model.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/transcribe/multi_model.py)：批量转写主流程、单视频隐藏 worker 队列、主窗口进度回报、Windows Job Object 关闭联动、提示词按 `prompt_target_items` 拆分、分组 prompt 完成即发布、低质转写检测与有时间预算的自动重跑、单视频子进程超时/失败重试一次后占位兜底、SRT/prompt 覆盖前备份、可关闭 Codex Markdown prompt，以及阻止占位 prompt 覆盖已有正式 prompt；全文件夹入口会传入整批 ASR 进度上下文，所以日志同时显示当前文件夹进度和 `total_progress`；会识别 `🐯` 噪声、混入外语/西里尔字母、短句循环和单字重复崩坏；与 `app.cli` 连接。
+- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、ASR 定位本地唱段、线上歌词/官方页强核对、评论候选最低置信、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、标准歌单主结果不写来源、时间戳索引单独承载来源、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `转写疑似污染` / `转写疑似循环` / `英文占比异常` 的质量提示。
 - [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳，兼容全角/折叠/两行时间轴和多分隔符候选，支持严格数量校验、按首数平铺预检 MD 分组、全量或 `needs_asr` ASR targets，并把评论区/简介标成最低置信候选；也支持 `评论区时间戳歌单_mini.md` 这种只含主歌单和开始时间索引的评论获取测试输出。
 - [app/cli.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/cli.py)：CLI 参数入口；支持父目录展开、多个文件夹串行处理、根目录 prompt 归档清理/命名/发布、`full-folder-identify`、`comment-songlist-mini`、`--targets-file`、`--language` 语言覆盖、`--parallel-prompt-groups`、`--no-codex-prompts`、`--delete-small-direct-videos-mb`、`--merged-md-folders-per-file`、`--asr-mode all|needs_asr`、`--direct-only`、`--require-direct-videos` 和内部子进程命令。
 - [config.yaml](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/config.yaml)：默认启用并行 prompt 模式，并配置 prompt 每组目标数量、最多同时运行隐藏 worker 数、每个隐藏 worker 内部线程数、低质重跑次数/时间预算和单视频子进程超时阈值。

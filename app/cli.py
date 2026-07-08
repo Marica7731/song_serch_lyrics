@@ -783,6 +783,10 @@ def _select_full_folder_asr_target_ids(target_ids: list[str], precheck: dict, as
     return [video_id for video_id in target_ids if video_id in needs_asr]
 
 
+def _select_full_folder_srt_prefill_target_ids(target_ids: list[str], precheck: dict, asr_mode: str) -> list[str]:
+    return _select_full_folder_asr_target_ids(target_ids, precheck, asr_mode)
+
+
 def _full_folder_progress_context(
     video_id: str,
     target_ids: list[str],
@@ -1470,9 +1474,11 @@ def main() -> None:
                 f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
                 flush=True,
             )
-            prefill_existing_srt_prompts(target_ids)
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             asr_target_ids = _select_full_folder_asr_target_ids(target_ids, initial_precheck, args.asr_mode)
+            prefill_existing_srt_prompts(
+                _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode)
+            )
             skipped_count = len(target_ids) - len(asr_target_ids)
             if args.asr_mode == "needs_asr":
                 print(

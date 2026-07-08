@@ -48,8 +48,19 @@ KNOWN_GARBAGE_PATTERNS = (
 )
 JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
-HANGUL_ARABIC_RE = re.compile(r"[\u0600-\u06FF\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]")
+HANGUL_ARABIC_CYRILLIC_RE = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]")
+FOREIGN_WORD_RE = re.compile(r"[a-zA-ZÀ-ÿ]{4,}|[\u0400-\u04FF]{2,}")
 TIGER_EMOJI = "🐯"
+RESUME_BLOCKING_QUALITY_REASONS = {
+    "known_garbage",
+    "tiger_emoji_noise",
+    "emoji_noise",
+    "low_japanese_ratio",
+    "mixed_foreign_noise",
+    "repeated_clause",
+    "repeated_character",
+    "repeated_phrase",
+}
 
 
 def _create_kill_on_close_job(logger):
@@ -225,7 +236,9 @@ def _is_resume_srt_usable(path: Path) -> bool:
         if not re.search(r"\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}", time_line):
             continue
         if any(line for line in lines[time_line_index + 1 :] if not line.isdigit()):
-            return True
+            plain_text = _srt_to_plain_text(path)
+            reason = _low_quality_transcription_reason({"text": plain_text})
+            return reason not in RESUME_BLOCKING_QUALITY_REASONS
     return False
 
 
@@ -443,6 +456,22 @@ def _most_common_char_ratio(text: str) -> float:
     return max(counts.values()) / len(text)
 
 
+def _repeated_clause_count(text: str) -> int:
+    clauses = [
+        _compact_for_quality(clause)
+        for clause in re.split(r"[。！？!?…\n]+", text or "")
+        if len(_compact_for_quality(clause)) >= 10
+    ]
+    counts: dict[str, int] = {}
+    for clause in clauses:
+        counts[clause] = counts.get(clause, 0) + 1
+    return max(counts.values(), default=0)
+
+
+def _mixed_foreign_noise_count(text: str) -> int:
+    return len(FOREIGN_WORD_RE.findall(text or ""))
+
+
 def _transcription_quality_score(transcription: dict) -> float:
     text = transcription.get("text", "") or ""
     compact = _compact_for_quality(text)
@@ -450,9 +479,11 @@ def _transcription_quality_score(transcription: dict) -> float:
         return -1000.0
     jp_chars = len(JP_CHAR_RE.findall(compact))
     emoji_chars = len(EMOJI_RE.findall(compact))
-    foreign_noise = len(HANGUL_ARABIC_RE.findall(compact))
+    foreign_noise = len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
+    foreign_words = _mixed_foreign_noise_count(text)
     garbage_hits = sum(compact.count(pattern) for pattern in KNOWN_GARBAGE_PATTERNS)
     repeated_hits = 1 if re.search(r"(.{2,16})\1{4,}", compact) else 0
+    repeated_clause_hits = max(0, _repeated_clause_count(text) - 2)
     repeated_char_hits = 1 if len(compact) >= 24 and (len(set(compact)) <= 3 or _most_common_char_ratio(compact) >= 0.72) else 0
     confidence = float(transcription.get("confidence") or 0.0)
     score = jp_chars * 1.6 + min(len(compact), 500) * 0.1 + confidence * 20.0
@@ -460,7 +491,9 @@ def _transcription_quality_score(transcription: dict) -> float:
     score -= compact.count(TIGER_EMOJI) * 40.0
     score -= emoji_chars * 3.0
     score -= foreign_noise * 2.5
+    score -= foreign_words * 12.0
     score -= repeated_hits * 80.0
+    score -= repeated_clause_hits * 120.0
     score -= repeated_char_hits * 300.0
     return score
 
@@ -474,6 +507,8 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     if garbage_hits:
         return "known_garbage"
     jp_chars = len(JP_CHAR_RE.findall(compact))
+    foreign_noise_chars = len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
+    foreign_words = _mixed_foreign_noise_count(text)
     tiger_count = compact.count(TIGER_EMOJI)
     if tiger_count >= 2:
         return "tiger_emoji_noise"
@@ -482,6 +517,10 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
         return "emoji_noise"
     if len(compact) >= 40 and jp_chars < max(8, len(compact) * 0.25):
         return "low_japanese_ratio"
+    if jp_chars >= 30 and (foreign_noise_chars >= 2 or foreign_words >= 5):
+        return "mixed_foreign_noise"
+    if _repeated_clause_count(text) >= 4:
+        return "repeated_clause"
     if len(compact) >= 24 and (len(set(compact)) <= 3 or _most_common_char_ratio(compact) >= 0.72):
         return "repeated_character"
     if re.search(r"(.{2,16})\1{6,}", compact):

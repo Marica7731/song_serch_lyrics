@@ -4,6 +4,8 @@ import re
 
 JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
 LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
+CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
+FOREIGN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]{4,}|[\u0400-\u04FF]{2,}")
 
 
 def _model_label(model: dict) -> str:
@@ -66,10 +68,16 @@ def _quality_warning_reason(text: str) -> str:
         return ""
     jp_chars = len(JP_CHAR_RE.findall(stripped))
     latin_chars = len(LATIN_CHAR_RE.findall(stripped))
+    foreign_words = len(FOREIGN_WORD_RE.findall(text or ""))
+    cyrillic_chars = len(CYRILLIC_RE.findall(stripped))
     unique_chars = len(set(stripped))
     most_common_ratio = _most_common_char_ratio(stripped)
     if len(stripped) >= 24 and (unique_chars <= 3 or most_common_ratio >= 0.72):
         return "转写疑似崩坏：单字/短音重复过多，不要把这段当作有效歌词搜索。"
+    if jp_chars >= 30 and (foreign_words >= 5 or cyrillic_chars >= 2):
+        return "转写疑似污染：日文段落混入多段外语/异文字，优先重跑或只把稳定日文短句当弱线索。"
+    if _repeated_clause_count(text) >= 4:
+        return "转写疑似循环：同一长句重复出现，优先重跑，不要把重复段当作完整歌词。"
     if latin_chars >= 80 and latin_chars > max(40, jp_chars * 2):
         return "日语任务里英文占比异常：可能是 ASR 把日文唱段误译/幻觉成英文，只能当弱线索。"
     return ""
@@ -82,6 +90,18 @@ def _most_common_char_ratio(text: str) -> float:
     for char in text:
         counts[char] = counts.get(char, 0) + 1
     return max(counts.values()) / len(text)
+
+
+def _repeated_clause_count(text: str) -> int:
+    clauses = [
+        re.sub(r"\s+", "", clause)
+        for clause in re.split(r"[。！？!?…\n]+", text or "")
+        if len(re.sub(r"\s+", "", clause)) >= 10
+    ]
+    counts: dict[str, int] = {}
+    for clause in clauses:
+        counts[clause] = counts.get(clause, 0) + 1
+    return max(counts.values(), default=0)
 
 
 def _extract_candidate_phrases(text: str) -> list[str]:

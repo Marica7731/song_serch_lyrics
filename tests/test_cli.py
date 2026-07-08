@@ -13,6 +13,7 @@ from app.cli import (
     _build_merged_web_prompt_markdown,
     _full_folder_ready_targets,
     _select_full_folder_asr_target_ids,
+    _select_full_folder_srt_prefill_target_ids,
     _select_embeddable_web_prompt_files,
     _write_merged_web_prompt_markdowns,
 )
@@ -38,6 +39,7 @@ class BatchMergedPromptTests(unittest.TestCase):
 
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "all"), target_ids)
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
+        self.assertEqual(_select_full_folder_srt_prefill_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
 
     def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
         repo_root = Path(__file__).resolve().parents[1]

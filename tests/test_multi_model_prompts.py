@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import app.transcribe.multi_model as multi_model
-from app.songfind.prompt_builder import build_web_prompt
+from app.songfind.prompt_builder import build_transcription_quality_warnings, build_web_prompt
 from app.transcribe.multi_model import (
     TXT_PROMPT_MAIN,
     TXT_PROMPT_INDEX,
@@ -38,6 +38,23 @@ class ParallelPromptIndexTests(unittest.TestCase):
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
         self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
+
+    def test_prompt_quality_warning_detects_polluted_text(self):
+        warnings = build_transcription_quality_warnings(
+            [
+                {
+                    "engine": "openai_whisper",
+                    "model_size": "medium",
+                    "text": (
+                        "10ヶ月前にタイムマシンを使いたい気持ちです。"
+                        "10ヶ月前に頑張ると決めたのに、もう10ヶ月経っているので、とってもびっくりです。"
+                        "babe Sephiray Period comment même invested next while школ"
+                    ),
+                }
+            ]
+        )
+
+        self.assertTrue(any("转写疑似污染" in warning for warning in warnings))
 
     def test_progress_context_text_is_short_and_visible(self):
         context = {
@@ -89,6 +106,64 @@ class ParallelPromptIndexTests(unittest.TestCase):
             )
             _primary_srt_path(srt_root, files[1], "openai_whisper.medium").write_text("", encoding="utf-8")
             _primary_srt_path(srt_root, files[2], "openai_whisper.medium").write_text("partial", encoding="utf-8")
+
+            self.assertEqual(
+                _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
+                1,
+            )
+
+    def test_low_quality_detects_mixed_foreign_noise(self):
+        text = (
+            "10ヶ月前にタイムマシンを使いたい気持ちです。"
+            "10ヶ月前に頑張ると決めたのに、もう10ヶ月経っているので、とってもびっくりです。"
+            "9ヶ月前の一周圏には小学校の babe うたな Sephirayに1ラ Period comment même に蛮 "
+            "invested next while 9ヶ月後の школ 分からずに タイムマシンに売られて また戻ってくるよ"
+        )
+
+        self.assertEqual(
+            multi_model._low_quality_transcription_reason({"text": text}),
+            "mixed_foreign_noise",
+        )
+
+    def test_low_quality_detects_repeated_clause(self):
+        text = (
+            "10ヶ月前にタイムマシンを使いたい気持ちです。"
+            "10ヶ月前に頑張ると決めたのに、もう10ヶ月経っているので、とってもびっくりです。"
+        ) * 4
+
+        self.assertEqual(
+            multi_model._low_quality_transcription_reason({"text": text}),
+            "repeated_clause",
+        )
+
+    def test_resume_treats_polluted_srt_as_unusable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "srt"
+            srt_root.mkdir()
+            files = []
+            for idx in range(1, 4):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            write_srt(
+                _primary_srt_path(srt_root, files[0], "openai_whisper.medium"),
+                [{"start": 0.0, "end": 1.0, "text": "これは正常な歌詞として扱える日本語の文章です。次の行も自然な歌詞です。"}],
+            )
+            write_srt(
+                _primary_srt_path(srt_root, files[1], "openai_whisper.medium"),
+                [
+                    {
+                        "start": 0.0,
+                        "end": 1.0,
+                        "text": (
+                            "10ヶ月前にタイムマシンを使いたい気持ちです。"
+                            "10ヶ月前に頑張ると決めたのに、もう10ヶ月経っているので、とってもびっくりです。"
+                            "babe Sephiray Period comment même invested next while школ"
+                        ),
+                    }
+                ],
+            )
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
