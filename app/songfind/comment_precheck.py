@@ -33,6 +33,8 @@ TIMESTAMP_TOKEN_RE = re.compile(r"(?<!\d)(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{
 BRACKET_OPEN = "([{（［【「『"
 BRACKET_CLOSE = ")]}）］】」』"
 SEPARATOR_CHARS = "/／|｜￤∣丨"
+ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
+INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 
 
 @dataclass(frozen=True)
@@ -253,6 +255,7 @@ def _write_precheck_prompts(
     videos_per_prompt: int | None = None,
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> list[Path]:
+    output_path = _normal_precheck_output_path(output_path)
     embeddable_checks = [
         item
         for item in checks
@@ -269,8 +272,7 @@ def _write_precheck_prompts(
             full_video_count=len(checks),
             asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
         )
-        output_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
-        return [output_path]
+        return [_write_status_precheck_prompt(output_path, prompt, embeddable_checks, asr_prompt_files_by_video_id)]
 
     outputs: list[Path] = []
     groups = _balanced_precheck_groups(embeddable_checks, videos_per_prompt)
@@ -286,9 +288,46 @@ def _write_precheck_prompts(
             full_video_count=len(checks),
             asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
         )
-        chunk_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
-        outputs.append(chunk_path)
+        outputs.append(_write_status_precheck_prompt(chunk_path, prompt, chunk, asr_prompt_files_by_video_id))
     return outputs
+
+
+def _normal_precheck_output_path(path: Path) -> Path:
+    if path.name.startswith(INCOMPLETE_PRECHECK_PREFIX):
+        return path.with_name(path.name.removeprefix(INCOMPLETE_PRECHECK_PREFIX))
+    return path
+
+
+def _incomplete_precheck_output_path(path: Path) -> Path:
+    normal = _normal_precheck_output_path(path)
+    return normal.with_name(f"{INCOMPLETE_PRECHECK_PREFIX}{normal.name}")
+
+
+def _is_precheck_group_incomplete(
+    checks: list[VideoPrecheck],
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+) -> bool:
+    return _asr_group_title_status(checks, asr_prompt_files_by_video_id).startswith("ASR未完成")
+
+
+def _write_status_precheck_prompt(
+    normal_path: Path,
+    prompt: str,
+    checks: list[VideoPrecheck],
+    asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+) -> Path:
+    normal_path = _normal_precheck_output_path(normal_path)
+    incomplete_path = _incomplete_precheck_output_path(normal_path)
+    if _is_precheck_group_incomplete(checks, asr_prompt_files_by_video_id):
+        target_path = incomplete_path
+        stale_path = normal_path
+    else:
+        target_path = normal_path
+        stale_path = incomplete_path
+    target_path.write_text(prompt.rstrip() + "\n", encoding="utf-8")
+    if stale_path != target_path and stale_path.exists():
+        stale_path.unlink()
+    return target_path
 
 
 def _precheck_song_weight(item: VideoPrecheck) -> int:
@@ -1476,9 +1515,6 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     if asr_prompt_files is not None:
         lines.extend(_format_asr_prompt_section(asr_prompt_files))
     return lines
-
-
-ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 
 
 def _asr_prompt_title_status(asr_prompt_files: list[str]) -> str:

@@ -448,6 +448,77 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertIn("第 1/2 组", outputs[0].read_text(encoding="utf-8"))
             self.assertIn("第 2/2 组", outputs[1].read_text(encoding="utf-8"))
 
+    def test_incomplete_precheck_prompt_uses_filename_prefix(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        check = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-06-29",
+            folder_name="folder",
+            expected_count=1,
+            local_file_count=1,
+            comment_song_count=1,
+            missing_artist_count=0,
+            decision="comment_ok",
+            reasons=[],
+            events=[event],
+            comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            normal = root / "网页版GPT评论预检大提示词.md"
+            normal.write_text("stale normal\n", encoding="utf-8")
+
+            outputs = _write_precheck_prompts(
+                root,
+                [],
+                [check],
+                normal,
+                asr_prompt_files_by_video_id={
+                    "abc123DEF45": [
+                        f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~25/29；将从 26 开始继续。"
+                    ]
+                },
+            )
+
+            self.assertEqual([path.name for path in outputs], ["未完成-网页版GPT评论预检大提示词.md"])
+            self.assertTrue(outputs[0].exists())
+            self.assertFalse(normal.exists())
+
+    def test_completed_precheck_prompt_removes_incomplete_filename_prefix(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        check = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-06-29",
+            folder_name="folder",
+            expected_count=1,
+            local_file_count=1,
+            comment_song_count=1,
+            missing_artist_count=0,
+            decision="comment_ok",
+            reasons=[],
+            events=[event],
+            comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            normal = root / "网页版GPT评论预检大提示词.md"
+            incomplete = root / "未完成-网页版GPT评论预检大提示词.md"
+            incomplete.write_text("stale incomplete\n", encoding="utf-8")
+            prompt = root / "网页搜歌提示词.txt"
+            prompt.write_text("文件: sample.mp4\n转写文本:\n[openai_whisper.medium] 歌詞\n", encoding="utf-8")
+
+            outputs = _write_precheck_prompts(
+                root,
+                [],
+                [check],
+                incomplete,
+                asr_prompt_files_by_video_id={"abc123DEF45": [str(prompt)]},
+            )
+
+            self.assertEqual([path.name for path in outputs], ["网页版GPT评论预检大提示词.md"])
+            self.assertTrue(normal.exists())
+            self.assertFalse(incomplete.exists())
+
     def test_balanced_precheck_groups_by_song_count_without_splitting_video(self):
         checks = [
             VideoPrecheck(
