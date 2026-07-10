@@ -183,7 +183,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；网页提示词明确要求 ASR 定位本地唱段，线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
-- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；普通主歌单不带作品/角色/版本来源，来源只写进两段时间戳索引；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
+- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数，评论区多出的候选只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；普通主歌单不带作品/角色/版本来源，来源只写进两段时间戳索引；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
