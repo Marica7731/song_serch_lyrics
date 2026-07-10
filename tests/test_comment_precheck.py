@@ -14,6 +14,7 @@ from app.songfind.comment_precheck import (
     build_precheck_prompt,
     _comment_source_drift_seconds,
     _extract_comment_reply_continuation_tokens,
+    _extract_description_candidates,
     _extract_video_date,
     _extract_video_id,
     _extract_asr_prompt_evidence,
@@ -257,6 +258,33 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([song.time for song in songs], ["0:04:55", "0:14:52", "0:19:08"])
         self.assertEqual([song.title for song in songs], ['"超" インフルエンサー→☆', "ロキ", "右肩の蝶"])
         self.assertEqual([song.artist for song in songs], ["松永依織", "みきとP", "のりP"])
+
+    def test_description_candidates_ignore_related_video_durations(self):
+        data = {
+            "lockupViewModel": {
+                "contentImage": {
+                    "thumbnailViewModel": {
+                        "overlays": [
+                            {"thumbnailBadgeViewModel": {"text": "28:01"}},
+                            {"thumbnailBadgeViewModel": {"text": "1:48:19"}},
+                        ]
+                    }
+                }
+            },
+            "videoSecondaryInfoRenderer": {
+                "description": {
+                    "runs": [
+                        {"text": "0:04:17 Prayer X / King Gnu\n"},
+                        {"text": "0:08:34 奈落 / みきとP"},
+                    ]
+                }
+            },
+        }
+
+        candidates = _extract_description_candidates(data)
+
+        self.assertEqual(candidates, ["0:04:17 Prayer X / King Gnu\n0:08:34 奈落 / みきとP"])
+        self.assertEqual([song.title for song in _parse_timestamp_songs(candidates)], ["Prayer X", "奈落"])
 
     def test_prompt_lists_source_time_before_record_reference(self):
         event = TimelineEvent(

@@ -893,14 +893,23 @@ def _extract_description_candidates(data: Any) -> list[str]:
     texts: list[str] = []
     for item in _walk_dicts(data):
         simple_text = item.get("simpleText")
-        if isinstance(simple_text, str) and TIMESTAMP_RE.search(simple_text):
+        if isinstance(simple_text, str) and _is_timestamp_candidate_text(simple_text):
             texts.append(simple_text)
         runs = item.get("runs")
         if isinstance(runs, list):
             joined = "".join(run.get("text", "") for run in runs if isinstance(run, dict))
-            if TIMESTAMP_RE.search(joined):
+            if _is_timestamp_candidate_text(joined):
                 texts.append(joined)
-    return texts
+    return list(dict.fromkeys(texts))
+
+
+def _is_timestamp_candidate_text(text: str) -> bool:
+    value = _normalize_comment_text(text)
+    if not TIMESTAMP_RE.search(value):
+        return False
+    remainder = TIMESTAMP_RE.sub("", value)
+    remainder = re.sub(r"[\s\u3000\[\]【】()（）<>＜＞:：;；,，.。~～\-—–−_/／|｜￤∣丨♪♫♬♩▶▷►▸▹・･●○◆◇■□]+", "", remainder)
+    return bool(re.search(r"[A-Za-zぁ-んァ-ヶ一-龯々]", remainder))
 
 
 def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
