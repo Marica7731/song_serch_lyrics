@@ -3,12 +3,15 @@ import unittest
 from pathlib import Path
 import sys
 import os
+import inspect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.cli import (
     _archive_full_folder_legacy_merged_prompts,
     _archive_full_folder_precheck_outputs,
+    _asr_files_for_video,
+    _assert_comment_complete_not_queued,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
     _full_folder_ready_targets,
@@ -18,6 +21,7 @@ from app.cli import (
     _write_merged_web_prompt_markdowns,
 )
 from app.songfind.comment_precheck import TimelineEvent
+from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
@@ -43,15 +47,53 @@ class BatchMergedPromptTests(unittest.TestCase):
 
     def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
         repo_root = Path(__file__).resolve().parents[1]
-        all_command = (repo_root / "dopus_user_commands" / "全文件夹识别.ouc").read_text(encoding="utf-8")
+        default_command = (repo_root / "dopus_user_commands" / "全文件夹识别.ouc").read_text(encoding="utf-8")
         comment_first_command = (
             repo_root / "dopus_user_commands" / "全文件夹识别（评论优先）.ouc"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("--asr-mode all", all_command)
-        self.assertNotIn("clickData.func.qualifiers", all_command)
+        self.assertIn("--asr-mode needs_asr", default_command)
+        self.assertNotIn("--asr-mode all", default_command)
+        self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
+
+    def test_needs_asr_mode_rejects_comment_complete_queue(self):
+        precheck = {"items": [{"video_id": "aaa11111111", "decision": "comment_ok"}]}
+
+        with self.assertRaisesRegex(RuntimeError, "评论完整的视频被错误加入 ASR 队列"):
+            _assert_comment_complete_not_queued(precheck, ["aaa11111111"], "needs_asr")
+
+        _assert_comment_complete_not_queued(precheck, ["aaa11111111"], "all")
+
+    def test_asr_files_for_video_uses_slice_decisions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            files = []
+            for idx in range(1, 4):
+                path = folder / f"V1-{idx:04d}.mp4"
+                path.write_bytes(b"video")
+                files.append(str(path.resolve()))
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 1, "decision": "use_comment", "local_file_path": files[0]},
+                            {"index": 2, "decision": "needs_asr", "local_file_path": files[1]},
+                            {"index": 3, "decision": "use_comment", "local_file_path": files[2]},
+                        ],
+                    }
+                ]
+            }
+            config = {"batch": {"exts": [".mp4"]}}
+
+            self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), [files[1]])
+            self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "all", config), files)
+
+    def test_parallel_runner_accepts_files_override(self):
+        self.assertIn("files_override", inspect.signature(batch_transcribe_compare_parallel_windows).parameters)
 
     def test_merged_markdown_skips_prompt_indexes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,9 +164,11 @@ class BatchMergedPromptTests(unittest.TestCase):
             root = Path(tmp)
             precheck_md = root / "网页版GPT评论预检大提示词.md"
             targets = root / "ASR需要转写_文件夹targets.txt"
+            file_targets = root / "ASR需要转写_切片targets.txt"
             command = root / "下一步_本地ASR命令.txt"
             precheck_md.write_text("live prompt\n", encoding="utf-8")
             targets.write_text("folder\n", encoding="utf-8")
+            file_targets.write_text("file\n", encoding="utf-8")
             command.write_text("cmd\n", encoding="utf-8")
 
             archived = _archive_full_folder_precheck_outputs(
@@ -133,14 +177,16 @@ class BatchMergedPromptTests(unittest.TestCase):
                     "output": str(precheck_md),
                     "outputs": [str(precheck_md)],
                     "asr_targets": str(targets),
+                    "asr_file_targets": str(file_targets),
                     "asr_command": str(command),
                 },
             )
 
             self.assertTrue(precheck_md.is_file())
             self.assertFalse(targets.exists())
+            self.assertFalse(file_targets.exists())
             self.assertFalse(command.exists())
-            self.assertEqual(len(archived["files"]), 2)
+            self.assertEqual(len(archived["files"]), 3)
 
     def test_full_folder_archives_legacy_merged_prompts(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1278,7 +1278,7 @@ def batch_transcribe_compare(
     progress_context: dict | None = None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
-    files = files_override or scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    files = list(files_override) if files_override is not None else scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
     logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
     specs = model_specs or parse_model_specs(None)
     output_root = ensure_dir(Path(output_root_override) if output_root_override else Path(root_dir) / "_lyrics_compare")
@@ -1677,6 +1677,7 @@ def batch_transcribe_compare_parallel_windows(
     config_overrides: dict | None = None,
     primary_model: str | None = None,
     num_workers: int | None = None,
+    files_override: list[str] | None = None,
     prompt_publish_root: str | Path | None = None,
     prompt_publish_label: str | None = None,
     prompt_publish_force_label: bool = False,
@@ -1686,7 +1687,7 @@ def batch_transcribe_compare_parallel_windows(
     progress_context: dict | None = None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
-    files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    files = list(files_override) if files_override is not None else scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
     specs = model_specs or parse_model_specs(None)
     output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
     srt_root = ensure_dir(output_root / "srt")
@@ -1724,6 +1725,7 @@ def batch_transcribe_compare_parallel_windows(
             config_overrides=config_overrides,
             primary_model=primary_model,
             num_workers=num_workers,
+            files_override=files,
             prompt_numbered_output=prompt_numbered_output,
             write_codex_prompts=write_codex_prompts,
             progress_callback=progress_callback,

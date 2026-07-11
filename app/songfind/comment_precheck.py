@@ -5,7 +5,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +62,28 @@ class CommentSong:
 
 
 @dataclass(frozen=True)
+class ExtraComment:
+    time: str
+    title: str
+    artist: str
+    reason: str
+    raw: str = ""
+
+
+@dataclass(frozen=True)
+class SliceDecision:
+    index: int
+    source_in: str
+    source_out: str
+    local_file_path: str
+    matched_comment: str
+    song: str
+    artist: str
+    decision: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class VideoPrecheck:
     video_id: str
     date: str
@@ -76,6 +98,8 @@ class VideoPrecheck:
     comment_songs: list[CommentSong]
     folder_path: Path | None = None
     fetch_error: str = ""
+    slice_decisions: list[SliceDecision] = field(default_factory=list)
+    extra_comments: list[ExtraComment] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -146,7 +170,7 @@ def prepare_comment_timestamp_prompt(
         for item in checks
         if _has_precheck_prompt_payload(item, asr_prompt_files_by_video_id)
     ]
-    asr_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
+    asr_targets_path, asr_file_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
 
     return {
         "root_dir": str(root),
@@ -157,6 +181,7 @@ def prepare_comment_timestamp_prompt(
         "output": str(output_paths[0]) if output_paths else "",
         "outputs": [str(path) for path in output_paths],
         "asr_targets": str(asr_targets_path) if asr_targets_path else "",
+        "asr_file_targets": str(asr_file_targets_path) if asr_file_targets_path else "",
         "asr_command": str(asr_command) if asr_command else "",
         "video_count": len(checks),
         "prompt_video_count": len(prompt_checks),
@@ -175,6 +200,11 @@ def prepare_comment_timestamp_prompt(
                 "decision": item.decision,
                 "reasons": item.reasons,
                 "fetch_error": item.fetch_error,
+                "use_comment_count": sum(1 for decision in item.slice_decisions if decision.decision == "use_comment"),
+                "needs_asr_slice_count": sum(1 for decision in item.slice_decisions if decision.decision == "needs_asr"),
+                "extra_comment_count": len(item.extra_comments),
+                "slice_decisions": [_slice_decision_to_dict(decision) for decision in item.slice_decisions],
+                "extra_comments": [_extra_comment_to_dict(comment) for comment in item.extra_comments],
             }
             for item in checks
         ],
@@ -241,9 +271,38 @@ def prepare_comment_songlist_mini(
                 "decision": item.decision,
                 "reasons": item.reasons,
                 "fetch_error": item.fetch_error,
+                "use_comment_count": sum(1 for decision in item.slice_decisions if decision.decision == "use_comment"),
+                "needs_asr_slice_count": sum(1 for decision in item.slice_decisions if decision.decision == "needs_asr"),
+                "extra_comment_count": len(item.extra_comments),
+                "slice_decisions": [_slice_decision_to_dict(decision) for decision in item.slice_decisions],
+                "extra_comments": [_extra_comment_to_dict(comment) for comment in item.extra_comments],
             }
             for item in checks
         ],
+    }
+
+
+def _slice_decision_to_dict(item: SliceDecision) -> dict[str, Any]:
+    return {
+        "index": item.index,
+        "source_in": item.source_in,
+        "source_out": item.source_out,
+        "local_file_path": item.local_file_path,
+        "matched_comment": item.matched_comment,
+        "song": item.song,
+        "artist": item.artist,
+        "decision": item.decision,
+        "reason": item.reason,
+    }
+
+
+def _extra_comment_to_dict(item: ExtraComment) -> dict[str, str]:
+    return {
+        "time": item.time,
+        "title": item.title,
+        "artist": item.artist,
+        "reason": item.reason,
+        "raw": item.raw,
     }
 
 
@@ -529,7 +588,15 @@ def _build_video_precheck(
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
     comment_songs = _prefer_complete_artist_candidates(comment_songs, expected_count)
-    missing_artist_count = sum(1 for item in comment_songs if not item.has_artist)
+    slice_decisions, extra_comments = _build_slice_decisions(
+        events,
+        comment_songs,
+        folder,
+        max_time_drift_seconds=max_time_drift_seconds,
+    )
+    missing_artist_count = sum(1 for item in slice_decisions if item.reason == "评论候选缺歌手")
+    needs_asr_count = sum(1 for item in slice_decisions if item.decision == "needs_asr")
+    use_comment_count = sum(1 for item in slice_decisions if item.decision == "use_comment")
     reasons: list[str] = []
     if fetch_error:
         reasons.append(f"评论区抓取失败：{fetch_error}")
@@ -537,10 +604,10 @@ def _build_video_precheck(
         reasons.append("根目录未找到该视频 ID 对应的视频文件夹")
     if folder is not None and expected_count and local_file_count == 0:
         reasons.append("对应视频文件夹内未找到视频切片文件")
-    if comment_songs and expected_count and len(comment_songs) < expected_count:
-        reasons.append(f"评论区时间戳数量少 {expected_count - len(comment_songs)} 行；缺口 EDL 段直接进入 ASR")
-    if comment_songs and expected_count and len(comment_songs) > expected_count:
-        reasons.append(f"评论区时间戳数量多 {len(comment_songs) - expected_count} 行；先核对是否漏切或评论误标")
+    if expected_count and needs_asr_count:
+        reasons.append(f"切片级评论覆盖不足：{needs_asr_count} 段需要 ASR，{use_comment_count} 段可直接用评论")
+    if extra_comments:
+        reasons.append(f"发现 {len(extra_comments)} 条未匹配到 EDL 段的额外评论候选，已单独列出")
     if local_file_count and expected_count and local_file_count < expected_count:
         reasons.append(f"本地切片数量少 {expected_count - local_file_count} 个；需要补切或确认忽略")
     if local_file_count and expected_count and local_file_count > expected_count:
@@ -549,11 +616,20 @@ def _build_video_precheck(
         reasons.append("未抓到可用评论区时间戳歌单")
     if missing_artist_count:
         reasons.append(f"评论区有 {missing_artist_count} 行缺歌手")
-    drift_reasons = _time_drift_reasons(events, comment_songs, max_time_drift_seconds)
-    reasons.extend(drift_reasons)
     if expected_count == 0:
         reasons.append("ALE/EDL 未匹配到该视频切片")
-    decision = "comment_ok" if not reasons and len(comment_songs) == expected_count else "needs_asr"
+    decision = (
+        "comment_ok"
+        if expected_count > 0
+        and slice_decisions
+        and all(item.decision == "use_comment" for item in slice_decisions)
+        and not fetch_error
+        and folder is not None
+        and not (local_file_count and local_file_count < expected_count)
+        else "needs_asr"
+    )
+    if decision == "comment_ok":
+        reasons = [reason for reason in reasons if not reason.startswith("发现 ")]
     date = ""
     folder_name = ""
     if folder:
@@ -573,7 +649,109 @@ def _build_video_precheck(
         comment_songs=comment_songs,
         folder_path=folder,
         fetch_error=fetch_error,
+        slice_decisions=slice_decisions,
+        extra_comments=extra_comments,
     )
+
+
+def _build_slice_decisions(
+    events: list[TimelineEvent],
+    comment_songs: list[CommentSong],
+    folder: Path | None,
+    max_time_drift_seconds: int,
+) -> tuple[list[SliceDecision], list[ExtraComment]]:
+    local_files = _direct_video_files_for_precheck(folder)
+    used_comment_indices: set[int] = set()
+    decisions: list[SliceDecision] = []
+    for event_idx, event in enumerate(events):
+        local_file_path = str(local_files[event_idx].resolve()) if event_idx < len(local_files) else ""
+        candidate_index = _best_comment_index_for_event(event, comment_songs, used_comment_indices, max_time_drift_seconds)
+        if candidate_index is None:
+            decisions.append(
+                SliceDecision(
+                    index=event_idx + 1,
+                    source_in=event.src_in,
+                    source_out=event.src_out,
+                    local_file_path=local_file_path,
+                    matched_comment="",
+                    song="",
+                    artist="",
+                    decision="needs_asr",
+                    reason="未匹配到时间接近的评论候选",
+                )
+            )
+            continue
+        used_comment_indices.add(candidate_index)
+        song = comment_songs[candidate_index]
+        if not song.has_artist:
+            decision = "needs_asr"
+            reason = "评论候选缺歌手"
+        elif not song.title:
+            decision = "needs_asr"
+            reason = "评论候选缺歌名"
+        else:
+            decision = "use_comment"
+            reason = "评论时间与 EDL source 对齐且歌名歌手齐全"
+        decisions.append(
+            SliceDecision(
+                index=event_idx + 1,
+                source_in=event.src_in,
+                source_out=event.src_out,
+                local_file_path=local_file_path,
+                matched_comment=f"{song.time} {song.title} / {song.artist if song.artist else '未記載'}",
+                song=song.title,
+                artist=song.artist,
+                decision=decision,
+                reason=reason,
+            )
+        )
+    extras: list[ExtraComment] = []
+    for idx, song in enumerate(comment_songs):
+        if idx in used_comment_indices:
+            continue
+        extras.append(
+            ExtraComment(
+                time=song.time,
+                title=song.title,
+                artist=song.artist,
+                reason="未匹配到任何 EDL source 起点，作为额外评论候选保留",
+                raw=song.raw,
+            )
+        )
+    return decisions, extras
+
+
+def _best_comment_index_for_event(
+    event: TimelineEvent,
+    comment_songs: list[CommentSong],
+    used_comment_indices: set[int],
+    max_time_drift_seconds: int,
+) -> int | None:
+    candidates: list[tuple[int, int]] = []
+    for idx, song in enumerate(comment_songs):
+        if idx in used_comment_indices:
+            continue
+        drift = _comment_source_drift_seconds(song.time, event.src_in)
+        if drift is None:
+            continue
+        if drift <= max_time_drift_seconds:
+            candidates.append((drift, idx))
+    if not candidates:
+        return None
+    return min(candidates)[1]
+
+
+def _direct_video_files_for_precheck(folder: Path | None) -> list[Path]:
+    if not folder:
+        return []
+    exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+    try:
+        return sorted(
+            [item for item in folder.iterdir() if item.is_file() and item.suffix.lower() in exts],
+            key=lambda item: item.name.lower(),
+        )
+    except OSError:
+        return []
 
 
 def _extract_video_id(text: str) -> str:
@@ -1362,7 +1540,7 @@ def build_precheck_prompt(
         "",
         "## 任务",
         "",
-        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区/简介时间戳是最弱候选，只能辅助排序和发现缺口；ASR 提供本地歌词上下文；线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源，歌名、歌手、来源必须据此二次核对和规范化。",
+        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区/简介时间戳与 EDL source in/out 已一一对齐且歌名歌手齐全的切片可以直接使用评论候选，不要求 ASR；评论缺失、缺歌手、缺歌名、错位或冲突切片才使用 ASR 兜底。线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源，歌名、歌手、来源必须据此二次核对和规范化。",
         "",
         "## 固定输出格式",
         "",
@@ -1373,10 +1551,10 @@ def build_precheck_prompt(
         "4. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "5. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "7. 即使评论区数量等于 EDL 切片数，也只能视为最低置信时间戳候选；仍要结合 ASR/截图/OCR/线上歌词页和官方来源核对，修正评论区错字、错人、翻唱者误写原唱等问题。",
-        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；评论区候选多出来时禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
+        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含非空歌名和非空歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。",
+        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
         "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
-        "10. 判定为 `needs_asr` 的视频，评论区不足以直接定稿；需要 ASR 或人工补充后再输出，不能硬凑。",
+        "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片仍可直接使用评论候选并做线上规范化核对，不能因为某个切片缺口而把整场评论候选全部降级。",
         "11. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
         "12. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`。",
@@ -1493,13 +1671,15 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     asr_title_status = _asr_prompt_title_status(asr_prompt_files or [])
     if asr_title_status:
         title = f"{title}【{asr_title_status}】"
+    reason_text = "；".join(item.reasons) if item.reasons else "评论候选已覆盖全部 EDL 段且歌名、歌手齐全；跳过 ASR，仅进行线上正式名义与来源规范化核对"
     lines = [
         "",
         f"## {title}",
         "",
         f"- 视频ID：{item.video_id}",
         f"- 判定：{_display_precheck_decision(item.decision)}",
-        f"- 原因：{'；'.join(item.reasons) if item.reasons else '评论候选数量完整，但仍需 ASR/线上强来源复核'}",
+        f"- 原因：{reason_text}",
+        f"- 切片统计：EDL {item.expected_count}；use_comment {sum(1 for decision in item.slice_decisions if decision.decision == 'use_comment')}；needs_asr {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_asr')}；extra_comment {len(item.extra_comments)}",
         "",
         "### EDL source in/out 对齐（视频内时间）",
         "",
@@ -1519,6 +1699,21 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     else:
         lines.append("未抓到可用评论区时间戳候选。")
     lines.extend(["```"])
+    if item.slice_decisions:
+        lines.extend(["", "### 切片级判定", "", "```text"])
+        for decision in item.slice_decisions:
+            detail = decision.matched_comment if decision.matched_comment else "未匹配评论"
+            lines.append(
+                f"{decision.index:02d}. {decision.source_in} ~ {decision.source_out} "
+                f"{decision.decision}；{decision.reason}；{detail}"
+            )
+        lines.extend(["```"])
+    if item.extra_comments:
+        lines.extend(["", "### 已忽略/待核对的额外评论候选", "", "```text"])
+        for idx, comment in enumerate(item.extra_comments, 1):
+            artist = comment.artist if comment.artist else "未記載"
+            lines.append(f"{idx:02d}. {comment.time} {comment.title} / {artist}；{comment.reason}")
+        lines.extend(["```"])
     queue_lines = _format_asr_queue_suggestions(item)
     if queue_lines:
         lines.extend(["", "### ASR 队列建议", "", "```text", *queue_lines, "```"])
@@ -1615,6 +1810,12 @@ def _display_precheck_decision(decision: str) -> str:
 def _format_asr_queue_suggestions(item: VideoPrecheck) -> list[str]:
     if item.decision != "needs_asr":
         return []
+    if item.slice_decisions:
+        return [
+            f"{decision.index:02d}. {decision.reason}：{decision.source_in} ~ {decision.source_out}"
+            for decision in item.slice_decisions
+            if decision.decision == "needs_asr"
+        ]
     suggestions: list[str] = []
     if not item.comment_songs:
         for idx, event in enumerate(item.events, 1):
@@ -1632,24 +1833,41 @@ def _format_asr_queue_suggestions(item: VideoPrecheck) -> list[str]:
     return suggestions
 
 
-def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str = "needs_asr") -> tuple[Path | None, Path | None]:
+def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str = "needs_asr") -> tuple[Path | None, Path | None, Path | None]:
     mode = (mode or "needs_asr").strip().lower()
     if mode not in {"needs_asr", "all", "none"}:
         raise ValueError("asr_targets must be one of: needs_asr, all, none")
     if mode == "none":
-        return None, None
+        return None, None, None
     targets = []
+    file_targets = []
     for item in checks:
         if not item.folder_path or not item.folder_path.is_dir():
             continue
-        if mode == "all" or item.decision == "needs_asr":
+        if mode == "all":
             targets.append(item.folder_path)
+            file_targets.extend(decision.local_file_path for decision in item.slice_decisions if decision.local_file_path)
+        elif item.decision == "needs_asr":
+            needed_files = [
+                decision.local_file_path
+                for decision in item.slice_decisions
+                if decision.decision == "needs_asr" and decision.local_file_path
+            ]
+            if needed_files:
+                targets.append(item.folder_path)
+                file_targets.extend(needed_files)
     targets = list(dict.fromkeys(targets))
+    file_targets = list(dict.fromkeys(file_targets))
     if not targets:
-        return None, None
+        return None, None, None
     targets_path = root / "ASR需要转写_文件夹targets.txt"
+    file_targets_path = root / "ASR需要转写_切片targets.txt"
     command_path = root / "下一步_本地ASR命令.txt"
     targets_path.write_text("\n".join(str(path) for path in targets) + "\n", encoding="utf-8")
+    if file_targets:
+        file_targets_path.write_text("\n".join(str(path) for path in file_targets) + "\n", encoding="utf-8")
+    else:
+        file_targets_path.unlink(missing_ok=True)
     command = (
         f'cd /d "{Path(__file__).resolve().parents[2]}"\n'
         f'python -m app.cli batch-transcribe-compare --targets-file "{targets_path}" '
@@ -1658,7 +1876,7 @@ def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str
         "--parallel-transcribe-workers 2 --no-publish-prompts\n"
     )
     command_path.write_text(command, encoding="utf-8")
-    return targets_path, command_path
+    return targets_path, file_targets_path if file_targets else None, command_path
 
 
 def _format_timecode(value: str) -> str:

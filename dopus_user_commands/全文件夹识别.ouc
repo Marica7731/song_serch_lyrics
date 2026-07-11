@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件夹识别</label>
-	<tip>扫描根目录同名 ALE/EDL，等待各视频文件夹渲染稳定后逐个跑 ASR，最后生成合并大提示词</tip>
+	<tip>扫描根目录同名 ALE/EDL，评论完整覆盖的切片跳过 ASR，仅对缺口切片兜底转写</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -64,8 +64,8 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
 		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
-		<instruction>    asrModeArg = &quot; --asr-mode all&quot;</instruction>
-		<instruction>    DOpus.Output &quot;全量模式：所有匹配文件夹全量 ASR。&quot;</instruction>
+		<instruction>    asrModeArg = &quot; --asr-mode needs_asr&quot;</instruction>
+		<instruction>    DOpus.Output &quot;评论优先模式：评论完整覆盖的切片跳过 ASR；缺口/缺歌手/错位切片才跑 ASR。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>

@@ -158,9 +158,9 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
     full_folder.add_argument(
         "--asr-mode",
-        choices=["all", "needs_asr"],
-        default="all",
-        help="all runs ASR for every matched folder; needs_asr skips folders fully covered by comment timestamps with artists.",
+        choices=["needs_asr", "all"],
+        default="needs_asr",
+        help="needs_asr skips slices fully covered by comment timestamps with artists; all forcibly runs ASR for every matched video slice.",
     )
     full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
     full_folder.add_argument("--wait-poll-seconds", type=float, default=2.0, help="Render-wait polling interval for full-folder-identify.")
@@ -783,6 +783,43 @@ def _select_full_folder_asr_target_ids(target_ids: list[str], precheck: dict, as
     return [video_id for video_id in target_ids if video_id in needs_asr]
 
 
+def _precheck_items_by_video_id(precheck: dict) -> dict[str, dict]:
+    return {
+        str(item.get("video_id", "")): item
+        for item in precheck.get("items", [])
+        if str(item.get("video_id", ""))
+    }
+
+
+def _assert_comment_complete_not_queued(precheck: dict, asr_target_ids: list[str], asr_mode: str) -> None:
+    if asr_mode != "needs_asr":
+        return
+    complete_ids = {
+        str(item.get("video_id", ""))
+        for item in precheck.get("items", [])
+        if item.get("decision") in {"comment_ok", "comment_candidate_complete"}
+    }
+    wrongly_queued = sorted(set(asr_target_ids) & complete_ids)
+    if wrongly_queued:
+        raise RuntimeError("评论完整的视频被错误加入 ASR 队列：" + ", ".join(wrongly_queued))
+
+
+def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: str, config: dict) -> list[str]:
+    if asr_mode == "all":
+        return [str(path.resolve()) for path in _direct_video_files(folder, _video_exts(config))]
+    if asr_mode != "needs_asr":
+        raise ValueError(f"unsupported full-folder asr mode: {asr_mode}")
+    item = _precheck_items_by_video_id(precheck).get(video_id, {})
+    files: list[str] = []
+    for decision in item.get("slice_decisions", []) or []:
+        if decision.get("decision") != "needs_asr":
+            continue
+        file_path = str(decision.get("local_file_path", "")).strip()
+        if file_path:
+            files.append(str(Path(file_path).resolve()))
+    return list(dict.fromkeys(files))
+
+
 def _select_full_folder_srt_prefill_target_ids(target_ids: list[str], precheck: dict, asr_mode: str) -> list[str]:
     return _select_full_folder_asr_target_ids(target_ids, precheck, asr_mode)
 
@@ -1022,7 +1059,7 @@ def _archive_full_folder_precheck_outputs(root: Path, precheck: dict) -> dict[st
     candidates: list[str] = []
     # Keep the updated comment precheck Markdown in place: during full-folder ASR
     # it is the live user-facing prompt and is refreshed after each completed folder.
-    for key in ("asr_targets", "asr_command"):
+    for key in ("asr_targets", "asr_file_targets", "asr_command"):
         value = precheck.get(key)
         if value:
             candidates.append(value)
@@ -1314,6 +1351,7 @@ def main() -> None:
         summary_by_root: dict[str, dict] = {}
         deleted_small_videos: list[str] = []
         latest_precheck: dict = {}
+        print(f"[full-folder-identify] asr_mode={args.asr_mode}", flush=True)
 
         def current_summaries() -> list[dict]:
             ordered: list[dict] = []
@@ -1373,11 +1411,16 @@ def main() -> None:
             total: int,
             *,
             video_id: str = "",
+            files_override: list[str] | None = None,
             active_target_ids: list[str] | None = None,
             active_expected_counts: dict[str, int] | None = None,
             completed_slices_before: int = 0,
         ) -> int:
-            print(f"[{idx}/{total}] full-folder ASR: {root_dir}", flush=True)
+            requested_files = list(files_override) if files_override is not None else None
+            if requested_files == []:
+                print(f"[{idx}/{total}] full-folder ASR skip: {root_dir} files=0", flush=True)
+                return 0
+            print(f"[{idx}/{total}] full-folder ASR: {root_dir} files={len(requested_files) if requested_files is not None else 'all'}", flush=True)
             resolved_root = str(Path(root_dir).resolve())
 
             def sync_partial_asr(partial_summary: dict) -> None:
@@ -1406,6 +1449,7 @@ def main() -> None:
                 config_overrides=runner_config_overrides,
                 primary_model=args.primary_model,
                 num_workers=args.num_workers,
+                files_override=requested_files,
                 write_codex_prompts=False,
                 progress_callback=sync_partial_asr,
                 progress_context=progress_context,
@@ -1435,21 +1479,30 @@ def main() -> None:
             )
             latest_precheck = precheck
             targets = _read_targets_file(precheck.get("asr_targets", ""))
+            _assert_comment_complete_not_queued(precheck, [_extract_video_id_from_text(Path(target).name) for target in targets], target_mode)
             if not targets and target_mode == "all":
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
             if not targets:
                 print("评论覆盖优先模式：没有需要 ASR 的文件夹，只保留评论预检 MD。", flush=True)
             prefill_existing_srt_prompts([_extract_video_id_from_text(Path(target).name) for target in targets])
             target_ids_for_progress = [_extract_video_id_from_text(Path(target).name) for target in targets]
-            expected_counts_for_progress = {video_id: 0 for video_id in target_ids_for_progress}
+            expected_counts_for_progress = {
+                video_id: len(_asr_files_for_video(Path(target), precheck, video_id, target_mode, config))
+                for video_id, target in zip(target_ids_for_progress, targets, strict=False)
+            }
             completed_slices = 0
             for idx, root_dir in enumerate(targets, 1):
                 video_id = _extract_video_id_from_text(Path(root_dir).name)
+                folder = Path(root_dir)
+                files_for_video = _asr_files_for_video(folder, precheck, video_id, target_mode, config)
+                if target_mode == "needs_asr" and not files_for_video:
+                    continue
                 completed_slices += run_ready_folder(
                     root_dir,
                     idx,
                     len(targets),
                     video_id=video_id,
+                    files_override=files_for_video,
                     active_target_ids=target_ids_for_progress,
                     active_expected_counts=expected_counts_for_progress,
                     completed_slices_before=completed_slices,
@@ -1476,13 +1529,20 @@ def main() -> None:
             )
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             asr_target_ids = _select_full_folder_asr_target_ids(target_ids, initial_precheck, args.asr_mode)
+            _assert_comment_complete_not_queued(initial_precheck, asr_target_ids, args.asr_mode)
             prefill_existing_srt_prompts(
                 _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode)
             )
+            asr_files_by_video_id = {
+                video_id: _asr_files_for_video(_folder_by_video_id(root).get(video_id, root), initial_precheck, video_id, args.asr_mode, config)
+                for video_id in asr_target_ids
+            }
+            asr_progress_counts = {video_id: len(files) for video_id, files in asr_files_by_video_id.items()}
+            actual_asr_file_count = sum(len(files) for files in asr_files_by_video_id.values())
             skipped_count = len(target_ids) - len(asr_target_ids)
             if args.asr_mode == "needs_asr":
                 print(
-                    f"评论覆盖优先模式：ASR 队列 {len(asr_target_ids)}/{len(target_ids)} 个视频文件夹，跳过评论完整且歌手齐全 {skipped_count} 个。",
+                    f"评论覆盖优先模式：ASR 队列 {len(asr_target_ids)}/{len(target_ids)} 个视频文件夹，实际提交 ASR 切片 {actual_asr_file_count} 个，跳过评论完整且歌手齐全 {skipped_count} 个。",
                     flush=True,
                 )
             pending = list(asr_target_ids)
@@ -1534,8 +1594,9 @@ def main() -> None:
                             processed_count,
                             len(asr_target_ids),
                             video_id=video_id,
+                            files_override=asr_files_by_video_id.get(video_id, []),
                             active_target_ids=asr_target_ids,
-                            active_expected_counts=expected_counts,
+                            active_expected_counts=asr_progress_counts,
                             completed_slices_before=completed_slices,
                         )
                     states = {key: value for key, value in states.items() if key not in ready_ids}

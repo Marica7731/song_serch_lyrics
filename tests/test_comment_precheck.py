@@ -22,6 +22,7 @@ from app.songfind.comment_precheck import (
     _format_asr_prompt_section,
     _asr_prompt_title_status,
     _balanced_precheck_groups,
+    _build_video_precheck,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -332,7 +333,9 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("第 2/3 组", text)
         self.assertIn("每份第一行必须从行首写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`", text)
         self.assertIn("前面禁止加 `#`、`##`、列表符号、引用符或代码块标记", text)
-        self.assertIn("评论区/简介时间戳是最弱候选", text)
+        self.assertIn("评论区/简介时间戳与 EDL source in/out 已一一对齐", text)
+        self.assertIn("评论直用条件", text)
+        self.assertIn("不要求 ASR", text)
         self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
         self.assertIn("需人工核对：未识别到的未确定歌曲", text)
         self.assertIn("只有主歌单、开始时间索引、起止时间索引都没有 `未确定`", text)
@@ -348,6 +351,85 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
         self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
+
+    def test_slice_decisions_all_comments_cover_edl(self):
+        events = [
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", f"0:{idx:02d}:00", f"0:{idx:02d}:30", f"0:{idx:02d}:00", f"0:{idx:02d}:30")
+            for idx in range(1, 27)
+        ]
+        comments = [CommentSong(f"0:{idx:02d}:00", f"Song {idx}", f"Artist {idx}", "") for idx in range(1, 27)]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for idx in range(1, 27):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"video")
+
+            check = _build_video_precheck("videoid", folder, events, comments, "", 120)
+
+        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(sum(1 for item in check.slice_decisions if item.decision == "needs_asr"), 0)
+        self.assertEqual(len(check.extra_comments), 0)
+
+    def test_slice_decisions_extra_comment_between_edl_does_not_trigger_asr(self):
+        events = [
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
+            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+        ]
+        comments = [
+            CommentSong("0:10:00", "Song 1", "Artist 1", ""),
+            CommentSong("0:15:00", "Extra", "Artist X", ""),
+            CommentSong("0:20:00", "Song 2", "Artist 2", ""),
+            CommentSong("0:30:00", "Song 3", "Artist 3", ""),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for idx in range(1, 4):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"video")
+
+            check = _build_video_precheck("videoid", folder, events, comments, "", 120)
+
+        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(sum(1 for item in check.slice_decisions if item.decision == "needs_asr"), 0)
+        self.assertEqual(len(check.extra_comments), 1)
+        self.assertEqual(check.extra_comments[0].title, "Extra")
+
+    def test_slice_decisions_missing_or_missing_artist_only_flags_that_slice(self):
+        events = [
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
+            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for idx in range(1, 4):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"video")
+
+            missing = _build_video_precheck(
+                "videoid",
+                folder,
+                events,
+                [
+                    CommentSong("0:10:00", "Song 1", "Artist 1", ""),
+                    CommentSong("0:30:00", "Song 3", "Artist 3", ""),
+                ],
+                "",
+                120,
+            )
+            missing_artist = _build_video_precheck(
+                "videoid",
+                folder,
+                events,
+                [
+                    CommentSong("0:10:00", "Song 1", "Artist 1", ""),
+                    CommentSong("0:20:00", "Song 2", "未記載", ""),
+                    CommentSong("0:30:00", "Song 3", "Artist 3", ""),
+                ],
+                "",
+                120,
+            )
+
+        self.assertEqual(sum(1 for item in missing.slice_decisions if item.decision == "needs_asr"), 1)
+        self.assertEqual(missing.slice_decisions[1].reason, "未匹配到时间接近的评论候选")
+        self.assertEqual(sum(1 for item in missing_artist.slice_decisions if item.decision == "needs_asr"), 1)
+        self.assertEqual(missing_artist.slice_decisions[1].reason, "评论候选缺歌手")
 
     def test_precheck_prompt_title_shows_group_asr_status(self):
         event = TimelineEvent(1, "Timeline 1", "video000001", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
