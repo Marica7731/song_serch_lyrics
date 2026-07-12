@@ -293,6 +293,59 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertIn("existing_srt.openai_whisper.medium", prompt_text)
             self.assertNotIn("前面第 1 到", prompt_text)
 
+    def test_batch_transcribe_compare_skips_non_contiguous_existing_srts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / "_lyrics_compare"
+            srt_root = output_root / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 5):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+            for video in [files[0], files[2], files[3]]:
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": "ok"}],
+                )
+            processed = []
+            original = multi_model._process_video_for_compare
+
+            def fake_process(file_path, *_args, **_kwargs):
+                processed.append(Path(file_path).name)
+                name = Path(file_path).name
+                prompt_item = multi_model._fallback_prompt_item(name, "测试")
+                return {
+                    "file_result": {
+                        "file_path": str(Path(file_path).resolve()),
+                        "models": prompt_item["models"],
+                        "screenshots": [],
+                    },
+                    "merged_lines": [f"===== {name} =====", prompt_item["segments"][0], ""],
+                    "summary_rows": [],
+                    "prompt_item": prompt_item,
+                }
+
+            try:
+                multi_model._process_video_for_compare = fake_process
+                multi_model.batch_transcribe_compare(
+                    str(root),
+                    recursive=False,
+                    files_override=files,
+                    num_workers=1,
+                    write_codex_prompts=False,
+                )
+            finally:
+                multi_model._process_video_for_compare = original
+
+            self.assertEqual(processed, ["V1-0002_sample.mp4"])
+            prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
+            self.assertIn("V1-0001_sample.mp4", prompt_text)
+            self.assertIn("V1-0002_sample.mp4", prompt_text)
+            self.assertIn("V1-0003_sample.mp4", prompt_text)
+            self.assertIn("V1-0004_sample.mp4", prompt_text)
+
     def test_batch_transcribe_compare_skips_asr_when_all_srts_are_complete(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -354,7 +407,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertIn("V1-0002_sample.mp4", prompt_text)
             self.assertIn("V1-0003_sample.mp4", prompt_text)
 
-    def test_existing_srt_prompt_prefill_stops_before_malformed_srt(self):
+    def test_existing_srt_prompt_prefill_reports_missing_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srt_root = root / "_lyrics_compare" / "srt"
@@ -378,7 +431,8 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(summary["existing_srt_prefill_count"], 2)
             self.assertEqual(summary["resume_start_index"], 3)
-            self.assertIn("将从 03 开始继续", summary["asr_prompt_status"])
+            self.assertIn("已回填可用 SRT 02/03", summary["asr_prompt_status"])
+            self.assertIn("仍缺 01 个切片", summary["asr_prompt_status"])
             prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0002_sample.mp4", prompt_text)
