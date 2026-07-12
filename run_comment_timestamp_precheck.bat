@@ -21,7 +21,7 @@ echo Full-folder identify will wait for render outputs to stabilize.
 echo Put ALE/EDL in the root first; each video folder starts ASR once its direct video slice count matches EDL and file sizes stop changing.
 echo.
 
-python -m app.cli full-folder-identify "%ROOT%" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-transcribe-workers 2 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 %EXTRA_ARGS% --asr-mode needs_asr
+python -m app.cli full-folder-identify "%ROOT%" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-transcribe-workers 2 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --asr-mode needs_asr %EXTRA_ARGS%
 
 set "ERR=%ERRORLEVEL%"
 popd

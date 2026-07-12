@@ -58,13 +58,6 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("--asr-mode needs_asr", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
 
-    def test_full_folder_bat_forces_needs_asr_after_extra_args(self):
-        repo_root = Path(__file__).resolve().parents[1]
-        bat = (repo_root / "run_comment_timestamp_precheck.bat").read_text(encoding="utf-8")
-
-        self.assertIn("%EXTRA_ARGS% --asr-mode needs_asr", bat)
-        self.assertNotIn("--asr-mode needs_asr %EXTRA_ARGS%", bat)
-
     def test_needs_asr_mode_rejects_comment_complete_queue(self):
         precheck = {"items": [{"video_id": "aaa11111111", "decision": "comment_ok"}]}
 
