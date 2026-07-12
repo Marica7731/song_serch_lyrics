@@ -820,6 +820,45 @@ def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: 
     return list(dict.fromkeys(files))
 
 
+def _full_folder_queue_overview_lines(
+    target_ids: list[str],
+    asr_target_ids: list[str],
+    precheck: dict,
+    asr_counts: dict[str, int],
+    expected_counts: dict[str, int],
+) -> list[str]:
+    item_by_id = _precheck_items_by_video_id(precheck)
+    asr_target_set = set(asr_target_ids)
+    total_asr_files = sum(asr_counts.get(video_id, 0) for video_id in asr_target_ids)
+    global_cursor = 0
+    global_ranges: dict[str, str] = {}
+    for video_id in asr_target_ids:
+        count = asr_counts.get(video_id, 0)
+        if count > 0:
+            start = global_cursor + 1
+            global_cursor += count
+            global_ranges[video_id] = f"{start}-{global_cursor}/{total_asr_files}"
+        else:
+            global_ranges[video_id] = f"-/{total_asr_files}"
+
+    lines: list[str] = []
+    for index, video_id in enumerate(target_ids, 1):
+        item = item_by_id.get(video_id, {})
+        edl_count = int(item.get("expected_count") or expected_counts.get(video_id, 0) or 0)
+        use_comment = int(item.get("use_comment_count") or 0)
+        needs_asr = int(item.get("needs_asr_slice_count") or 0)
+        extra = int(item.get("extra_comment_count") or 0)
+        asr_count = asr_counts.get(video_id, 0) if video_id in asr_target_set else 0
+        state = "ASR" if video_id in asr_target_set else "SKIP"
+        folder_name = str(item.get("folder_name") or video_id)
+        lines.append(
+            f"  - [{index}/{len(target_ids)}] {state} {video_id} | "
+            f"EDL={edl_count} use_comment={use_comment} needs_asr={needs_asr} extra={extra} "
+            f"ASR={asr_count} global={global_ranges.get(video_id, '-')} | {folder_name}"
+        )
+    return lines
+
+
 def _select_full_folder_srt_prefill_target_ids(target_ids: list[str], precheck: dict, asr_mode: str) -> list[str]:
     return _select_full_folder_asr_target_ids(target_ids, precheck, asr_mode)
 
@@ -1490,6 +1529,24 @@ def main() -> None:
                 video_id: len(_asr_files_for_video(Path(target), precheck, video_id, target_mode, config))
                 for video_id, target in zip(target_ids_for_progress, targets, strict=False)
             }
+            if target_mode == "needs_asr":
+                total_files_for_progress = sum(expected_counts_for_progress.values())
+                skipped_count = max(0, precheck.get("video_count", len(target_ids_for_progress)) - len(target_ids_for_progress))
+                print(
+                    f"评论覆盖优先模式：ASR 队列 {len(target_ids_for_progress)} 个视频文件夹，实际提交 ASR 切片 {total_files_for_progress} 个，跳过评论完整且歌手齐全 {skipped_count} 个。",
+                    flush=True,
+                )
+                if skipped_count == 0 and target_ids_for_progress:
+                    print("评论覆盖优先模式：本轮没有可跳过的视频，实际等同全量 ASR。", flush=True)
+                print("ASR 队列概览：", flush=True)
+                for line in _full_folder_queue_overview_lines(
+                    target_ids_for_progress,
+                    target_ids_for_progress,
+                    precheck,
+                    expected_counts_for_progress,
+                    expected_counts_for_progress,
+                ):
+                    print(line, flush=True)
             completed_slices = 0
             for idx, root_dir in enumerate(targets, 1):
                 video_id = _extract_video_id_from_text(Path(root_dir).name)
@@ -1533,8 +1590,9 @@ def main() -> None:
             prefill_existing_srt_prompts(
                 _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode)
             )
+            folder_by_video_id = _folder_by_video_id(root)
             asr_files_by_video_id = {
-                video_id: _asr_files_for_video(_folder_by_video_id(root).get(video_id, root), initial_precheck, video_id, args.asr_mode, config)
+                video_id: _asr_files_for_video(folder_by_video_id.get(video_id, root), initial_precheck, video_id, args.asr_mode, config)
                 for video_id in asr_target_ids
             }
             asr_progress_counts = {video_id: len(files) for video_id, files in asr_files_by_video_id.items()}
@@ -1545,14 +1603,26 @@ def main() -> None:
                     f"评论覆盖优先模式：ASR 队列 {len(asr_target_ids)}/{len(target_ids)} 个视频文件夹，实际提交 ASR 切片 {actual_asr_file_count} 个，跳过评论完整且歌手齐全 {skipped_count} 个。",
                     flush=True,
                 )
+                if skipped_count == 0 and target_ids:
+                    print("评论覆盖优先模式：本轮没有可跳过的视频，实际等同全量 ASR。", flush=True)
+                print("ASR 队列概览：", flush=True)
+                for line in _full_folder_queue_overview_lines(
+                    target_ids,
+                    asr_target_ids,
+                    initial_precheck,
+                    asr_progress_counts,
+                    expected_counts,
+                ):
+                    print(line, flush=True)
             pending = list(asr_target_ids)
             states: dict[str, dict] = {}
             started_at = time.monotonic()
             last_status_print = 0.0
             processed_count = 0
             completed_slices = 0
+            total_asr_files = sum(asr_progress_counts.get(video_id, 0) for video_id in asr_target_ids)
             print(
-                f"等待渲染完成：{len(pending)} 个 ASR 视频文件夹。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。",
+                f"等待渲染完成：{len(pending)} 个 ASR 视频文件夹，{total_asr_files} 个 ASR 切片；当前进度 0/{total_asr_files}。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。",
                 flush=True,
             )
             while pending:
@@ -1603,9 +1673,17 @@ def main() -> None:
                     continue
                 if now - last_status_print >= max(args.wait_poll_seconds, 1.0):
                     last_status_print = now
-                    print("等待状态：", flush=True)
+                    remaining_slices = sum(asr_progress_counts.get(video_id, 0) for video_id in pending)
+                    print(
+                        f"等待状态：已完成视频 {processed_count}/{len(asr_target_ids)}，ASR切片 {completed_slices}/{total_asr_files}，待启动 {len(pending)} 个视频/{remaining_slices} 个切片。",
+                        flush=True,
+                    )
                     for video_id in pending:
-                        print(f"  - {statuses.get(video_id, video_id)}", flush=True)
+                        folder_index = asr_target_ids.index(video_id) + 1 if video_id in asr_target_ids else 0
+                        print(
+                            f"  - [{folder_index}/{len(asr_target_ids)}] {statuses.get(video_id, video_id)} | ASR切片={asr_progress_counts.get(video_id, 0)}",
+                            flush=True,
+                        )
                 time.sleep(max(args.wait_poll_seconds, 1.0))
             precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,

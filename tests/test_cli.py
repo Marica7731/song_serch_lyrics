@@ -15,6 +15,7 @@ from app.cli import (
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
     _full_folder_ready_targets,
+    _full_folder_queue_overview_lines,
     _select_full_folder_asr_target_ids,
     _select_full_folder_srt_prefill_target_ids,
     _select_embeddable_web_prompt_files,
@@ -52,10 +53,10 @@ class BatchMergedPromptTests(unittest.TestCase):
             repo_root / "dopus_user_commands" / "全文件夹识别（评论优先）.ouc"
         ).read_text(encoding="utf-8")
 
-        self.assertIn("--asr-mode needs_asr", default_command)
-        self.assertNotIn("--asr-mode all", default_command)
+        self.assertIn("--asr-mode all", default_command)
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
+        self.assertNotIn("--asr-mode all", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
 
     def test_needs_asr_mode_rejects_comment_complete_queue(self):
@@ -65,6 +66,42 @@ class BatchMergedPromptTests(unittest.TestCase):
             _assert_comment_complete_not_queued(precheck, ["aaa11111111"], "needs_asr")
 
         _assert_comment_complete_not_queued(precheck, ["aaa11111111"], "all")
+
+    def test_full_folder_queue_overview_shows_global_counts(self):
+        target_ids = ["aaa11111111", "bbb22222222"]
+        precheck = {
+            "items": [
+                {
+                    "video_id": "aaa11111111",
+                    "folder_name": "[2026-07-12][aaa11111111] covered",
+                    "expected_count": 3,
+                    "use_comment_count": 3,
+                    "needs_asr_slice_count": 0,
+                    "extra_comment_count": 1,
+                },
+                {
+                    "video_id": "bbb22222222",
+                    "folder_name": "[2026-07-12][bbb22222222] missing",
+                    "expected_count": 4,
+                    "use_comment_count": 2,
+                    "needs_asr_slice_count": 2,
+                    "extra_comment_count": 0,
+                },
+            ]
+        }
+
+        lines = _full_folder_queue_overview_lines(
+            target_ids,
+            ["bbb22222222"],
+            precheck,
+            {"bbb22222222": 2},
+            {"aaa11111111": 3, "bbb22222222": 4},
+        )
+
+        self.assertIn("SKIP aaa11111111", lines[0])
+        self.assertIn("EDL=3 use_comment=3 needs_asr=0 extra=1 ASR=0", lines[0])
+        self.assertIn("ASR bbb22222222", lines[1])
+        self.assertIn("global=1-2/2", lines[1])
 
     def test_asr_files_for_video_uses_slice_decisions(self):
         with tempfile.TemporaryDirectory() as tmp:
