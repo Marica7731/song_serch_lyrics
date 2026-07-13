@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
-	<label>全文件夹识别（评论优先）</label>
-	<tip>右键评论优先：评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手才跑 ASR</tip>
+	<label>评论优先识别</label>
+	<tip>评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手才跑 ASR</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>

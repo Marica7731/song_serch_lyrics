@@ -131,8 +131,8 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 本项目现在只维护这 5 个 DOpus 用户命令：
 
-- [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后以 `--asr-mode all` 跑所有匹配切片 ASR。需要“评论完整就跳过 ASR”的省算力模式时，用 `全文件夹识别（评论优先）` 或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
-- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr` 只跑评论缺口、缺歌手、缺歌名、错位或冲突切片。启动后会输出 ASR 队列概览；如果本轮没有可跳过的视频，会明确提示实际等同全量 ASR。
+- [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后以 `--asr-mode all` 跑所有匹配切片 ASR。需要“评论完整就跳过 ASR”的省算力模式时，用独立的 `评论优先识别` 按钮或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
+- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr` 只跑评论缺口、缺歌手、缺歌名、错位或冲突切片。启动后会输出 ASR 队列概览；如果本轮没有可跳过的视频，会明确提示实际等同全量 ASR。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
@@ -364,11 +364,11 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [run_comment_songlist_mini.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_songlist_mini.bat)：DOpus 全文件评论获取入口；传入一个根目录，调用 `comment-songlist-mini`，只抓评论区/简介时间戳歌单并写出 mini 版 Markdown，不跑 ASR。
 - [scripts/transcribe_lock_guard.ps1](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/transcribe_lock_guard.ps1)：批处理运行锁守卫；根据 targets 文件内容对应的锁目录记录 `owner_pid.txt`、`started.txt` 和 `targets.txt`，重复启动时先检查 owner PID 是否仍存活，死进程锁会自动清理，避免中断后同一文件夹一直“没反应”。
 - [run_parent_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_parent_folder_transcribe.bat)：显式父目录入口；用于确认要处理 `E:\clip\a` 这类父目录下所有一级视频文件夹的场景。
-- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：全文件夹识别入口；传入一个根目录后调用 `full-folder-identify`，严格校验 ALE/EDL 和本地切片数量，按首数平铺评论预检 MD，先抓评论区/简介时间戳，再等待本地切片稳定；ASR 模式由调用方显式透传，CLI 未传时才使用默认 `needs_asr`。普通 `全文件夹识别.ouc` 追加 `--asr-mode all` 作为全量入口，`全文件夹识别（评论优先）.ouc` 追加 `--asr-mode needs_asr` 作为评论优先入口；ASR 每完成一首或一个 prompt 分组就同步回同一套评论预检 MD。
+- [run_comment_timestamp_precheck.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_comment_timestamp_precheck.bat)：全文件夹识别入口；传入一个根目录后调用 `full-folder-identify`，严格校验 ALE/EDL 和本地切片数量，按首数平铺评论预检 MD，先抓评论区/简介时间戳，再等待本地切片稳定；ASR 模式由调用方显式透传，CLI 未传时才使用默认 `needs_asr`。普通 `全文件夹识别.ouc` 追加 `--asr-mode all` 作为全量入口，独立的 `评论优先识别` 按钮通过 `全文件夹识别（评论优先）.ouc` 追加 `--asr-mode needs_asr`；ASR 每完成一首或一个 prompt 分组就同步回同一套评论预检 MD。
 - [dopus_user_commands/全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：DOpus 评论获取测试用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录，并调用 `run_comment_songlist_mini.bat`。
 - [dopus_user_commands/批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：DOpus 选中文件夹/拖入文件夹用户命令模板；用 `command.files` 接收拖到按钮上的文件夹，用 `selected_dirs` 读取真实选中目录，并用不溢出的短锁拦截同批重复触发；实际安装位置是 `C:\Users\终焉\AppData\Roaming\GPSoftware\Directory Opus\UserCommands\`。
 - [dopus_user_commands/单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：DOpus 单曲视频文件用户命令模板；用 `command.files` 接收拖到按钮上的视频文件，用 `selected_files` 读取真实选中文件，并调用 `run_files_transcribe.bat` 生成无编号 prompt。
-- [dopus_user_commands/全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：DOpus 全文件夹识别用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录；调用 `run_comment_timestamp_precheck.bat --asr-mode all`，作为全量 ASR 入口。评论优先省算力入口使用 `全文件夹识别（评论优先）.ouc`。
+- [dopus_user_commands/全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：DOpus 全文件夹识别用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录；调用 `run_comment_timestamp_precheck.bat --asr-mode all`，作为全量 ASR 入口。评论优先省算力入口使用独立按钮 `评论优先识别`，内部调用 `全文件夹识别（评论优先）.ouc`。
 
 6. 为什么现在不走 API 自动搜歌？
 
