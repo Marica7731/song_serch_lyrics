@@ -18,6 +18,7 @@ from app.cli import (
     _full_folder_queue_overview_lines,
     _select_full_folder_asr_target_ids,
     _select_full_folder_srt_prefill_target_ids,
+    _asr_slice_count_for_video,
     _select_embeddable_web_prompt_files,
     _write_merged_web_prompt_markdowns,
 )
@@ -36,15 +37,58 @@ class BatchMergedPromptTests(unittest.TestCase):
         target_ids = ["aaa11111111", "bbb22222222", "ccc33333333"]
         precheck = {
             "items": [
-                {"video_id": "aaa11111111", "decision": "comment_ok"},
-                {"video_id": "bbb22222222", "decision": "needs_asr"},
-                {"video_id": "ccc33333333", "decision": "comment_ok"},
+                {
+                    "video_id": "aaa11111111",
+                    "decision": "comment_ok",
+                    "slice_decisions": [{"decision": "use_comment"}],
+                },
+                {
+                    "video_id": "bbb22222222",
+                    "decision": "needs_asr",
+                    "slice_decisions": [{"decision": "needs_asr"}],
+                },
+                {
+                    "video_id": "ccc33333333",
+                    "decision": "comment_ok",
+                    "slice_decisions": [{"decision": "use_comment"}],
+                },
             ]
         }
 
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "all"), target_ids)
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
         self.assertEqual(_select_full_folder_srt_prefill_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
+
+    def test_needs_asr_targets_ignore_missing_folder_when_comments_cover_all_slices(self):
+        target_ids = ["aaa11111111", "bbb22222222"]
+        precheck = {
+            "items": [
+                {
+                    "video_id": "aaa11111111",
+                    "decision": "needs_asr",
+                    "expected_count": 2,
+                    "local_file_count": 0,
+                    "slice_decisions": [
+                        {"index": 1, "decision": "use_comment", "local_file_path": ""},
+                        {"index": 2, "decision": "use_comment", "local_file_path": ""},
+                    ],
+                },
+                {
+                    "video_id": "bbb22222222",
+                    "decision": "needs_asr",
+                    "expected_count": 2,
+                    "local_file_count": 0,
+                    "slice_decisions": [
+                        {"index": 1, "decision": "use_comment", "local_file_path": ""},
+                        {"index": 2, "decision": "needs_asr", "local_file_path": ""},
+                    ],
+                },
+            ]
+        }
+
+        self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
+        self.assertEqual(_asr_slice_count_for_video(precheck, "aaa11111111", "needs_asr", 2), 0)
+        self.assertEqual(_asr_slice_count_for_video(precheck, "bbb22222222", "needs_asr", 2), 1)
 
     def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
         repo_root = Path(__file__).resolve().parents[1]
@@ -128,6 +172,31 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), [files[1]])
             self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "all", config), files)
+
+    def test_asr_files_for_video_maps_missing_local_paths_by_slice_index_after_render(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            files = []
+            for idx in range(1, 4):
+                path = folder / f"V1-{idx:04d}.mp4"
+                path.write_bytes(b"video")
+                files.append(str(path.resolve()))
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 1, "decision": "use_comment", "local_file_path": ""},
+                            {"index": 2, "decision": "needs_asr", "local_file_path": ""},
+                            {"index": 3, "decision": "needs_asr", "local_file_path": ""},
+                        ],
+                    }
+                ]
+            }
+            config = {"batch": {"exts": [".mp4"]}}
+
+            self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), files[1:])
 
     def test_parallel_runner_accepts_files_override(self):
         self.assertIn("files_override", inspect.signature(batch_transcribe_compare_parallel_windows).parameters)
