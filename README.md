@@ -1,6 +1,6 @@
 # music_id_local
 
-本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前实用主线已经收敛到 Windows + Python CLI 下的 `openai_whisper.medium` 单模型转写，并保留后端扩展接口。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
+本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前实用主线已经收敛到 Windows + Python CLI 下的 `openai_whisper.small` 单模型转写，并保留后端扩展接口。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
 
 ## 当前实现状态
 
@@ -104,7 +104,7 @@ py -3.11 -m app.cli batch-transcribe-lyrics .\videos --engine faster_whisper
 批量转写并输出搜歌提示词：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:small --primary-model openai_whisper.small --device auto --language auto --num-workers 1 --parallel-prompt-groups
 ```
 
 一次处理多个文件夹时，按参数顺序串行执行，避免多个文件夹同时占 GPU：
@@ -210,8 +210,8 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 也可以直接用 CLI：
 
 ```powershell
-py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3 --asr-mode needs_asr
-py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3 --asr-mode all
+py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models openai_whisper:small --primary-model openai_whisper.small --device auto --language auto --videos-per-prompt 3 --asr-mode needs_asr
+py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models openai_whisper:small --primary-model openai_whisper.small --device auto --language auto --videos-per-prompt 3 --asr-mode all
 py -3.11 -m app.cli comment-timestamp-precheck "E:\clip\b" --limit-videos 2 --output "E:\clip\b\网页版GPT评论预检大提示词_测试.md"
 py -3.11 -m app.cli comment-songlist-mini "E:\clip\b" --output "E:\clip\b\评论区时间戳歌单_mini.md"
 ```
@@ -219,12 +219,12 @@ py -3.11 -m app.cli comment-songlist-mini "E:\clip\b" --output "E:\clip\b\评论
 如果你想显式指定模型列表，可以这样写：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:small --primary-model openai_whisper.small --device auto --num-workers 1 --parallel-prompt-groups
 ```
 
 ### 并行分组提示词模式
 
-默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 2` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个 Codex 子智能体独立搜索并返回校验证据。
+默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个 Codex 子智能体独立搜索并返回校验证据。
 
 行为规则：
 
@@ -268,7 +268,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - `unidentified_lyrics.csv`
 - `batch_results.json`
 - `lyrics_exports/<视频名>.txt`
-- `视频名.openai_whisper.medium.srt`
+- `视频名.openai_whisper.small.srt`
 - `_lyrics_compare/合并歌词.txt`
 - `_lyrics_compare/screenshots/...`
 - `_lyrics_compare/截图清单.txt`
@@ -314,7 +314,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 当前建议默认只跑：
 
-- `openai_whisper.medium`
+- `openai_whisper.small`
 
 它现在就是默认主力模型。当前版本更强调“人声分离 + 单模型稳定跑通 + 生成网页搜歌 prompt”。
 

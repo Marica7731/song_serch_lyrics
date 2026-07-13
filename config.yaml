@@ -19,7 +19,7 @@ separation:
 
 asr:
   engine: faster_whisper
-  model_size: medium
+  model_size: small
   language: ja
 
 melody:
@@ -70,7 +70,7 @@ songfind:
   prompt_target_items: 7
   prompt_publish_root_policy: "parent"
   parallel_prompt_groups: true
-  parallel_transcribe_workers: 2
+  parallel_transcribe_workers: 3
   parallel_chunk_workers: 1
   parallel_job_timeout_sec: 600
   quality_retry_max_attempts: 1
