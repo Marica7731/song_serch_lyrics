@@ -35,6 +35,7 @@ BRACKET_CLOSE = ")]}）］】」』"
 SEPARATOR_CHARS = "/／|｜￤∣丨"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
+COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,7 @@ def prepare_comment_timestamp_prompt(
     events = _group_all_timeline_pairs(timeline_pairs)
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
+    artist_overrides = _load_comment_artist_overrides(root)
     for video_id in selected_ids:
         folder = folders.get(video_id)
         grouped_events = events.get(video_id, [])
@@ -141,6 +143,7 @@ def prepare_comment_timestamp_prompt(
         if fetch_comments:
             try:
                 comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
+                comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
             except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
@@ -652,6 +655,57 @@ def _build_video_precheck(
         slice_decisions=slice_decisions,
         extra_comments=extra_comments,
     )
+
+
+def _load_comment_artist_overrides(root: Path) -> dict[str, dict[str, str]]:
+    path = root / COMMENT_ARTIST_OVERRIDES_FILE
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{COMMENT_ARTIST_OVERRIDES_FILE} must be a JSON object")
+    overrides: dict[str, dict[str, str]] = {}
+    for video_id, entries in data.items():
+        if not isinstance(video_id, str) or not isinstance(entries, dict):
+            continue
+        normalized_entries: dict[str, str] = {}
+        for title, artist in entries.items():
+            if not isinstance(title, str) or not isinstance(artist, str):
+                continue
+            title_key = _normalize_override_key(title)
+            artist_value = artist.strip()
+            if title_key and artist_value:
+                normalized_entries[title_key] = artist_value
+        if normalized_entries:
+            overrides[video_id] = normalized_entries
+    return overrides
+
+
+def _apply_comment_artist_overrides(
+    video_id: str,
+    comment_songs: list[CommentSong],
+    overrides: dict[str, dict[str, str]],
+) -> list[CommentSong]:
+    video_overrides = overrides.get(video_id)
+    if not video_overrides:
+        return comment_songs
+    updated: list[CommentSong] = []
+    changed = False
+    for song in comment_songs:
+        if song.has_artist:
+            updated.append(song)
+            continue
+        artist = video_overrides.get(_normalize_override_key(song.title))
+        if not artist:
+            updated.append(song)
+            continue
+        updated.append(CommentSong(song.time, song.title, artist, song.raw))
+        changed = True
+    return updated if changed else comment_songs
+
+
+def _normalize_override_key(text: str) -> str:
+    return re.sub(r"\s+", "", _clean_song_or_artist_part(text)).casefold()
 
 
 def _build_slice_decisions(

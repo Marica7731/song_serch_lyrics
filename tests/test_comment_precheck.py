@@ -25,6 +25,7 @@ from app.songfind.comment_precheck import (
     _asr_prompt_title_status,
     _balanced_precheck_groups,
     _build_video_precheck,
+    _apply_comment_artist_overrides,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -158,6 +159,21 @@ class CommentSourceDriftTests(unittest.TestCase):
         ]
 
         self.assertEqual(_select_best_comment_songs([unrelated_short_source, covering_source], events), covering_source)
+
+    def test_applies_comment_artist_override_only_to_missing_artist(self):
+        songs = [
+            CommentSong("1:35:07", "ただ君に晴れ", "未記載", ""),
+            CommentSong("1:39:31", "花に亡霊", "ヨルシカ", ""),
+        ]
+
+        updated = _apply_comment_artist_overrides(
+            "eo-vf1zK3oQ",
+            songs,
+            {"eo-vf1zK3oQ": {"ただ君に晴れ": "ヨルシカ", "花に亡霊": "wrong"}},
+        )
+
+        self.assertEqual(updated[0].artist, "ヨルシカ")
+        self.assertEqual(updated[1].artist, "ヨルシカ")
 
     def test_extracts_reply_continuation_tokens_only_from_reply_renderers(self):
         data = {
