@@ -709,12 +709,15 @@ def _build_slice_decisions(
     for idx, song in enumerate(comment_songs):
         if idx in used_comment_indices:
             continue
+        reason = "未匹配到任何 EDL source 起点，作为额外评论候选保留"
+        if _is_near_any_event_source_out(song.time, events):
+            reason = "接近某个 EDL source out，疑似下一段起点或章节边界，不作为当前切片直用候选"
         extras.append(
             ExtraComment(
                 time=song.time,
                 title=song.title,
                 artist=song.artist,
-                reason="未匹配到任何 EDL source 起点，作为额外评论候选保留",
+                reason=reason,
                 raw=song.raw,
             )
         )
@@ -809,8 +812,24 @@ def _comment_source_drift_seconds(comment_time: str, source_time: str) -> int | 
     # Compound clips can export a zero source time even when comment timestamps are valid.
     if source_seconds == 0 and comment_seconds > 0:
         return None
-    candidates = [abs(comment_seconds - (source_seconds + 3600 * offset)) for offset in range(-6, 7)]
+    direct_drift = abs(comment_seconds - source_seconds)
+    if direct_drift <= 120:
+        return direct_drift
+    if comment_seconds < source_seconds:
+        return None
+    candidates = [abs(comment_seconds - (source_seconds + 3600 * offset)) for offset in range(1, 7)]
     return min(candidates)
+
+
+def _is_near_any_event_source_out(comment_time: str, events: list[TimelineEvent], max_drift_seconds: int = 30) -> bool:
+    comment_seconds = _time_to_seconds(comment_time)
+    if comment_seconds <= 0:
+        return False
+    for event in events:
+        source_out = _timecode_to_seconds(event.src_out)
+        if source_out and abs(comment_seconds - source_out) <= max_drift_seconds:
+            return True
+    return False
 
 
 def _timecode_to_seconds(value: str) -> int:
@@ -1441,7 +1460,7 @@ def _is_obviously_non_song_text(text: str) -> bool:
     value = _strip_weird_leading_chars(text)
     if not value:
         return True
-    if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け)", value, flags=re.I):
+    if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スパチャ読み|スパチャ|superchat|エンドカード|endcard)", value, flags=re.I):
         return True
     if re.search(r"(?:宣伝|告知|お知らせ)\s*$", value):
         return True
@@ -1456,7 +1475,7 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
     value = _normalize_section_marker(text)
     if not value:
         return True
-    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|アカペラver|はのは[ー〜～]*", value, flags=re.I):
+    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
         return True
     raw = text or ""
     if len(raw) >= 18 and re.search(
@@ -1481,7 +1500,7 @@ def _is_obviously_non_song_activity_title(text: str) -> bool:
         return True
     return bool(
         re.search(
-            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね|声がかかる|自己啓発|放送📻)",
+            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね|声がかかる|自己啓発|放送📻|スパチャ読み|スパチャ|superchat|エンドカード|endcard)",
             text or "",
             flags=re.I,
         )

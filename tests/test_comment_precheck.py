@@ -13,6 +13,8 @@ from app.songfind.comment_precheck import (
     build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
+    _is_obviously_non_song_title_candidate,
+    _parse_timestamp_songs,
     _extract_comment_reply_continuation_tokens,
     _extract_description_candidates,
     _extract_video_date,
@@ -76,6 +78,26 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_allows_hour_offset_between_comment_and_edl(self):
         self.assertEqual(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 0)
+
+    def test_rejects_reverse_hour_offset_false_match(self):
+        self.assertIsNone(_comment_source_drift_seconds("0:41:19", "01:41:43:00"))
+
+    def test_filters_superchat_and_endcard_comment_chapters(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "0:31:42 Familia / Sumika",
+                        "3:42:45 スパチャ読み",
+                        "3:52:07 エンドカード",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual([(item.time, item.title, item.artist) for item in songs], [("0:31:42", "Familia", "Sumika")])
+        self.assertTrue(_is_obviously_non_song_title_candidate("スパチャ読み"))
+        self.assertTrue(_is_obviously_non_song_title_candidate("エンドカード"))
 
     def test_extracts_id_from_trailing_bracket_video_folder(self):
         name = "[20260628]【歌枠】お久しぶりに歌います〜！【清楚系_酢酸かのん】#vtuber[1ywlL3nRhl0]"
