@@ -663,9 +663,16 @@ def _build_slice_decisions(
     local_files = _direct_video_files_for_precheck(folder)
     used_comment_indices: set[int] = set()
     decisions: list[SliceDecision] = []
+    alignment_field = _choose_comment_alignment_field(events, comment_songs, max_time_drift_seconds)
     for event_idx, event in enumerate(events):
         local_file_path = str(local_files[event_idx].resolve()) if event_idx < len(local_files) else ""
-        candidate_index = _best_comment_index_for_event(event, comment_songs, used_comment_indices, max_time_drift_seconds)
+        candidate_index = _best_comment_index_for_event(
+            event,
+            comment_songs,
+            used_comment_indices,
+            max_time_drift_seconds,
+            alignment_field=alignment_field,
+        )
         if candidate_index is None:
             decisions.append(
                 SliceDecision(
@@ -729,12 +736,14 @@ def _best_comment_index_for_event(
     comment_songs: list[CommentSong],
     used_comment_indices: set[int],
     max_time_drift_seconds: int,
+    alignment_field: str = "src_in",
 ) -> int | None:
     candidates: list[tuple[int, int]] = []
+    source_time = event.src_out if alignment_field == "src_out" else event.src_in
     for idx, song in enumerate(comment_songs):
         if idx in used_comment_indices:
             continue
-        drift = _comment_source_drift_seconds(song.time, event.src_in)
+        drift = _comment_source_drift_seconds(song.time, source_time)
         if drift is None:
             continue
         if drift <= max_time_drift_seconds:
@@ -742,6 +751,41 @@ def _best_comment_index_for_event(
     if not candidates:
         return None
     return min(candidates)[1]
+
+
+def _choose_comment_alignment_field(
+    events: list[TimelineEvent],
+    comment_songs: list[CommentSong],
+    max_time_drift_seconds: int,
+) -> str:
+    if not events or len(events) != len(comment_songs):
+        return "src_in"
+    in_score = _ordered_alignment_score(events, comment_songs, "src_in", max_time_drift_seconds)
+    out_score = _ordered_alignment_score(events, comment_songs, "src_out", max_time_drift_seconds)
+    in_matches, in_total = in_score
+    out_matches, out_total = out_score
+    if out_matches == len(events) and (in_matches < out_matches or out_total < in_total):
+        return "src_out"
+    return "src_in"
+
+
+def _ordered_alignment_score(
+    events: list[TimelineEvent],
+    comment_songs: list[CommentSong],
+    field: str,
+    max_time_drift_seconds: int,
+) -> tuple[int, int]:
+    matches = 0
+    total = 0
+    for event, song in zip(events, comment_songs, strict=False):
+        source_time = event.src_out if field == "src_out" else event.src_in
+        drift = _comment_source_drift_seconds(song.time, source_time)
+        if drift is None or drift > max_time_drift_seconds:
+            total += max_time_drift_seconds + 1
+            continue
+        matches += 1
+        total += drift
+    return matches, total
 
 
 def _direct_video_files_for_precheck(folder: Path | None) -> list[Path]:
@@ -812,13 +856,7 @@ def _comment_source_drift_seconds(comment_time: str, source_time: str) -> int | 
     # Compound clips can export a zero source time even when comment timestamps are valid.
     if source_seconds == 0 and comment_seconds > 0:
         return None
-    direct_drift = abs(comment_seconds - source_seconds)
-    if direct_drift <= 120:
-        return direct_drift
-    if comment_seconds < source_seconds:
-        return None
-    candidates = [abs(comment_seconds - (source_seconds + 3600 * offset)) for offset in range(1, 7)]
-    return min(candidates)
+    return abs(comment_seconds - source_seconds)
 
 
 def _is_near_any_event_source_out(comment_time: str, events: list[TimelineEvent], max_drift_seconds: int = 30) -> bool:
@@ -880,6 +918,7 @@ def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[Ti
     return min(
         sources,
         key=lambda songs: (
+            -_comment_event_match_count(songs, events),
             abs(len(songs) - expected),
             _comment_event_total_drift(songs, events),
             sum(1 for song in songs if not song.has_artist),
@@ -925,6 +964,45 @@ def _comment_event_total_drift(songs: list[CommentSong], events: list[TimelineEv
         total += 10**6 if drift is None else min(drift, 10**6)
     total += abs(len(songs) - len(events)) * 10_000
     return total
+
+
+def _comment_event_match_count(songs: list[CommentSong], events: list[TimelineEvent], max_time_drift_seconds: int = 120) -> int:
+    if not songs or not events:
+        return 0
+    in_matches, _in_total = _greedy_alignment_score(events, songs, "src_in", max_time_drift_seconds)
+    out_matches, _out_total = _greedy_alignment_score(events, songs, "src_out", max_time_drift_seconds)
+    return max(in_matches, out_matches)
+
+
+def _greedy_alignment_score(
+    events: list[TimelineEvent],
+    songs: list[CommentSong],
+    field: str,
+    max_time_drift_seconds: int,
+) -> tuple[int, int]:
+    used: set[int] = set()
+    matches = 0
+    total = 0
+    for event in events:
+        source_time = event.src_out if field == "src_out" else event.src_in
+        best: tuple[int, int] | None = None
+        for idx, song in enumerate(songs):
+            if idx in used:
+                continue
+            drift = _comment_source_drift_seconds(song.time, source_time)
+            if drift is None or drift > max_time_drift_seconds:
+                continue
+            candidate = (drift, idx)
+            if best is None or candidate < best:
+                best = candidate
+        if best is None:
+            total += max_time_drift_seconds + 1
+            continue
+        drift, idx = best
+        used.add(idx)
+        matches += 1
+        total += drift
+    return matches, total
 
 
 def _http_get(url: str) -> str:

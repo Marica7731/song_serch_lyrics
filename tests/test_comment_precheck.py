@@ -76,11 +76,34 @@ class CommentSourceDriftTests(unittest.TestCase):
     def test_ignores_zero_source_time_for_compound_clips(self):
         self.assertIsNone(_comment_source_drift_seconds("0:12:29", "00:00:00:00"))
 
-    def test_allows_hour_offset_between_comment_and_edl(self):
-        self.assertEqual(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 0)
+    def test_rejects_forward_hour_offset_false_match(self):
+        self.assertGreater(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 120)
 
     def test_rejects_reverse_hour_offset_false_match(self):
-        self.assertIsNone(_comment_source_drift_seconds("0:41:19", "01:41:43:00"))
+        self.assertGreater(_comment_source_drift_seconds("0:41:19", "01:41:43:00"), 120)
+
+    def test_uses_source_out_when_whole_comment_list_aligns_to_out_points(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "[2026-07-13][1kakQd5HOgc]sample"
+            folder.mkdir()
+            for idx in range(1, 4):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"fake")
+            events = [
+                TimelineEvent(1, "Timeline 104", "1kakQd5HOgc", "source.mp4", "17:53:39", "17:58:07", "0:27:12", "0:31:41"),
+                TimelineEvent(2, "Timeline 104", "1kakQd5HOgc", "source.mp4", "18:03:50", "18:07:45", "0:37:23", "0:41:18"),
+                TimelineEvent(3, "Timeline 104", "1kakQd5HOgc", "source.mp4", "18:29:26", "18:33:57", "1:02:59", "1:07:31"),
+            ]
+            comments = [
+                CommentSong("0:31:42", "Familia", "sumika", ""),
+                CommentSong("0:41:19", "DISCOTHEQUE", "水樹奈々", ""),
+                CommentSong("1:07:31", "U&I", "放課後ティータイム", ""),
+            ]
+
+            check = _build_video_precheck("1kakQd5HOgc", folder, events, comments, "", 120)
+
+        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
+        self.assertEqual([item.song for item in check.slice_decisions], ["Familia", "DISCOTHEQUE", "U&I"])
 
     def test_filters_superchat_and_endcard_comment_chapters(self):
         songs = _parse_timestamp_songs(
@@ -119,6 +142,22 @@ class CommentSourceDriftTests(unittest.TestCase):
         alternate_comment = [CommentSong("0:21:59", "雨傘", "TOKIO", "")]
 
         self.assertEqual(_select_best_comment_songs([alternate_comment, complete_source], events), complete_source)
+
+    def test_selects_source_that_covers_events_over_shorter_unrelated_source(self):
+        events = [
+            TimelineEvent(1, "Timeline 107", "4GwtBdk_T_o", "source.mp4", "0:38:37", "0:42:11", "0:38:37", "0:42:11"),
+            TimelineEvent(2, "Timeline 107", "4GwtBdk_T_o", "source.mp4", "1:09:37", "1:14:08", "1:09:37", "1:14:08"),
+            TimelineEvent(3, "Timeline 107", "4GwtBdk_T_o", "source.mp4", "1:15:32", "1:20:30", "1:15:32", "1:20:30"),
+        ]
+        unrelated_short_source = [CommentSong("0:22:30", "もちもちけんさ[#283] Yaca x gaburyu ローカット", "未記載", "")]
+        covering_source = [
+            CommentSong("0:38:37", "青い珊瑚礁", "松田聖子", ""),
+            CommentSong("1:09:37", "青と夏", "Mrs. GREEN APPLE", ""),
+            CommentSong("1:15:31", "点描の唄", "Mrs. GREEN APPLE", ""),
+            CommentSong("1:22:41", "とても素敵な六月でした", "Eight feat.初音ミク", ""),
+        ]
+
+        self.assertEqual(_select_best_comment_songs([unrelated_short_source, covering_source], events), covering_source)
 
     def test_extracts_reply_continuation_tokens_only_from_reply_renderers(self):
         data = {
