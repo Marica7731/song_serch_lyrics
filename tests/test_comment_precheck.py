@@ -31,6 +31,7 @@ from app.songfind.comment_precheck import (
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
+    _write_asr_followup_files,
     prepare_comment_timestamp_prompt,
     _select_best_comment_songs,
 )
@@ -83,10 +84,14 @@ class CommentSourceDriftTests(unittest.TestCase):
         songs = _complete_known_synth_artists([
             CommentSong("1:23:44", "Henceforth", "Orangestar", "1:23:44 Henceforth / Orangestar"),
             CommentSong("1:35:33", "あの夏のいつかは", "*Luna", "1:35:33 あの夏のいつかは / *Luna"),
+            CommentSong("0:20:28", "ハロ／ハワユ", "ナノウ", "0:20:28 ハロ／ハワユ / ナノウ"),
+            CommentSong("2:14:29", "とても素敵な六月でした", "eight", "2:14:29 とても素敵な六月でした / eight"),
         ])
 
         self.assertEqual(songs[0].artist, "Orangestar feat.IA")
         self.assertEqual(songs[1].artist, "*Luna feat.音街ウナ・鏡音レン")
+        self.assertEqual(songs[2].artist, "ナノウ feat.初音ミク")
+        self.assertEqual(songs[3].artist, "Eight feat.初音ミク")
 
     def test_synth_artist_without_source_is_not_comment_complete(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "1:23:44", "1:27:36")
@@ -113,6 +118,11 @@ class CommentSourceDriftTests(unittest.TestCase):
             ("カントリー・ロード", "本名陽子"),
             ("天城越え", "石川さゆり"),
         ])
+
+    def test_strips_invisible_format_chars_from_artist(self):
+        songs = _parse_timestamp_songs(["2:24:46 テルーの唄 / \u200e手嶌葵"])
+
+        self.assertEqual([(song.title, song.artist) for song in songs], [("テルーの唄", "手嶌葵")])
 
     def test_rejects_forward_hour_offset_false_match(self):
         self.assertGreater(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 120)
@@ -892,6 +902,57 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("02. Song 2 - Artist 2", text)
         self.assertIn("03. 未确定 - 未記載", text)
         self.assertIn("0:12:00 03. 未确定 / 未記載", text)
+
+    def test_missing_artist_keeps_full_edl_rows_and_targets_only_that_slice(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53"),
+            TimelineEvent(2, "Timeline 1", "abc123DEF45", "src.mp4", "0:01:00", "0:02:00", "0:10:00", "0:11:00"),
+            TimelineEvent(3, "Timeline 1", "abc123DEF45", "src.mp4", "0:02:00", "0:03:00", "0:12:00", "0:13:00"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            mp4_paths = []
+            for idx in range(1, 4):
+                mp4 = folder / f"V1-{idx:04d}.mp4"
+                mp4.write_bytes(b"video")
+                mp4_paths.append(str(mp4))
+            check = VideoPrecheck(
+                video_id="abc123DEF45",
+                date="2026-06-29",
+                folder_name=folder.name,
+                folder_path=folder,
+                expected_count=3,
+                local_file_count=3,
+                comment_song_count=3,
+                missing_artist_count=1,
+                decision="needs_asr",
+                reasons=["评论候选缺歌手 1 首"],
+                events=events,
+                comment_songs=[
+                    CommentSong("0:08:53", "Song 1", "Artist 1", ""),
+                    CommentSong("0:10:00", "Song 2", "未記載", ""),
+                    CommentSong("0:12:00", "Song 3", "Artist 3", ""),
+                ],
+                slice_decisions=[
+                    SliceDecision(1, "0:08:53", "0:09:53", mp4_paths[0], "0:08:53 Song 1 / Artist 1", "Song 1", "Artist 1", "use_comment", "评论候选匹配"),
+                    SliceDecision(2, "0:10:00", "0:11:00", mp4_paths[1], "0:10:00 Song 2 / 未記載", "Song 2", "未記載", "needs_asr", "评论候选缺歌手"),
+                    SliceDecision(3, "0:12:00", "0:13:00", mp4_paths[2], "0:12:00 Song 3 / Artist 3", "Song 3", "Artist 3", "use_comment", "评论候选匹配"),
+                ],
+            )
+
+            text = build_comment_songlist_mini(root, [check])
+            _, file_targets, _ = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+            self.assertIn("01. Song 1 - Artist 1", text)
+            self.assertIn("02. Song 2 - 未記載", text)
+            self.assertIn("03. Song 3 - Artist 3", text)
+            self.assertIn("0:10:00 02. Song 2 / 未記載", text)
+            target_text = file_targets.read_text(encoding="utf-8") if file_targets else ""
+            self.assertNotIn("V1-0001.mp4", target_text)
+            self.assertIn("V1-0002.mp4", target_text)
+            self.assertNotIn("V1-0003.mp4", target_text)
 
     def test_comment_songlist_mini_ignores_extra_raw_comments_when_edl_aligned(self):
         events = [

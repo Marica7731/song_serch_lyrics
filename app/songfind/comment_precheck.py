@@ -62,6 +62,7 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("少女レイ", "みきとp"): "みきとP feat.初音ミク",
     ("henceforth", "orangestar"): "Orangestar feat.IA",
     ("快晴", "orangestar"): "Orangestar feat.IA",
+    ("とても素敵な六月でした", "eight"): "Eight feat.初音ミク",
 }
 
 TRAILING_ARTIST_COMPLETIONS = {
@@ -804,7 +805,12 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
 
 
 def _known_synth_artist_completion(title: str, artist: str) -> str:
-    return SYNTH_ARTIST_COMPLETIONS.get((_normalize_synth_key(title), _normalize_synth_key(artist)), "")
+    title_key = _normalize_synth_key(title)
+    artist_key = _normalize_synth_key(artist)
+    for (known_title, known_artist), completed_artist in SYNTH_ARTIST_COMPLETIONS.items():
+        if title_key == _normalize_synth_key(known_title) and artist_key == _normalize_synth_key(known_artist):
+            return completed_artist
+    return ""
 
 
 def _is_semantically_complete_artist(song: CommentSong) -> bool:
@@ -1561,7 +1567,8 @@ def _strip_trailing_latin_annotation(text: str) -> str:
 
 
 def _clean_song_or_artist_part(text: str) -> str:
-    value = _strip_trailing_latin_annotation(text or "")
+    value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", text or "")
+    value = _strip_trailing_latin_annotation(value)
     preserve_trailing_double_slash = bool(re.search(r"[A-Za-z0-9)\]）]//\s*$", value))
     value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?|encore|アンコール)\s*", "", value, flags=re.I).strip()
     value = re.sub(r"^[\[［]+|[\]］]+$", "", value).strip()
