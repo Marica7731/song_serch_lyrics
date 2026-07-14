@@ -26,6 +26,7 @@ from app.songfind.comment_precheck import (
     _balanced_precheck_groups,
     _build_video_precheck,
     _apply_comment_artist_overrides,
+    _complete_known_synth_artists,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _write_precheck_prompts,
@@ -76,6 +77,41 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_ignores_zero_source_time_for_compound_clips(self):
         self.assertIsNone(_comment_source_drift_seconds("0:12:29", "00:00:00:00"))
+
+    def test_completes_known_synth_artist_source(self):
+        songs = _complete_known_synth_artists([
+            CommentSong("1:23:44", "Henceforth", "Orangestar", "1:23:44 Henceforth / Orangestar"),
+            CommentSong("1:35:33", "あの夏のいつかは", "*Luna", "1:35:33 あの夏のいつかは / *Luna"),
+        ])
+
+        self.assertEqual(songs[0].artist, "Orangestar feat.IA")
+        self.assertEqual(songs[1].artist, "*Luna feat.音街ウナ・鏡音レン")
+
+    def test_synth_artist_without_source_is_not_comment_complete(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "1:23:44", "1:27:36")
+        check = _build_video_precheck(
+            "abc123DEF45",
+            None,
+            [event],
+            [CommentSong("1:23:44", "Unknown Vocaloid Song", "Orangestar", "")],
+            "",
+            max_time_drift_seconds=120,
+        )
+
+        self.assertEqual(check.slice_decisions[0].decision, "needs_asr")
+        self.assertEqual(check.slice_decisions[0].reason, "评论候选缺音源")
+        self.assertIn("评论区有 1 行缺歌手/音源", check.reasons)
+
+    def test_parses_known_trailing_artist_without_delimiter(self):
+        songs = _parse_timestamp_songs([
+            "2:02:26 カントリー・ロード 本名陽子",
+            "3:35:36 天城越え 石川さゆり",
+        ])
+
+        self.assertEqual([(song.title, song.artist) for song in songs], [
+            ("カントリー・ロード", "本名陽子"),
+            ("天城越え", "石川さゆり"),
+        ])
 
     def test_rejects_forward_hour_offset_false_match(self):
         self.assertGreater(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 120)

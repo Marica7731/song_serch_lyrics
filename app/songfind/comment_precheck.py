@@ -37,6 +37,82 @@ ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
 
+SYNTH_ARTIST_COMPLETIONS = {
+    ("あの夏のいつかは", "*luna"): "*Luna feat.音街ウナ・鏡音レン",
+    ("アスノヨゾラ哨戒班", "orangestar"): "Orangestar feat.IA",
+    ("ハロ/ハワユ", "ナノウ"): "ナノウ feat.初音ミク",
+    ("ハロ／ハワユ", "ナノウ"): "ナノウ feat.初音ミク",
+    ("六兆年と一夜物語", "kemu"): "kemu feat.IA",
+    ("サリシノハラ", "みきとp"): "みきとP feat.初音ミク",
+    ("トリノコシティ", "40mp"): "40mP feat.初音ミク",
+    ("ラプンツェル", "nbuna"): "n-buna feat.初音ミク",
+    ("アイロニ", "すこっぷ"): "すこっぷ feat.初音ミク",
+    ("夢町コントラスト", "電ポルp"): "電ポルP feat.GUMI",
+    ("モニタリング", "deco*27"): "DECO*27 feat.初音ミク",
+    ("夏に去りし君を想フ", "baker"): "baker feat.歌愛ユキ",
+    ("シリョクケンサ", "40mp"): "40mP feat.GUMI",
+    ("妄想感傷代償連盟", "deco*27"): "DECO*27 feat.初音ミク",
+    ("just a game", "takamatt"): "takamatt feat.GUMI",
+    ("ワールドイズマイン", "ryo"): "ryo(supercell) feat.初音ミク",
+    ("ワールドイズマイン", "supercell"): "ryo(supercell) feat.初音ミク",
+    ("メルト", "ryo"): "ryo(supercell) feat.初音ミク",
+    ("メルト", "supercell"): "ryo(supercell) feat.初音ミク",
+    ("odds&ends", "ryo"): "ryo(supercell) feat.初音ミク",
+    ("odds&ends", "supercell"): "ryo(supercell) feat.初音ミク",
+    ("少女レイ", "みきとp"): "みきとP feat.初音ミク",
+    ("henceforth", "orangestar"): "Orangestar feat.IA",
+    ("快晴", "orangestar"): "Orangestar feat.IA",
+}
+
+TRAILING_ARTIST_COMPLETIONS = {
+    "カントリー・ロード": "本名陽子",
+    "天城越え": "石川さゆり",
+}
+
+SYNTH_PRODUCER_ALIASES = {
+    "*luna",
+    "19'ssoundfactory",
+    "40mp",
+    "aqu3ra",
+    "atols",
+    "baker",
+    "buzzg",
+    "deco*27",
+    "dateken",
+    "easypop",
+    "eight",
+    "jimmythumbp",
+    "kai",
+    "kemu",
+    "mimi",
+    "nbuna",
+    "orangestar",
+    "rsounddesign",
+    "sasakure.uk",
+    "syudou",
+    "takamatt",
+    "wotaku",
+    "wowaka",
+    "ryo",
+    "すこっぷ",
+    "すりぃ",
+    "じん",
+    "におp",
+    "みきとp",
+    "ゆうゆ",
+    "カラスヤサボウ",
+    "ジミーサムp",
+    "ナノウ",
+    "ハチ",
+    "ピノキオピー",
+    "柊キライ",
+    "梅とら",
+    "蝶々p",
+    "電ポルp",
+    "日向電工",
+    "内緒のピアス",
+}
+
 
 @dataclass(frozen=True)
 class TimelineEvent:
@@ -144,6 +220,7 @@ def prepare_comment_timestamp_prompt(
             try:
                 comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
                 comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                comment_songs = _complete_known_synth_artists(comment_songs)
             except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
@@ -240,6 +317,7 @@ def prepare_comment_songlist_mini(
         if fetch_comments:
             try:
                 comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
+                comment_songs = _complete_known_synth_artists(comment_songs)
             except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
@@ -597,7 +675,11 @@ def _build_video_precheck(
         folder,
         max_time_drift_seconds=max_time_drift_seconds,
     )
-    missing_artist_count = sum(1 for item in slice_decisions if item.reason == "评论候选缺歌手")
+    missing_artist_count = sum(
+        1
+        for item in slice_decisions
+        if item.reason in {"评论候选缺歌手", "评论候选缺音源"}
+    )
     needs_asr_count = sum(1 for item in slice_decisions if item.decision == "needs_asr")
     use_comment_count = sum(1 for item in slice_decisions if item.decision == "use_comment")
     reasons: list[str] = []
@@ -618,7 +700,7 @@ def _build_video_precheck(
     if not comment_songs:
         reasons.append("未抓到可用评论区时间戳歌单")
     if missing_artist_count:
-        reasons.append(f"评论区有 {missing_artist_count} 行缺歌手")
+        reasons.append(f"评论区有 {missing_artist_count} 行缺歌手/音源")
     if expected_count == 0:
         reasons.append("ALE/EDL 未匹配到该视频切片")
     decision = (
@@ -708,6 +790,38 @@ def _normalize_override_key(text: str) -> str:
     return re.sub(r"\s+", "", _clean_song_or_artist_part(text)).casefold()
 
 
+def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[CommentSong]:
+    updated: list[CommentSong] = []
+    changed = False
+    for song in comment_songs:
+        completed_artist = _known_synth_artist_completion(song.title, song.artist)
+        if completed_artist and completed_artist != song.artist:
+            updated.append(CommentSong(song.time, song.title, completed_artist, song.raw))
+            changed = True
+        else:
+            updated.append(song)
+    return updated if changed else comment_songs
+
+
+def _known_synth_artist_completion(title: str, artist: str) -> str:
+    return SYNTH_ARTIST_COMPLETIONS.get((_normalize_synth_key(title), _normalize_synth_key(artist)), "")
+
+
+def _is_semantically_complete_artist(song: CommentSong) -> bool:
+    if not song.has_artist:
+        return False
+    if _known_synth_artist_completion(song.title, song.artist):
+        return False
+    artist_key = _normalize_synth_key(song.artist)
+    return not (artist_key in SYNTH_PRODUCER_ALIASES and "feat." not in song.artist.casefold())
+
+
+def _normalize_synth_key(text: str) -> str:
+    value = _clean_song_or_artist_part(text)
+    value = value.replace("Ｐ", "P").replace("ｐ", "p")
+    return re.sub(r"[\s　・･._\-／/]+", "", value).casefold()
+
+
 def _build_slice_decisions(
     events: list[TimelineEvent],
     comment_songs: list[CommentSong],
@@ -747,6 +861,9 @@ def _build_slice_decisions(
         if not song.has_artist:
             decision = "needs_asr"
             reason = "评论候选缺歌手"
+        elif not _is_semantically_complete_artist(song):
+            decision = "needs_asr"
+            reason = "评论候选缺音源"
         elif not song.title:
             decision = "needs_asr"
             reason = "评论候选缺歌名"
@@ -879,7 +996,7 @@ def _extract_video_date(text: str) -> str:
 def _prefer_complete_artist_candidates(comment_songs: list[CommentSong], expected_count: int) -> list[CommentSong]:
     if expected_count <= 0:
         return comment_songs
-    with_artist = [item for item in comment_songs if item.has_artist]
+    with_artist = [item for item in comment_songs if _is_semantically_complete_artist(item)]
     if len(with_artist) >= expected_count:
         return with_artist
     return comment_songs
@@ -1480,6 +1597,9 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
     raw = re.sub(r"\s*[\(（]\s*\d{4}\s*(?:[\/.\-年]\s*\d{1,2})\s*(?:[\/.\-月]\s*\d{1,2})?\s*日?\s*[\)）]\s*$", "", (text or "").strip())
     if not raw:
         return None
+    trailing_known = _split_known_trailing_artist(raw)
+    if trailing_known:
+        return trailing_known
     delimiter = _find_spaced_double_slash_outside_brackets(raw)
     if delimiter > 0:
         parsed = (_clean_song_or_artist_part(raw[:delimiter]), _split_with_metadata(raw[delimiter + 2 :]))
@@ -1514,6 +1634,14 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
         )
         if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
             return parsed
+    return None
+
+
+def _split_known_trailing_artist(text: str) -> tuple[str, str] | None:
+    normalized = re.sub(r"\s+", " ", (text or "").strip())
+    for title, artist in TRAILING_ARTIST_COMPLETIONS.items():
+        if normalized == f"{title} {artist}":
+            return title, artist
     return None
 
 
@@ -1571,6 +1699,9 @@ def _is_bad_song_field(text: str) -> bool:
     if re.fullmatch(r"[\W_]+", value, flags=re.UNICODE):
         return True
     if re.fullmatch(r"(talk|mc|雑談|聊天|感想|开场|開始|结束|終了|告知|返场|休息)", value, flags=re.I):
+        return True
+    normalized = _normalize_section_marker(value)
+    if re.search(r"(蜘蛛襲来\d*|\d+名達成|達成|休憩|告知|superchat|スパチャ|拍手|乾杯|雑談|mc)$", normalized, flags=re.I):
         return True
     return False
 
@@ -1702,11 +1833,11 @@ def build_precheck_prompt(
         "4. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "5. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含非空歌名和非空歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。",
+        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含语义完整的歌名和歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。注意：P主/术力口曲只写了 P主、作曲者或投稿者但没有写音源时，不能视为歌手齐全，必须补成 `P主 feat. 音源`；查不到音源就写未确定。",
         "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
         "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
         "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片仍可直接使用评论候选并做线上规范化核对，不能因为某个切片缺口而把整场评论候选全部降级。",
-        "11. 术力口按 `P主 feat. 音源` 写法；不要把翻唱者、直播主、频道名写成原唱。",
+        "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat. 音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
         "12. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`。",
         "14. RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`。",
@@ -1764,10 +1895,14 @@ def _asr_group_title_status(
     incomplete_count = 0
     for item in checks:
         asr_prompt_files = asr_prompt_files_by_video_id.get(item.video_id, [])
-        if _asr_prompt_title_status(asr_prompt_files):
+        prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
+        asr_title_status = _asr_prompt_title_status(asr_prompt_files, expected_count=item.expected_count)
+        if item.decision != "needs_asr" and not prompt_files and not asr_title_status:
+            continue
+        if asr_title_status:
             incomplete_count += 1
             continue
-        if _select_embeddable_asr_prompt_files(asr_prompt_files):
+        if prompt_files:
             complete_count += 1
         else:
             incomplete_count += 1
@@ -1819,7 +1954,7 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
 
 def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | None = None) -> list[str]:
     title = item.folder_name or item.video_id
-    asr_title_status = _asr_prompt_title_status(asr_prompt_files or [])
+    asr_title_status = _asr_prompt_title_status(asr_prompt_files or [], expected_count=item.expected_count)
     if asr_title_status:
         title = f"{title}【{asr_title_status}】"
     reason_text = "；".join(item.reasons) if item.reasons else "评论候选已覆盖全部 EDL 段且歌名、歌手齐全；跳过 ASR，仅进行线上正式名义与来源规范化核对"
@@ -1868,16 +2003,19 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     queue_lines = _format_asr_queue_suggestions(item)
     if queue_lines:
         lines.extend(["", "### ASR 队列建议", "", "```text", *queue_lines, "```"])
-    if asr_prompt_files is not None:
-        lines.extend(_format_asr_prompt_section(asr_prompt_files))
+    if asr_prompt_files is not None and (item.decision == "needs_asr" or _select_embeddable_asr_prompt_files(asr_prompt_files)):
+        lines.extend(_format_asr_prompt_section(asr_prompt_files, expected_count=item.expected_count))
     return lines
 
 
-def _asr_prompt_title_status(asr_prompt_files: list[str]) -> str:
+def _asr_prompt_title_status(asr_prompt_files: list[str], *, expected_count: int | None = None) -> str:
+    prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
     for value in asr_prompt_files:
         if not value.startswith(ASR_PROMPT_STATUS_PREFIX):
             continue
         status = value.removeprefix(ASR_PROMPT_STATUS_PREFIX).strip()
+        if "ASR 完成" in status:
+            continue
         match = re.search(r"将从\s*(\d+)\s*开始重跑", status)
         if match:
             return f"ASR未完成 从{int(match.group(1)):02d}重跑"
@@ -1886,10 +2024,12 @@ def _asr_prompt_title_status(asr_prompt_files: list[str]) -> str:
             return f"ASR未完成 从{int(match.group(1)):02d}/{int(match.group(2)):02d}转写"
         if "ASR 未完成" in status:
             return "ASR未完成"
+    if expected_count and len(prompt_files) >= expected_count:
+        return ""
     return ""
 
 
-def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
+def _format_asr_prompt_section(asr_prompt_files: list[str], *, expected_count: int | None = None) -> list[str]:
     prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
     lines = ["", "### 本地 ASR 提示（随运行增量写入）", ""]
     status_lines = [
@@ -1897,6 +2037,9 @@ def _format_asr_prompt_section(asr_prompt_files: list[str]) -> list[str]:
         for value in asr_prompt_files
         if value.startswith(ASR_PROMPT_STATUS_PREFIX)
     ]
+    has_incomplete_status = any(("ASR 未完成" in line and "ASR 完成" not in line) for line in status_lines)
+    if expected_count and len(prompt_files) >= expected_count and not has_incomplete_status:
+        status_lines = [f"ASR 完成：已回填 {len(prompt_files)}/{expected_count}。"]
     if status_lines:
         lines.extend(["```text", *[line for line in status_lines if line], "```", ""])
     if not prompt_files:
