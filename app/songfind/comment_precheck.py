@@ -1935,21 +1935,34 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
         "",
         "```text",
     ]
-    if item.comment_songs:
-        for idx, song in enumerate(item.comment_songs, 1):
-            artist = song.artist if song.artist else "未記載"
-            lines.append(f"{idx:02d}. {song.title} - {artist}")
+    song_rows = _comment_songlist_mini_rows(item)
+    if song_rows:
+        for idx, time, title_text, artist in song_rows:
+            lines.append(f"{idx:02d}. {title_text} - {artist}")
     else:
         lines.append("01. 未抓到可用评论区时间戳候选 - 未記載")
     lines.extend(["```", "", "```text"])
-    if item.comment_songs:
-        for idx, song in enumerate(item.comment_songs, 1):
-            artist = song.artist if song.artist else "未記載"
-            lines.append(f"{song.time} {idx:02d}. {song.title} / {artist}")
+    if song_rows:
+        for idx, time, title_text, artist in song_rows:
+            lines.append(f"{time} {idx:02d}. {title_text} / {artist}")
     else:
         lines.append("未抓到可用评论区时间戳候选。")
     lines.extend(["```", ""])
     return lines
+
+
+def _comment_songlist_mini_rows(item: VideoPrecheck) -> list[tuple[int, str, str, str]]:
+    if item.slice_decisions:
+        rows: list[tuple[int, str, str, str]] = []
+        for decision in item.slice_decisions:
+            title = decision.song.strip() if decision.song else "未确定"
+            artist = decision.artist.strip() if decision.artist else "未記載"
+            rows.append((decision.index, decision.source_in, title, artist))
+        return rows
+    return [
+        (idx, song.time, song.title, song.artist if song.artist else "未記載")
+        for idx, song in enumerate(item.comment_songs, 1)
+    ]
 
 
 def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | None = None) -> list[str]:

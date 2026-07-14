@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.songfind.comment_precheck import (
     CommentSong,
+    SliceDecision,
     TimelineEvent,
     VideoPrecheck,
     ASR_PROMPT_STATUS_PREFIX,
@@ -853,6 +854,80 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("01. Song - Artist", text)
         self.assertIn("0:08:53 01. Song / Artist", text)
         self.assertNotIn("0:08:53 ~", text)
+
+    def test_comment_songlist_mini_uses_edl_aligned_slice_decisions(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53"),
+            TimelineEvent(2, "Timeline 1", "abc123DEF45", "src.mp4", "0:01:00", "0:02:00", "0:10:00", "0:11:00"),
+            TimelineEvent(3, "Timeline 1", "abc123DEF45", "src.mp4", "0:02:00", "0:03:00", "0:12:00", "0:13:00"),
+        ]
+        text = build_comment_songlist_mini(
+            Path("E:/clip/test"),
+            [
+                VideoPrecheck(
+                    video_id="abc123DEF45",
+                    date="2026-06-29",
+                    folder_name="[2026-06-29][abc123DEF45] folder",
+                    expected_count=3,
+                    local_file_count=2,
+                    comment_song_count=2,
+                    missing_artist_count=0,
+                    decision="needs_asr",
+                    reasons=["评论候选缺口 1 首"],
+                    events=events,
+                    comment_songs=[
+                        CommentSong("0:08:53", "Raw Song 1", "Raw Artist 1", ""),
+                        CommentSong("0:10:00", "Raw Song 2", "Raw Artist 2", ""),
+                    ],
+                    slice_decisions=[
+                        SliceDecision(1, "0:08:53", "0:09:53", "V1-0001.mp4", "0:08:53 Raw Song 1 / Raw Artist 1", "Song 1", "Artist 1", "use_comment", "评论候选匹配"),
+                        SliceDecision(2, "0:10:00", "0:11:00", "V1-0002.mp4", "0:10:00 Raw Song 2 / Raw Artist 2", "Song 2", "Artist 2", "use_comment", "评论候选匹配"),
+                        SliceDecision(3, "0:12:00", "0:13:00", "", "", "", "", "needs_asr", "未匹配到时间接近的评论候选"),
+                    ],
+                )
+            ],
+        )
+
+        self.assertIn("01. Song 1 - Artist 1", text)
+        self.assertIn("02. Song 2 - Artist 2", text)
+        self.assertIn("03. 未确定 - 未記載", text)
+        self.assertIn("0:12:00 03. 未确定 / 未記載", text)
+
+    def test_comment_songlist_mini_ignores_extra_raw_comments_when_edl_aligned(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53"),
+            TimelineEvent(2, "Timeline 1", "abc123DEF45", "src.mp4", "0:01:00", "0:02:00", "0:10:00", "0:11:00"),
+        ]
+        text = build_comment_songlist_mini(
+            Path("E:/clip/test"),
+            [
+                VideoPrecheck(
+                    video_id="abc123DEF45",
+                    date="2026-06-29",
+                    folder_name="[2026-06-29][abc123DEF45] folder",
+                    expected_count=2,
+                    local_file_count=2,
+                    comment_song_count=3,
+                    missing_artist_count=0,
+                    decision="comment_ok",
+                    reasons=[],
+                    events=events,
+                    comment_songs=[
+                        CommentSong("0:08:53", "Raw Song 1", "Raw Artist 1", ""),
+                        CommentSong("0:10:00", "Raw Song 2", "Raw Artist 2", ""),
+                        CommentSong("0:12:00", "Extra Raw Song", "Extra Raw Artist", ""),
+                    ],
+                    slice_decisions=[
+                        SliceDecision(1, "0:08:53", "0:09:53", "V1-0001.mp4", "0:08:53 Raw Song 1 / Raw Artist 1", "Song 1", "Artist 1", "use_comment", "评论候选匹配"),
+                        SliceDecision(2, "0:10:00", "0:11:00", "V1-0002.mp4", "0:10:00 Raw Song 2 / Raw Artist 2", "Song 2", "Artist 2", "use_comment", "评论候选匹配"),
+                    ],
+                )
+            ],
+        )
+
+        self.assertIn("01. Song 1 - Artist 1", text)
+        self.assertIn("02. Song 2 - Artist 2", text)
+        self.assertNotIn("Extra Raw Song", text)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
