@@ -555,6 +555,88 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(sum(1 for item in missing_artist.slice_decisions if item.decision == "needs_asr"), 1)
         self.assertEqual(missing_artist.slice_decisions[1].reason, "评论候选缺歌手")
 
+    def test_source_out_comment_log_does_not_shift_to_needs_asr(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "videoid", "src1.mp4", "0:10:00", "0:13:00", "0:10:00", "0:13:00"),
+            TimelineEvent(2, "Timeline 1", "videoid", "src2.mp4", "0:20:00", "0:23:00", "0:20:00", "0:23:00"),
+            TimelineEvent(3, "Timeline 1", "videoid", "src3.mp4", "0:30:00", "0:33:00", "0:30:00", "0:33:00"),
+        ]
+        end_time_comment_source = [
+            CommentSong("0:02:00", "こんばんは～", "未記載", "00:02:00 こんばんは～"),
+            CommentSong("0:13:00", "Song 1", "Artist 1", "00:10:00～00:13:00 Song 1 / Artist 1"),
+            CommentSong("0:23:00", "Song 2", "Artist 2", "00:20:00～00:23:00 Song 2 / Artist 2"),
+            CommentSong("0:33:00", "Song 3", "Artist 3", "00:30:00～00:33:00 Song 3 / Artist 3"),
+            CommentSong("0:35:00", "音量注意", "未記載", "00:35:00 音量注意"),
+        ]
+        selected = _select_best_comment_songs([end_time_comment_source], events)
+
+        self.assertEqual([song.title for song in selected], ["Song 1", "Song 2", "Song 3"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for idx in range(1, 4):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"video")
+
+            check = _build_video_precheck("videoid", folder, events, selected, "", 5)
+
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
+        self.assertEqual(sum(1 for item in check.slice_decisions if item.decision == "needs_asr"), 0)
+
+    def test_time_mismatch_writes_only_affected_slice_to_asr_file_targets(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "videoid", "src1.mp4", "0:10:00", "0:13:00", "0:10:00", "0:13:00"),
+            TimelineEvent(2, "Timeline 1", "videoid", "src2.mp4", "0:20:00", "0:23:00", "0:20:00", "0:23:00"),
+            TimelineEvent(3, "Timeline 1", "videoid", "src3.mp4", "0:30:00", "0:33:00", "0:30:00", "0:33:00"),
+        ]
+        comments = [
+            CommentSong("0:10:00", "Song 1", "Artist 1", ""),
+            CommentSong("0:25:00", "Song 2", "Artist 2", ""),
+            CommentSong("0:30:00", "Song 3", "Artist 3", ""),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-16][videoid]test"
+            folder.mkdir()
+            mp4_paths = []
+            for idx in range(1, 4):
+                path = folder / f"V1-{idx:04d}.mp4"
+                path.write_bytes(b"video")
+                mp4_paths.append(str(path.resolve()))
+
+            check = _build_video_precheck("videoid", folder, events, comments, "", 5)
+            _targets, file_targets, _command = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+            self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "needs_asr", "use_comment"])
+            self.assertIsNotNone(file_targets)
+            self.assertEqual(file_targets.read_text(encoding="utf-8").splitlines(), [mp4_paths[1]])
+
+    def test_source_out_comments_with_middle_gap_write_only_gap_to_asr_targets(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "videoid", "src1.mp4", "0:10:00", "0:13:00", "0:10:00", "0:13:00"),
+            TimelineEvent(2, "Timeline 1", "videoid", "src2.mp4", "0:20:00", "0:23:00", "0:20:00", "0:23:00"),
+            TimelineEvent(3, "Timeline 1", "videoid", "src3.mp4", "0:30:00", "0:33:00", "0:30:00", "0:33:00"),
+        ]
+        comments = [
+            CommentSong("0:13:00", "Song 1", "Artist 1", ""),
+            CommentSong("0:33:00", "Song 3", "Artist 3", ""),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-16][videoid]test"
+            folder.mkdir()
+            mp4_paths = []
+            for idx in range(1, 4):
+                path = folder / f"V1-{idx:04d}.mp4"
+                path.write_bytes(b"video")
+                mp4_paths.append(str(path.resolve()))
+
+            check = _build_video_precheck("videoid", folder, events, comments, "", 5)
+            _targets, file_targets, _command = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+            self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "needs_asr", "use_comment"])
+            self.assertIsNotNone(file_targets)
+            self.assertEqual(file_targets.read_text(encoding="utf-8").splitlines(), [mp4_paths[1]])
+
     def test_precheck_prompt_title_shows_group_asr_status(self):
         event = TimelineEvent(1, "Timeline 1", "video000001", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
         checks = [

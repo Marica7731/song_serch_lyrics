@@ -935,13 +935,13 @@ def _choose_comment_alignment_field(
     comment_songs: list[CommentSong],
     max_time_drift_seconds: int,
 ) -> str:
-    if not events or len(events) != len(comment_songs):
+    if not events or not comment_songs:
         return "src_in"
-    in_score = _ordered_alignment_score(events, comment_songs, "src_in", max_time_drift_seconds)
-    out_score = _ordered_alignment_score(events, comment_songs, "src_out", max_time_drift_seconds)
+    in_score = _greedy_alignment_score(events, comment_songs, "src_in", max_time_drift_seconds)
+    out_score = _greedy_alignment_score(events, comment_songs, "src_out", max_time_drift_seconds)
     in_matches, in_total = in_score
     out_matches, out_total = out_score
-    if out_matches == len(events) and (in_matches < out_matches or out_total < in_total):
+    if out_matches > in_matches or (out_matches == in_matches and out_matches > 0 and out_total < in_total):
         return "src_out"
     return "src_in"
 
@@ -1015,13 +1015,15 @@ def _time_drift_reasons(
 ) -> list[str]:
     if not events or not comment_songs or len(events) != len(comment_songs):
         return []
+    alignment_field = _choose_comment_alignment_field(events, comment_songs, max_time_drift_seconds)
     drifted: list[str] = []
     for idx, (event, song) in enumerate(zip(events, comment_songs, strict=False), 1):
-        drift = _comment_source_drift_seconds(song.time, event.src_in)
+        source_time = event.src_out if alignment_field == "src_out" else event.src_in
+        drift = _comment_source_drift_seconds(song.time, source_time)
         if drift is None:
             continue
         if drift > max_time_drift_seconds:
-            drifted.append(f"{idx:02d} 段评论时间 {song.time} 与 EDL source {event.src_in} 相差 {drift}s")
+            drifted.append(f"{idx:02d} 段评论时间 {song.time} 与 EDL {alignment_field} {source_time} 相差 {drift}s")
     if not drifted:
         return []
     return [f"评论区时间戳与 EDL source 时间偏差过大：{'；'.join(drifted)}"]
@@ -1092,6 +1094,10 @@ def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[Ti
     if not events:
         return max(sources, key=lambda songs: (len(songs), sum(1 for song in songs if song.has_artist)))
     expected = len(events)
+    alignment_sources = [_alignment_comment_songs(source) for source in sources]
+    alignment_sources = [source for source in alignment_sources if source]
+    if alignment_sources:
+        sources = alignment_sources
     return min(
         sources,
         key=lambda songs: (
@@ -1101,6 +1107,23 @@ def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[Ti
             sum(1 for song in songs if not song.has_artist),
             -len(songs),
         ),
+    )
+
+
+def _alignment_comment_songs(songs: list[CommentSong]) -> list[CommentSong]:
+    return sorted(
+        [song for song in songs if not _is_alignment_noise_comment_song(song)],
+        key=lambda song: (_time_to_seconds(song.time), _song_key(song.title), _song_key(song.artist)),
+    )
+
+
+def _is_alignment_noise_comment_song(song: CommentSong) -> bool:
+    if song.has_artist:
+        return _is_non_song_section_pair(song.title, song.artist) or _is_obviously_non_song_activity_title(song.title)
+    return (
+        _is_obviously_non_song_text(song.title)
+        or _is_obviously_non_song_title_candidate(song.title)
+        or _is_obviously_non_song_activity_title(song.title)
     )
 
 
@@ -1135,20 +1158,29 @@ def _merge_ordered_comment_song_sources(sources: list[list[CommentSong]]) -> lis
 def _comment_event_total_drift(songs: list[CommentSong], events: list[TimelineEvent]) -> int:
     if not songs or not events:
         return 10**9
-    total = 0
-    for song, event in zip(songs, events, strict=False):
-        drift = _comment_source_drift_seconds(song.time, event.src_in)
-        total += 10**6 if drift is None else min(drift, 10**6)
-    total += abs(len(songs) - len(events)) * 10_000
-    return total
+    in_matches, in_total = _greedy_alignment_score(events, songs, "src_in", 120)
+    out_matches, out_total = _greedy_alignment_score(events, songs, "src_out", 120)
+    unmatched_penalty = abs(len(songs) - len(events)) * 10_000
+    in_penalty = (len(events) - in_matches) * 10_000
+    out_penalty = (len(events) - out_matches) * 10_000
+    return min(in_total + in_penalty, out_total + out_penalty) + unmatched_penalty
+
+
+def _comment_event_alignment_score(
+    songs: list[CommentSong],
+    events: list[TimelineEvent],
+    max_time_drift_seconds: int = 120,
+) -> tuple[int, int]:
+    in_score = _greedy_alignment_score(events, songs, "src_in", max_time_drift_seconds)
+    out_score = _greedy_alignment_score(events, songs, "src_out", max_time_drift_seconds)
+    return max(in_score, out_score, key=lambda item: (item[0], -item[1]))
 
 
 def _comment_event_match_count(songs: list[CommentSong], events: list[TimelineEvent], max_time_drift_seconds: int = 120) -> int:
     if not songs or not events:
         return 0
-    in_matches, _in_total = _greedy_alignment_score(events, songs, "src_in", max_time_drift_seconds)
-    out_matches, _out_total = _greedy_alignment_score(events, songs, "src_out", max_time_drift_seconds)
-    return max(in_matches, out_matches)
+    matches, _total = _comment_event_alignment_score(songs, events, max_time_drift_seconds)
+    return matches
 
 
 def _greedy_alignment_score(
@@ -1732,6 +1764,8 @@ def _is_obviously_non_song_text(text: str) -> bool:
         return True
     if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スパチャ読み|スパチャ|superchat|エンドカード|endcard)", value, flags=re.I):
         return True
+    if re.fullmatch(r"(?:配信開始|音量注意|こんばんは[～〜ー]*|おつ[\wぁ-んァ-ヶ一-龯々ー～〜!！()（）*・･:：\s]*|お疲れ(?:さま|様)?[～〜ー!！]*)", value, flags=re.I):
+        return True
     if re.search(r"(?:宣伝|告知|お知らせ)\s*$", value):
         return True
     if value.startswith("編集中です"):
@@ -1746,6 +1780,8 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
     if not value:
         return True
     if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
+        return True
+    if re.fullmatch(r"(?:配信開始|音量注意|こんばんは[～〜ー]*|おつ[\wぁ-んァ-ヶ一-龯々ー～〜!！()（）*・･:：\s]*|お疲れ(?:さま|様)?[～〜ー!！]*)", (text or "").strip(), flags=re.I):
         return True
     raw = text or ""
     if len(raw) >= 18 and re.search(
