@@ -176,6 +176,7 @@ class VideoPrecheck:
     comment_songs: list[CommentSong]
     folder_path: Path | None = None
     fetch_error: str = ""
+    comment_json_path: Path | None = None
     slice_decisions: list[SliceDecision] = field(default_factory=list)
     extra_comments: list[ExtraComment] = field(default_factory=list)
 
@@ -195,6 +196,7 @@ def prepare_comment_timestamp_prompt(
     video_ids: list[str] | None = None,
     limit_videos: int | None = None,
     fetch_comments: bool = True,
+    comment_json_dir: str | Path | None = None,
     max_time_drift_seconds: int = 120,
     videos_per_prompt: int | None = None,
     strict: bool = False,
@@ -212,18 +214,31 @@ def prepare_comment_timestamp_prompt(
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
+    comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
         grouped_events = events.get(video_id, [])
         comment_songs: list[CommentSong] = []
         fetch_error = ""
+        comment_json_path = _comment_info_json_path(comment_json_root, video_id)
         if fetch_comments:
-            try:
-                comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
-                comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
-                comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
-                fetch_error = f"{type(exc).__name__}: {exc}"
+            if comment_json_path:
+                try:
+                    comment_songs = _select_best_comment_songs(
+                        _load_info_json_timestamp_song_sources(comment_json_path),
+                        grouped_events,
+                    )
+                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                    comment_songs = _complete_known_synth_artists(comment_songs)
+                except Exception as exc:  # noqa: BLE001 - surface local JSON/parser failure as data.
+                    fetch_error = f"comment JSON read failed: {comment_json_path}: {type(exc).__name__}: {exc}"
+            else:
+                try:
+                    comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
+                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                    comment_songs = _complete_known_synth_artists(comment_songs)
+                except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
+                    fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
                 video_id,
@@ -232,6 +247,7 @@ def prepare_comment_timestamp_prompt(
                 comment_songs,
                 fetch_error,
                 max_time_drift_seconds=max_time_drift_seconds,
+                comment_json_path=comment_json_path,
             )
         )
 
@@ -281,6 +297,7 @@ def prepare_comment_timestamp_prompt(
                 "decision": item.decision,
                 "reasons": item.reasons,
                 "fetch_error": item.fetch_error,
+                "comment_json_path": str(item.comment_json_path) if item.comment_json_path else "",
                 "use_comment_count": sum(1 for decision in item.slice_decisions if decision.decision == "use_comment"),
                 "needs_asr_slice_count": sum(1 for decision in item.slice_decisions if decision.decision == "needs_asr"),
                 "extra_comment_count": len(item.extra_comments),
@@ -666,6 +683,7 @@ def _build_video_precheck(
     comment_songs: list[CommentSong],
     fetch_error: str,
     max_time_drift_seconds: int,
+    comment_json_path: Path | None = None,
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
@@ -735,6 +753,7 @@ def _build_video_precheck(
         comment_songs=comment_songs,
         folder_path=folder,
         fetch_error=fetch_error,
+        comment_json_path=comment_json_path,
         slice_decisions=slice_decisions,
         extra_comments=extra_comments,
     )
@@ -1080,8 +1099,71 @@ def fetch_youtube_timestamp_song_sources(video_id: str) -> list[list[CommentSong
         comments.extend(_extract_comment_texts(response))
         comments.extend(_fetch_comment_reply_texts(api_key, client_version, response))
     comments.extend(_extract_description_candidates(initial_data))
+    return _comment_song_sources_from_texts(comments)
+
+
+def _comment_info_json_path(comment_json_dir: Path | None, video_id: str) -> Path | None:
+    if comment_json_dir is None or not comment_json_dir.is_dir():
+        return None
+    path = comment_json_dir / f"{video_id}.info.json"
+    return path.resolve() if path.is_file() else None
+
+
+def _load_info_json_timestamp_song_sources(path: Path) -> list[list[CommentSong]]:
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    return _comment_song_sources_from_texts(_extract_info_json_comment_texts(data))
+
+
+def _extract_info_json_comment_texts(data: Any) -> list[str]:
+    if not isinstance(data, dict):
+        return []
+    texts: list[str] = []
+    comments = data.get("comments")
+    if isinstance(comments, dict):
+        comment_items = list(comments.values())
+    elif isinstance(comments, list):
+        comment_items = comments
+    else:
+        comment_items = []
+    for item in comment_items:
+        text = _extract_info_json_comment_text(item)
+        if text:
+            texts.append(text)
+    description = data.get("description")
+    if isinstance(description, str) and description.strip():
+        texts.append(description)
+    return list(dict.fromkeys(texts))
+
+
+def _extract_info_json_comment_text(item: Any) -> str:
+    if isinstance(item, str):
+        return item.strip()
+    if not isinstance(item, dict):
+        return ""
+    for key in ("text", "text_ext", "content", "message", "body", "comment"):
+        text = _extract_info_json_text_value(item.get(key))
+        if text:
+            return text
+    return ""
+
+
+def _extract_info_json_text_value(value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("text", "simpleText", "content"):
+            text = _extract_info_json_text_value(value.get(key))
+            if text:
+                return text
+    if isinstance(value, list):
+        parts = [_extract_info_json_text_value(item) for item in value]
+        return "".join(part for part in parts if part).strip()
+    return ""
+
+
+def _comment_song_sources_from_texts(texts: list[str]) -> list[list[CommentSong]]:
     sources: list[list[CommentSong]] = []
-    for comment in comments:
+    for comment in texts:
         songs = _dedupe_comment_songs(_parse_timestamp_songs([comment]))
         if songs:
             sources.append(songs)

@@ -1,9 +1,13 @@
 import tempfile
 import unittest
+import contextlib
+import io
+import json
 from pathlib import Path
 import sys
 import os
 import inspect
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -21,6 +25,7 @@ from app.cli import (
     _asr_slice_count_for_video,
     _select_embeddable_web_prompt_files,
     _write_merged_web_prompt_markdowns,
+    main,
 )
 from app.songfind.comment_precheck import TimelineEvent
 from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
@@ -111,6 +116,54 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertNotIn("%EXTRA_ARGS% --asr-mode needs_asr", bat)
         self.assertIn("full-folder-identify", bat)
         self.assertIn("%EXTRA_ARGS%", bat)
+
+    def test_comment_timestamp_precheck_cli_uses_comment_json_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][cli123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][cli123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            json_dir = root / "yt-dlp-json"
+            json_dir.mkdir()
+            info_json = json_dir / "cli123DEF45.info.json"
+            info_json.write_text(
+                json.dumps({"comments": [{"content": "0:08:53 CLI JSON Song / CLI JSON Artist"}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            stdout = io.StringIO()
+
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "python -m app.cli",
+                    "comment-timestamp-precheck",
+                    str(root),
+                    "--comment-json-dir",
+                    str(json_dir),
+                    "--asr-targets",
+                    "none",
+                ],
+            ), mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources",
+                side_effect=AssertionError("network fetch should not run"),
+            ), contextlib.redirect_stdout(stdout):
+                main()
+
+        result = json.loads(stdout.getvalue())
+        item = result["items"][0]
+        self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
+        self.assertEqual(item["decision"], "comment_ok")
+        self.assertEqual(item["slice_decisions"][0]["song"], "CLI JSON Song")
+        self.assertEqual(item["slice_decisions"][0]["artist"], "CLI JSON Artist")
 
     def test_needs_asr_mode_rejects_comment_complete_queue(self):
         precheck = {"items": [{"video_id": "aaa11111111", "decision": "comment_ok"}]}

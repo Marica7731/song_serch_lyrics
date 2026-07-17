@@ -124,6 +124,7 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_precheck.add_argument("--video-id", action="append", default=None, help="Only precheck this YouTube video ID. Can be repeated.")
     comment_precheck.add_argument("--limit-videos", type=int, default=None, help="Only precheck the first N videos after ALE/EDL grouping.")
     comment_precheck.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
+    comment_precheck.add_argument("--comment-json-dir", default=None, help="Directory containing yt-dlp <video_id>.info.json files with raw comments.")
     comment_precheck.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build ALE/EDL grouping prompt.")
     comment_precheck.add_argument("--videos-per-prompt", type=int, default=None, help="Split output prompt Markdown every N video folders.")
     comment_precheck.add_argument("--strict", action="store_true", help="Fail when ALE/EDL, video folders, or local slice counts are missing/mismatched.")
@@ -1379,6 +1380,7 @@ def main() -> None:
             video_ids=args.video_id,
             limit_videos=args.limit_videos,
             fetch_comments=not args.no_fetch_comments,
+            comment_json_dir=args.comment_json_dir,
             max_time_drift_seconds=args.max_time_drift_seconds,
             videos_per_prompt=args.videos_per_prompt,
             strict=args.strict,

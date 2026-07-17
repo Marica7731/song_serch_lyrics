@@ -1,7 +1,9 @@
 import unittest
+import json
 from pathlib import Path
 import sys
 import tempfile
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -1071,6 +1073,73 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("01. Song 1 - Artist 1", text)
         self.assertIn("02. Song 2 - Artist 2", text)
         self.assertNotIn("Extra Raw Song", text)
+
+    def test_prepare_uses_yt_dlp_info_json_comments_before_network_fetch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "\n".join(
+                    [
+                        "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00",
+                        "002  AX       V     C        00:10:00:00 00:11:00:00 00:01:00:00 00:02:00:00",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "\n".join(
+                    [
+                        "Column",
+                        "Name\tTracks",
+                        "Data",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            (folder / "V1-0002.mp4").write_bytes(b"video")
+            json_dir = root / "yt-dlp-json"
+            json_dir.mkdir()
+            info_json = json_dir / "abc123DEF45.info.json"
+            info_json.write_text(
+                json.dumps(
+                    {
+                        "comments": [
+                            {
+                                "text": "\n".join(
+                                    [
+                                        "0:08:53 JSON Song One / JSON Artist One",
+                                        "0:10:00 JSON Song Two / JSON Artist Two",
+                                    ]
+                                )
+                            },
+                            {"content": "0:30:00 Extra JSON Song / Extra JSON Artist"},
+                        ],
+                        "description": "0:40:00 Description Song / Description Artist",
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources",
+                side_effect=AssertionError("network fetch should not run"),
+            ):
+                result = prepare_comment_timestamp_prompt(root, comment_json_dir=json_dir)
+
+        item = result["items"][0]
+        self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
+        self.assertEqual(item["decision"], "comment_ok")
+        self.assertEqual(item["comment_song_count"], 2)
+        self.assertEqual([decision["decision"] for decision in item["slice_decisions"]], ["use_comment", "use_comment"])
+        self.assertEqual([decision["song"] for decision in item["slice_decisions"]], ["JSON Song One", "JSON Song Two"])
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
