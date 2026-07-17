@@ -139,6 +139,7 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_mini.add_argument("--video-id", action="append", default=None, help="Only fetch this YouTube video ID. Can be repeated.")
     comment_mini.add_argument("--limit-videos", type=int, default=None, help="Only fetch the first N videos after folder/ALE grouping.")
     comment_mini.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
+    comment_mini.add_argument("--comment-json-dir", default=None, help="Directory containing yt-dlp <video_id>.info.json files. Avoids live YouTube comment fetches.")
     comment_mini.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build empty mini songlists.")
 
     full_folder = subparsers.add_parser(
@@ -202,6 +203,25 @@ def _direct_video_files(path: Path, exts: set[str]) -> list[Path]:
         return []
 
 
+def _video_file_event_index(file_path: Path) -> int:
+    match = re.match(r"^V\d+-(\d{1,6})", file_path.name, re.IGNORECASE)
+    if not match:
+        return 0
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return 0
+
+
+def _direct_video_files_by_event_index(files: list[Path]) -> dict[int, Path]:
+    mapped: dict[int, Path] = {}
+    for file_path in files:
+        index = _video_file_event_index(file_path)
+        if index > 0:
+            mapped[index] = file_path
+    return mapped
+
+
 def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: float) -> list[str]:
     if not max_mb or max_mb <= 0:
         return []
@@ -223,6 +243,47 @@ def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: floa
             except OSError as exc:
                 raise SystemExit(f"Failed to delete small video file: {child}\n{exc}") from exc
     return deleted
+
+
+def _deleted_event_indices_by_video_id(paths: list[str]) -> dict[str, set[int]]:
+    deleted: dict[str, set[int]] = {}
+    for raw_path in paths:
+        path = Path(raw_path)
+        video_id = _extract_video_id_from_text(path.parent.name)
+        event_index = _video_file_event_index(path)
+        if video_id and event_index > 0:
+            deleted.setdefault(video_id, set()).add(event_index)
+    return deleted
+
+
+def _needs_asr_event_numbers(precheck: dict, video_id: str) -> set[int]:
+    item = _precheck_items_by_video_id(precheck).get(video_id, {})
+    numbers: set[int] = set()
+    for decision in item.get("slice_decisions", []) or []:
+        if decision.get("decision") != "needs_asr":
+            continue
+        try:
+            number = int(decision.get("event_number") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number > 0:
+            numbers.add(number)
+    return numbers
+
+
+def _filter_deleted_small_asr_targets(
+    target_ids: list[str],
+    precheck: dict,
+    deleted_indices_by_video_id: dict[str, set[int]],
+) -> list[str]:
+    filtered: list[str] = []
+    for video_id in target_ids:
+        needs = _needs_asr_event_numbers(precheck, video_id)
+        deleted = deleted_indices_by_video_id.get(video_id, set())
+        if needs and needs <= deleted:
+            continue
+        filtered.append(video_id)
+    return filtered
 
 
 def _has_direct_videos(path: Path, exts: set[str]) -> bool:
@@ -814,6 +875,7 @@ def _assert_comment_complete_not_queued(precheck: dict, asr_target_ids: list[str
 
 def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: str, config: dict) -> list[str]:
     direct_files = _direct_video_files(folder, _video_exts(config))
+    files_by_event = _direct_video_files_by_event_index(direct_files)
     if asr_mode == "all":
         return [str(path.resolve()) for path in direct_files]
     if asr_mode != "needs_asr":
@@ -825,13 +887,22 @@ def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: 
             continue
         file_path = str(decision.get("local_file_path", "")).strip()
         if file_path:
-            files.append(str(Path(file_path).resolve()))
+            path = Path(file_path)
+            if path.is_file():
+                files.append(str(path.resolve()))
+                continue
+        try:
+            event_number = int(decision.get("event_number") or 0)
+        except (TypeError, ValueError):
+            event_number = 0
+        if event_number and event_number in files_by_event:
+            files.append(str(files_by_event[event_number].resolve()))
             continue
         try:
             slice_index = int(decision.get("index") or 0)
         except (TypeError, ValueError):
             slice_index = 0
-        if 1 <= slice_index <= len(direct_files):
+        if not files_by_event and 1 <= slice_index <= len(direct_files):
             files.append(str(direct_files[slice_index - 1].resolve()))
     return list(dict.fromkeys(files))
 
@@ -1398,6 +1469,7 @@ def main() -> None:
             video_ids=args.video_id,
             limit_videos=args.limit_videos,
             fetch_comments=not args.no_fetch_comments,
+            comment_json_dir=args.comment_json_dir,
             max_time_drift_seconds=args.max_time_drift_seconds,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -1601,6 +1673,15 @@ def main() -> None:
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
             print("先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。", flush=True)
+            candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
+            deleted_small_videos.extend(
+                _delete_small_direct_videos(
+                    candidate_video_roots,
+                    config,
+                    getattr(args, "delete_small_direct_videos_mb", 0.0),
+                )
+            )
+            deleted_event_indices = _deleted_event_indices_by_video_id(deleted_small_videos)
             initial_precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,
                 fetch_comments=not args.no_fetch_comments,
@@ -1617,6 +1698,12 @@ def main() -> None:
             )
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             asr_target_ids = _select_full_folder_asr_target_ids(target_ids, initial_precheck, args.asr_mode)
+            if args.asr_mode == "needs_asr":
+                asr_target_ids = _filter_deleted_small_asr_targets(
+                    asr_target_ids,
+                    initial_precheck,
+                    deleted_event_indices,
+                )
             _assert_comment_complete_not_queued(initial_precheck, asr_target_ids, args.asr_mode)
             prefill_existing_srt_prompts(
                 _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode)

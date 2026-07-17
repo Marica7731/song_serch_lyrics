@@ -28,6 +28,7 @@ from app.songfind.comment_precheck import (
     _asr_prompt_title_status,
     _balanced_precheck_groups,
     _build_video_precheck,
+    _slice_decision_to_dict,
     _apply_comment_artist_overrides,
     _complete_known_synth_artists,
     _merge_ordered_comment_song_sources,
@@ -88,12 +89,26 @@ class CommentSourceDriftTests(unittest.TestCase):
             CommentSong("1:35:33", "あの夏のいつかは", "*Luna", "1:35:33 あの夏のいつかは / *Luna"),
             CommentSong("0:20:28", "ハロ／ハワユ", "ナノウ", "0:20:28 ハロ／ハワユ / ナノウ"),
             CommentSong("2:14:29", "とても素敵な六月でした", "eight", "2:14:29 とても素敵な六月でした / eight"),
+            CommentSong("1:13:43", "サリシノハラ - Piano Ver.", "みきとP", "1:13:43 サリシノハラ - Piano Ver. / みきとP"),
+            CommentSong("1:23:12", "Calc.", "ジミーサムP", "1:23:12 Calc. / ジミーサムP"),
+            CommentSong("2:16:51", "Mrs. Pumpkinの滑稽な夢", "ハチ", "2:16:51 Mrs. Pumpkinの滑稽な夢 / ハチ"),
+            CommentSong("0:03:46", "ロミオとシンデレラ", "doriko ／ 初音ミク(2009年)", "0:03:46 ロミオとシンデレラ / doriko ／ 初音ミク(2009年)"),
+            CommentSong("0:16:31", "ワールドイズマイン", "ryo ／ 初音ミク(2008年)", "0:16:31 ワールドイズマイン / ryo ／ 初音ミク(2008年)"),
+            CommentSong("0:26:39", "モザイクロール", "DECO*27 ／ GUMI、初音ミク(2010年)", "0:26:39 モザイクロール / DECO*27 ／ GUMI、初音ミク(2010年)"),
+            CommentSong("0:30:00", "すずめ", "RADWIMPS feat. 十明", "0:30:00 すずめ / RADWIMPS feat. 十明"),
         ])
 
         self.assertEqual(songs[0].artist, "Orangestar feat.IA")
         self.assertEqual(songs[1].artist, "*Luna feat.音街ウナ・鏡音レン")
         self.assertEqual(songs[2].artist, "ナノウ feat.初音ミク")
         self.assertEqual(songs[3].artist, "Eight feat.初音ミク")
+        self.assertEqual(songs[4].artist, "みきとP feat.初音ミク")
+        self.assertEqual(songs[5].artist, "ジミーサムP feat.初音ミク")
+        self.assertEqual(songs[6].artist, "ハチ feat.初音ミク")
+        self.assertEqual(songs[7].artist, "doriko feat.初音ミク")
+        self.assertEqual(songs[8].artist, "ryo(supercell) feat.初音ミク")
+        self.assertEqual(songs[9].artist, "DECO*27 feat.GUMI・初音ミク")
+        self.assertEqual(songs[10].artist, "RADWIMPS feat.十明")
 
     def test_synth_artist_without_source_is_not_comment_complete(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "1:23:44", "1:27:36")
@@ -154,6 +169,135 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(check.decision, "comment_ok")
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
         self.assertEqual([item.song for item in check.slice_decisions], ["Familia", "DISCOTHEQUE", "U&I"])
+
+    def test_complete_comment_coverage_does_not_need_asr_when_render_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-13][abc123DEF45]sample"
+            folder.mkdir()
+            for idx in range(1, 3):
+                (folder / f"V1-{idx:04d}.mp4").write_bytes(b"video")
+            events = [
+                TimelineEvent(1, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53"),
+                TimelineEvent(2, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:00", "0:02:00", "0:10:00", "0:11:00"),
+                TimelineEvent(3, "Timeline 1", "abc123DEF45", "source.mp4", "0:02:00", "0:03:00", "0:12:00", "0:13:00"),
+            ]
+            comments = [
+                CommentSong("0:08:53", "Song 1", "Artist 1", ""),
+                CommentSong("0:10:00", "Song 2", "Artist 2", ""),
+                CommentSong("0:12:00", "Song 3", "Artist 3", ""),
+            ]
+
+            check = _build_video_precheck(
+                "abc123DEF45",
+                folder,
+                events,
+                comments,
+                "",
+                max_time_drift_seconds=120,
+            )
+            targets, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+        self.assertEqual(check.local_file_count, 2)
+        self.assertEqual(check.expected_count, 3)
+        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
+        self.assertIn("本地切片数量少 1 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定", check.reasons)
+        self.assertIsNone(targets)
+        self.assertIsNone(file_targets)
+        self.assertIsNone(command)
+
+    def test_ordered_matching_does_not_let_short_previous_event_steal_exact_next_comment(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:01:00", "0:52:02", "0:55:02"),
+            TimelineEvent(2, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:00", "0:01:03", "0:55:02", "0:55:05"),
+            TimelineEvent(3, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:20", "0:05:43", "0:55:22", "0:59:45"),
+        ]
+        comments = [
+            CommentSong("0:52:02", "モザイクロール", "DECO*27 feat. GUMI", ""),
+            CommentSong("0:55:22", "右肩の蝶", "のりぴー feat. 鏡音レン", ""),
+            CommentSong("1:06:45", "unravel", "TK from 凛として時雨", ""),
+        ]
+
+        check = _build_video_precheck(
+            "abc123DEF45",
+            None,
+            events,
+            comments,
+            "",
+            max_time_drift_seconds=120,
+        )
+
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "needs_asr", "use_comment"])
+        self.assertEqual(check.slice_decisions[1].reason, "未匹配到时间接近的评论候选")
+        self.assertEqual(check.slice_decisions[2].song, "右肩の蝶")
+
+    def test_local_file_mapping_uses_edl_event_number_instead_of_list_position(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "V1-0022_sample.mp4").write_bytes(b"video")
+            (folder / "V1-0024_sample.mp4").write_bytes(b"video")
+            events = [
+                TimelineEvent(22, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:03:00", "0:52:02", "0:55:02"),
+                TimelineEvent(23, "Timeline 1", "abc123DEF45", "source.mp4", "0:03:00", "0:03:03", "0:55:02", "0:55:05"),
+                TimelineEvent(24, "Timeline 1", "abc123DEF45", "source.mp4", "0:03:20", "0:07:43", "0:55:22", "0:59:45"),
+            ]
+            comments = [
+                CommentSong("0:52:02", "モザイクロール", "DECO*27 feat. GUMI", ""),
+                CommentSong("0:55:22", "右肩の蝶", "のりぴー feat. 鏡音レン", ""),
+            ]
+
+            check = _build_video_precheck(
+                "abc123DEF45",
+                folder,
+                events,
+                comments,
+                "",
+                max_time_drift_seconds=120,
+            )
+
+        self.assertTrue(check.slice_decisions[0].local_file_path.endswith("V1-0022_sample.mp4"))
+        self.assertEqual(check.slice_decisions[1].local_file_path, "")
+        self.assertTrue(check.slice_decisions[2].local_file_path.endswith("V1-0024_sample.mp4"))
+
+    def test_missing_short_slice_is_ignored_after_small_file_delete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-16][abc123DEF45]sample"
+            folder.mkdir()
+            (folder / "V1-0001_sample.mp4").write_bytes(b"video")
+            (folder / "V1-0003_sample.mp4").write_bytes(b"video")
+            events = [
+                TimelineEvent(1, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:01:00", "0:08:00", "0:09:00"),
+                TimelineEvent(2, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:00", "0:01:03", "0:09:00", "0:09:03"),
+                TimelineEvent(3, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:03", "0:02:03", "0:20:00", "0:21:00"),
+            ]
+            comments = [
+                CommentSong("0:08:00", "Song 1", "Artist 1", ""),
+                CommentSong("0:20:00", "Song 3", "Artist 3", ""),
+            ]
+
+            check = _build_video_precheck(
+                "abc123DEF45",
+                folder,
+                events,
+                comments,
+                "",
+                max_time_drift_seconds=120,
+            )
+            text = build_comment_songlist_mini(root, [check])
+            targets, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "ignored_small_slice", "use_comment"])
+        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(_slice_decision_to_dict(check.slice_decisions[1])["event_number"], 2)
+        self.assertIn("已忽略 1 段本地小碎片/短切片", check.reasons)
+        self.assertIn("01. Song 1 - Artist 1", text)
+        self.assertIn("02. Song 3 - Artist 3", text)
+        self.assertNotIn("未确定", text)
+        self.assertIsNone(targets)
+        self.assertIsNone(file_targets)
+        self.assertIsNone(command)
 
     def test_filters_superchat_and_endcard_comment_chapters(self):
         songs = _parse_timestamp_songs(
@@ -475,8 +619,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
         self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
-        self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
-        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
+        self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
+        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
 
     def test_slice_decisions_all_comments_cover_edl(self):
         events = [
@@ -948,6 +1092,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("01. Song - Artist", text)
         self.assertIn("0:08:53 01. Song / Artist", text)
         self.assertNotIn("0:08:53 ~", text)
+        self.assertIn("评论候选数量完整；无需 ASR", text)
+        self.assertNotIn("仍需 ASR", text)
 
     def test_comment_songlist_mini_uses_edl_aligned_slice_decisions(self):
         events = [
@@ -1038,6 +1184,37 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertIn("V1-0002.mp4", target_text)
             self.assertNotIn("V1-0003.mp4", target_text)
 
+    def test_asr_followup_files_are_removed_when_no_current_targets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ["ASR需要转写_文件夹targets.txt", "ASR需要转写_切片targets.txt", "下一步_本地ASR命令.txt"]:
+                (root / name).write_text("stale\n", encoding="utf-8")
+            check = VideoPrecheck(
+                video_id="abc123DEF45",
+                date="2026-06-29",
+                folder_name="[2026-06-29][abc123DEF45] folder",
+                expected_count=1,
+                local_file_count=0,
+                comment_song_count=0,
+                missing_artist_count=0,
+                decision="needs_asr",
+                reasons=[],
+                events=[],
+                comment_songs=[],
+                slice_decisions=[
+                    SliceDecision(1, "0:08:53", "0:09:53", "", "", "", "", "needs_asr", "未匹配到时间接近的评论候选", event_number=1)
+                ],
+            )
+
+            targets, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
+
+            self.assertIsNone(targets)
+            self.assertIsNone(file_targets)
+            self.assertIsNone(command)
+            self.assertFalse((root / "ASR需要转写_文件夹targets.txt").exists())
+            self.assertFalse((root / "ASR需要转写_切片targets.txt").exists())
+            self.assertFalse((root / "下一步_本地ASR命令.txt").exists())
+
     def test_comment_songlist_mini_ignores_extra_raw_comments_when_edl_aligned(self):
         events = [
             TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53"),
@@ -1103,7 +1280,6 @@ class CommentSourceDriftTests(unittest.TestCase):
             folder = root / "[2026-06-29][abc123DEF45] folder"
             folder.mkdir()
             (folder / "V1-0001.mp4").write_bytes(b"video")
-            (folder / "V1-0002.mp4").write_bytes(b"video")
             json_dir = root / "yt-dlp-json"
             json_dir.mkdir()
             info_json = json_dir / "abc123DEF45.info.json"
@@ -1137,6 +1313,9 @@ class CommentSourceDriftTests(unittest.TestCase):
         item = result["items"][0]
         self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
         self.assertEqual(item["decision"], "comment_ok")
+        self.assertEqual(result["comment_ok_count"], 1)
+        self.assertEqual(result["needs_asr_count"], 0)
+        self.assertEqual(item["local_file_count"], 1)
         self.assertEqual(item["comment_song_count"], 2)
         self.assertEqual([decision["decision"] for decision in item["slice_decisions"]], ["use_comment", "use_comment"])
         self.assertEqual([decision["song"] for decision in item["slice_decisions"]], ["JSON Song One", "JSON Song Two"])

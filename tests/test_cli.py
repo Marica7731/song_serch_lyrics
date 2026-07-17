@@ -18,6 +18,8 @@ from app.cli import (
     _assert_comment_complete_not_queued,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
+    _deleted_event_indices_by_video_id,
+    _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
     _full_folder_queue_overview_lines,
     _select_full_folder_asr_target_ids,
@@ -95,6 +97,39 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(_asr_slice_count_for_video(precheck, "aaa11111111", "needs_asr", 2), 0)
         self.assertEqual(_asr_slice_count_for_video(precheck, "bbb22222222", "needs_asr", 2), 1)
 
+    def test_deleted_small_needs_asr_slice_is_filtered_from_full_folder_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-16][aaa11111111] sample"
+            folder.mkdir()
+            deleted_file = folder / "V1-0023_sample.mp4"
+            deleted_file.write_bytes(b"small")
+            deleted_paths = [str(deleted_file)]
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 10, "event_number": 23, "decision": "needs_asr", "local_file_path": str(deleted_file)}
+                        ],
+                    },
+                    {
+                        "video_id": "bbb22222222",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 1, "event_number": 1, "decision": "needs_asr", "local_file_path": ""}
+                        ],
+                    },
+                ]
+            }
+
+            deleted = _deleted_event_indices_by_video_id(deleted_paths)
+            targets = _filter_deleted_small_asr_targets(["aaa11111111", "bbb22222222"], precheck, deleted)
+
+        self.assertEqual(deleted, {"aaa11111111": {23}})
+        self.assertEqual(targets, ["bbb22222222"])
+
     def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
         repo_root = Path(__file__).resolve().parents[1]
         default_command = (repo_root / "dopus_user_commands" / "全文件夹识别.ouc").read_text(encoding="utf-8")
@@ -164,6 +199,53 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(item["decision"], "comment_ok")
         self.assertEqual(item["slice_decisions"][0]["song"], "CLI JSON Song")
         self.assertEqual(item["slice_decisions"][0]["artist"], "CLI JSON Artist")
+
+    def test_comment_songlist_mini_cli_uses_comment_json_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][cli123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][cli123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            json_dir = root / "yt-dlp-json"
+            json_dir.mkdir()
+            info_json = json_dir / "cli123DEF45.info.json"
+            info_json.write_text(
+                json.dumps({"comments": [{"content": "0:08:53 Mini JSON Song / Mini JSON Artist"}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            output = root / "mini.md"
+            stdout = io.StringIO()
+
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "python -m app.cli",
+                    "comment-songlist-mini",
+                    str(root),
+                    "--comment-json-dir",
+                    str(json_dir),
+                    "--output",
+                    str(output),
+                ],
+            ), mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources",
+                side_effect=AssertionError("network fetch should not run"),
+            ), contextlib.redirect_stdout(stdout):
+                main()
+
+            result = json.loads(stdout.getvalue())
+            text = output.read_text(encoding="utf-8")
+            self.assertEqual(result["items"][0]["decision"], "comment_ok")
+            self.assertIn("01. Mini JSON Song - Mini JSON Artist", text)
 
     def test_needs_asr_mode_rejects_comment_complete_queue(self):
         precheck = {"items": [{"video_id": "aaa11111111", "decision": "comment_ok"}]}
@@ -249,9 +331,9 @@ class BatchMergedPromptTests(unittest.TestCase):
                         "video_id": "aaa11111111",
                         "decision": "needs_asr",
                         "slice_decisions": [
-                            {"index": 1, "decision": "use_comment", "local_file_path": ""},
-                            {"index": 2, "decision": "needs_asr", "local_file_path": ""},
-                            {"index": 3, "decision": "needs_asr", "local_file_path": ""},
+                            {"index": 1, "event_number": 1, "decision": "use_comment", "local_file_path": ""},
+                            {"index": 2, "event_number": 2, "decision": "needs_asr", "local_file_path": ""},
+                            {"index": 3, "event_number": 3, "decision": "needs_asr", "local_file_path": ""},
                         ],
                     }
                 ]
@@ -259,6 +341,27 @@ class BatchMergedPromptTests(unittest.TestCase):
             config = {"batch": {"exts": [".mp4"]}}
 
             self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), files[1:])
+
+    def test_asr_files_for_video_uses_event_number_and_does_not_shift_after_small_file_delete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for index in [22, 24]:
+                (folder / f"V1-{index:04d}_sample.mp4").write_bytes(b"video")
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 10, "event_number": 23, "decision": "needs_asr", "local_file_path": ""},
+                            {"index": 11, "event_number": 24, "decision": "use_comment", "local_file_path": ""},
+                        ],
+                    }
+                ]
+            }
+            config = {"batch": {"exts": [".mp4"]}}
+
+            self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), [])
 
     def test_parallel_runner_accepts_files_override(self):
         self.assertIn("files_override", inspect.signature(batch_transcribe_compare_parallel_windows).parameters)

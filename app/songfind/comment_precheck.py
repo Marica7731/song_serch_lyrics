@@ -6,6 +6,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,7 @@ SEPARATOR_CHARS = "/／|｜￤∣丨"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
+IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 
 SYNTH_ARTIST_COMPLETIONS = {
     ("あの夏のいつかは", "*luna"): "*Luna feat.音街ウナ・鏡音レン",
@@ -44,6 +46,8 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("ハロ／ハワユ", "ナノウ"): "ナノウ feat.初音ミク",
     ("六兆年と一夜物語", "kemu"): "kemu feat.IA",
     ("サリシノハラ", "みきとp"): "みきとP feat.初音ミク",
+    ("サリシノハラ - piano ver.", "みきとp"): "みきとP feat.初音ミク",
+    ("サリシノハラ - Piano Ver.", "みきとp"): "みきとP feat.初音ミク",
     ("トリノコシティ", "40mp"): "40mP feat.初音ミク",
     ("ラプンツェル", "nbuna"): "n-buna feat.初音ミク",
     ("アイロニ", "すこっぷ"): "すこっぷ feat.初音ミク",
@@ -59,7 +63,11 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("メルト", "supercell"): "ryo(supercell) feat.初音ミク",
     ("odds&ends", "ryo"): "ryo(supercell) feat.初音ミク",
     ("odds&ends", "supercell"): "ryo(supercell) feat.初音ミク",
+    ("calc.", "ジミーサムp"): "ジミーサムP feat.初音ミク",
+    ("Calc.", "ジミーサムp"): "ジミーサムP feat.初音ミク",
     ("少女レイ", "みきとp"): "みきとP feat.初音ミク",
+    ("mrs. pumpkinの滑稽な夢", "ハチ"): "ハチ feat.初音ミク",
+    ("Mrs. Pumpkinの滑稽な夢", "ハチ"): "ハチ feat.初音ミク",
     ("henceforth", "orangestar"): "Orangestar feat.IA",
     ("快晴", "orangestar"): "Orangestar feat.IA",
     ("とても素敵な六月でした", "eight"): "Eight feat.初音ミク",
@@ -114,6 +122,27 @@ SYNTH_PRODUCER_ALIASES = {
     "内緒のピアス",
 }
 
+SYNTH_VOICE_KEYWORDS = (
+    "初音ミク",
+    "鏡音リン",
+    "鏡音レン",
+    "巡音ルカ",
+    "MEIKO",
+    "KAITO",
+    "GUMI",
+    "IA",
+    "可不",
+    "結月ゆかり",
+    "音街ウナ",
+    "歌愛ユキ",
+    "重音テト",
+    "ずんだもん",
+    "flower",
+    "v flower",
+    "VY1",
+    "洛天依",
+)
+
 
 @dataclass(frozen=True)
 class TimelineEvent:
@@ -159,6 +188,7 @@ class SliceDecision:
     artist: str
     decision: str
     reason: str
+    event_number: int = 0
 
 
 @dataclass(frozen=True)
@@ -315,6 +345,7 @@ def prepare_comment_songlist_mini(
     video_ids: list[str] | None = None,
     limit_videos: int | None = None,
     fetch_comments: bool = True,
+    comment_json_dir: str | Path | None = None,
     max_time_drift_seconds: int = 120,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
@@ -327,17 +358,32 @@ def prepare_comment_songlist_mini(
     events = _group_all_timeline_pairs(timeline_pairs)
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
+    artist_overrides = _load_comment_artist_overrides(root)
+    comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
         grouped_events = events.get(video_id, [])
         comment_songs: list[CommentSong] = []
         fetch_error = ""
+        comment_json_path = _comment_info_json_path(comment_json_root, video_id)
         if fetch_comments:
-            try:
-                comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
-                comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
-                fetch_error = f"{type(exc).__name__}: {exc}"
+            if comment_json_path:
+                try:
+                    comment_songs = _select_best_comment_songs(
+                        _load_info_json_timestamp_song_sources(comment_json_path),
+                        grouped_events,
+                    )
+                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                    comment_songs = _complete_known_synth_artists(comment_songs)
+                except Exception as exc:  # noqa: BLE001 - surface local JSON/parser failure as data.
+                    fetch_error = f"comment JSON read failed: {comment_json_path}: {type(exc).__name__}: {exc}"
+            else:
+                try:
+                    comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
+                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                    comment_songs = _complete_known_synth_artists(comment_songs)
+                except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
+                    fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
                 video_id,
@@ -346,6 +392,7 @@ def prepare_comment_songlist_mini(
                 comment_songs,
                 fetch_error,
                 max_time_drift_seconds=max_time_drift_seconds,
+                comment_json_path=comment_json_path,
             )
         )
 
@@ -384,6 +431,7 @@ def prepare_comment_songlist_mini(
 def _slice_decision_to_dict(item: SliceDecision) -> dict[str, Any]:
     return {
         "index": item.index,
+        "event_number": item.event_number,
         "source_in": item.source_in,
         "source_out": item.source_out,
         "local_file_path": item.local_file_path,
@@ -701,19 +749,22 @@ def _build_video_precheck(
     )
     needs_asr_count = sum(1 for item in slice_decisions if item.decision == "needs_asr")
     use_comment_count = sum(1 for item in slice_decisions if item.decision == "use_comment")
+    ignored_small_count = sum(1 for item in slice_decisions if item.decision == "ignored_small_slice")
     reasons: list[str] = []
     if fetch_error:
         reasons.append(f"评论区抓取失败：{fetch_error}")
     if folder is None:
-        reasons.append("根目录未找到该视频 ID 对应的视频文件夹")
+        reasons.append("根目录未找到该视频 ID 对应的视频文件夹；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
     if folder is not None and expected_count and local_file_count == 0:
-        reasons.append("对应视频文件夹内未找到视频切片文件")
+        reasons.append("对应视频文件夹内未找到视频切片文件；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
     if expected_count and needs_asr_count:
         reasons.append(f"切片级评论覆盖不足：{needs_asr_count} 段需要 ASR，{use_comment_count} 段可直接用评论")
+    if ignored_small_count:
+        reasons.append(f"已忽略 {ignored_small_count} 段本地小碎片/短切片")
     if extra_comments:
         reasons.append(f"发现 {len(extra_comments)} 条未匹配到 EDL 段的额外评论候选，已单独列出")
     if local_file_count and expected_count and local_file_count < expected_count:
-        reasons.append(f"本地切片数量少 {expected_count - local_file_count} 个；需要补切或确认忽略")
+        reasons.append(f"本地切片数量少 {expected_count - local_file_count} 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
     if local_file_count and expected_count and local_file_count > expected_count:
         reasons.append(f"本地切片数量多 {local_file_count - expected_count} 个；多余切片按大小规则处理")
     if not comment_songs:
@@ -726,10 +777,8 @@ def _build_video_precheck(
         "comment_ok"
         if expected_count > 0
         and slice_decisions
-        and all(item.decision == "use_comment" for item in slice_decisions)
+        and all(item.decision in {"use_comment", "ignored_small_slice"} for item in slice_decisions)
         and not fetch_error
-        and folder is not None
-        and not (local_file_count and local_file_count < expected_count)
         else "needs_asr"
     )
     if decision == "comment_ok":
@@ -814,9 +863,13 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
     updated: list[CommentSong] = []
     changed = False
     for song in comment_songs:
-        completed_artist = _known_synth_artist_completion(song.title, song.artist)
-        if completed_artist and completed_artist != song.artist:
-            updated.append(CommentSong(song.time, song.title, completed_artist, song.raw))
+        completed_artist = _known_synth_artist_completion(song.title, song.artist) or _separated_synth_artist_completion(
+            song.title,
+            song.artist,
+        )
+        artist = _normalize_feat_spacing(completed_artist or song.artist)
+        if artist != song.artist:
+            updated.append(CommentSong(song.time, song.title, artist, song.raw))
             changed = True
         else:
             updated.append(song)
@@ -830,6 +883,43 @@ def _known_synth_artist_completion(title: str, artist: str) -> str:
         if title_key == _normalize_synth_key(known_title) and artist_key == _normalize_synth_key(known_artist):
             return completed_artist
     return ""
+
+
+def _normalize_feat_spacing(artist: str) -> str:
+    return re.sub(r"\bfeat\.\s+", "feat.", artist, flags=re.IGNORECASE)
+
+
+def _separated_synth_artist_completion(title: str, artist: str) -> str:
+    producer, voices = _split_synth_producer_and_voices(artist)
+    if not producer or not voices:
+        return ""
+    known = _known_synth_artist_completion(title, producer)
+    if known:
+        return known
+    return f"{producer} feat.{voices}"
+
+
+def _split_synth_producer_and_voices(artist: str) -> tuple[str, str]:
+    if not artist or "feat." in artist.casefold():
+        return "", ""
+    match = re.match(r"^\s*(?P<producer>.+?)\s*[／/]\s*(?P<voices>.+?)\s*$", artist)
+    if not match:
+        return "", ""
+    producer = _clean_song_or_artist_part(match.group("producer"))
+    voices = _normalize_synth_voice_list(match.group("voices"))
+    if not producer or not voices:
+        return "", ""
+    if not any(keyword.casefold() in voices.casefold() for keyword in SYNTH_VOICE_KEYWORDS):
+        return "", ""
+    return producer, voices
+
+
+def _normalize_synth_voice_list(text: str) -> str:
+    value = re.sub(r"\s*[（(]\s*\d{4}\s*年\s*[）)]\s*", "", text)
+    value = _clean_song_or_artist_part(value)
+    value = re.sub(r"\s*(?:,|，|、|／|/|・|･)\s*", "・", value)
+    value = re.sub(r"\s+", " ", value).strip(" ・")
+    return value
 
 
 def _is_semantically_complete_artist(song: CommentSong) -> bool:
@@ -854,19 +944,39 @@ def _build_slice_decisions(
     max_time_drift_seconds: int,
 ) -> tuple[list[SliceDecision], list[ExtraComment]]:
     local_files = _direct_video_files_for_precheck(folder)
-    used_comment_indices: set[int] = set()
+    local_files_by_event = _direct_video_files_by_event_index(local_files)
     decisions: list[SliceDecision] = []
     alignment_field = _choose_comment_alignment_field(events, comment_songs, max_time_drift_seconds)
+    matched_indices = _best_comment_indices_for_events(
+        events,
+        comment_songs,
+        max_time_drift_seconds,
+        alignment_field=alignment_field,
+    )
+    used_comment_indices = {idx for idx in matched_indices if idx is not None}
     for event_idx, event in enumerate(events):
-        local_file_path = str(local_files[event_idx].resolve()) if event_idx < len(local_files) else ""
-        candidate_index = _best_comment_index_for_event(
-            event,
-            comment_songs,
-            used_comment_indices,
-            max_time_drift_seconds,
-            alignment_field=alignment_field,
-        )
+        local_file = local_files_by_event.get(event.index)
+        if local_file is None and not local_files_by_event and event_idx < len(local_files):
+            local_file = local_files[event_idx]
+        local_file_path = str(local_file.resolve()) if local_file else ""
+        candidate_index = matched_indices[event_idx] if event_idx < len(matched_indices) else None
         if candidate_index is None:
+            if folder is not None and not local_file_path and _event_duration_seconds(event) <= IGNORED_SMALL_SLICE_MAX_SECONDS:
+                decisions.append(
+                    SliceDecision(
+                        index=event_idx + 1,
+                        source_in=event.src_in,
+                        source_out=event.src_out,
+                        local_file_path=local_file_path,
+                        matched_comment="",
+                        song="",
+                        artist="",
+                        decision="ignored_small_slice",
+                        reason="本地小碎片/短切片已忽略",
+                        event_number=event.index,
+                    )
+                )
+                continue
             decisions.append(
                 SliceDecision(
                     index=event_idx + 1,
@@ -878,10 +988,10 @@ def _build_slice_decisions(
                     artist="",
                     decision="needs_asr",
                     reason="未匹配到时间接近的评论候选",
+                    event_number=event.index,
                 )
             )
             continue
-        used_comment_indices.add(candidate_index)
         song = comment_songs[candidate_index]
         if not song.has_artist:
             decision = "needs_asr"
@@ -906,6 +1016,7 @@ def _build_slice_decisions(
                 artist=song.artist,
                 decision=decision,
                 reason=reason,
+                event_number=event.index,
             )
         )
     extras: list[ExtraComment] = []
@@ -927,26 +1038,69 @@ def _build_slice_decisions(
     return decisions, extras
 
 
-def _best_comment_index_for_event(
-    event: TimelineEvent,
+def _best_comment_indices_for_events(
+    events: list[TimelineEvent],
     comment_songs: list[CommentSong],
-    used_comment_indices: set[int],
     max_time_drift_seconds: int,
     alignment_field: str = "src_in",
-) -> int | None:
-    candidates: list[tuple[int, int]] = []
-    source_time = event.src_out if alignment_field == "src_out" else event.src_in
-    for idx, song in enumerate(comment_songs):
-        if idx in used_comment_indices:
+) -> list[int | None]:
+    if not events:
+        return []
+    if not comment_songs:
+        return [None] * len(events)
+
+    def drift_for(event_idx: int, song_idx: int) -> int | None:
+        event = events[event_idx]
+        source_time = event.src_out if alignment_field == "src_out" else event.src_in
+        drift = _comment_source_drift_seconds(comment_songs[song_idx].time, source_time)
+        if drift is None or drift > max_time_drift_seconds:
+            return None
+        return drift
+
+    @lru_cache(maxsize=None)
+    def best(event_idx: int, song_idx: int) -> tuple[int, int]:
+        if event_idx >= len(events) or song_idx >= len(comment_songs):
+            return (0, 0)
+        best_score = best(event_idx + 1, song_idx)
+        skip_comment_score = best(event_idx, song_idx + 1)
+        if _alignment_score_better(skip_comment_score, best_score):
+            best_score = skip_comment_score
+        drift = drift_for(event_idx, song_idx)
+        if drift is not None:
+            next_matches, next_total = best(event_idx + 1, song_idx + 1)
+            match_score = (next_matches + 1, next_total + drift)
+            if _alignment_score_better(match_score, best_score):
+                best_score = match_score
+        return best_score
+
+    matched: list[int | None] = [None] * len(events)
+    event_idx = 0
+    song_idx = 0
+    while event_idx < len(events) and song_idx < len(comment_songs):
+        target_score = best(event_idx, song_idx)
+        drift = drift_for(event_idx, song_idx)
+        if drift is not None:
+            next_matches, next_total = best(event_idx + 1, song_idx + 1)
+            match_score = (next_matches + 1, next_total + drift)
+            if match_score == target_score:
+                matched[event_idx] = song_idx
+                event_idx += 1
+                song_idx += 1
+                continue
+        skip_comment_score = best(event_idx, song_idx + 1)
+        if skip_comment_score == target_score:
+            song_idx += 1
             continue
-        drift = _comment_source_drift_seconds(song.time, source_time)
-        if drift is None:
-            continue
-        if drift <= max_time_drift_seconds:
-            candidates.append((drift, idx))
-    if not candidates:
-        return None
-    return min(candidates)[1]
+        event_idx += 1
+    return matched
+
+
+def _alignment_score_better(left: tuple[int, int], right: tuple[int, int]) -> bool:
+    left_matches, left_total = left
+    right_matches, right_total = right
+    if left_matches != right_matches:
+        return left_matches > right_matches
+    return left_total < right_total
 
 
 def _choose_comment_alignment_field(
@@ -995,6 +1149,29 @@ def _direct_video_files_for_precheck(folder: Path | None) -> list[Path]:
         )
     except OSError:
         return []
+
+
+def _direct_video_files_by_event_index(files: list[Path]) -> dict[int, Path]:
+    mapped: dict[int, Path] = {}
+    for file_path in files:
+        index = _video_file_event_index(file_path)
+        if index > 0:
+            mapped[index] = file_path
+    return mapped
+
+
+def _video_file_event_index(file_path: Path) -> int:
+    match = re.match(r"^V\d+-(\d{1,6})", file_path.name, re.IGNORECASE)
+    if not match:
+        return 0
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return 0
+
+
+def _event_duration_seconds(event: TimelineEvent) -> int:
+    return max(0, _timecode_to_seconds(event.src_out) - _timecode_to_seconds(event.src_in))
 
 
 def _extract_video_id(text: str) -> str:
@@ -1271,28 +1448,16 @@ def _greedy_alignment_score(
     field: str,
     max_time_drift_seconds: int,
 ) -> tuple[int, int]:
-    used: set[int] = set()
-    matches = 0
+    matched_indices = _best_comment_indices_for_events(events, songs, max_time_drift_seconds, alignment_field=field)
+    matches = sum(1 for idx in matched_indices if idx is not None)
     total = 0
-    for event in events:
-        source_time = event.src_out if field == "src_out" else event.src_in
-        best: tuple[int, int] | None = None
-        for idx, song in enumerate(songs):
-            if idx in used:
-                continue
-            drift = _comment_source_drift_seconds(song.time, source_time)
-            if drift is None or drift > max_time_drift_seconds:
-                continue
-            candidate = (drift, idx)
-            if best is None or candidate < best:
-                best = candidate
-        if best is None:
+    for event_idx, song_idx in enumerate(matched_indices):
+        if song_idx is None:
             total += max_time_drift_seconds + 1
             continue
-        drift, idx = best
-        used.add(idx)
-        matches += 1
-        total += drift
+        source_time = events[event_idx].src_out if field == "src_out" else events[event_idx].src_in
+        drift = _comment_source_drift_seconds(songs[song_idx].time, source_time)
+        total += drift if drift is not None else max_time_drift_seconds + 1
     return matches, total
 
 
@@ -1958,13 +2123,13 @@ def build_precheck_prompt(
         "4. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
         "5. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含语义完整的歌名和歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。注意：P主/术力口曲只写了 P主、作曲者或投稿者但没有写音源时，不能视为歌手齐全，必须补成 `P主 feat. 音源`；查不到音源就写未确定。",
+        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含语义完整的歌名和歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。注意：P主/术力口曲只写了 P主、作曲者或投稿者但没有写音源时，不能视为歌手齐全，必须补成 `P主 feat.音源`；查不到音源就写未确定。",
         "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
         "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
         "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片仍可直接使用评论候选并做线上规范化核对，不能因为某个切片缺口而把整场评论候选全部降级。",
-        "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat. 音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
+        "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat.音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
         "12. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
-        "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`。",
+        "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`。",
         "14. RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`。",
         "15. 易混曲必须二次判定：凡是同一歌手、同一作品、同一系列、同一动画/电影、同一歌枠高频曲之间可能混淆的条目，必须先从 ASR 中抽取 2 到 4 句较独特的连续歌词片段逐项命中；如果 ASR 命中的歌词明显属于 A 曲，而评论候选、模型直觉或常见歌单倾向 B 曲，以歌词命中为准。只有歌手、作品、曲风或标题候选对得上，但歌词没有命中时，不能定稿，必须写未确定。",
         "16. 输出前必须逐项自检：每一首主歌单结果都至少满足一项强证据：A. ASR 独特歌词片段与线上歌词页/官方歌词一致；B. ASR 中歌手本人报幕明确说出歌名和歌手且歌词不冲突；C. 官方 MV、发行页、音乐平台、作品官网或可信数据库能与 ASR 歌词共同确认。不满足时写未确定。",
@@ -1994,7 +2159,7 @@ def build_precheck_prompt(
         "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |",
     ])
     for item in checks:
-        reasons = "；".join(item.reasons) if item.reasons else "评论候选数量完整，但仍需 ASR/线上强来源复核"
+        reasons = _precheck_reason_summary(item)
         timelines = ", ".join(sorted({event.timeline for event in item.events})) or "-"
         lines.append(
             f"| {item.video_id} | {item.date or '-'} | {timelines} | {item.expected_count} | {item.local_file_count} | "
@@ -2050,7 +2215,7 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
     date = item.date or "YYYY-MM-DD"
     filename = f"歌单_[{date}][{item.video_id}]_VTuber.md"
     title = f"[{date}][{item.video_id}] VTuber"
-    reasons = "；".join(item.reasons) if item.reasons else "评论候选数量完整；仍需 ASR/线上强来源复核"
+    reasons = _precheck_reason_summary(item)
     lines = [
         f"文件名：{filename}",
         "",
@@ -2076,14 +2241,24 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
     return lines
 
 
+def _precheck_reason_summary(item: VideoPrecheck) -> str:
+    if item.reasons:
+        return "；".join(item.reasons)
+    if item.decision == "comment_ok":
+        return "评论候选数量完整；无需 ASR，仍需线上强来源复核"
+    return "评论候选不完整；需 ASR/人工补充"
+
+
 def _comment_songlist_mini_rows(item: VideoPrecheck) -> list[tuple[int, str, str, str]]:
     if item.slice_decisions:
-        rows: list[tuple[int, str, str, str]] = []
+        raw_rows: list[tuple[str, str, str]] = []
         for decision in item.slice_decisions:
+            if decision.decision == "ignored_small_slice":
+                continue
             title = decision.song.strip() if decision.song else "未确定"
             artist = decision.artist.strip() if decision.artist else "未記載"
-            rows.append((decision.index, decision.source_in, title, artist))
-        return rows
+            raw_rows.append((decision.source_in, title, artist))
+        return [(idx, time, title, artist) for idx, (time, title, artist) in enumerate(raw_rows, 1)]
     return [
         (idx, song.time, song.title, song.artist if song.artist else "未記載")
         for idx, song in enumerate(item.comment_songs, 1)
@@ -2291,6 +2466,9 @@ def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str
     targets = list(dict.fromkeys(targets))
     file_targets = list(dict.fromkeys(file_targets))
     if not targets:
+        (root / "ASR需要转写_文件夹targets.txt").unlink(missing_ok=True)
+        (root / "ASR需要转写_切片targets.txt").unlink(missing_ok=True)
+        (root / "下一步_本地ASR命令.txt").unlink(missing_ok=True)
         return None, None, None
     targets_path = root / "ASR需要转写_文件夹targets.txt"
     file_targets_path = root / "ASR需要转写_切片targets.txt"
