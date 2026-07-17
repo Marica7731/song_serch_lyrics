@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -26,7 +27,9 @@ INDEX_RE = re.compile(
     r"^\s*(?:"
     r"[⟦［\[]\s*#?[\d０-９]{1,3}\s*[⟧］\]]\s*"
     r"|[#＃]?[\d０-９]{1,3}[)）、:：]\s*"
-    r"|[#＃]?[\d０-９]{1,3}[.．]\s*"
+    r"|[#＃][\d０-９]{1,3}[.．]\s*"
+    r"|[\d０-９]{2,3}[.．]\s*"
+    r"|[\d０-９][.．](?!\d)\s*"
     r"|[#＃]?[\d０-９]{1,3}\s+"
     r")"
 )
@@ -42,14 +45,22 @@ IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 SYNTH_ARTIST_COMPLETIONS = {
     ("あの夏のいつかは", "*luna"): "*Luna feat.音街ウナ・鏡音レン",
     ("アスノヨゾラ哨戒班", "orangestar"): "Orangestar feat.IA",
+    ("8.32", "*luna"): "*Luna feat.flower",
+    ("あの夏が飽和する。", "カンザキイオリ"): "カンザキイオリ feat.鏡音レン",
     ("ハロ/ハワユ", "ナノウ"): "ナノウ feat.初音ミク",
     ("ハロ／ハワユ", "ナノウ"): "ナノウ feat.初音ミク",
     ("六兆年と一夜物語", "kemu"): "kemu feat.IA",
+    ("サマータイムレコード", "じん"): "じん feat.IA",
+    ("Surges", "orangestar"): "Orangestar feat.IA",
+    ("雨き声残響", "orangestar"): "Orangestar feat.IA",
     ("サリシノハラ", "みきとp"): "みきとP feat.初音ミク",
     ("サリシノハラ - piano ver.", "みきとp"): "みきとP feat.初音ミク",
     ("サリシノハラ - Piano Ver.", "みきとp"): "みきとP feat.初音ミク",
     ("トリノコシティ", "40mp"): "40mP feat.初音ミク",
     ("ラプンツェル", "nbuna"): "n-buna feat.初音ミク",
+    ("夜明けと蛍", "nbuna"): "n-buna feat.初音ミク",
+    ("ウミユリ海底譚", "nbuna"): "n-buna feat.初音ミク",
+    ("メリュー", "nbuna"): "n-buna feat.初音ミク",
     ("アイロニ", "すこっぷ"): "すこっぷ feat.初音ミク",
     ("夢町コントラスト", "電ポルp"): "電ポルP feat.GUMI",
     ("モニタリング", "deco*27"): "DECO*27 feat.初音ミク",
@@ -68,6 +79,9 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("少女レイ", "みきとp"): "みきとP feat.初音ミク",
     ("mrs. pumpkinの滑稽な夢", "ハチ"): "ハチ feat.初音ミク",
     ("Mrs. Pumpkinの滑稽な夢", "ハチ"): "ハチ feat.初音ミク",
+    ("神っぽいな", "ピノキオピー"): "ピノキオピー feat.初音ミク",
+    ("アストロノーツ", "ぽわぽわp"): "ぽわぽわP feat.初音ミク",
+    ("アストロノーツ", "椎名もた"): "椎名もた(ぽわぽわP) feat.初音ミク",
     ("henceforth", "orangestar"): "Orangestar feat.IA",
     ("快晴", "orangestar"): "Orangestar feat.IA",
     ("とても素敵な六月でした", "eight"): "Eight feat.初音ミク",
@@ -110,10 +124,13 @@ SYNTH_PRODUCER_ALIASES = {
     "みきとp",
     "ゆうゆ",
     "カラスヤサボウ",
+    "カンザキイオリ",
     "ジミーサムp",
     "ナノウ",
     "ハチ",
     "ピノキオピー",
+    "ぽわぽわp",
+    "椎名もた",
     "柊キライ",
     "梅とら",
     "蝶々p",
@@ -250,25 +267,15 @@ def prepare_comment_timestamp_prompt(
         grouped_events = events.get(video_id, [])
         comment_songs: list[CommentSong] = []
         fetch_error = ""
-        comment_json_path = _comment_info_json_path(comment_json_root, video_id)
+        comment_json_path: Path | None = None
         if fetch_comments:
-            if comment_json_path:
-                try:
-                    comment_songs = _select_best_comment_songs(
-                        _load_info_json_timestamp_song_sources(comment_json_path),
-                        grouped_events,
-                    )
-                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
-                    comment_songs = _complete_known_synth_artists(comment_songs)
-                except Exception as exc:  # noqa: BLE001 - surface local JSON/parser failure as data.
-                    fetch_error = f"comment JSON read failed: {comment_json_path}: {type(exc).__name__}: {exc}"
-            else:
-                try:
-                    comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
-                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
-                    comment_songs = _complete_known_synth_artists(comment_songs)
-                except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
-                    fetch_error = f"{type(exc).__name__}: {exc}"
+            try:
+                sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
+                comment_songs = _select_best_comment_songs(sources, grouped_events)
+                comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                comment_songs = _complete_known_synth_artists(comment_songs)
+            except Exception as exc:  # noqa: BLE001 - surface network/parser/local JSON failure as data.
+                fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
                 video_id,
@@ -365,25 +372,15 @@ def prepare_comment_songlist_mini(
         grouped_events = events.get(video_id, [])
         comment_songs: list[CommentSong] = []
         fetch_error = ""
-        comment_json_path = _comment_info_json_path(comment_json_root, video_id)
+        comment_json_path: Path | None = None
         if fetch_comments:
-            if comment_json_path:
-                try:
-                    comment_songs = _select_best_comment_songs(
-                        _load_info_json_timestamp_song_sources(comment_json_path),
-                        grouped_events,
-                    )
-                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
-                    comment_songs = _complete_known_synth_artists(comment_songs)
-                except Exception as exc:  # noqa: BLE001 - surface local JSON/parser failure as data.
-                    fetch_error = f"comment JSON read failed: {comment_json_path}: {type(exc).__name__}: {exc}"
-            else:
-                try:
-                    comment_songs = _select_best_comment_songs(fetch_youtube_timestamp_song_sources(video_id), grouped_events)
-                    comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
-                    comment_songs = _complete_known_synth_artists(comment_songs)
-                except Exception as exc:  # noqa: BLE001 - surface network/parser failure as data.
-                    fetch_error = f"{type(exc).__name__}: {exc}"
+            try:
+                sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
+                comment_songs = _select_best_comment_songs(sources, grouped_events)
+                comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
+                comment_songs = _complete_known_synth_artists(comment_songs)
+            except Exception as exc:  # noqa: BLE001 - surface network/parser/local JSON failure as data.
+                fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
                 video_id,
@@ -1265,18 +1262,58 @@ def fetch_youtube_timestamp_songs(video_id: str) -> list[CommentSong]:
 
 
 def fetch_youtube_timestamp_song_sources(video_id: str) -> list[list[CommentSong]]:
-    html = _http_get(f"https://www.youtube.com/watch?v={video_id}&hl=ja&persist_hl=1")
+    sources, _raw_info = fetch_youtube_timestamp_song_sources_with_raw(video_id)
+    return sources
+
+
+def _load_or_fetch_comment_song_sources(video_id: str, comment_json_dir: Path | None) -> tuple[list[list[CommentSong]], Path | None]:
+    comment_json_path = _comment_info_json_path(comment_json_dir, video_id)
+    if comment_json_path:
+        return _load_info_json_timestamp_song_sources(comment_json_path), comment_json_path
+
+    sources, raw_info = fetch_youtube_timestamp_song_sources_with_raw(video_id)
+    if comment_json_dir is None:
+        return sources, None
+
+    comment_json_dir.mkdir(parents=True, exist_ok=True)
+    output_path = (comment_json_dir / f"{video_id}.info.json").resolve()
+    output_path.write_text(json.dumps(raw_info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return sources, output_path
+
+
+def fetch_youtube_timestamp_song_sources_with_raw(video_id: str) -> tuple[list[list[CommentSong]], dict[str, Any]]:
+    url = f"https://www.youtube.com/watch?v={video_id}&hl=ja&persist_hl=1"
+    html = _http_get(url)
     api_key = _extract_re(html, r'"INNERTUBE_API_KEY":"([^"]+)"')
     client_version = _extract_re(html, r'"INNERTUBE_CLIENT_VERSION":"([^"]+)"') or "2.20260601.00.00"
     initial_data = _extract_json_after(html, "ytInitialData")
     continuation = _find_comments_continuation(initial_data)
     comments: list[str] = []
+    comments_response: dict[str, Any] | None = None
+    reply_responses: list[dict[str, Any]] = []
     if continuation:
-        response = _fetch_youtube_continuation(api_key, client_version, continuation)
-        comments.extend(_extract_comment_texts(response))
-        comments.extend(_fetch_comment_reply_texts(api_key, client_version, response))
-    comments.extend(_extract_description_candidates(initial_data))
-    return _comment_song_sources_from_texts(comments)
+        comments_response = _fetch_youtube_continuation(api_key, client_version, continuation)
+        comments.extend(_extract_comment_texts(comments_response))
+        reply_texts, reply_responses = _fetch_comment_reply_texts_with_responses(
+            api_key,
+            client_version,
+            comments_response,
+        )
+        comments.extend(reply_texts)
+    descriptions = _extract_description_candidates(initial_data)
+    texts = [*comments, *descriptions]
+    raw_info = {
+        "id": video_id,
+        "webpage_url": url,
+        "description": "\n\n".join(descriptions),
+        "comments": [{"text": text} for text in comments],
+        "raw": {
+            "initial_data": initial_data,
+            "comments_response": comments_response,
+            "reply_responses": reply_responses,
+        },
+    }
+    return _comment_song_sources_from_texts(texts), raw_info
 
 
 def _comment_info_json_path(comment_json_dir: Path | None, video_id: str) -> Path | None:
@@ -1463,15 +1500,36 @@ def _greedy_alignment_score(
 
 def _http_get(url: str) -> str:
     req = urllib.request.Request(url, headers=_headers())
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with _urlopen_with_retry(req) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 
 def _http_post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers={**_headers(), "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with _urlopen_with_retry(req) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _urlopen_with_retry(req: urllib.request.Request, retries: int = 2) -> Any:
+    for attempt in range(retries + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=20)
+        except urllib.error.HTTPError as exc:
+            if attempt >= retries or exc.code not in {429, 500, 502, 503, 504}:
+                raise
+            time.sleep(_retry_after_seconds(exc, attempt))
+    raise RuntimeError("unreachable urlopen retry state")
+
+
+def _retry_after_seconds(exc: urllib.error.HTTPError, attempt: int) -> float:
+    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    if retry_after:
+        try:
+            return min(max(float(retry_after), 0.0), 30.0)
+        except ValueError:
+            pass
+    return min(2.0 * (attempt + 1), 10.0)
 
 
 def _fetch_youtube_continuation(api_key: str, client_version: str, continuation: str) -> dict[str, Any]:
@@ -1561,7 +1619,23 @@ def _fetch_comment_reply_texts(
     comments_response: dict[str, Any],
     max_continuations: int = 20,
 ) -> list[str]:
+    comments, _responses = _fetch_comment_reply_texts_with_responses(
+        api_key,
+        client_version,
+        comments_response,
+        max_continuations=max_continuations,
+    )
+    return comments
+
+
+def _fetch_comment_reply_texts_with_responses(
+    api_key: str,
+    client_version: str,
+    comments_response: dict[str, Any],
+    max_continuations: int = 20,
+) -> tuple[list[str], list[dict[str, Any]]]:
     comments: list[str] = []
+    responses: list[dict[str, Any]] = []
     seen: set[str] = set()
     pending = _extract_comment_reply_continuation_tokens(comments_response)
     while pending and len(seen) < max_continuations:
@@ -1570,11 +1644,12 @@ def _fetch_comment_reply_texts(
             continue
         seen.add(token)
         response = _fetch_youtube_continuation(api_key, client_version, token)
+        responses.append(response)
         comments.extend(_extract_comment_texts(response))
         for next_token in _extract_comment_reply_continuation_tokens(response):
             if next_token not in seen:
                 pending.append(next_token)
-    return comments
+    return comments, responses
 
 
 def _extract_comment_reply_continuation_tokens(data: Any) -> list[str]:
@@ -1848,6 +1923,9 @@ def _strip_trailing_latin_annotation(text: str) -> str:
 def _clean_song_or_artist_part(text: str) -> str:
     value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", text or "")
     value = _strip_trailing_latin_annotation(value)
+    duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value.strip())
+    if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
+        value = duplicate_parenthetical.group(1).strip()
     preserve_trailing_double_slash = bool(re.search(r"[A-Za-z0-9)\]）]//\s*$", value))
     value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?|encore|アンコール)\s*", "", value, flags=re.I).strip()
     value = re.sub(r"^[\[［]+|[\]］]+$", "", value).strip()
@@ -1862,6 +1940,14 @@ def _clean_artist_part(text: str) -> str:
     romanized_with_japanese = re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,:'’\"“”&+_\-/!?~～#＃♯♭★☆♪♫♡♥◎・･=×∞]+\s*[\(（]([^()（）]{1,80})[\)）]", value)
     if romanized_with_japanese and _contains_japanese(romanized_with_japanese.group(1)):
         value = romanized_with_japanese.group(1).strip()
+    duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value)
+    if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
+        value = duplicate_parenthetical.group(1).strip()
+    value = re.sub(
+        r"\s*[\[［【(（]\s*(?:\d{4}\s*年?|\d{4}[./-]\d{1,2}(?:[./-]\d{1,2})?)\s*(?:[\]］】)）])?\s*$",
+        "",
+        value,
+    ).strip()
     value = re.sub(r"\s*[❄✨⭐★☆]*\s*(?:チャレンジ|challenge)\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()

@@ -257,6 +257,15 @@ def _usable_srt_indices(files: list[str], srt_root: Path, primary_label: str) ->
     return usable
 
 
+def _existing_srt_indices(files: list[str], srt_root: Path, primary_label: str) -> set[int]:
+    existing: set[int] = set()
+    for idx, file_path in enumerate(files):
+        path = _primary_srt_path(srt_root, file_path, primary_label)
+        if path.is_file() and path.stat().st_size > 0 and _read_text_if_exists(path).strip():
+            existing.add(idx)
+    return existing
+
+
 def _resume_start_text(resume_start_index: int, total_files: int) -> str:
     if total_files <= 0:
         return "none"
@@ -1238,14 +1247,17 @@ def build_existing_srt_prompt_summary(
     )
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     existing_srt_indices = _usable_srt_indices(files, srt_root, primary_label)
+    present_srt_indices = _existing_srt_indices(files, srt_root, primary_label)
     if not existing_srt_indices:
         return {
             "root_dir": str(Path(root_dir).resolve()),
             "files": len(files),
             "existing_srt_prefill_count": 0,
-            "resume_start_index": 1,
+            "resume_start_index": 1 if not present_srt_indices else len(files),
             "asr_prompt_status": (
                 f"ASR 未完成：未发现可回填的已有 SRT；将转写 {len(files):02d}/{len(files):02d}。"
+                if files and not present_srt_indices
+                else f"ASR 完成但低质量：已发现 SRT {len(present_srt_indices):02d}/{len(files):02d}，可用搜索片段 00/{len(files):02d}。"
                 if files
                 else "ASR 未完成：未发现本地视频文件。"
             ),
@@ -1278,11 +1290,18 @@ def build_existing_srt_prompt_summary(
         **paths,
     }
     if len(existing_srt_indices) < len(files):
-        missing_count = len(files) - len(existing_srt_indices)
-        summary["asr_prompt_status"] = (
-            f"ASR 未完成：已回填可用 SRT {len(existing_srt_indices):02d}/{len(files):02d}；"
-            f"仍缺 {missing_count:02d} 个切片。"
-        )
+        missing_file_count = len(files) - len(present_srt_indices)
+        low_quality_count = len(present_srt_indices) - len(existing_srt_indices)
+        if missing_file_count > 0:
+            summary["asr_prompt_status"] = (
+                f"ASR 未完成：已回填可用 SRT {len(existing_srt_indices):02d}/{len(files):02d}；"
+                f"仍缺 {missing_file_count:02d} 个 SRT 文件，低质量 {low_quality_count:02d} 个。"
+            )
+        else:
+            summary["asr_prompt_status"] = (
+                f"ASR 完成但部分低质量：已发现 SRT {len(present_srt_indices):02d}/{len(files):02d}；"
+                f"可用搜索片段 {len(existing_srt_indices):02d}/{len(files):02d}，低质量 {low_quality_count:02d} 个。"
+            )
     return summary
 
 

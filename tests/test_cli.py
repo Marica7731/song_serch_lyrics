@@ -130,6 +130,33 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(deleted, {"aaa11111111": {23}})
         self.assertEqual(targets, ["bbb22222222"])
 
+    def test_wait_ready_allows_stable_small_direct_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-18][aaa11111111] sample"
+            folder.mkdir()
+            first = folder / "V1-0001_sample.mp4"
+            second = folder / "V1-0002_sample.mp4"
+            first.write_bytes(b"large-enough")
+            second.write_bytes(b"x")
+            old_time = 1000
+            os.utime(first, (old_time, old_time))
+            os.utime(second, (old_time, old_time))
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["aaa11111111"],
+                {"aaa11111111": 2},
+                {"batch": {"exts": [".mp4"]}},
+                {},
+                stable_seconds=8,
+                min_size_bytes=5,
+                now=old_time + 10,
+            )
+
+        self.assertEqual([(video_id, path.name) for video_id, path in ready], [("aaa11111111", folder.name)])
+        self.assertIn("稳定后将删除小片 1 个", statuses["aaa11111111"])
+
     def test_dopus_full_folder_commands_use_explicit_asr_modes(self):
         repo_root = Path(__file__).resolve().parents[1]
         default_command = (repo_root / "dopus_user_commands" / "全文件夹识别.ouc").read_text(encoding="utf-8")
@@ -624,7 +651,7 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertEqual(ready, [("abc123DEF45", folder)])
             self.assertIn("已稳定", statuses["abc123DEF45"])
 
-    def test_full_folder_wait_honors_min_size(self):
+    def test_full_folder_wait_reports_stable_small_files_for_deletion(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             folder = root / "[2026-06-29][abc123DEF45] sample"
@@ -643,8 +670,8 @@ class BatchMergedPromptTests(unittest.TestCase):
                 now=100,
             )
 
-            self.assertEqual(ready, [])
-            self.assertIn("仍过小", statuses["abc123DEF45"])
+            self.assertEqual(ready, [("abc123DEF45", folder)])
+            self.assertIn("稳定后将删除小片 1 个", statuses["abc123DEF45"])
 
 
 if __name__ == "__main__":

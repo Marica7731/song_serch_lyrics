@@ -155,6 +155,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--primary-model", default=None)
     full_folder.add_argument("--videos-per-prompt", type=int, default=3)
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
+    full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
@@ -1026,29 +1027,27 @@ def _full_folder_ready_targets(
             states.pop(video_id, None)
             statuses[video_id] = f"等待切片数：{folder.name} {len(files)}/{expected}"
             continue
-        if min_size_bytes > 0:
-            small_files = [item.name for item in files if item.stat().st_size < min_size_bytes]
-            if small_files:
-                states.pop(video_id, None)
-                statuses[video_id] = f"等待文件超过 {min_size_bytes} bytes：{folder.name} {len(small_files)} 个仍过小"
-                continue
         snapshot = _video_file_snapshot(files)
         latest_change = max((item[2] / 1_000_000_000 for item in snapshot), default=now)
         stable_for = max(0.0, now - latest_change)
+        small_count = 0
+        if min_size_bytes > 0:
+            small_count = sum(1 for item in files if item.stat().st_size < min_size_bytes)
+        small_suffix = f"，稳定后将删除小片 {small_count} 个" if small_count else ""
         state = states.get(video_id)
         if not state or state.get("snapshot") != snapshot:
             states[video_id] = {"snapshot": snapshot}
             if stable_seconds <= 0 or stable_for >= stable_seconds:
                 ready.append((video_id, folder))
-                statuses[video_id] = f"已稳定：{folder.name}"
+                statuses[video_id] = f"已稳定：{folder.name}{small_suffix}"
             else:
-                statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s"
+                statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}"
             continue
         if stable_for >= stable_seconds:
             ready.append((video_id, folder))
-            statuses[video_id] = f"已稳定：{folder.name}"
+            statuses[video_id] = f"已稳定：{folder.name}{small_suffix}"
         else:
-            statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s"
+            statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}"
     return ready, statuses
 
 
@@ -1486,6 +1485,7 @@ def main() -> None:
         if not runner_config_overrides:
             runner_config_overrides = None
         root = Path(args.root_dir).resolve()
+        comment_json_dir = str(Path(args.comment_json_dir).resolve()) if args.comment_json_dir else str(root / "youtube_comment_raw")
         songfind_cfg = config.get("songfind", {})
         parallel_prompt_groups = bool(songfind_cfg.get("parallel_prompt_groups", False))
         runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
@@ -1517,6 +1517,7 @@ def main() -> None:
                 root_dir=args.root_dir,
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
+                comment_json_dir=comment_json_dir,
                 videos_per_prompt=args.videos_per_prompt,
                 strict=strict,
                 asr_targets=asr_targets,
@@ -1615,6 +1616,7 @@ def main() -> None:
                 root_dir=args.root_dir,
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
+                comment_json_dir=comment_json_dir,
                 videos_per_prompt=args.videos_per_prompt,
                 strict=target_mode == "all",
                 asr_targets=target_mode,
@@ -1673,19 +1675,12 @@ def main() -> None:
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
             print("先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。", flush=True)
-            candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
-            deleted_small_videos.extend(
-                _delete_small_direct_videos(
-                    candidate_video_roots,
-                    config,
-                    getattr(args, "delete_small_direct_videos_mb", 0.0),
-                )
-            )
-            deleted_event_indices = _deleted_event_indices_by_video_id(deleted_small_videos)
+            deleted_event_indices: dict[str, set[int]] = {}
             initial_precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
+                comment_json_dir=comment_json_dir,
                 videos_per_prompt=args.videos_per_prompt,
                 strict=False,
                 asr_targets="none",
@@ -1773,25 +1768,30 @@ def main() -> None:
                             continue
                         pending.remove(video_id)
                         processed_count += 1
-                        deleted_small_videos.extend(
-                            _delete_small_direct_videos(
-                                [str(folder)],
-                                config,
-                                getattr(args, "delete_small_direct_videos_mb", 0.0),
-                            )
+                        deleted_now = _delete_small_direct_videos(
+                            [str(folder)],
+                            config,
+                            getattr(args, "delete_small_direct_videos_mb", 0.0),
                         )
-                        expected = expected_counts.get(video_id, 0)
-                        direct_count = len(_direct_video_files(folder, _video_exts(config)))
-                        if direct_count != expected:
-                            raise SystemExit(
-                                f"{video_id}: 稳定后删除小文件导致切片数不一致，EDL={expected} 本地={direct_count}"
-                            )
+                        deleted_small_videos.extend(deleted_now)
+                        deleted_for_video = _deleted_event_indices_by_video_id(deleted_now).get(video_id, set())
+                        if deleted_for_video:
+                            deleted_event_indices.setdefault(video_id, set()).update(deleted_for_video)
                         files_for_video = _asr_files_for_video(folder, initial_precheck, video_id, args.asr_mode, config)
                         asr_files_by_video_id[video_id] = files_for_video
-                        if args.asr_mode == "needs_asr" and len(files_for_video) != asr_progress_counts.get(video_id, 0):
-                            raise SystemExit(
-                                f"{video_id}: 评论缺口切片无法映射到本地文件，needs_asr={asr_progress_counts.get(video_id, 0)} 本地映射={len(files_for_video)}"
-                            )
+                        previous_expected = asr_progress_counts.get(video_id, 0)
+                        if args.asr_mode == "needs_asr":
+                            mapped_events = {_video_file_event_index(Path(item)) for item in files_for_video}
+                            missing_needs = _needs_asr_event_numbers(initial_precheck, video_id) - mapped_events
+                            deleted_events = deleted_event_indices.get(video_id, set())
+                            if missing_needs - deleted_events:
+                                raise SystemExit(
+                                    f"{video_id}: 评论缺口切片无法映射到本地文件，needs_asr={previous_expected} 本地映射={len(files_for_video)}"
+                                )
+                        current_expected = len(files_for_video)
+                        if current_expected != previous_expected:
+                            asr_progress_counts[video_id] = current_expected
+                            total_asr_files += current_expected - previous_expected
                         completed_slices += run_ready_folder(
                             str(folder),
                             processed_count,
@@ -1822,6 +1822,7 @@ def main() -> None:
                 root_dir=args.root_dir,
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
+                comment_json_dir=comment_json_dir,
                 videos_per_prompt=args.videos_per_prompt,
                 strict=args.asr_mode == "all",
                 asr_targets=args.asr_mode,

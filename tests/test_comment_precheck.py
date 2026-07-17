@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -33,6 +35,7 @@ from app.songfind.comment_precheck import (
     _complete_known_synth_artists,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
+    _http_get,
     _write_precheck_prompts,
     _write_asr_followup_files,
     prepare_comment_timestamp_prompt,
@@ -88,6 +91,16 @@ class CommentSourceDriftTests(unittest.TestCase):
             CommentSong("1:23:44", "Henceforth", "Orangestar", "1:23:44 Henceforth / Orangestar"),
             CommentSong("1:35:33", "あの夏のいつかは", "*Luna", "1:35:33 あの夏のいつかは / *Luna"),
             CommentSong("0:20:28", "ハロ／ハワユ", "ナノウ", "0:20:28 ハロ／ハワユ / ナノウ"),
+            CommentSong("0:51:00", "サマータイムレコード", "じん", "0:51:00 サマータイムレコード / じん"),
+            CommentSong("1:05:54", "Surges", "Orangestar", "1:05:54 Surges / Orangestar"),
+            CommentSong("1:59:12", "神っぽいな", "ピノキオピー", "1:59:12 神っぽいな / ピノキオピー"),
+            CommentSong("0:13:49", "8.32", "*Luna", "0:13:49 8.32 / *Luna"),
+            CommentSong("0:18:43", "夜明けと蛍", "n-buna", "0:18:43 夜明けと蛍 / n-buna"),
+            CommentSong("0:29:44", "ウミユリ海底譚", "n-buna", "0:29:44 ウミユリ海底譚 / n-buna"),
+            CommentSong("0:38:06", "あの夏が飽和する。", "カンザキイオリ", "0:38:06 あの夏が飽和する。 / カンザキイオリ"),
+            CommentSong("0:54:33", "雨き声残響", "Orangestar", "0:54:33 雨き声残響 / Orangestar"),
+            CommentSong("0:59:53", "メリュー", "n-buna", "0:59:53 メリュー / n-buna"),
+            CommentSong("1:33:52", "アストロノーツ", "ぽわぽわP", "1:33:52 アストロノーツ / ぽわぽわP"),
             CommentSong("2:14:29", "とても素敵な六月でした", "eight", "2:14:29 とても素敵な六月でした / eight"),
             CommentSong("1:13:43", "サリシノハラ - Piano Ver.", "みきとP", "1:13:43 サリシノハラ - Piano Ver. / みきとP"),
             CommentSong("1:23:12", "Calc.", "ジミーサムP", "1:23:12 Calc. / ジミーサムP"),
@@ -101,14 +114,24 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(songs[0].artist, "Orangestar feat.IA")
         self.assertEqual(songs[1].artist, "*Luna feat.音街ウナ・鏡音レン")
         self.assertEqual(songs[2].artist, "ナノウ feat.初音ミク")
-        self.assertEqual(songs[3].artist, "Eight feat.初音ミク")
-        self.assertEqual(songs[4].artist, "みきとP feat.初音ミク")
-        self.assertEqual(songs[5].artist, "ジミーサムP feat.初音ミク")
-        self.assertEqual(songs[6].artist, "ハチ feat.初音ミク")
-        self.assertEqual(songs[7].artist, "doriko feat.初音ミク")
-        self.assertEqual(songs[8].artist, "ryo(supercell) feat.初音ミク")
-        self.assertEqual(songs[9].artist, "DECO*27 feat.GUMI・初音ミク")
-        self.assertEqual(songs[10].artist, "RADWIMPS feat.十明")
+        self.assertEqual(songs[3].artist, "じん feat.IA")
+        self.assertEqual(songs[4].artist, "Orangestar feat.IA")
+        self.assertEqual(songs[5].artist, "ピノキオピー feat.初音ミク")
+        self.assertEqual(songs[6].artist, "*Luna feat.flower")
+        self.assertEqual(songs[7].artist, "n-buna feat.初音ミク")
+        self.assertEqual(songs[8].artist, "n-buna feat.初音ミク")
+        self.assertEqual(songs[9].artist, "カンザキイオリ feat.鏡音レン")
+        self.assertEqual(songs[10].artist, "Orangestar feat.IA")
+        self.assertEqual(songs[11].artist, "n-buna feat.初音ミク")
+        self.assertEqual(songs[12].artist, "ぽわぽわP feat.初音ミク")
+        self.assertEqual(songs[13].artist, "Eight feat.初音ミク")
+        self.assertEqual(songs[14].artist, "みきとP feat.初音ミク")
+        self.assertEqual(songs[15].artist, "ジミーサムP feat.初音ミク")
+        self.assertEqual(songs[16].artist, "ハチ feat.初音ミク")
+        self.assertEqual(songs[17].artist, "doriko feat.初音ミク")
+        self.assertEqual(songs[18].artist, "ryo(supercell) feat.初音ミク")
+        self.assertEqual(songs[19].artist, "DECO*27 feat.GUMI・初音ミク")
+        self.assertEqual(songs[20].artist, "RADWIMPS feat.十明")
 
     def test_synth_artist_without_source_is_not_comment_complete(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "1:23:44", "1:27:36")
@@ -140,6 +163,23 @@ class CommentSourceDriftTests(unittest.TestCase):
         songs = _parse_timestamp_songs(["2:24:46 テルーの唄 / \u200e手嶌葵"])
 
         self.assertEqual([(song.title, song.artist) for song in songs], [("テルーの唄", "手嶌葵")])
+
+    def test_strips_artist_year_metadata_and_duplicate_parenthetical(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "00:01:10 01.青と夏 / Mrs. GREEN APPLE [2018年]",
+                        "00:13:49 01.8.32 (8.32) / *Luna (*Luna)",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual([(song.title, song.artist) for song in songs], [
+            ("青と夏", "Mrs. GREEN APPLE"),
+            ("8.32", "*Luna"),
+        ])
 
     def test_rejects_forward_hour_offset_false_match(self):
         self.assertGreater(_comment_source_drift_seconds("1:12:29", "00:12:29:00"), 120)
@@ -1319,6 +1359,108 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(item["comment_song_count"], 2)
         self.assertEqual([decision["decision"] for decision in item["slice_decisions"]], ["use_comment", "use_comment"])
         self.assertEqual([decision["song"] for decision in item["slice_decisions"]], ["JSON Song One", "JSON Song Two"])
+
+    def test_writes_missing_comment_json_cache_and_reuses_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "\n".join(
+                    [
+                        "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00",
+                        "002  AX       V     C        00:10:00:00 00:11:00:00 00:01:00:00 00:02:00:00",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "\n".join(
+                    [
+                        "Column",
+                        "Name\tTracks",
+                        "Data",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            (folder / "V1-0002.mp4").write_bytes(b"video")
+            json_dir = root / "youtube_comment_raw"
+            raw_info = {
+                "comments": [
+                    {"text": "0:08:53 Cached Song One / Cached Artist One\n0:10:00 Cached Song Two / Cached Artist Two"},
+                ],
+                "description": "",
+            }
+
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                return_value=(
+                    [
+                        [
+                            CommentSong("0:08:53", "Cached Song One", "Cached Artist One", ""),
+                            CommentSong("0:10:00", "Cached Song Two", "Cached Artist Two", ""),
+                        ]
+                    ],
+                    raw_info,
+                ),
+            ) as fetch_mock:
+                first = prepare_comment_timestamp_prompt(root, comment_json_dir=json_dir)
+
+            info_json = json_dir / "abc123DEF45.info.json"
+            self.assertTrue(info_json.is_file())
+            self.assertEqual(fetch_mock.call_count, 1)
+            self.assertEqual(first["items"][0]["comment_json_path"], str(info_json.resolve()))
+            self.assertEqual(
+                [decision["song"] for decision in first["items"][0]["slice_decisions"]],
+                ["Cached Song One", "Cached Song Two"],
+            )
+
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                side_effect=AssertionError("network fetch should not run when cache exists"),
+            ):
+                second = prepare_comment_timestamp_prompt(root, comment_json_dir=json_dir)
+
+            self.assertEqual(second["items"][0]["comment_json_path"], str(info_json.resolve()))
+            self.assertEqual(
+                [decision["song"] for decision in second["items"][0]["slice_decisions"]],
+                ["Cached Song One", "Cached Song Two"],
+            )
+
+    def test_http_get_retries_after_429(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def read(self):
+                return b"OK"
+
+        req = urllib.request.Request("https://example.test")
+        error = urllib.error.HTTPError(
+            req.full_url,
+            429,
+            "Too Many Requests",
+            {"Retry-After": "0"},
+            None,
+        )
+        with (
+            mock.patch("app.songfind.comment_precheck.urllib.request.urlopen", side_effect=[error, Response()]) as urlopen,
+            mock.patch("app.songfind.comment_precheck.time.sleep") as sleep,
+        ):
+            text = _http_get(req.full_url)
+
+        self.assertEqual(text, "OK")
+        self.assertEqual(urlopen.call_count, 2)
+        sleep.assert_called_once_with(0.0)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
