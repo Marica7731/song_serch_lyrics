@@ -18,6 +18,7 @@ from app.songfind.comment_precheck import (
     build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
+    _is_obviously_non_song_activity_title,
     _is_obviously_non_song_title_candidate,
     _parse_timestamp_songs,
     _extract_comment_reply_continuation_tokens,
@@ -355,6 +356,18 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([(item.time, item.title, item.artist) for item in songs], [("0:31:42", "Familia", "Sumika")])
         self.assertTrue(_is_obviously_non_song_title_candidate("スパチャ読み"))
         self.assertTrue(_is_obviously_non_song_title_candidate("エンドカード"))
+
+    def test_does_not_filter_song_title_containing_matane(self):
+        songs = _parse_timestamp_songs(["0:30:17 03. またねがあれば // Sori Sawada feat. 初音ミク/Sori Sawada"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].time, "0:30:17")
+        self.assertEqual(songs[0].title, "またねがあれば")
+        self.assertEqual(songs[0].artist, "Sori Sawada feat. 初音ミク/Sori Sawada")
+        self.assertFalse(_is_obviously_non_song_title_candidate("またねがあれば"))
+        self.assertFalse(_is_obviously_non_song_activity_title("またねがあれば"))
+        self.assertTrue(_is_obviously_non_song_title_candidate("またね"))
+        self.assertTrue(_is_obviously_non_song_activity_title("またね"))
 
     def test_extracts_id_from_trailing_bracket_video_folder(self):
         name = "[20260628]【歌枠】お久しぶりに歌います〜！【清楚系_酢酸かのん】#vtuber[1ywlL3nRhl0]"
@@ -772,6 +785,8 @@ class CommentSourceDriftTests(unittest.TestCase):
                 CommentSong("0:07:00", "からくりピエロ", "40mP", ""),
                 CommentSong("0:08:00", "独りんぼエンヴィー - Piano Ver.", "電ポルP", ""),
                 CommentSong("0:09:00", "恋愛裁判", "40mP", ""),
+                CommentSong("0:10:00", "かえるの合唱", "未記載", ""),
+                CommentSong("0:11:00", "かえるの唄", "未記載", ""),
             ]
         )
 
@@ -785,6 +800,8 @@ class CommentSourceDriftTests(unittest.TestCase):
             "40mP feat.初音ミク",
             "電ポルP feat.初音ミク",
             "40mP feat.初音ミク",
+            "合唱曲",
+            "合唱曲",
         ])
 
     def test_unspaced_vertical_bar_artist_with_one_chorus_note_is_parsed(self):

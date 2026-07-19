@@ -127,6 +127,8 @@ SYNTH_ARTIST_COMPLETIONS = {
 }
 
 TITLE_ARTIST_COMPLETIONS = {
+    "かえるの合唱": "合唱曲",
+    "かえるの唄": "合唱曲",
     "ふるさと": "童謡・唱歌",
 }
 
@@ -2198,7 +2200,7 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
     value = _normalize_section_marker(text)
     if not value:
         return True
-    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
+    if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|またね[ー〜～!！]*|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
         return True
     if re.fullmatch(r"(?:配信開始|音量注意|こんばんは[～〜ー]*|おつ[\wぁ-んァ-ヶ一-龯々ー～〜!！()（）*・･:：\s]*|お疲れ(?:さま|様)?[～〜ー!！]*)", (text or "").strip(), flags=re.I):
         return True
@@ -2213,7 +2215,7 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
         return True
     return bool(
         re.search(
-            r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん|歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね)",
+            r"(?:トーク|配信|コメント|アーカイブ|歌ってほしい|歌唱検知|かわい|好き|鼻詰まり|照れ顔|最近|オケだけ|ざっぶーん|歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る)",
             text or "",
             flags=re.I,
         )
@@ -2221,11 +2223,13 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
 
 
 def _is_obviously_non_song_activity_title(text: str) -> bool:
+    if re.fullmatch(r"\s*またね[ー〜～!！]*\s*", text or "", flags=re.I):
+        return True
     if re.fullmatch(r"\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*[→⇒]\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*", text or ""):
         return True
     return bool(
         re.search(
-            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|またね|声がかかる|自己啓発|放送📻|スパチャ読み|スパチャ|superchat|エンドカード|endcard)",
+            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|声がかかる|自己啓発|放送📻|スパチャ読み|スパチャ|superchat|エンドカード|endcard)",
             text or "",
             flags=re.I,
         )
