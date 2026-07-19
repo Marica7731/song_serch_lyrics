@@ -2588,6 +2588,8 @@ def _asr_prompt_title_status(asr_prompt_files: list[str], *, expected_count: int
         if not value.startswith(ASR_PROMPT_STATUS_PREFIX):
             continue
         status = value.removeprefix(ASR_PROMPT_STATUS_PREFIX).strip()
+        if any(marker in status for marker in ("失败", "超时", "缺可用 SRT", "低质量")):
+            return "ASR未完成"
         if "ASR 完成" in status:
             continue
         match = re.search(r"将从\s*(\d+)\s*开始重跑", status)
@@ -2598,6 +2600,8 @@ def _asr_prompt_title_status(asr_prompt_files: list[str], *, expected_count: int
             return f"ASR未完成 从{int(match.group(1)):02d}/{int(match.group(2)):02d}转写"
         if "ASR 未完成" in status:
             return "ASR未完成"
+    if any(_asr_prompt_file_has_incomplete_marker(path) for path in prompt_files):
+        return "ASR未完成"
     if expected_count and len(prompt_files) >= expected_count:
         return ""
     return ""
@@ -2611,7 +2615,13 @@ def _format_asr_prompt_section(asr_prompt_files: list[str], *, expected_count: i
         for value in asr_prompt_files
         if value.startswith(ASR_PROMPT_STATUS_PREFIX)
     ]
-    has_incomplete_status = any(("ASR 未完成" in line and "ASR 完成" not in line) for line in status_lines)
+    has_incomplete_status = any(
+        (
+            ("ASR 未完成" in line and "ASR 完成" not in line)
+            or any(marker in line for marker in ("失败", "超时", "缺可用 SRT", "低质量"))
+        )
+        for line in status_lines
+    ) or any(_asr_prompt_file_has_incomplete_marker(path) for path in prompt_files)
     if expected_count and len(prompt_files) >= expected_count and not has_incomplete_status:
         status_lines = [f"ASR 完成：已回填 {len(prompt_files)}/{expected_count}。"]
     if status_lines:
@@ -2663,6 +2673,24 @@ def _select_embeddable_asr_prompt_files(paths: list[str]) -> list[str]:
             continue
         selected.append(str(path.resolve()))
     return selected
+
+
+def _asr_prompt_file_has_incomplete_marker(path_value: str) -> bool:
+    path = Path(path_value)
+    if not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    markers = (
+        "转写失败",
+        "转写超时",
+        "单独重跑该文件",
+        "[fallback.失败]",
+        "[fallback.超时]",
+    )
+    return any(marker in text for marker in markers)
 
 
 def _fence_text(text: str) -> str:

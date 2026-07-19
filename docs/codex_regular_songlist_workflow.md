@@ -41,7 +41,8 @@ EDL:
 7. 评论完整覆盖且歌手/音源齐全时，右键/评论优先链路不跑 ASR；左键全量复核才跑全部 ASR。评论缺失、时间对不上、缺歌手、缺术力口音源或原始 JSON 与预检摘要冲突时，只把对应事件加入 ASR 队列，不把整场直接当完成。
 8. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词，再按组交给网页 GPT/子智能体并行搜索。
 9. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的 `V1-xxxx` 单文件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。若本地切片尚未渲染完成，先把 ASR 队列算出来并等待达芬奇输出，不能因为当前文件不存在就漏掉该事件。
-9. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
+10. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
+11. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 
 ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 

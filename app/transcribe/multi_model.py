@@ -1649,9 +1649,28 @@ def _short_folder_label(progress_context: dict | None, fallback: str = "") -> st
     return label if len(label) <= 72 else label[:69] + "..."
 
 
-def _asr_incomplete_status(completed: int, total: int) -> str:
+def _asr_incomplete_status(
+    completed: int,
+    total: int,
+    *,
+    failed_count: int = 0,
+    failed_files: list[str] | None = None,
+) -> str:
     safe_total = max(0, total)
     safe_completed = max(0, min(completed, safe_total))
+    safe_failed = max(0, failed_count)
+    if safe_failed:
+        listed = [name for name in (failed_files or []) if name]
+        detail = ""
+        if listed:
+            shown = "、".join(listed[:3])
+            if len(listed) > 3:
+                shown += f" 等 {len(listed)} 个"
+            detail = f"；失败文件：{shown}"
+        return (
+            f"ASR 未完成：失败 {safe_failed:02d} 个；"
+            f"已回填/完成 {safe_completed:02d}/{safe_total:02d}{detail}。"
+        )
     if safe_total <= 0:
         return "ASR 未完成：未发现本地视频文件。"
     if safe_completed >= safe_total:
@@ -1877,6 +1896,8 @@ def batch_transcribe_compare_parallel_windows(
     pending_jobs = list(jobs)
     running: dict[int, tuple[subprocess.Popen, Path, str, object, float]] = {}
     retry_counts: dict[int, int] = {}
+    failed_files: list[str] = []
+    timeout_files: list[str] = []
     child_job_handle = _create_kill_on_close_job(logger)
 
     def _completed_child_prompt_files() -> list[str]:
@@ -1899,7 +1920,13 @@ def batch_transcribe_compare_parallel_windows(
         if not progress_callback:
             return
         effective_completed = min(original_file_count, len(existing_srt_indices) + completed_count)
-        status = _asr_incomplete_status(effective_completed, original_file_count)
+        failed_all = failed_files + timeout_files
+        status = _asr_incomplete_status(
+            effective_completed,
+            original_file_count,
+            failed_count=len(failed_all),
+            failed_files=failed_all,
+        )
         prompt_files = _completed_child_prompt_files() or _published_prompt_files() or [path for path in prompt_paths if path]
         payload = {
             "files": len(files),
@@ -2127,6 +2154,7 @@ def batch_transcribe_compare_parallel_windows(
                             del running[part_idx]
                             _start_available_jobs()
                             continue
+                        timeout_files.append(file_name)
                         summary = _fallback_chunk_summary(file_name, "超时")
                         completed_summaries[part_idx] = summary
                         prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
@@ -2162,6 +2190,7 @@ def batch_transcribe_compare_parallel_windows(
                         del running[part_idx]
                         _start_available_jobs()
                         continue
+                    failed_files.append(file_name)
                     summary = _fallback_chunk_summary(file_name, "失败")
                     completed_summaries[part_idx] = summary
                     prompt_items_by_file[part_idx - 1] = summary["prompt_items"][0]
@@ -2241,7 +2270,8 @@ def batch_transcribe_compare_parallel_windows(
     if _as_bool(songfind_cfg.get("cleanup_parallel_chunks"), default=True):
         _remove_dir_if_safe(run_root, chunk_root)
 
-    return {
+    failed_all = failed_files + timeout_files
+    result = {
         "files": original_file_count,
         "models": specs,
         "output_root": str(output_root.resolve()),
@@ -2263,3 +2293,15 @@ def batch_transcribe_compare_parallel_windows(
         "parallel_transcription_jobs": total_jobs,
         "chunk_sizes": prompt_chunk_sizes,
     }
+    if failed_all:
+        result["failed_files"] = failed_files
+        result["timeout_files"] = timeout_files
+        result["failed_count"] = len(failed_files)
+        result["timeout_count"] = len(timeout_files)
+        result["asr_prompt_status"] = _asr_incomplete_status(
+            original_file_count,
+            original_file_count,
+            failed_count=len(failed_all),
+            failed_files=failed_all,
+        )
+    return result

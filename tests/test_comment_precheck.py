@@ -1150,6 +1150,39 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertTrue(outputs[0].exists())
             self.assertFalse(normal.exists())
 
+    def test_failed_asr_prompt_keeps_incomplete_filename_prefix(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        check = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-06-29",
+            folder_name="folder",
+            expected_count=1,
+            local_file_count=1,
+            comment_song_count=1,
+            missing_artist_count=0,
+            decision="comment_ok",
+            reasons=[],
+            events=[event],
+            comment_songs=[CommentSong("0:08:53", "Song", "Artist", "")],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prompt = root / "网页搜歌提示词.txt"
+            prompt.write_text(
+                "文件: sample.mp4\n转写文本:\n[fallback.失败] 转写失败：请结合截图/OCR证据或单独重跑该文件。\n",
+                encoding="utf-8",
+            )
+            outputs = _write_precheck_prompts(
+                root,
+                [],
+                [check],
+                root / "网页版GPT评论预检大提示词.md",
+                asr_prompt_files_by_video_id={"abc123DEF45": [str(prompt)]},
+            )
+
+            self.assertEqual([path.name for path in outputs], ["未完成-网页版GPT评论预检大提示词.md"])
+            self.assertIn("ASR未完成", outputs[0].read_text(encoding="utf-8").splitlines()[0])
+
     def test_completed_precheck_prompt_removes_incomplete_filename_prefix(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
         check = VideoPrecheck(

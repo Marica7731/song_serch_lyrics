@@ -69,6 +69,18 @@ class ParallelPromptIndexTests(unittest.TestCase):
         self.assertIn("folder=4/10", multi_model._folder_context_text(context))
         self.assertIn("total_progress=107/209", multi_model._global_started_progress_text(context, 45))
 
+    def test_asr_incomplete_status_keeps_failed_state_at_full_count(self):
+        status = multi_model._asr_incomplete_status(
+            3,
+            3,
+            failed_count=1,
+            failed_files=["V1-0003_sample.mp4"],
+        )
+
+        self.assertIn("ASR 未完成", status)
+        self.assertIn("失败 01 个", status)
+        self.assertIn("V1-0003_sample.mp4", status)
+
     def test_resume_start_uses_first_missing_srt(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
