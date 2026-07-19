@@ -777,6 +777,7 @@ def _build_video_precheck(
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
+    comment_songs = _complete_known_synth_artists(comment_songs)
     comment_songs = _prefer_complete_artist_candidates(
         comment_songs,
         expected_count,
@@ -1909,6 +1910,12 @@ def _merge_split_timeline_lines(text: str) -> list[str]:
                 merged.append(f"{timestamp} {line}")
                 idx += 2
                 continue
+        if _is_timestamp_only_line(line) and _is_timestamp_only_line(next_line):
+            timestamp = _extract_primary_timestamp(line)
+            if timestamp and next2_line and not _is_timestamp_only_line(next2_line) and not _is_obviously_non_song_text(next2_line):
+                merged.append(f"{timestamp} {next2_line}")
+                idx += 3
+                continue
         if _is_timestamp_only_line(line):
             timestamp = _extract_primary_timestamp(line)
             if timestamp and next_line and not _is_timestamp_only_line(next_line) and not _is_obviously_non_song_text(next_line):
@@ -1938,7 +1945,9 @@ def _is_start_timestamp_marker_line(text: str) -> bool:
 def _is_timestamp_only_line(text: str) -> bool:
     value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
     value = re.sub(r"^[♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
-    return bool(re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)*", value))
+    if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)*", value):
+        return True
+    return bool(TIMESTAMP_RE.search(value) and not _strip_leading_timeline_decorations(value))
 
 
 def _extract_primary_timestamp(text: str) -> str:
@@ -2201,6 +2210,8 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
     if not value:
         return True
     if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|またね[ー〜～!！]*|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
+        return True
+    if re.fullmatch(r"(?:こんばんは|こんばんわ|おはよう(?:ございます)?|こんにちは)[\s\u3000\u2600-\u27BF\u2B00-\u2BFF\U0001F300-\U0001FAFF\uFE0F]*", (text or "").strip(), flags=re.I):
         return True
     if re.fullmatch(r"(?:配信開始|音量注意|こんばんは[～〜ー]*|おつ[\wぁ-んァ-ヶ一-龯々ー～〜!！()（）*・･:：\s]*|お疲れ(?:さま|様)?[～〜ー!！]*)", (text or "").strip(), flags=re.I):
         return True

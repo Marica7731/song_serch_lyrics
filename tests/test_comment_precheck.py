@@ -369,6 +369,52 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertTrue(_is_obviously_non_song_title_candidate("またね"))
         self.assertTrue(_is_obviously_non_song_activity_title("またね"))
 
+    def test_merges_decorated_timestamp_lines_with_following_song(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "2:31",
+                        "こんばんは🐈‍⬛",
+                        "5:02 🦌",
+                        "ヒッチコック/ヨルシカさん",
+                        "10:58",
+                        "怪獣の花唄/Vaundyさん",
+                        "🎤46:40  47:02",
+                        "真赤/My Hair is Badさん",
+                        "🎤50:53",
+                        "世界がひとつになるまで/Ya-Ya-yahさん",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(item.time, item.title, item.artist) for item in songs],
+            [
+                ("0:05:02", "ヒッチコック", "ヨルシカさん"),
+                ("0:10:58", "怪獣の花唄", "Vaundyさん"),
+                ("0:46:40", "真赤", "My Hair is Badさん"),
+                ("0:50:53", "世界がひとつになるまで", "Ya-Ya-yahさん"),
+            ],
+        )
+
+    def test_title_artist_completion_applies_before_slice_decision(self):
+        events = [
+            TimelineEvent(1, "Timeline 118", "WeWoipamuu8", "source.mp4", "0:35:25", "0:37:49", "0:35:25", "0:37:49")
+        ]
+        check = _build_video_precheck(
+            "WeWoipamuu8",
+            None,
+            events,
+            [CommentSong("0:35:21", "かえるの唄", "未記載", "")],
+            "",
+            max_time_drift_seconds=120,
+        )
+
+        self.assertEqual(check.slice_decisions[0].decision, "use_comment")
+        self.assertEqual(check.slice_decisions[0].artist, "合唱曲")
+
     def test_extracts_id_from_trailing_bracket_video_folder(self):
         name = "[20260628]【歌枠】お久しぶりに歌います〜！【清楚系_酢酸かのん】#vtuber[1ywlL3nRhl0]"
         self.assertEqual(_extract_video_id(name), "1ywlL3nRhl0")
