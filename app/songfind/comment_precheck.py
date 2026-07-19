@@ -57,6 +57,8 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("サリシノハラ - piano ver.", "みきとp"): "みきとP feat.初音ミク",
     ("サリシノハラ - Piano Ver.", "みきとp"): "みきとP feat.初音ミク",
     ("トリノコシティ", "40mp"): "40mP feat.初音ミク",
+    ("からくりピエロ", "40mp"): "40mP feat.初音ミク",
+    ("恋愛裁判", "40mp"): "40mP feat.初音ミク",
     ("ラプンツェル", "nbuna"): "n-buna feat.初音ミク",
     ("夜明けと蛍", "nbuna"): "n-buna feat.初音ミク",
     ("ウミユリ海底譚", "nbuna"): "n-buna feat.初音ミク",
@@ -83,8 +85,49 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("アストロノーツ", "ぽわぽわp"): "ぽわぽわP feat.初音ミク",
     ("アストロノーツ", "椎名もた"): "椎名もた(ぽわぽわP) feat.初音ミク",
     ("henceforth", "orangestar"): "Orangestar feat.IA",
+    ("Hanceforth", "orangestar"): "Orangestar feat.IA",
     ("快晴", "orangestar"): "Orangestar feat.IA",
     ("とても素敵な六月でした", "eight"): "Eight feat.初音ミク",
+    ("No Logic", "ジミーサムp"): "ジミーサムP feat.巡音ルカ",
+    ("Starduster", "ジミーサムp"): "ジミーサムP feat.初音ミク",
+    ("夜明けと蛍 - Piano Ver.", "nbuna"): "n-buna feat.初音ミク",
+    ("背景、夏に溺れる", "nbuna"): "n-buna feat.初音ミク",
+    ("拝啓、夏に溺れる", "nbuna"): "n-buna feat.初音ミク",
+    ("プロポーズ", "内緒のピアス"): "内緒のピアス feat.可不",
+    ("アンノウン・マザーグース", "wowaka"): "wowaka feat.初音ミク",
+    ("ラヴィ", "すりぃ"): "すりぃ feat.鏡音レン",
+    ("妄想スケッチ", "40mp"): "40mP feat.初音ミク",
+    ("地球最後の告白を", "kemu"): "kemu feat.GUMI",
+    ("カゲロウデイズ", "じん"): "じん feat.初音ミク",
+    ("カダロウデイズ", "じん"): "じん feat.初音ミク",
+    ("チルドレンレコード", "じん"): "じん feat.IA",
+    ("夜咄ディセイブ", "じん"): "じん feat.IA",
+    ("夜話ディセイブ", "じん"): "じん feat.IA",
+    ("如月アテンション", "じん"): "じん feat.IA",
+    ("空想フォレスト", "じん"): "じん feat.IA",
+    ("アヤノの幸福理論", "じん"): "じん feat.IA",
+    ("ロスタイムメモリー", "じん"): "じん feat.IA",
+    ("独りんぼエンヴィー", "電ポルp"): "電ポルP feat.初音ミク",
+    ("独りんぼエンヴィー - Piano Ver.", "電ポルp"): "電ポルP feat.初音ミク",
+    ("独りんぼエンヴィー -Piano Ver.", "電ポルp"): "電ポルP feat.初音ミク",
+    ("独りんぼエンビィー", "電ポルp"): "電ポルP feat.初音ミク",
+    ("曖昧劣情Lover", "電ポルp"): "電ポルP feat.flower",
+    ("Lap Tap Love", "電ポルp"): "電ポルP feat.初音ミク",
+    ("従属ふりったー", "電ポルp"): "電ポルP feat.初音ミク",
+    ("心象カスケード", "電ポルp"): "電ポルP feat.flower",
+    ("回る空うさぎ", "orangestar"): "Orangestar feat.初音ミク",
+    ("Alice in 冷凍庫", "orangestar"): "Orangestar feat.IA",
+    ("僕は初音ミクとキスをした", "みきとp"): "みきとP feat.初音ミク",
+    ("京都ダ菓子屋センソー", "みきとp"): "みきとP feat.flower",
+    ("ラプラスショコラ", "kai"): "Kai feat.初音ミク",
+    ("朱色の砂浜", "みきとp"): "みきとP feat.GUMI",
+    ("刹那プラス", "みきとp"): "みきとP feat.初音ミク",
+    ("いーあるふぁんくらぶ", "みきとp"): "みきとP feat.GUMI・鏡音リン",
+    ("ハッピーシンセサイザ", "easypop"): "EasyPop feat.巡音ルカ・GUMI",
+}
+
+TITLE_ARTIST_COMPLETIONS = {
+    "ふるさと": "童謡・唱歌",
 }
 
 TRAILING_ARTIST_COMPLETIONS = {
@@ -732,7 +775,12 @@ def _build_video_precheck(
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
-    comment_songs = _prefer_complete_artist_candidates(comment_songs, expected_count)
+    comment_songs = _prefer_complete_artist_candidates(
+        comment_songs,
+        expected_count,
+        events,
+        max_time_drift_seconds,
+    )
     slice_decisions, extra_comments = _build_slice_decisions(
         events,
         comment_songs,
@@ -860,9 +908,13 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
     updated: list[CommentSong] = []
     changed = False
     for song in comment_songs:
-        completed_artist = _known_synth_artist_completion(song.title, song.artist) or _separated_synth_artist_completion(
-            song.title,
-            song.artist,
+        completed_artist = (
+            _known_title_artist_completion(song.title, song.artist)
+            or _known_synth_artist_completion(song.title, song.artist)
+            or _separated_synth_artist_completion(
+                song.title,
+                song.artist,
+            )
         )
         artist = _normalize_feat_spacing(completed_artist or song.artist)
         if artist != song.artist:
@@ -871,6 +923,16 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
         else:
             updated.append(song)
     return updated if changed else comment_songs
+
+
+def _known_title_artist_completion(title: str, artist: str) -> str:
+    if artist and artist != "未記載":
+        return ""
+    title_key = _normalize_synth_key(title)
+    for known_title, completed_artist in TITLE_ARTIST_COMPLETIONS.items():
+        if title_key == _normalize_synth_key(known_title):
+            return completed_artist
+    return ""
 
 
 def _known_synth_artist_completion(title: str, artist: str) -> str:
@@ -1192,11 +1254,21 @@ def _extract_video_date(text: str) -> str:
     return value
 
 
-def _prefer_complete_artist_candidates(comment_songs: list[CommentSong], expected_count: int) -> list[CommentSong]:
+def _prefer_complete_artist_candidates(
+    comment_songs: list[CommentSong],
+    expected_count: int,
+    events: list[TimelineEvent] | None = None,
+    max_time_drift_seconds: int = 120,
+) -> list[CommentSong]:
     if expected_count <= 0:
         return comment_songs
     with_artist = [item for item in comment_songs if _is_semantically_complete_artist(item)]
     if len(with_artist) >= expected_count:
+        if events:
+            original_matches = _comment_event_match_count(comment_songs, events, max_time_drift_seconds)
+            complete_matches = _comment_event_match_count(with_artist, events, max_time_drift_seconds)
+            if complete_matches < original_matches:
+                return comment_songs
         return with_artist
     return comment_songs
 
@@ -1938,7 +2010,11 @@ def _clean_song_or_artist_part(text: str) -> str:
 def _clean_artist_part(text: str) -> str:
     value = _clean_song_or_artist_part(text)
     romanized_with_japanese = re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,:'’\"“”&+_\-/!?~～#＃♯♭★☆♪♫♡♥◎・･=×∞]+\s*[\(（]([^()（）]{1,80})[\)）]", value)
-    if romanized_with_japanese and _contains_japanese(romanized_with_japanese.group(1)):
+    if (
+        romanized_with_japanese
+        and _contains_japanese(romanized_with_japanese.group(1))
+        and not _is_artist_parenthetical_note(romanized_with_japanese.group(1))
+    ):
         value = romanized_with_japanese.group(1).strip()
     duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value)
     if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
@@ -1953,6 +2029,16 @@ def _clean_artist_part(text: str) -> str:
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
     value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
     return value
+
+
+def _is_artist_parenthetical_note(text: str) -> bool:
+    return bool(
+        re.fullmatch(
+            r"(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)",
+            (text or "").strip(),
+            flags=re.I,
+        )
+    )
 
 
 def _split_with_metadata(text: str) -> str:

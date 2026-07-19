@@ -741,6 +741,59 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(sum(1 for item in missing_artist.slice_decisions if item.decision == "needs_asr"), 1)
         self.assertEqual(missing_artist.slice_decisions[1].reason, "评论候选缺歌手")
 
+    def test_missing_artist_candidate_is_not_dropped_when_it_matches_edl_time(self):
+        events = [
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
+            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+        ]
+        comments = [
+            CommentSong("0:10:00", "Song 1", "Artist 1", ""),
+            CommentSong("0:15:00", "Extra", "Artist X", ""),
+            CommentSong("0:20:00", "Song 2", "未記載", ""),
+            CommentSong("0:30:00", "Song 3", "Artist 3", ""),
+            CommentSong("0:40:00", "Song 4", "Artist 4", ""),
+        ]
+
+        check = _build_video_precheck("videoid", None, events, comments, "", 120)
+
+        self.assertEqual(check.slice_decisions[1].matched_comment, "0:20:00 Song 2 / 未記載")
+        self.assertEqual(check.slice_decisions[1].decision, "needs_asr")
+        self.assertEqual(check.slice_decisions[1].reason, "评论候选缺歌手")
+
+    def test_current_synth_artist_completions(self):
+        completed = _complete_known_synth_artists(
+            [
+                CommentSong("0:01:00", "No Logic", "ジミーサムP", ""),
+                CommentSong("0:02:00", "プロポーズ", "内緒のピアス", ""),
+                CommentSong("0:03:00", "ラヴィ", "すりぃ", ""),
+                CommentSong("0:04:00", "心象カスケード", "電ポルP", ""),
+                CommentSong("0:05:00", "ふるさと", "未記載", ""),
+                CommentSong("0:06:00", "ハッピーシンセサイザ", "Easy Pop", ""),
+                CommentSong("0:07:00", "からくりピエロ", "40mP", ""),
+                CommentSong("0:08:00", "独りんぼエンヴィー - Piano Ver.", "電ポルP", ""),
+                CommentSong("0:09:00", "恋愛裁判", "40mP", ""),
+            ]
+        )
+
+        self.assertEqual([song.artist for song in completed], [
+            "ジミーサムP feat.巡音ルカ",
+            "内緒のピアス feat.可不",
+            "すりぃ feat.鏡音レン",
+            "電ポルP feat.flower",
+            "童謡・唱歌",
+            "EasyPop feat.巡音ルカ・GUMI",
+            "40mP feat.初音ミク",
+            "電ポルP feat.初音ミク",
+            "40mP feat.初音ミク",
+        ])
+
+    def test_unspaced_vertical_bar_artist_with_one_chorus_note_is_parsed(self):
+        songs = _parse_timestamp_songs(["2:04:16 Hanceforth￤Orangestar(ワンコーラス)"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "Hanceforth")
+        self.assertEqual(songs[0].artist, "Orangestar")
+
     def test_source_out_comment_log_does_not_shift_to_needs_asr(self):
         events = [
             TimelineEvent(1, "Timeline 1", "videoid", "src1.mp4", "0:10:00", "0:13:00", "0:10:00", "0:13:00"),
