@@ -67,6 +67,7 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("ラプンツェル", "nbuna"): "n-buna feat.初音ミク",
     ("夜明けと蛍", "nbuna"): "n-buna feat.初音ミク",
     ("ウミユリ海底譚", "nbuna"): "n-buna feat.初音ミク",
+    ("ウミユリ海底譚", "ナブナ"): "n-buna feat.初音ミク",
     ("メリュー", "nbuna"): "n-buna feat.初音ミク",
     ("アイロニ", "すこっぷ"): "すこっぷ feat.初音ミク",
     ("夢町コントラスト", "電ポルp"): "電ポルP feat.GUMI",
@@ -80,6 +81,7 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("メルト", "ryo"): "ryo(supercell) feat.初音ミク",
     ("メルト", "supercell"): "ryo(supercell) feat.初音ミク",
     ("odds&ends", "ryo"): "ryo(supercell) feat.初音ミク",
+    ("odds&ends", "ryo(supercell)"): "ryo(supercell) feat.初音ミク",
     ("odds&ends", "supercell"): "ryo(supercell) feat.初音ミク",
     ("calc.", "ジミーサムp"): "ジミーサムP feat.初音ミク",
     ("Calc.", "ジミーサムp"): "ジミーサムP feat.初音ミク",
@@ -102,7 +104,14 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("アンノウン・マザーグース", "wowaka"): "wowaka feat.初音ミク",
     ("ラヴィ", "すりぃ"): "すりぃ feat.鏡音レン",
     ("妄想スケッチ", "40mp"): "40mP feat.初音ミク",
+    ("キャットフード", "doriko"): "doriko feat.初音ミク",
+    ("ピエロ", "kei"): "KEI feat.初音ミク",
+    ("ビエロ", "kei"): "KEI feat.初音ミク",
     ("地球最後の告白を", "kemu"): "kemu feat.GUMI",
+    ("Fire◎Flower", "absorb"): "halyosy feat.鏡音レン",
+    ("Fire◎Flower", "halyosy(absorb)"): "halyosy feat.鏡音レン",
+    ("脱法ロック", "neru"): "Neru feat.鏡音レン",
+    ("或る化け猫の恋物語", "nem"): "Nem feat.鏡音レン",
     ("カゲロウデイズ", "じん"): "じん feat.初音ミク",
     ("カダロウデイズ", "じん"): "じん feat.初音ミク",
     ("チルドレンレコード", "じん"): "じん feat.IA",
@@ -120,14 +129,26 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("Lap Tap Love", "電ポルp"): "電ポルP feat.初音ミク",
     ("従属ふりったー", "電ポルp"): "電ポルP feat.初音ミク",
     ("心象カスケード", "電ポルp"): "電ポルP feat.flower",
+    ("トエト", "トラボルタ"): "トラボルタ feat.巡音ルカ",
+    ("Just Be Friends", "dixieflatline"): "Dixie Flatline feat.巡音ルカ",
+    ("フラジール", "ぬゆり"): "ぬゆり feat.GUMI",
+    ("クイーンオブハート", "奏音69"): "奏音69 feat.巡音ルカ",
     ("回る空うさぎ", "orangestar"): "Orangestar feat.初音ミク",
     ("Alice in 冷凍庫", "orangestar"): "Orangestar feat.IA",
     ("僕は初音ミクとキスをした", "みきとp"): "みきとP feat.初音ミク",
     ("京都ダ菓子屋センソー", "みきとp"): "みきとP feat.flower",
     ("ラプラスショコラ", "kai"): "Kai feat.初音ミク",
+    ("ド屑", "なきそ"): "なきそ feat.歌愛ユキ",
+    ("レッド・パージ！！！", "p.i.n.a."): "P.I.N.A. feat.鏡音リン・鏡音レン",
+    ("かなしばりに遭ったら", "あばらや"): "あばらや feat.歌愛ユキ・ナースロボ＿タイプT",
+    ("愛して愛して愛して", "きくお"): "きくお feat.初音ミク",
+    ("おくすり飲んで寝よう", "もちうつね"): "もちうつね feat.初音ミク",
+    ("きゅうくらりん", "いよわ"): "いよわ feat.可不",
     ("朱色の砂浜", "みきとp"): "みきとP feat.GUMI",
     ("刹那プラス", "みきとp"): "みきとP feat.初音ミク",
     ("いーあるふぁんくらぶ", "みきとp"): "みきとP feat.GUMI・鏡音リン",
+    ("劣等上等", "giga"): "Giga feat.鏡音リン・鏡音レン",
+    ("君はいなせなガール", "石風呂"): "石風呂 feat.IA・miki",
     ("ハッピーシンセサイザ", "easypop"): "EasyPop feat.巡音ルカ・GUMI",
     ("ロケットサイダー", "ナユタン星人"): "ナユタン星人 feat.初音ミク",
     ("君の脈で踊りたかった", "ピコン"): "ピコン feat.初音ミク",
@@ -151,6 +172,12 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("初めての恋が終わる時", "ryo"): "ryo(supercell) feat.初音ミク",
 }
 
+COMMENT_TITLE_NORMALIZATIONS = {
+    ("ビエロ", "kei"): "ピエロ",
+    ("カダロウデイズ", "じん"): "カゲロウデイズ",
+    ("夜話ディセイブ", "じん"): "夜咄ディセイブ",
+}
+
 TITLE_ARTIST_COMPLETIONS = {
     "かえるの合唱": "合唱曲",
     "かえるの唄": "合唱曲",
@@ -171,13 +198,20 @@ SYNTH_PRODUCER_ALIASES = {
     "baker",
     "buzzg",
     "deco*27",
+    "dixieflatline",
+    "doriko",
     "dateken",
     "easypop",
     "eight",
+    "giga",
+    "halyosy",
     "jimmythumbp",
     "kai",
+    "kei",
     "kemu",
     "mimi",
+    "neru",
+    "nem",
     "nbuna",
     "orangestar",
     "rsounddesign",
@@ -186,6 +220,11 @@ SYNTH_PRODUCER_ALIASES = {
     "takamatt",
     "wotaku",
     "wowaka",
+    "あばらや",
+    "いよわ",
+    "きくお",
+    "なきそ",
+    "ぬゆり",
     "ryo",
     "すこっぷ",
     "すりぃ",
@@ -197,6 +236,7 @@ SYNTH_PRODUCER_ALIASES = {
     "カンザキイオリ",
     "ジミーサムp",
     "ナノウ",
+    "ナブナ",
     "ハチ",
     "ピノキオピー",
     "ぽわぽわp",
@@ -204,9 +244,13 @@ SYNTH_PRODUCER_ALIASES = {
     "柊キライ",
     "梅とら",
     "蝶々p",
+    "トラボルタ",
     "電ポルp",
     "日向電工",
     "内緒のピアス",
+    "奏音69",
+    "石風呂",
+    "もちうつね",
 }
 
 SYNTH_VOICE_KEYWORDS = (
@@ -1028,7 +1072,17 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
 def _normalize_comment_song_fields(song: CommentSong) -> CommentSong:
     title = _clean_song_or_artist_part(song.title)
     artist = _clean_artist_part(song.artist)
+    title = _known_comment_title_normalization(title, artist)
     return CommentSong(song.time, title, artist, song.raw)
+
+
+def _known_comment_title_normalization(title: str, artist: str) -> str:
+    title_key = _normalize_synth_key(title)
+    artist_key = _normalize_synth_key(artist)
+    for (known_title, known_artist), normalized_title in COMMENT_TITLE_NORMALIZATIONS.items():
+        if title_key == _normalize_synth_key(known_title) and artist_key == _normalize_synth_key(known_artist):
+            return normalized_title
+    return title
 
 
 def _known_title_artist_completion(title: str, artist: str) -> str:

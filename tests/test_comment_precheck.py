@@ -924,6 +924,68 @@ class CommentSourceDriftTests(unittest.TestCase):
             "蝶々P feat.初音ミク",
         ])
 
+    def test_vocaloid_setlist_comment_typos_and_producer_only_artists_are_normalized(self):
+        completed = _complete_known_synth_artists(
+            [
+                CommentSong("0:24:13", "キャットフード", "doriko", ""),
+                CommentSong("0:36:11", "ビエロ", "KEI", ""),
+                CommentSong("0:57:39", "脱法ロック", "Neru", ""),
+                CommentSong("1:02:49", "或る化け猫の恋物語", "Nem", ""),
+                CommentSong("0:46:51", "ODDS&ENDS", "ryo(supercell)", ""),
+                CommentSong("1:11:15", "カダロウデイズ", "じん", ""),
+                CommentSong("1:18:19", "夜話ディセイブ", "じん", ""),
+                CommentSong("2:14:49", "トエト", "トラボルタ", ""),
+                CommentSong("2:18:41", "Fire◎Flower", "absorb", ""),
+                CommentSong("0:10:32", "Just Be Friends", "Dixie Flatline", ""),
+                CommentSong("0:19:25", "フラジール", "ぬゆり", ""),
+                CommentSong("0:26:38", "クイーンオブハート", "奏音69", ""),
+                CommentSong("0:49:05", "ウミユリ海底譚", "ナブナ", ""),
+                CommentSong("0:59:19", "ド屑", "なきそ", ""),
+                CommentSong("1:01:29", "レッド・パージ！！！", "P.I.N.A.", ""),
+                CommentSong("1:07:42", "かなしばりに遭ったら", "あばらや", ""),
+                CommentSong("1:11:38", "愛して愛して愛して", "きくお", ""),
+                CommentSong("1:33:56", "おくすり飲んで寝よう", "もちうつね", ""),
+                CommentSong("1:41:45", "きゅうくらりん", "いよわ", ""),
+                CommentSong("2:22:46", "劣等上等", "Giga", ""),
+                CommentSong("2:26:55", "君はいなせなガール", "石風呂", ""),
+            ]
+        )
+
+        self.assertEqual([song.title for song in completed[:9]], [
+            "キャットフード",
+            "ピエロ",
+            "脱法ロック",
+            "或る化け猫の恋物語",
+            "ODDS&ENDS",
+            "カゲロウデイズ",
+            "夜咄ディセイブ",
+            "トエト",
+            "Fire◎Flower",
+        ])
+        self.assertEqual([song.artist for song in completed], [
+            "doriko feat.初音ミク",
+            "KEI feat.初音ミク",
+            "Neru feat.鏡音レン",
+            "Nem feat.鏡音レン",
+            "ryo(supercell) feat.初音ミク",
+            "じん feat.初音ミク",
+            "じん feat.IA",
+            "トラボルタ feat.巡音ルカ",
+            "halyosy feat.鏡音レン",
+            "Dixie Flatline feat.巡音ルカ",
+            "ぬゆり feat.GUMI",
+            "奏音69 feat.巡音ルカ",
+            "n-buna feat.初音ミク",
+            "なきそ feat.歌愛ユキ",
+            "P.I.N.A. feat.鏡音リン・鏡音レン",
+            "あばらや feat.歌愛ユキ・ナースロボ＿タイプT",
+            "きくお feat.初音ミク",
+            "もちうつね feat.初音ミク",
+            "いよわ feat.可不",
+            "Giga feat.鏡音リン・鏡音レン",
+            "石風呂 feat.IA・miki",
+        ])
+
     def test_artist_metadata_only_does_not_count_as_comment_complete(self):
         events = [
             TimelineEvent(1, "Timeline 1", "videoid", "source.mp4", "0:25:13", "0:29:00", "0:25:13", "0:29:00")
