@@ -1377,7 +1377,7 @@ class CommentSourceDriftTests(unittest.TestCase):
             )
 
             text = build_comment_songlist_mini(root, [check])
-            _, file_targets, _ = _write_asr_followup_files(root, [check], mode="needs_asr")
+            _, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
 
             self.assertIn("01. Song 1 - Artist 1", text)
             self.assertIn("02. Song 2 - 未記載", text)
@@ -1387,6 +1387,11 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertNotIn("V1-0001.mp4", target_text)
             self.assertIn("V1-0002.mp4", target_text)
             self.assertNotIn("V1-0003.mp4", target_text)
+            command_text = command.read_text(encoding="utf-8") if command else ""
+            self.assertIn("transcribe-files-compare", command_text)
+            self.assertIn("ASR需要转写_切片targets.txt", command_text)
+            self.assertNotIn("batch-transcribe-compare", command_text)
+            self.assertNotIn("ASR需要转写_文件夹targets.txt", command_text)
 
     def test_asr_followup_files_are_removed_when_no_current_targets(self):
         with tempfile.TemporaryDirectory() as tmp:

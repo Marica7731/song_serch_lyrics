@@ -2737,17 +2737,17 @@ def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str
     targets_path.write_text("\n".join(str(path) for path in targets) + "\n", encoding="utf-8")
     if file_targets:
         file_targets_path.write_text("\n".join(str(path) for path in file_targets) + "\n", encoding="utf-8")
+        command = (
+            f'cd /d "{Path(__file__).resolve().parents[2]}"\n'
+            f'python -m app.cli transcribe-files-compare --targets-file "{file_targets_path}" '
+            "--models openai_whisper:medium --primary-model openai_whisper.medium "
+            "--device auto --language auto --num-workers 1 --no-publish-prompts\n"
+        )
+        command_path.write_text(command, encoding="utf-8")
     else:
         file_targets_path.unlink(missing_ok=True)
-    command = (
-        f'cd /d "{Path(__file__).resolve().parents[2]}"\n'
-        f'python -m app.cli batch-transcribe-compare --targets-file "{targets_path}" '
-        "--models openai_whisper:medium --primary-model openai_whisper.medium "
-        "--device auto --language auto --num-workers 1 --parallel-prompt-groups "
-        "--parallel-transcribe-workers 2 --no-publish-prompts\n"
-    )
-    command_path.write_text(command, encoding="utf-8")
-    return targets_path, file_targets_path if file_targets else None, command_path
+        command_path.unlink(missing_ok=True)
+    return targets_path, file_targets_path if file_targets else None, command_path if file_targets else None
 
 
 def _format_timecode(value: str) -> str:
