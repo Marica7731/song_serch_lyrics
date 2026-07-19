@@ -272,6 +272,21 @@ def _needs_asr_event_numbers(precheck: dict, video_id: str) -> set[int]:
     return numbers
 
 
+def _active_event_numbers(precheck: dict, video_id: str) -> set[int]:
+    item = _precheck_items_by_video_id(precheck).get(video_id, {})
+    numbers: set[int] = set()
+    for decision in item.get("slice_decisions", []) or []:
+        if decision.get("decision") == "ignored_small_slice":
+            continue
+        try:
+            number = int(decision.get("event_number") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        if number > 0:
+            numbers.add(number)
+    return numbers
+
+
 def _filter_deleted_small_asr_targets(
     target_ids: list[str],
     precheck: dict,
@@ -773,7 +788,7 @@ def _format_edl_source_time(value: str) -> str:
 
 def _load_timeline_events_by_video(root: Path) -> dict[str, list]:
     try:
-        from app.songfind.comment_precheck import TimelinePair, _group_all_timeline_pairs
+        from app.songfind.comment_precheck import TimelinePair, _group_all_timeline_pairs, _load_ignored_edl_events
     except Exception:  # noqa: BLE001 - timeline context is optional for generic batch prompts.
         return {}
     pairs = []
@@ -784,7 +799,7 @@ def _load_timeline_events_by_video(root: Path) -> dict[str, list]:
     if not pairs:
         return {}
     try:
-        return _group_all_timeline_pairs(pairs)
+        return _group_all_timeline_pairs(pairs, ignored_edl_events=_load_ignored_edl_events(root))
     except Exception:  # noqa: BLE001 - keep prompt generation usable without timeline metadata.
         return {}
 
@@ -824,10 +839,10 @@ def _asr_prompt_files_by_video_id(summaries: list[dict]) -> dict[str, list[str]]
 
 
 def _resolve_full_folder_wait_targets(root: Path) -> tuple[list[str], dict[str, int]]:
-    from app.songfind.comment_precheck import _group_all_timeline_pairs, _resolve_timeline_pairs
+    from app.songfind.comment_precheck import _group_all_timeline_pairs, _load_ignored_edl_events, _resolve_timeline_pairs
 
     timeline_pairs = _resolve_timeline_pairs(root, None, None)
-    events_by_video = _group_all_timeline_pairs(timeline_pairs)
+    events_by_video = _group_all_timeline_pairs(timeline_pairs, ignored_edl_events=_load_ignored_edl_events(root))
     ordered_ids = [video_id for video_id in events_by_video if video_id != "UNKNOWN"]
     expected_counts = {video_id: len(events_by_video.get(video_id, [])) for video_id in ordered_ids}
     return ordered_ids, expected_counts
@@ -877,11 +892,19 @@ def _assert_comment_complete_not_queued(precheck: dict, asr_target_ids: list[str
 def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: str, config: dict) -> list[str]:
     direct_files = _direct_video_files(folder, _video_exts(config))
     files_by_event = _direct_video_files_by_event_index(direct_files)
+    item = _precheck_items_by_video_id(precheck).get(video_id, {})
     if asr_mode == "all":
+        active_events = _active_event_numbers(precheck, video_id)
+        if active_events:
+            filtered = [
+                path
+                for path in direct_files
+                if _video_file_event_index(path) in active_events
+            ]
+            return [str(path.resolve()) for path in filtered]
         return [str(path.resolve()) for path in direct_files]
     if asr_mode != "needs_asr":
         raise ValueError(f"unsupported full-folder asr mode: {asr_mode}")
-    item = _precheck_items_by_video_id(precheck).get(video_id, {})
     files: list[str] = []
     for decision in item.get("slice_decisions", []) or []:
         if decision.get("decision") != "needs_asr":
@@ -1004,6 +1027,7 @@ def _full_folder_ready_targets(
     states: dict[str, dict],
     stable_seconds: float,
     min_size_bytes: int = 0,
+    active_event_numbers_by_video_id: dict[str, set[int]] | None = None,
     now: float | None = None,
 ) -> tuple[list[tuple[str, Path]], dict[str, str]]:
     now = time.time() if now is None else now
@@ -1018,14 +1042,22 @@ def _full_folder_ready_targets(
             states.pop(video_id, None)
             statuses[video_id] = f"等待文件夹：{video_id}"
             continue
-        files = _direct_video_files(folder, exts)
+        all_files = _direct_video_files(folder, exts)
+        active_events = (active_event_numbers_by_video_id or {}).get(video_id, set())
+        if active_events:
+            files = [item for item in all_files if _video_file_event_index(item) in active_events]
+            ignored_count = max(0, len(all_files) - len(files))
+        else:
+            files = all_files
+            ignored_count = 0
         if expected <= 0:
             states.pop(video_id, None)
             statuses[video_id] = f"EDL 未匹配到切片：{video_id}"
             continue
         if len(files) != expected:
             states.pop(video_id, None)
-            statuses[video_id] = f"等待切片数：{folder.name} {len(files)}/{expected}"
+            ignored_suffix = f"，已忽略多余切片 {ignored_count} 个" if ignored_count else ""
+            statuses[video_id] = f"等待切片数：{folder.name} {len(files)}/{expected}{ignored_suffix}"
             continue
         snapshot = _video_file_snapshot(files)
         latest_change = max((item[2] / 1_000_000_000 for item in snapshot), default=now)
@@ -1034,20 +1066,21 @@ def _full_folder_ready_targets(
         if min_size_bytes > 0:
             small_count = sum(1 for item in files if item.stat().st_size < min_size_bytes)
         small_suffix = f"，稳定后将删除小片 {small_count} 个" if small_count else ""
+        ignored_suffix = f"，已忽略多余切片 {ignored_count} 个" if ignored_count else ""
         state = states.get(video_id)
         if not state or state.get("snapshot") != snapshot:
             states[video_id] = {"snapshot": snapshot}
             if stable_seconds <= 0 or stable_for >= stable_seconds:
                 ready.append((video_id, folder))
-                statuses[video_id] = f"已稳定：{folder.name}{small_suffix}"
+                statuses[video_id] = f"已稳定：{folder.name}{small_suffix}{ignored_suffix}"
             else:
-                statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}"
+                statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}{ignored_suffix}"
             continue
         if stable_for >= stable_seconds:
             ready.append((video_id, folder))
-            statuses[video_id] = f"已稳定：{folder.name}{small_suffix}"
+            statuses[video_id] = f"已稳定：{folder.name}{small_suffix}{ignored_suffix}"
         else:
-            statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}"
+            statuses[video_id] = f"等待稳定：{folder.name} {stable_for:.0f}/{stable_seconds:.0f}s{small_suffix}{ignored_suffix}"
     return ready, statuses
 
 
@@ -1527,12 +1560,15 @@ def main() -> None:
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
             return latest_precheck
 
-        def prefill_existing_srt_prompts(video_ids: list[str]) -> None:
+        def prefill_existing_srt_prompts(video_ids: list[str], precheck: dict, asr_mode: str) -> None:
             folders = _folder_by_video_id(root)
             changed = False
             for video_id in video_ids:
                 folder = folders.get(video_id)
                 if not folder:
+                    continue
+                files_for_video = _asr_files_for_video(folder, precheck, video_id, asr_mode, config)
+                if asr_mode == "needs_asr" and not files_for_video:
                     continue
                 resolved_root = str(folder.resolve())
                 summary = build_existing_srt_prompt_summary(
@@ -1541,6 +1577,7 @@ def main() -> None:
                     config_path=args.config,
                     config_overrides=runner_config_overrides,
                     primary_model=args.primary_model,
+                    files_override=files_for_video,
                 )
                 if summary.get("web_search_prompt_files") or summary.get("asr_prompt_status"):
                     summary_by_root[resolved_root] = summary
@@ -1628,7 +1665,11 @@ def main() -> None:
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
             if not targets:
                 print("评论覆盖优先模式：没有需要 ASR 的文件夹，只保留评论预检 MD。", flush=True)
-            prefill_existing_srt_prompts([_extract_video_id_from_text(Path(target).name) for target in targets])
+            prefill_existing_srt_prompts(
+                [_extract_video_id_from_text(Path(target).name) for target in targets],
+                precheck,
+                target_mode,
+            )
             target_ids_for_progress = [_extract_video_id_from_text(Path(target).name) for target in targets]
             expected_counts_for_progress = {
                 video_id: len(_asr_files_for_video(Path(target), precheck, video_id, target_mode, config))
@@ -1687,6 +1728,10 @@ def main() -> None:
                 asr_prompt_files_by_video_id={},
             )
             latest_precheck = initial_precheck
+            active_event_numbers_by_video_id = {
+                video_id: _active_event_numbers(initial_precheck, video_id)
+                for video_id in target_ids
+            }
             print(
                 f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
                 flush=True,
@@ -1701,7 +1746,9 @@ def main() -> None:
                 )
             _assert_comment_complete_not_queued(initial_precheck, asr_target_ids, args.asr_mode)
             prefill_existing_srt_prompts(
-                _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode)
+                _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode),
+                initial_precheck,
+                args.asr_mode,
             )
             folder_by_video_id = _folder_by_video_id(root)
             asr_files_by_video_id = {
@@ -1759,6 +1806,7 @@ def main() -> None:
                     states,
                     stable_seconds=max(args.wait_stable_seconds, 0.0),
                     min_size_bytes=min_size_bytes,
+                    active_event_numbers_by_video_id=active_event_numbers_by_video_id,
                     now=time.time(),
                 )
                 if ready:

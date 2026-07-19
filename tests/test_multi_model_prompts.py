@@ -407,6 +407,32 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertIn("V1-0002_sample.mp4", prompt_text)
             self.assertIn("V1-0003_sample.mp4", prompt_text)
 
+    def test_existing_srt_prompt_prefill_respects_files_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "_lyrics_compare" / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 3):
+                video = root / f"V1-{idx:04d}_sample.mp4"
+                video.write_bytes(b"dummy")
+                files.append(str(video))
+                write_srt(
+                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": f"lyrics {idx}"}],
+                )
+
+            summary = build_existing_srt_prompt_summary(
+                str(root),
+                primary_model="openai_whisper.medium",
+                files_override=[files[0]],
+            )
+
+            self.assertEqual(summary["existing_srt_prefill_count"], 1)
+            prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
+            self.assertIn("V1-0001_sample.mp4", prompt_text)
+            self.assertNotIn("V1-0002_sample.mp4", prompt_text)
+
     def test_existing_srt_prompt_prefill_reports_missing_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -431,8 +457,9 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(summary["existing_srt_prefill_count"], 2)
             self.assertEqual(summary["resume_start_index"], 3)
-            self.assertIn("已回填可用 SRT 02/03", summary["asr_prompt_status"])
-            self.assertIn("仍缺 01 个切片", summary["asr_prompt_status"])
+            self.assertIn("已发现 SRT 03/03", summary["asr_prompt_status"])
+            self.assertIn("可用搜索片段 02/03", summary["asr_prompt_status"])
+            self.assertIn("低质量 01 个", summary["asr_prompt_status"])
             prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0002_sample.mp4", prompt_text)

@@ -22,6 +22,7 @@ from app.cli import (
     _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
     _full_folder_queue_overview_lines,
+    _resolve_full_folder_wait_targets,
     _select_full_folder_asr_target_ids,
     _select_full_folder_srt_prefill_target_ids,
     _asr_slice_count_for_video,
@@ -274,6 +275,39 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertEqual(result["items"][0]["decision"], "comment_ok")
             self.assertIn("01. Mini JSON Song - Mini JSON Artist", text)
 
+    def test_full_folder_wait_targets_filter_ignored_edl_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "\n".join(
+                    [
+                        "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00",
+                        "002  AX       V     C        00:10:00:00 00:11:00:00 00:01:00:00 00:02:00:00",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "\n".join(
+                    [
+                        "Column",
+                        "Name\tTracks",
+                        "Data",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "ignore_edl_events.txt").write_text("Timeline 1 #2\n", encoding="utf-8")
+
+            target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
+
+        self.assertEqual(target_ids, ["abc123DEF45"])
+        self.assertEqual(expected_counts, {"abc123DEF45": 1})
+
     def test_needs_asr_mode_rejects_comment_complete_queue(self):
         precheck = {"items": [{"video_id": "aaa11111111", "decision": "comment_ok"}]}
 
@@ -343,6 +377,30 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "needs_asr", config), [files[1]])
             self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "all", config), files)
+
+    def test_asr_files_for_video_all_uses_active_edl_event_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            files = []
+            for idx in range(1, 4):
+                path = folder / f"V1-{idx:04d}.mp4"
+                path.write_bytes(b"video")
+                files.append(str(path.resolve()))
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "decision": "needs_asr",
+                        "slice_decisions": [
+                            {"index": 1, "event_number": 1, "decision": "use_comment", "local_file_path": files[0]},
+                            {"index": 2, "event_number": 3, "decision": "needs_asr", "local_file_path": files[2]},
+                        ],
+                    }
+                ]
+            }
+            config = {"batch": {"exts": [".mp4"]}}
+
+            self.assertEqual(_asr_files_for_video(folder, precheck, "aaa11111111", "all", config), [files[0], files[2]])
 
     def test_asr_files_for_video_maps_missing_local_paths_by_slice_index_after_render(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -650,6 +708,32 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             self.assertEqual(ready, [("abc123DEF45", folder)])
             self.assertIn("已稳定", statuses["abc123DEF45"])
+
+    def test_full_folder_wait_ignores_files_outside_active_edl_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-06-29][abc123DEF45] sample"
+            folder.mkdir()
+            active = folder / "V1-0001.mp4"
+            ignored = folder / "V1-0002.mp4"
+            active.write_bytes(b"a" * 10)
+            ignored.write_bytes(b"b" * 10)
+            os.utime(active, (100, 100))
+            os.utime(ignored, (100, 100))
+
+            ready, statuses = _full_folder_ready_targets(
+                root,
+                ["abc123DEF45"],
+                {"abc123DEF45": 1},
+                {"batch": {"exts": [".mp4"]}},
+                {},
+                stable_seconds=5,
+                active_event_numbers_by_video_id={"abc123DEF45": {1}},
+                now=200,
+            )
+
+            self.assertEqual(ready, [("abc123DEF45", folder)])
+            self.assertIn("已忽略多余切片 1 个", statuses["abc123DEF45"])
 
     def test_full_folder_wait_reports_stable_small_files_for_deletion(self):
         with tempfile.TemporaryDirectory() as tmp:

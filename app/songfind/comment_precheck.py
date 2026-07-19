@@ -40,6 +40,11 @@ SEPARATOR_CHARS = "/／|｜￤∣丨"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
+IGNORED_EDL_EVENTS_FILE_NAMES = (
+    "ignore_edl_events.txt",
+    "ignored_edl_events.txt",
+    "忽略EDL事件.txt",
+)
 IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 
 SYNTH_ARTIST_COMPLETIONS = {
@@ -280,6 +285,53 @@ class TimelinePair:
     ale: Path
 
 
+def _normalize_timeline_name(value: str) -> str:
+    match = re.search(r"(?i)timeline\s*(\d+)", value or "")
+    if match:
+        return f"Timeline {int(match.group(1))}"
+    number = (value or "").strip()
+    if number.isdigit():
+        return f"Timeline {int(number)}"
+    return (value or "").strip()
+
+
+def _parse_ignored_edl_event_line(line: str) -> tuple[str, int] | None:
+    value = (line or "").strip().replace("＃", "#")
+    if not value or value.startswith("//") or value.startswith(";"):
+        return None
+    timeline_match = re.search(r"(?i)timeline\s*(\d+)", value)
+    numbers = [int(item) for item in re.findall(r"(?<!\d)(\d{1,6})(?!\d)", value)]
+    if timeline_match and numbers:
+        return (f"Timeline {int(timeline_match.group(1))}", numbers[-1])
+    if value.startswith("*") and numbers:
+        return ("*", numbers[-1])
+    if len(numbers) >= 2:
+        return (f"Timeline {numbers[0]}", numbers[1])
+    if len(numbers) == 1:
+        return ("*", numbers[0])
+    return None
+
+
+def _load_ignored_edl_events(root: Path) -> set[tuple[str, int]]:
+    ignored: set[tuple[str, int]] = set()
+    for filename in IGNORED_EDL_EVENTS_FILE_NAMES:
+        path = root / filename
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+            parsed = _parse_ignored_edl_event_line(line)
+            if parsed is not None:
+                ignored.add(parsed)
+    return ignored
+
+
+def _is_ignored_edl_event(timeline: str, event_number: int, ignored_edl_events: set[tuple[str, int]] | None) -> bool:
+    if not ignored_edl_events:
+        return False
+    normalized_timeline = _normalize_timeline_name(timeline)
+    return (normalized_timeline, event_number) in ignored_edl_events or ("*", event_number) in ignored_edl_events
+
+
 def prepare_comment_timestamp_prompt(
     root_dir: str | Path,
     edl_path: str | Path | None = None,
@@ -300,9 +352,10 @@ def prepare_comment_timestamp_prompt(
         raise FileNotFoundError(f"root_dir not found: {root}")
     timeline_pairs = _resolve_timeline_pairs(root, edl_path, ale_path)
     out = Path(output_path).resolve() if output_path else root / "网页版GPT评论预检大提示词.md"
+    ignored_edl_events = _load_ignored_edl_events(root)
 
     folders = _discover_video_folders(root)
-    events = _group_all_timeline_pairs(timeline_pairs)
+    events = _group_all_timeline_pairs(timeline_pairs, ignored_edl_events=ignored_edl_events)
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
@@ -357,6 +410,10 @@ def prepare_comment_timestamp_prompt(
             {"stem": pair.stem, "edl": str(pair.edl), "ale": str(pair.ale)}
             for pair in timeline_pairs
         ],
+        "ignored_edl_events": [
+            {"timeline": timeline, "event": event_number}
+            for timeline, event_number in sorted(ignored_edl_events)
+        ],
         "output": str(output_paths[0]) if output_paths else "",
         "outputs": [str(path) for path in output_paths],
         "asr_targets": str(asr_targets_path) if asr_targets_path else "",
@@ -405,9 +462,10 @@ def prepare_comment_songlist_mini(
         raise FileNotFoundError(f"root_dir not found: {root}")
     timeline_pairs = _resolve_timeline_pairs(root, None, None)
     out = Path(output_path).resolve() if output_path else root / "评论区时间戳歌单_mini.md"
+    ignored_edl_events = _load_ignored_edl_events(root)
 
     folders = _discover_video_folders(root)
-    events = _group_all_timeline_pairs(timeline_pairs)
+    events = _group_all_timeline_pairs(timeline_pairs, ignored_edl_events=ignored_edl_events)
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
@@ -443,6 +501,10 @@ def prepare_comment_songlist_mini(
     return {
         "root_dir": str(root),
         "output": str(out),
+        "ignored_edl_events": [
+            {"timeline": timeline, "event": event_number}
+            for timeline, event_number in sorted(ignored_edl_events)
+        ],
         "video_count": len(checks),
         "comment_complete_count": sum(1 for item in checks if item.decision == "comment_ok"),
         "needs_check_count": sum(1 for item in checks if item.decision != "comment_ok"),
@@ -718,10 +780,18 @@ def parse_ale_sources(path: Path) -> list[str]:
     return sources
 
 
-def _group_all_timeline_pairs(pairs: list[TimelinePair]) -> dict[str, list[TimelineEvent]]:
+def _group_all_timeline_pairs(
+    pairs: list[TimelinePair],
+    ignored_edl_events: set[tuple[str, int]] | None = None,
+) -> dict[str, list[TimelineEvent]]:
     groups: dict[str, list[TimelineEvent]] = {}
     for pair in pairs:
-        pair_groups = group_events_by_video(parse_edl_events(pair.edl), parse_ale_sources(pair.ale), pair.stem)
+        pair_groups = group_events_by_video(
+            parse_edl_events(pair.edl),
+            parse_ale_sources(pair.ale),
+            pair.stem,
+            ignored_edl_events=ignored_edl_events,
+        )
         for video_id, events in pair_groups.items():
             groups.setdefault(video_id, []).extend(events)
     return groups
@@ -731,13 +801,17 @@ def group_events_by_video(
     edl_events: list[dict[str, str]],
     ale_sources: list[str],
     timeline: str,
+    ignored_edl_events: set[tuple[str, int]] | None = None,
 ) -> dict[str, list[TimelineEvent]]:
     groups: dict[str, list[TimelineEvent]] = {}
     for pos, event in enumerate(edl_events):
+        event_number = int(event["index"])
+        if _is_ignored_edl_event(timeline, event_number, ignored_edl_events):
+            continue
         source = ale_sources[pos] if pos < len(ale_sources) else ""
         video_id = _extract_video_id(source) or "UNKNOWN"
         timeline_event = TimelineEvent(
-            index=int(event["index"]),
+            index=event_number,
             timeline=timeline,
             video_id=video_id,
             source_name=source,

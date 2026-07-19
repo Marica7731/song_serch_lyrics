@@ -1225,9 +1225,10 @@ def build_existing_srt_prompt_summary(
     config_overrides: dict | None = None,
     primary_model: str | None = None,
     prompt_numbered_output: bool = True,
+    files_override: list[str] | None = None,
 ) -> dict:
     config = override_config(load_config(config_path), config_overrides)
-    files = scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
+    files = list(files_override) if files_override is not None else scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
     specs = parse_model_specs(None)
     output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
     srt_root = ensure_dir(output_root / "srt")

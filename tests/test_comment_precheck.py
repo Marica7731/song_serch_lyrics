@@ -340,6 +340,54 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIsNone(file_targets)
         self.assertIsNone(command)
 
+    def test_ignored_edl_events_file_filters_manual_bad_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "\n".join(
+                    [
+                        "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00",
+                        "002  AX       V     C        00:10:00:00 00:11:00:00 00:01:00:00 00:02:00:00",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "\n".join(
+                    [
+                        "Column",
+                        "Name\tTracks",
+                        "Data",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                        "[2026-06-29][abc123DEF45]source.mp4\tV1",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            (root / "ignore_edl_events.txt").write_text("Timeline 1 #2\n", encoding="utf-8")
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            (folder / "V1-0002.mp4").write_bytes(b"video")
+            json_dir = root / "yt-dlp-json"
+            json_dir.mkdir()
+            (json_dir / "abc123DEF45.info.json").write_text(
+                json.dumps({"comments": [{"content": "0:08:53 Song 1 / Artist 1"}]}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            result = prepare_comment_timestamp_prompt(root, comment_json_dir=json_dir, asr_targets="needs_asr")
+            text = Path(result["output"]).read_text(encoding="utf-8")
+
+        item = result["items"][0]
+        self.assertEqual(result["ignored_edl_events"], [{"timeline": "Timeline 1", "event": 2}])
+        self.assertEqual(item["expected_count"], 1)
+        self.assertEqual([decision["event_number"] for decision in item["slice_decisions"]], [1])
+        self.assertEqual(item["decision"], "comment_ok")
+        self.assertNotIn("#002", text)
+
     def test_filters_superchat_and_endcard_comment_chapters(self):
         songs = _parse_timestamp_songs(
             [
