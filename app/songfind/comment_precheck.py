@@ -129,6 +129,26 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("刹那プラス", "みきとp"): "みきとP feat.初音ミク",
     ("いーあるふぁんくらぶ", "みきとp"): "みきとP feat.GUMI・鏡音リン",
     ("ハッピーシンセサイザ", "easypop"): "EasyPop feat.巡音ルカ・GUMI",
+    ("ロケットサイダー", "ナユタン星人"): "ナユタン星人 feat.初音ミク",
+    ("君の脈で踊りたかった", "ピコン"): "ピコン feat.初音ミク",
+    ("幽霊東京", "ayase"): "Ayase feat.初音ミク",
+    ("シニカルナイトプラン", "ayase"): "Ayase feat.初音ミク",
+    ("いかないで", "想太"): "想太 feat.歌愛ユキ",
+    ("トゥインクル", "junky"): "Junky feat.鏡音リン",
+    ("メランコリック", "junky"): "Junky feat.鏡音リン",
+    ("ベノム", "かいりきベア"): "かいりきベア feat.flower",
+    ("Flyer!", "chinozo"): "Chinozo feat.FloweR",
+    ("タイムマシン", "1640mp"): "1640mP feat.初音ミク",
+    ("天ノ弱", "164"): "164 feat.GUMI",
+    ("サマータイムレコード", "自然の敵p(じん)"): "じん feat.IA",
+    ("今はいいんだよ。", "mimi"): "MIMI feat.可不",
+    ("心拍数♯0822", "蝶々p"): "蝶々P feat.初音ミク",
+    ("愛言葉Ⅳ", "deco*27"): "DECO*27 feat.初音ミク",
+    ("ブリキノダンス", "日向電工"): "日向電工 feat.初音ミク",
+    ("エゴロック", "すりぃ"): "すりぃ feat.鏡音レン",
+    ("天樂 -双響-", "ゆうゆ"): "ゆうゆ feat.鏡音リン・鏡音レン",
+    ("マカロン", "atols"): "ATOLS feat.初音ミク",
+    ("初めての恋が終わる時", "ryo"): "ryo(supercell) feat.初音ミク",
 }
 
 TITLE_ARTIST_COMPLETIONS = {
@@ -985,21 +1005,30 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
     updated: list[CommentSong] = []
     changed = False
     for song in comment_songs:
+        normalized_song = _normalize_comment_song_fields(song)
         completed_artist = (
-            _known_title_artist_completion(song.title, song.artist)
-            or _known_synth_artist_completion(song.title, song.artist)
+            _known_title_artist_completion(normalized_song.title, normalized_song.artist)
+            or _known_synth_artist_completion(normalized_song.title, normalized_song.artist)
             or _separated_synth_artist_completion(
-                song.title,
-                song.artist,
+                normalized_song.title,
+                normalized_song.artist,
             )
         )
-        artist = _normalize_feat_spacing(completed_artist or song.artist)
-        if artist != song.artist:
-            updated.append(CommentSong(song.time, song.title, artist, song.raw))
+        artist = _normalize_feat_spacing(completed_artist or normalized_song.artist)
+        if artist != normalized_song.artist:
+            normalized_song = CommentSong(normalized_song.time, normalized_song.title, artist, normalized_song.raw)
+        if normalized_song != song:
+            updated.append(normalized_song)
             changed = True
         else:
             updated.append(song)
     return updated if changed else comment_songs
+
+
+def _normalize_comment_song_fields(song: CommentSong) -> CommentSong:
+    title = _clean_song_or_artist_part(song.title)
+    artist = _clean_artist_part(song.artist)
+    return CommentSong(song.time, title, artist, song.raw)
 
 
 def _known_title_artist_completion(title: str, artist: str) -> str:
@@ -1022,7 +1051,8 @@ def _known_synth_artist_completion(title: str, artist: str) -> str:
 
 
 def _normalize_feat_spacing(artist: str) -> str:
-    return re.sub(r"\bfeat\.\s+", "feat.", artist, flags=re.IGNORECASE)
+    value = re.sub(r"\b(?:ft|feat|featuring)\.?\s+", "feat.", artist, flags=re.IGNORECASE)
+    return re.sub(r"\bfeat\.\s+", "feat.", value, flags=re.IGNORECASE)
 
 
 def _separated_synth_artist_completion(title: str, artist: str) -> str:
@@ -1061,10 +1091,25 @@ def _normalize_synth_voice_list(text: str) -> str:
 def _is_semantically_complete_artist(song: CommentSong) -> bool:
     if not song.has_artist:
         return False
+    if _is_artist_metadata_only(song.artist):
+        return False
     if _known_synth_artist_completion(song.title, song.artist):
         return False
     artist_key = _normalize_synth_key(song.artist)
     return not (artist_key in SYNTH_PRODUCER_ALIASES and "feat." not in song.artist.casefold())
+
+
+def _is_artist_metadata_only(artist: str) -> bool:
+    value = _normalize_section_marker(_clean_artist_part(artist))
+    if not value:
+        return True
+    return bool(
+        re.fullmatch(
+            r"(?:原キー|原key|key|キー|男性キー|女性キー|うろ覚え|曖昧|途中まで|ワンコーラス|shortver|short|acappella|アカペラ)",
+            value,
+            flags=re.I,
+        )
+    )
 
 
 def _normalize_synth_key(text: str) -> str:
@@ -2080,6 +2125,7 @@ def _strip_trailing_latin_annotation(text: str) -> str:
 def _clean_song_or_artist_part(text: str) -> str:
     value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", text or "")
     value = _strip_trailing_latin_annotation(value)
+    value = re.sub(r"^\s*[【\[(（]\s*(?:うろ覚え|曖昧|途中まで|ワンコーラス|short\s*ver\.?|short|アカペラ)\s*[】\])）]\s*", "", value, flags=re.I)
     duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value.strip())
     if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
         value = duplicate_parenthetical.group(1).strip()
@@ -2094,6 +2140,9 @@ def _clean_song_or_artist_part(text: str) -> str:
 
 def _clean_artist_part(text: str) -> str:
     value = _clean_song_or_artist_part(text)
+    leading_work = re.match(r"^\s*(?:[『「【][^』」】]{1,80}[』」】]\s*)+(?P<artist>.+)$", value)
+    if leading_work and leading_work.group("artist").strip():
+        value = leading_work.group("artist").strip()
     romanized_with_japanese = re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ0-9 .,:'’\"“”&+_\-/!?~～#＃♯♭★☆♪♫♡♥◎・･=×∞]+\s*[\(（]([^()（）]{1,80})[\)）]", value)
     if (
         romanized_with_japanese
@@ -2113,6 +2162,7 @@ def _clean_artist_part(text: str) -> str:
     value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
     value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
+    value = re.sub(r"\s*(?:さん|様)\s*$", "", value).strip()
     return value
 
 

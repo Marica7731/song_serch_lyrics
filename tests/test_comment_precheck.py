@@ -440,10 +440,10 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(
             [(item.time, item.title, item.artist) for item in songs],
             [
-                ("0:05:02", "ヒッチコック", "ヨルシカさん"),
-                ("0:10:58", "怪獣の花唄", "Vaundyさん"),
-                ("0:46:40", "真赤", "My Hair is Badさん"),
-                ("0:50:53", "世界がひとつになるまで", "Ya-Ya-yahさん"),
+                ("0:05:02", "ヒッチコック", "ヨルシカ"),
+                ("0:10:58", "怪獣の花唄", "Vaundy"),
+                ("0:46:40", "真赤", "My Hair is Bad"),
+                ("0:50:53", "世界がひとつになるまで", "Ya-Ya-yah"),
             ],
         )
 
@@ -881,6 +881,19 @@ class CommentSourceDriftTests(unittest.TestCase):
                 CommentSong("0:09:00", "恋愛裁判", "40mP", ""),
                 CommentSong("0:10:00", "かえるの合唱", "未記載", ""),
                 CommentSong("0:11:00", "かえるの唄", "未記載", ""),
+                CommentSong("0:12:00", "ロケットサイダー", "ナユタン星人", ""),
+                CommentSong("0:13:00", "君の脈で踊りたかった", "ピコン", ""),
+                CommentSong("0:14:00", "幽霊東京", "Ayase", ""),
+                CommentSong("0:15:00", "シニカルナイトプラン", "Ayase", ""),
+                CommentSong("0:16:00", "いかないで", "想太", ""),
+                CommentSong("0:17:00", "トゥインクル", "Junky", ""),
+                CommentSong("0:18:00", "メランコリック", "Junky", ""),
+                CommentSong("0:19:00", "ベノム", "かいりきベア", ""),
+                CommentSong("0:20:00", "Flyer!", "Chinozo", ""),
+                CommentSong("0:21:00", "タイムマシン", "1640mP", ""),
+                CommentSong("0:22:00", "天ノ弱", "164", ""),
+                CommentSong("0:23:00", "サマータイムレコード", "自然の敵P(じん)", ""),
+                CommentSong("0:24:00", "心拍数♯0822", "蝶々P", ""),
             ]
         )
 
@@ -896,7 +909,60 @@ class CommentSourceDriftTests(unittest.TestCase):
             "40mP feat.初音ミク",
             "合唱曲",
             "合唱曲",
+            "ナユタン星人 feat.初音ミク",
+            "ピコン feat.初音ミク",
+            "Ayase feat.初音ミク",
+            "Ayase feat.初音ミク",
+            "想太 feat.歌愛ユキ",
+            "Junky feat.鏡音リン",
+            "Junky feat.鏡音リン",
+            "かいりきベア feat.flower",
+            "Chinozo feat.FloweR",
+            "1640mP feat.初音ミク",
+            "164 feat.GUMI",
+            "じん feat.IA",
+            "蝶々P feat.初音ミク",
         ])
+
+    def test_artist_metadata_only_does_not_count_as_comment_complete(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "videoid", "source.mp4", "0:25:13", "0:29:00", "0:25:13", "0:29:00")
+        ]
+        check = _build_video_precheck(
+            "videoid",
+            None,
+            events,
+            [CommentSong("0:25:13", "napori", "原キー", "")],
+            "",
+            max_time_drift_seconds=120,
+        )
+
+        self.assertEqual(check.decision, "needs_asr")
+        self.assertEqual(check.slice_decisions[0].decision, "needs_asr")
+        self.assertEqual(check.slice_decisions[0].reason, "评论候选缺音源")
+
+    def test_comment_artist_cleanup_removes_notes_and_work_prefix(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "0:10:00 【うろ覚え】革命道中 / アイナ・ジ・エンドさん",
+                        "0:20:00 チョット / 『いちご白書』大黒摩季",
+                        "0:30:00 me me she / RADWIMPS ft. 初音ミク",
+                    ]
+                )
+            ]
+        )
+        completed = _complete_known_synth_artists(songs)
+
+        self.assertEqual(
+            [(item.title, item.artist) for item in completed],
+            [
+                ("革命道中", "アイナ・ジ・エンド"),
+                ("チョット", "大黒摩季"),
+                ("me me she", "RADWIMPS feat.初音ミク"),
+            ],
+        )
 
     def test_unspaced_vertical_bar_artist_with_one_chorus_note_is_parsed(self):
         songs = _parse_timestamp_songs(["2:04:16 Hanceforth￤Orangestar(ワンコーラス)"])
