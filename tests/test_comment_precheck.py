@@ -615,6 +615,23 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([song.title for song in songs], ["This game", "No Logic"])
         self.assertEqual([song.artist for song in songs], ["鈴木このみ", "ジミーサムP"])
 
+    def test_parses_circled_index_with_trailing_bracket_timestamp(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "①音楽のすゝめ/日食なつこ  [1:28]",
+                        "② 初恋サイダー/Buono!  [6:42]",
+                        "③フラグメント/VIER [10:56]",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual([song.time for song in songs], ["0:01:28", "0:06:42", "0:10:56"])
+        self.assertEqual([song.title for song in songs], ["音楽のすゝめ", "初恋サイダー", "フラグメント"])
+        self.assertEqual([song.artist for song in songs], ["日食なつこ", "Buono!", "VIER"])
+
     def test_parses_by_artist_and_strips_square_romanization(self):
         songs = _parse_timestamp_songs(
             [
@@ -894,6 +911,9 @@ class CommentSourceDriftTests(unittest.TestCase):
                 CommentSong("0:22:00", "天ノ弱", "164", ""),
                 CommentSong("0:23:00", "サマータイムレコード", "自然の敵P(じん)", ""),
                 CommentSong("0:24:00", "心拍数♯0822", "蝶々P", ""),
+                CommentSong("0:25:00", "ローリンガール", "wowaka", ""),
+                CommentSong("0:26:00", "心壊サミット", "DECO*27", ""),
+                CommentSong("0:27:00", "命に嫌われている", "カンザキイオリ", ""),
             ]
         )
 
@@ -922,7 +942,34 @@ class CommentSourceDriftTests(unittest.TestCase):
             "164 feat.GUMI",
             "じん feat.IA",
             "蝶々P feat.初音ミク",
+            "wowaka feat.初音ミク",
+            "DECO*27 feat.初音ミク",
+            "カンザキイオリ feat.初音ミク",
         ])
+
+    def test_preserves_artist_name_with_internal_square_brackets(self):
+        songs = _parse_timestamp_songs(["0:38:47 下北沢のギターロック / 3markets[ ]"])
+
+        self.assertEqual([(song.title, song.artist) for song in songs], [("下北沢のギターロック", "3markets[ ]")])
+
+    def test_normalizes_common_comment_artist_spacing_and_typos(self):
+        songs = _complete_known_synth_artists(
+            _parse_timestamp_songs(
+                [
+                    "\n".join(
+                        [
+                            "0:44:21 生きてることがつらいなら / 森山 直太朗",
+                            "0:50:11 エンドレス•サマー / NEWS",
+                            "0:55:55 ひまわりの約束 / 秦 基博さん🌻",
+                            "1:01:42 覚醒 / superfry",
+                        ]
+                    )
+                ]
+            )
+        )
+
+        self.assertEqual([song.title for song in songs], ["生きてることが辛いなら", "エンドレス・サマー", "ひまわりの約束", "覚醒"])
+        self.assertEqual([song.artist for song in songs], ["森山直太朗", "NEWS", "秦基博", "Superfly"])
 
     def test_vocaloid_setlist_comment_typos_and_producer_only_artists_are_normalized(self):
         completed = _complete_known_synth_artists(

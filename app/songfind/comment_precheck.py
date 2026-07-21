@@ -26,6 +26,7 @@ TIMESTAMP_RE = re.compile(r"(?<!\d)(?:(\d{1,2}):)?(\d{1,2}):(\d{2})(?!\d)")
 INDEX_RE = re.compile(
     r"^\s*(?:"
     r"[⟦［\[]\s*#?[\d０-９]{1,3}\s*[⟧］\]]\s*"
+    r"|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]\s*"
     r"|[#＃]?[\d０-９]{1,3}[)）、:：]\s*"
     r"|[#＃][\d０-９]{1,3}[.．]\s*"
     r"|[\d０-９]{2,3}[.．]\s*"
@@ -78,6 +79,7 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("just a game", "takamatt"): "takamatt feat.GUMI",
     ("ワールドイズマイン", "ryo"): "ryo(supercell) feat.初音ミク",
     ("ワールドイズマイン", "supercell"): "ryo(supercell) feat.初音ミク",
+    ("ローリンガール", "wowaka"): "wowaka feat.初音ミク",
     ("メルト", "ryo"): "ryo(supercell) feat.初音ミク",
     ("メルト", "supercell"): "ryo(supercell) feat.初音ミク",
     ("odds&ends", "ryo"): "ryo(supercell) feat.初音ミク",
@@ -102,6 +104,9 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("拝啓、夏に溺れる", "nbuna"): "n-buna feat.初音ミク",
     ("プロポーズ", "内緒のピアス"): "内緒のピアス feat.可不",
     ("アンノウン・マザーグース", "wowaka"): "wowaka feat.初音ミク",
+    ("心壊サミット", "deco*27"): "DECO*27 feat.初音ミク",
+    ("命に嫌われている", "カンザキイオリ"): "カンザキイオリ feat.初音ミク",
+    ("命に嫌われている。", "カンザキイオリ"): "カンザキイオリ feat.初音ミク",
     ("ラヴィ", "すりぃ"): "すりぃ feat.鏡音レン",
     ("妄想スケッチ", "40mp"): "40mP feat.初音ミク",
     ("キャットフード", "doriko"): "doriko feat.初音ミク",
@@ -176,6 +181,13 @@ COMMENT_TITLE_NORMALIZATIONS = {
     ("ビエロ", "kei"): "ピエロ",
     ("カダロウデイズ", "じん"): "カゲロウデイズ",
     ("夜話ディセイブ", "じん"): "夜咄ディセイブ",
+    ("命に嫌われている", "カンザキイオリ feat.初音ミク"): "命に嫌われている。",
+    ("生きてることがつらいなら", "森山直太朗"): "生きてることが辛いなら",
+    ("エンドレス•サマー", "NEWS"): "エンドレス・サマー",
+}
+
+COMMENT_ARTIST_NORMALIZATIONS = {
+    "superfry": "Superfly",
 }
 
 TITLE_ARTIST_COMPLETIONS = {
@@ -1976,6 +1988,9 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
                 continue
             tail = _strip_leading_timeline_decorations(line[match.end() :])
             tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
+            if not tail:
+                tail = _strip_trailing_timeline_decorations(line[: match.start()])
+                tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
             if not tail or _is_obviously_non_song_text(tail):
                 continue
             title, artist = _split_title_artist(tail)
@@ -2149,6 +2164,19 @@ def _strip_leading_timeline_decorations(text: str) -> str:
     return value.strip(" \t-–—:：.、")
 
 
+def _strip_trailing_timeline_decorations(text: str) -> str:
+    value = _normalize_timeline_marker_chars(text or "").strip()
+    for _ in range(4):
+        original = value
+        value = re.sub(r"\s*[\[【(（]+\s*$", "", value).strip()
+        value = re.sub(r"\s*[\]】)）⟧］」』]+\s*$", "", value).strip()
+        value = re.sub(r"\s*[;；,，、~～\-—–−:：]+\s*$", "", value).strip()
+        value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒]+\s*$", "", value).strip()
+        if value == original:
+            break
+    return value.strip(" \t-–—:：.、")
+
+
 def _contains_japanese(text: str) -> bool:
     return bool(re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text or ""))
 
@@ -2185,7 +2213,9 @@ def _clean_song_or_artist_part(text: str) -> str:
         value = duplicate_parenthetical.group(1).strip()
     preserve_trailing_double_slash = bool(re.search(r"[A-Za-z0-9)\]）]//\s*$", value))
     value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?|encore|アンコール)\s*", "", value, flags=re.I).strip()
-    value = re.sub(r"^[\[［]+|[\]］]+$", "", value).strip()
+    value = re.sub(r"^[\[［]+", "", value).strip()
+    if "[" not in value and "［" not in value:
+        value = re.sub(r"[\]］]+$", "", value).strip()
     value = re.sub(r"^[\-—–−/／|｜￤∣丨:：;；]+|[\-—–−/／|｜￤∣丨:：;；]+$", "", value).strip()
     if preserve_trailing_double_slash and not value.endswith("//"):
         value = f"{value}//"
@@ -2216,8 +2246,17 @@ def _clean_artist_part(text: str) -> str:
     value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
     value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
+    value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
     value = re.sub(r"\s*(?:さん|様)\s*$", "", value).strip()
+    value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
+    value = re.sub(r"(?<=[ぁ-んァ-ヶ一-龯々])\s+(?=[ぁ-んァ-ヶ一-龯々])", "", value)
+    value = _known_comment_artist_normalization(value)
     return value
+
+
+def _known_comment_artist_normalization(artist: str) -> str:
+    key = re.sub(r"[\s\u3000・･._\-／/]+", "", artist or "").casefold()
+    return COMMENT_ARTIST_NORMALIZATIONS.get(key, artist)
 
 
 def _is_artist_parenthetical_note(text: str) -> bool:
