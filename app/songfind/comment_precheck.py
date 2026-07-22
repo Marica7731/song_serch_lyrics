@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -97,6 +98,15 @@ SYNTH_ARTIST_COMPLETIONS = {
     ("Hanceforth", "orangestar"): "Orangestar feat.IA",
     ("快晴", "orangestar"): "Orangestar feat.IA",
     ("とても素敵な六月でした", "eight"): "Eight feat.初音ミク",
+    ("夜もすがら君想ふ", "西沢さんp"): "TOKOTOKO(西沢さんP) feat.GUMI",
+    ("夜もすがら君想ふ", "tokotoko(西沢さんp)"): "TOKOTOKO(西沢さんP) feat.GUMI",
+    ("夕景イエスタデイ", "じん"): "じん feat.IA",
+    ("ワンダーランドと羊の歌", "ハチ"): "ハチ feat.初音ミク",
+    ("自由に捕らわれる。", "カンザキイオリ"): "カンザキイオリ feat.初音ミク",
+    ("glow", "keeno"): "keeno feat.初音ミク",
+    ("翡翠のまち", "メル"): "メル feat.初音ミク",
+    ("深海のリトルクライ", "sasakureuk"): "sasakure.UK feat.土岐麻子",
+    ("深海のリトルクライ", "sasakure.uk"): "sasakure.UK feat.土岐麻子",
     ("No Logic", "ジミーサムp"): "ジミーサムP feat.巡音ルカ",
     ("Starduster", "ジミーサムp"): "ジミーサムP feat.初音ミク",
     ("夜明けと蛍 - Piano Ver.", "nbuna"): "n-buna feat.初音ミク",
@@ -228,6 +238,7 @@ SYNTH_PRODUCER_ALIASES = {
     "orangestar",
     "rsounddesign",
     "sasakure.uk",
+    "sasakureuk",
     "syudou",
     "takamatt",
     "wotaku",
@@ -246,11 +257,15 @@ SYNTH_PRODUCER_ALIASES = {
     "ゆうゆ",
     "カラスヤサボウ",
     "カンザキイオリ",
+    "西沢さんp",
     "ジミーサムp",
     "ナノウ",
     "ナブナ",
     "ハチ",
     "ピノキオピー",
+    "メル",
+    "keeno",
+    "tokotoko(西沢さんp)",
     "ぽわぽわp",
     "椎名もた",
     "柊キライ",
@@ -2205,7 +2220,8 @@ def _strip_trailing_latin_annotation(text: str) -> str:
 
 
 def _clean_song_or_artist_part(text: str) -> str:
-    value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", text or "")
+    value = unicodedata.normalize("NFKC", text or "")
+    value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", value)
     value = _strip_trailing_latin_annotation(value)
     value = re.sub(r"^\s*[【\[(（]\s*(?:うろ覚え|曖昧|途中まで|ワンコーラス|short\s*ver\.?|short|アカペラ)\s*[】\])）]\s*", "", value, flags=re.I)
     duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value.strip())
@@ -2411,7 +2427,15 @@ def _is_obviously_non_song_text(text: str) -> bool:
         return True
     if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スパチャ読み|スパチャ|superchat|エンドカード|endcard)", value, flags=re.I):
         return True
+    if re.fullmatch(
+        r"(?:開始|开场|结束|終了|start|end)[\s\u3000\u2600-\u27BF\u2B00-\u2BFF\U0001F300-\U0001FAFF\uFE0F]*",
+        value,
+        flags=re.I,
+    ):
+        return True
     if re.fullmatch(r"(?:配信開始|音量注意|こんばんは[～〜ー]*|おつ[\wぁ-んァ-ヶ一-龯々ー～〜!！()（）*・･:：\s]*|お疲れ(?:さま|様)?[～〜ー!！]*)", value, flags=re.I):
+        return True
+    if re.match(r"^(?:宣伝|告知|お知らせ)[)）:：\s]", value):
         return True
     if re.search(r"(?:宣伝|告知|お知らせ)\s*$", value):
         return True
@@ -2425,6 +2449,10 @@ def _is_obviously_non_song_text(text: str) -> bool:
 def _is_obviously_non_song_title_candidate(text: str) -> bool:
     value = _normalize_section_marker(text)
     if not value:
+        return True
+    if value.startswith("おつ"):
+        return True
+    if re.fullmatch(r"(?:良い|いい|よい|良き|最高|神|好き|すき|泣いた|泣ける)", (text or "").strip(), flags=re.I):
         return True
     if re.fullmatch(r"(配信)?start|starting|op|ed|edtalk|optalk|talk\d*|mc|雑談|告知|お知らせ|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スタート|またね[ー〜～!！]*|アカペラver|はのは[ー〜～]*|スパチャ読み|スパチャ|superchat|エンドカード|endcard", value, flags=re.I):
         return True
@@ -2457,7 +2485,7 @@ def _is_obviously_non_song_activity_title(text: str) -> bool:
         return True
     return bool(
         re.search(
-            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|声がかかる|自己啓発|放送📻|スパチャ読み|スパチャ|superchat|エンドカード|endcard)",
+            r"(?:歌枠|リアクション|ハモリ|ライブ行って|イメージ|印象|共通点|接点|生放送|生配信|出演|武道館|コラボ予定|チケット|キービジュアル|ジャケット写真|グッズ|スクショ|誕生日|ニッポン放送|写真投稿|試験|頑張る|声がかかる|自己啓発|放送📻|スパチャ読み|スパチャ|superchat|エンドカード|endcard)",
             text or "",
             flags=re.I,
         )

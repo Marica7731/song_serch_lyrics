@@ -30,7 +30,7 @@ from app.cli import (
     _write_merged_web_prompt_markdowns,
     main,
 )
-from app.songfind.comment_precheck import TimelineEvent
+from app.songfind.comment_precheck import CommentSong, TimelineEvent
 from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
@@ -227,6 +227,48 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(item["decision"], "comment_ok")
         self.assertEqual(item["slice_decisions"][0]["song"], "CLI JSON Song")
         self.assertEqual(item["slice_decisions"][0]["artist"], "CLI JSON Artist")
+
+    def test_comment_timestamp_precheck_cli_defaults_comment_json_cache_under_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][cli123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][cli123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            stdout = io.StringIO()
+            raw_info = {"comments": [{"text": "0:08:53 Default Cache Song / Default Cache Artist"}], "description": ""}
+
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "python -m app.cli",
+                    "comment-timestamp-precheck",
+                    str(root),
+                    "--asr-targets",
+                    "none",
+                ],
+            ), mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                return_value=(
+                    [[CommentSong("0:08:53", "Default Cache Song", "Default Cache Artist", "")]],
+                    raw_info,
+                ),
+            ), contextlib.redirect_stdout(stdout):
+                main()
+
+            result = json.loads(stdout.getvalue())
+            info_json = root / "youtube_comment_raw" / "cli123DEF45.info.json"
+            self.assertTrue(info_json.is_file())
+            self.assertEqual(result["items"][0]["comment_json_path"], str(info_json.resolve()))
+            self.assertEqual(result["items"][0]["slice_decisions"][0]["song"], "Default Cache Song")
 
     def test_comment_songlist_mini_cli_uses_comment_json_dir(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1475,6 +1475,8 @@ def main() -> None:
     if args.command == "comment-timestamp-precheck":
         from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
 
+        root = Path(args.root_dir).resolve()
+        comment_json_dir = args.comment_json_dir or str(root / "youtube_comment_raw")
         result = prepare_comment_timestamp_prompt(
             root_dir=args.root_dir,
             edl_path=args.edl,
@@ -1483,7 +1485,7 @@ def main() -> None:
             video_ids=args.video_id,
             limit_videos=args.limit_videos,
             fetch_comments=not args.no_fetch_comments,
-            comment_json_dir=args.comment_json_dir,
+            comment_json_dir=comment_json_dir,
             max_time_drift_seconds=args.max_time_drift_seconds,
             videos_per_prompt=args.videos_per_prompt,
             strict=args.strict,
@@ -1495,13 +1497,15 @@ def main() -> None:
     if args.command == "comment-songlist-mini":
         from app.songfind.comment_precheck import prepare_comment_songlist_mini
 
+        root = Path(args.root_dir).resolve()
+        comment_json_dir = args.comment_json_dir or str(root / "youtube_comment_raw")
         result = prepare_comment_songlist_mini(
             root_dir=args.root_dir,
             output_path=args.output,
             video_ids=args.video_id,
             limit_videos=args.limit_videos,
             fetch_comments=not args.no_fetch_comments,
-            comment_json_dir=args.comment_json_dir,
+            comment_json_dir=comment_json_dir,
             max_time_drift_seconds=args.max_time_drift_seconds,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -149,6 +149,40 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(check.slice_decisions[0].reason, "评论候选缺音源")
         self.assertIn("评论区有 1 行缺歌手/音源", check.reasons)
 
+    def test_current_clip_a_synth_artist_completions(self):
+        songs = _complete_known_synth_artists([
+            CommentSong("0:14:05", "夜もすがら君想ふ", "西沢さんP", "0:14:05 夜もすがら君想ふ / 西沢さんP"),
+            CommentSong("0:41:22", "夕景イエスタデイ", "じん", "0:41:22 夕景イエスタデイ / じん"),
+            CommentSong("0:41:25", "ワンダーランドと羊の歌", "ハチ", "0:41:25 ワンダーランドと羊の歌 / ハチ"),
+            CommentSong("0:54:29", "自由に捕らわれる。", "カンザキイオリ", "0:54:29 自由に捕らわれる。 / カンザキイオリ"),
+            CommentSong("1:17:53", "glow", "keeno", "1:17:53 glow / keeno"),
+            CommentSong("0:51:23", "翡翠のまち", "メル", "0:51:23 翡翠のまち / メル"),
+            CommentSong("3:49:55", "深海のリトルクライ", "sasakureUK", "3:49:55 深海のリトルクライ / sasakureUK"),
+            CommentSong("3:09:56", "いかないで", "想太", "3:09:56 いかないで / 想太"),
+        ])
+
+        self.assertEqual(songs[0].artist, "TOKOTOKO(西沢さんP) feat.GUMI")
+        self.assertEqual(songs[1].artist, "じん feat.IA")
+        self.assertEqual(songs[2].artist, "ハチ feat.初音ミク")
+        self.assertEqual(songs[3].artist, "カンザキイオリ feat.初音ミク")
+        self.assertEqual(songs[4].artist, "keeno feat.初音ミク")
+        self.assertEqual(songs[5].artist, "メル feat.初音ミク")
+        self.assertEqual(songs[6].artist, "sasakure.UK feat.土岐麻子")
+        self.assertEqual(songs[7].title, "いかないで")
+        self.assertEqual(songs[7].artist, "想太 feat.歌愛ユキ")
+
+    def test_ignores_multi_timestamp_impression_comment(self):
+        songs = _parse_timestamp_songs([
+            "目玉級の曲多くてノリやすかった 2:46~ 10:06~ 24:43~ 42:37~ 51:01~ 1:22:12~ 1:33:14~ 良い 歌枠おつかれさまです",
+            "0:51:01 良い",
+            "0:21:00 ~生配信!】水曜日のD4DJ #83 / 出演:岡田夢以・根岸愛",
+            "2:19:43 宣伝）CROSS REALITY LIVE Vol.2 現地限定フライヤー紹介",
+            "2:37:37 :_おつらてぃあ::_らてぃあ:",
+            "0:00:27 開始🦋",
+        ])
+
+        self.assertEqual(songs, [])
+
     def test_parses_known_trailing_artist_without_delimiter(self):
         songs = _parse_timestamp_songs([
             "2:02:26 カントリー・ロード 本名陽子",
