@@ -264,6 +264,16 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertEqual(songs, [])
 
+    def test_ignores_multiline_bare_timestamp_impression_comment(self):
+        songs = _parse_timestamp_songs([
+            "てんさんの歌枠でヨルシカ詳しくなれそう\n"
+            "2:25~ 20:14~ 26:59~ 39:46~ 47:16~ "
+            "1:10:18~ 1:16:56~ 1:22:07~ 2:04:47~ 良い\n"
+            "おつかれさまです"
+        ])
+
+        self.assertEqual(songs, [])
+
     def test_parses_known_trailing_artist_without_delimiter(self):
         songs = _parse_timestamp_songs([
             "2:02:26 カントリー・ロード 本名陽子",
@@ -771,6 +781,13 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(len(songs), 1)
         self.assertEqual(songs[0].title, "最後の恋")
         self.assertEqual(songs[0].artist, "奥華子")
+
+    def test_preserves_parenthetical_artist_before_trailing_timestamp(self):
+        songs = _parse_timestamp_songs(["15. プロポーズ (なとり)　1:24:55"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "プロポーズ")
+        self.assertEqual(songs[0].artist, "なとり")
 
     def test_strips_plain_numeric_song_index_after_timestamp(self):
         songs = _parse_timestamp_songs(["00:02:46    001 銀河鉄道999"])

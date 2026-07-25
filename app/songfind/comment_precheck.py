@@ -2226,6 +2226,8 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     for comment in comments:
         for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
+            if len(list(TIMESTAMP_RE.finditer(line))) >= 3:
+                continue
             match = TIMESTAMP_RE.search(line)
             if not match:
                 continue
@@ -2424,12 +2426,33 @@ def _strip_trailing_timeline_decorations(text: str) -> str:
     for _ in range(4):
         original = value
         value = re.sub(r"\s*[\[【(（]+\s*$", "", value).strip()
-        value = re.sub(r"\s*[\]】)）⟧］」』]+\s*$", "", value).strip()
+        value = _strip_unmatched_trailing_closing_brackets(value)
         value = re.sub(r"\s*[;；,，、~～\-—–−:：]+\s*$", "", value).strip()
         value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒]+\s*$", "", value).strip()
         if value == original:
             break
     return value.strip(" \t-–—:：.、")
+
+
+def _strip_unmatched_trailing_closing_brackets(text: str) -> str:
+    value = (text or "").strip()
+    pairs = {
+        ")": "(",
+        "）": "（",
+        "]": "[",
+        "］": "［",
+        "】": "【",
+        "」": "「",
+        "』": "『",
+        "⟧": "⟦",
+    }
+    while value and value[-1] in pairs:
+        closer = value[-1]
+        opener = pairs[closer]
+        if value.count(opener) >= value.count(closer):
+            break
+        value = value[:-1].rstrip()
+    return value
 
 
 def _contains_japanese(text: str) -> bool:
