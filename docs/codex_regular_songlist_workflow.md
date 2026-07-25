@@ -43,7 +43,8 @@ EDL:
 9. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词，再按组交给网页 GPT/子智能体并行搜索。
 10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的 `V1-xxxx` 单文件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。若本地切片尚未渲染完成，先把 ASR 队列算出来并等待达芬奇输出，不能因为当前文件不存在就漏掉该事件。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
-12. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
+12. 单个缺口经 ASR、歌词和可信来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。预检只允许它补全原本为 `needs_asr` 的事件；事件号不存在、重复、歌名/歌手不完整，或与已有完整评论冲突时立即报错。不要直接手改最终 Markdown 来绕过预检。
+13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 
 ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 
@@ -152,6 +153,24 @@ python -m app.cli comment-timestamp-precheck E:\clip\b --limit-videos 2 --output
 
 ```powershell
 python -m app.cli comment-songlist-mini E:\clip\b --output "E:\clip\b\评论区时间戳歌单_mini.md"
+```
+
+把当前预检结果拆成每视频、每批 8～12 个文件的可恢复 ASR 清单：
+
+```powershell
+py -3.11 scripts\write_asr_batches.py E:\clip\a\comment-mini-latest.json --output-dir E:\clip\a\asr_batches --batch-size 10
+```
+
+只执行清单中的一个批次，不扫描整文件夹、不删除小文件：
+
+```powershell
+py -3.11 scripts\run_asr_manifest_batch.py E:\clip\a\asr_batches\manifest.json --video-id ScQcqcgRjO8 --batch 1 --timeout-seconds 1800
+```
+
+把已经达到 `comment_ok` 的指定视频写成正式三段式歌单：
+
+```powershell
+py -3.11 scripts\write_comment_complete_songlists.py E:\clip\a\comment-mini-latest.json --video-id L9RMOuVzM8A --output-dir E:\clip\a --info-dir E:\clip\a\youtube_comment_raw
 ```
 
 缺少整份歌单时，对该视频文件夹跑本地转写：

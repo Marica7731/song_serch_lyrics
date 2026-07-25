@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.songfind.comment_precheck import (
+    CommentEventOverride,
     CommentSong,
     SliceDecision,
     TimelineEvent,
@@ -34,11 +35,13 @@ from app.songfind.comment_precheck import (
     _build_video_precheck,
     _slice_decision_to_dict,
     _apply_comment_artist_overrides,
+    _apply_comment_event_overrides,
     _complete_known_synth_artists,
     group_events_by_video,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _http_get,
+    _load_comment_event_overrides,
     _write_precheck_prompts,
     _write_asr_followup_files,
     prepare_comment_timestamp_prompt,
@@ -172,6 +175,82 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(songs[6].artist, "sasakure.UK feat.土岐麻子")
         self.assertEqual(songs[7].title, "いかないで")
         self.assertEqual(songs[7].artist, "想太 feat.歌愛ユキ")
+
+    def test_completes_remaining_clip_a_synth_sources(self):
+        songs = _complete_known_synth_artists([
+            CommentSong("0:32:33", "蜜月アン・ドゥ・トロワ", "DATEKEN", ""),
+            CommentSong("1:10:24", "rain stops,good-bye", "におP", ""),
+            CommentSong("4:28:49", "ハチスは夏に背を向けて", "メル", ""),
+            CommentSong("4:41:48", "さよなら花泥棒さん", "メル", ""),
+            CommentSong("0:36:37", "flos", "R Sound Design", ""),
+            CommentSong("1:09:03", "ロミオとシンデレラ", "doriko", ""),
+            CommentSong("1:23:21", "ワールド・ランプシェード", "BuzzG", ""),
+            CommentSong("1:28:27", "しわ", "BuzzG", ""),
+            CommentSong("0:12:15", "Heal Me", "*Luna", ""),
+            CommentSong("1:50:14", "君の神様になりたい。", "カンザキイオリ", ""),
+            CommentSong("1:05:39", "深海少女", "ゆうゆ", ""),
+            CommentSong("1:20:13", "ドレミファロンド", "40mP", ""),
+            CommentSong("0:11:00", "シャルル", "バルーン", ""),
+            CommentSong("0:15:02", "パメラ", "須田景凪", ""),
+            CommentSong("0:41:28", "ダブルラリアット", "アゴアニキP", ""),
+            CommentSong("1:50:27", "サンドリヨン 10th Anniversary", "シグナルP", ""),
+            CommentSong("1:55:36", "カガリビト", "millstones", ""),
+            CommentSong("2:18:45", "臨界ダイバー", "うみろ(こじろー)", ""),
+            CommentSong("2:22:03", "抜錨", "ナナホシ管弦楽団", ""),
+            CommentSong("2:35:47", "テオ", "Omoi", ""),
+            CommentSong("1:13:29", "1925", "冨田悠斗(とみー/T-POCKET)", ""),
+        ])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [
+                ("蜜月アン・ドゥ・トロワ", "DATEKEN feat.鏡音リン"),
+                ("rain stops, good-bye", "におP feat.初音ミク"),
+                ("ハチスは夏に背を向けて", "メル feat.IA"),
+                ("さようなら、花泥棒さん", "メル feat.初音ミク"),
+                ("flos", "R Sound Design feat.初音ミク"),
+                ("ロミオとシンデレラ", "doriko feat.初音ミク"),
+                ("ワールド・ランプシェード", "buzzG feat.GUMI"),
+                ("しわ", "buzzG feat.GUMI"),
+                ("Heal Me", "*Luna feat.マクネナナ"),
+                ("君の神様になりたい。", "カンザキイオリ feat.初音ミク"),
+                ("深海少女", "ゆうゆ feat.初音ミク"),
+                ("ドレミファロンド", "40mP feat.初音ミク"),
+                ("シャルル", "バルーン feat.flower"),
+                ("パメラ", "バルーン feat.flower"),
+                ("ダブルラリアット", "アゴアニキ feat.巡音ルカ"),
+                ("サンドリヨン 10th Anniversary", "Dios/シグナルP feat.初音ミク・KAITO"),
+                ("カガリビト", "millstones feat.初音ミク"),
+                ("臨界ダイバー", "うみろ(こじろー) feat.flower"),
+                ("抜錨", "ナナホシ管弦楽団 feat.巡音ルカ"),
+                ("テオ", "Omoi feat.初音ミク"),
+                ("1925", "T-POCKET feat.初音ミク"),
+            ],
+        )
+
+    def test_normalizes_existing_comment_artist_to_original_release_credit(self):
+        songs = _complete_known_synth_artists([
+            CommentSong("1:27:30", "Pon De Beach", "我那覇響", ""),
+            CommentSong("1:52:17", "夏祭り", "Whiteberry", ""),
+            CommentSong("2:06:21", "ハッピー・ジャムジャム", "しまじろう", ""),
+        ])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [
+                ("Pon De Beach", "我那覇響(CV:沼倉愛美)"),
+                ("夏祭り", "JITTERIN'JINN"),
+                ("ハッピー・ジャムジャム", "M・S・J"),
+            ],
+        )
+
+    def test_preserves_encore_when_it_is_the_song_title(self):
+        songs = _parse_timestamp_songs(["15:50 21. アンコール / YOASOBI"])
+
+        self.assertEqual(
+            [(song.time, song.title, song.artist) for song in songs],
+            [("0:15:50", "アンコール", "YOASOBI")],
+        )
 
     def test_ignores_multi_timestamp_impression_comment(self):
         songs = _parse_timestamp_songs([
@@ -575,6 +654,25 @@ class CommentSourceDriftTests(unittest.TestCase):
         ]
 
         self.assertEqual(_select_best_comment_songs([unrelated_short_source, covering_source], events), covering_source)
+
+    def test_prefers_complete_artist_source_over_slightly_closer_incomplete_source(self):
+        events = [
+            TimelineEvent(1, "Timeline 1", "videoid", "source.mp4", time, time, time, time)
+            for time in ("0:10:00", "0:20:00")
+        ]
+        complete_source = [
+            CommentSong("0:10:02", "Song A", "Artist A", ""),
+            CommentSong("0:20:02", "Song B", "Artist B", ""),
+        ]
+        closer_incomplete_source = [
+            CommentSong("0:10:00", "Song A", "Artist A", ""),
+            CommentSong("0:20:00", "Song B", "未記載", ""),
+        ]
+
+        self.assertEqual(
+            _select_best_comment_songs([closer_incomplete_source, complete_source], events),
+            complete_source,
+        )
 
     def test_applies_comment_artist_override_only_to_missing_artist(self):
         songs = [
@@ -1980,6 +2078,94 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(text, "OK")
         self.assertEqual(urlopen.call_count, 2)
         sleep.assert_called_once_with(0.0)
+
+    def test_event_override_completes_only_targeted_needs_asr_row(self):
+        decisions = [
+            SliceDecision(
+                index=1,
+                source_in="0:10:00",
+                source_out="0:13:00",
+                local_file_path="one.mp4",
+                matched_comment="",
+                song="",
+                artist="",
+                decision="needs_asr",
+                reason="missing",
+                event_number=17,
+            ),
+            SliceDecision(
+                index=2,
+                source_in="0:20:00",
+                source_out="0:23:00",
+                local_file_path="two.mp4",
+                matched_comment="",
+                song="",
+                artist="",
+                decision="needs_asr",
+                reason="missing",
+                event_number=18,
+            ),
+        ]
+
+        updated = _apply_comment_event_overrides(
+            "videoid",
+            decisions,
+            {
+                18: CommentEventOverride(
+                    "rain stops, good-bye",
+                    "におP feat.初音ミク",
+                    "ASR 歌词与作者页面交叉核验",
+                )
+            },
+        )
+
+        self.assertEqual(updated[0], decisions[0])
+        self.assertEqual(updated[1].decision, "use_comment")
+        self.assertEqual(updated[1].song, "rain stops, good-bye")
+        self.assertEqual(updated[1].artist, "におP feat.初音ミク")
+        self.assertIn("ASR 歌词", updated[1].reason)
+
+    def test_event_override_rejects_missing_or_conflicting_event(self):
+        complete = SliceDecision(
+            index=1,
+            source_in="0:10:00",
+            source_out="0:13:00",
+            local_file_path="one.mp4",
+            matched_comment="0:10:00 Existing / Artist",
+            song="Existing",
+            artist="Artist",
+            decision="use_comment",
+            reason="complete",
+            event_number=1,
+        )
+        override = CommentEventOverride("Replacement", "Other Artist", "manual")
+
+        with self.assertRaisesRegex(ValueError, "matched 0 EDL rows"):
+            _apply_comment_event_overrides("videoid", [complete], {2: override})
+        with self.assertRaisesRegex(ValueError, "conflicts with an already complete comment"):
+            _apply_comment_event_overrides("videoid", [complete], {1: override})
+
+    def test_event_override_loader_rejects_incomplete_artist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "comment_event_overrides.json").write_text(
+                json.dumps(
+                    {
+                        "videoid": {
+                            "18": {
+                                "title": "rain stops, good-bye",
+                                "artist": "",
+                                "evidence": "ASR",
+                            }
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "complete title and artist"):
+                _load_comment_event_overrides(root)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

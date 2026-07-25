@@ -1,0 +1,114 @@
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.comment_precheck import TimelineEvent
+
+SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "write_comment_complete_songlists.py"
+SPEC = importlib.util.spec_from_file_location("write_comment_complete_songlists", SCRIPT_PATH)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+_format_date = MODULE._format_date
+_display_name = MODULE._display_name
+render_songlist = MODULE.render_songlist
+
+
+class WriteCommentCompleteSonglistsTests(unittest.TestCase):
+    def test_formats_compact_upload_date(self):
+        self.assertEqual(_format_date("20260725"), "2026-07-25")
+        self.assertEqual(_format_date("2026-07-25"), "2026-07-25")
+        self.assertEqual(_format_date(""), "")
+
+    def test_extracts_channel_name_from_video_folder(self):
+        item = {
+            "folder_name": "[2026-07-25][abc123DEF45]稀羽すう - Suu Usuwa -【 #歌枠 】昼下がり",
+        }
+
+        self.assertEqual(_display_name(item, ""), "稀羽すう - Suu Usuwa -")
+        self.assertEqual(_display_name(item, "Official Channel"), "Official Channel")
+        self.assertEqual(
+            _display_name({}, "", "[2026-07-25][abc123DEF45]稀羽すう【歌枠】"),
+            "稀羽すう",
+        )
+
+    def test_renders_three_matching_song_blocks(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "folder_name": "",
+            "expected_count": 1,
+            "decision": "comment_ok",
+            "slice_decisions": [
+                {
+                    "event_number": 7,
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "Song",
+                    "artist": "Artist",
+                    "decision": "use_comment",
+                }
+            ],
+        }
+        events = [
+            TimelineEvent(
+                7,
+                "Timeline 1",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+        ]
+
+        filename, text = render_songlist(
+            item,
+            events,
+            date="2026-07-25",
+            channel="Example Channel",
+        )
+
+        self.assertEqual(filename, "歌单_[2026-07-25][abc123DEF45]_VTuber.md")
+        self.assertEqual(text.count("```text"), 3)
+        self.assertIn("01. Song - Artist", text)
+        self.assertIn("0:12:34 01. Song / Artist", text)
+        self.assertIn("0:12:34 ~ 0:16:40 01. Song / Artist", text)
+        self.assertIn("`Timeline 1.ale` + `Timeline 1.edl`，事件 #7", text)
+
+    def test_rejects_non_complete_item(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "expected_count": 1,
+            "decision": "needs_asr",
+            "slice_decisions": [],
+        }
+
+        with self.assertRaisesRegex(ValueError, "not comment_ok"):
+            render_songlist(item, [], date="2026-07-25", channel="")
+
+    def test_rejects_unresolved_artist(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "expected_count": 1,
+            "decision": "comment_ok",
+            "slice_decisions": [
+                {
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "Song",
+                    "artist": "未記載",
+                    "decision": "use_comment",
+                }
+            ],
+        }
+
+        with self.assertRaisesRegex(ValueError, "unresolved row 1"):
+            render_songlist(item, [], date="2026-07-25", channel="")
+
+
+if __name__ == "__main__":
+    unittest.main()

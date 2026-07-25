@@ -30,8 +30,8 @@
 
 - 状态：阶段性交付完成，整体任务仍进行中。
 - 3 对 ALE/EDL 共 556 个事件；ALE/EDL 行数逐对一致，29 个视频 ID 与 29 份 raw JSON 全部一致。
-- 15 个评论完整视频的 15 份正式歌单已写入 `E:\clip\a`，共 209 首；歌名/歌手已联网规范化。
-- 其余 14 个视频仍有 192 个 `needs_asr` 事件，不混入本批正式歌单。
+- 22 个已完成视频的 22 份正式歌单已写入 `E:\clip\a`，共 337 首；歌名/歌手已联网规范化并通过三段式 EDL 校验。
+- 其余 7 个视频仍有 171 个 `needs_asr` 事件，不混入本批正式歌单；其中 39 段缺本地切片，132 段已有本地切片或评论歌名线索。
 - 10 份评论预检中第 02 组完成并无前缀；第 01、03～10 组保留 `未完成-`。
 - 已修复：
   - 直接预检入口漏加 `未完成-` 前缀；
@@ -39,20 +39,25 @@
   - 挑战演唱备注导致艺人字段解析失败；
   - EDL 帧在偏差比较前被丢弃；
   - ALE/EDL 行数不等时静默按位置继续。
+  - 多条完整评论候选只按时间偏差选源，导致选中“时间略近但缺歌手”的评论；现在覆盖数相同时优先元数据完整度；
+  - `アンコール` 被通用前缀清洗误删，导致歌名/歌手错位；
+  - 单个 ASR 已确认缺口只能手改最终 Markdown；现在支持按 `video_id + EDL event_number` 的 `comment_event_overrides.json`，并对缺失事件、冲突和不完整元数据失败关闭。
 - mt55 已按 raw JSON 重新对齐：排除非 EDL 切片《犬のおまわりさん》，恢复 `Lovers`、两次 `ray` 到末尾《青春の輪郭》的 10 首。
-- DOpus 活动 `Applications.dop` 已改为调用已安装 UserCommand，并补入独立“评论优先识别”按钮；最终 GUI 点击由用户后续验收。
+- DOpus 活动 `Applications.dop` 已改为调用已安装 UserCommand，并补入独立“评论优先识别”按钮；本轮以代码链路黑盒通过为验收，GUI 点击由用户后续自行验收。
+- `L9RMOuVzM8A` event 18 已用本地 Whisper medium 歌词与原作者页面交叉确认是 `rain stops, good-bye / におP feat.初音ミク`；该场现为 23/23，并保留 event 17/18 两次演唱。
+- 剩余 7 个视频的 171 个缺口已重新分组：54 个为评论有歌名但缺歌手，117 个为未匹配时间点；优先补元数据，再只对有本地切片的真实缺口运行 ASR。
 
 ## 验证证据
 
-- 生产预检：`video_count=29`、`comment_ok_count=15`、`needs_asr_count=14`。
-- mini 黑盒 BAT：`video_count=29`、`comment_complete_count=15`、`needs_check_count=14`、`comment_song_total=464`、退出码 0。
-- 正式歌单验证器：`VALIDATION_OK files=15 songs=209 root=E:\clip\a`。
-- `tests/test_comment_precheck.py`：79 tests passed。
+- 生产预检：`video_count=29`、`comment_complete_count=22`、`needs_check_count=7`、剩余 `needs_asr=171`。
+- mini 黑盒 BAT：`video_count=29`、`comment_complete_count=22`、`needs_check_count=7`、`comment_song_total=451`、退出码 0。
+- 正式歌单验证器：`VALIDATION_OK files=22 songs=337 root=E:\clip\a`。
+- `tests/test_comment_precheck.py`：86 tests passed；全套：138 tests passed。
 - `tests/test_cli.py`：27 tests passed。
 - DOpus：仓库与已安装的 3 个相关 `.ouc` 字节一致；15 个仓库/安装 `.ouc` XML 全部可解析；活动 `Applications.dop` XML 可解析。
 
 ## 下一步
 
-1. 对其余 14 个视频的 192 个缺口按事件运行局部 ASR/人工补全，再生成对应正式歌单。
-2. 用户从 DOpus GUI 正向点击“全文件评论获取”“全文件夹识别”“评论优先识别”做最终界面验收。
+1. 对其余 7 个视频的 171 个缺口按事件运行局部 ASR/人工补全，再生成对应正式歌单；`j3TnVsrL4Xk`、`giyE03G1hdc` 先做歌手元数据审计，`ScQcqcgRjO8` 已进入有界 ASR 批次。
+2. DOpus GUI 正向点击不再作为本轮阻塞项；用户后续自行验收界面即可。
 3. 本轮只提交相关代码、测试、验证器、工作流和目标文档；仓库没有 Git remote，无法 push。

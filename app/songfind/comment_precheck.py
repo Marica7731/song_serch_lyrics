@@ -7,7 +7,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,7 @@ SEPARATOR_CHARS = "/／|｜￤∣丨"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
+COMMENT_EVENT_OVERRIDES_FILE = "comment_event_overrides.json"
 IGNORED_EDL_EVENTS_FILE_NAMES = (
     "ignore_edl_events.txt",
     "ignored_edl_events.txt",
@@ -50,6 +51,28 @@ IGNORED_EDL_EVENTS_FILE_NAMES = (
 IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 
 SYNTH_ARTIST_COMPLETIONS = {
+    ("シャルル", "バルーン"): "バルーン feat.flower",
+    ("パメラ", "須田景凪"): "バルーン feat.flower",
+    ("ダブルラリアット", "アゴアニキp"): "アゴアニキ feat.巡音ルカ",
+    ("サンドリヨン 10th Anniversary", "シグナルp"): "Dios/シグナルP feat.初音ミク・KAITO",
+    ("カガリビト", "millstones"): "millstones feat.初音ミク",
+    ("臨界ダイバー", "うみろ(こじろー)"): "うみろ(こじろー) feat.flower",
+    ("抜錨", "ナナホシ管弦楽団"): "ナナホシ管弦楽団 feat.巡音ルカ",
+    ("テオ", "omoi"): "Omoi feat.初音ミク",
+    ("1925", "t-pocket"): "T-POCKET feat.初音ミク",
+    ("1925", "冨田悠斗(とみー/t-pocket)"): "T-POCKET feat.初音ミク",
+    ("蜜月アン・ドゥ・トロワ", "dateken"): "DATEKEN feat.鏡音リン",
+    ("rain stops, good-bye", "におp"): "におP feat.初音ミク",
+    ("ハチスは夏に背を向けて", "メル"): "メル feat.IA",
+    ("さようなら、花泥棒さん", "メル"): "メル feat.初音ミク",
+    ("flos", "r sound design"): "R Sound Design feat.初音ミク",
+    ("ロミオとシンデレラ", "doriko"): "doriko feat.初音ミク",
+    ("ワールド・ランプシェード", "buzzg"): "buzzG feat.GUMI",
+    ("しわ", "buzzg"): "buzzG feat.GUMI",
+    ("heal me", "*luna"): "*Luna feat.マクネナナ",
+    ("君の神様になりたい。", "カンザキイオリ"): "カンザキイオリ feat.初音ミク",
+    ("深海少女", "ゆうゆ"): "ゆうゆ feat.初音ミク",
+    ("ドレミファロンド", "40mp"): "40mP feat.初音ミク",
     ("あの夏のいつかは", "*luna"): "*Luna feat.音街ウナ・鏡音レン",
     ("アスノヨゾラ哨戒班", "orangestar"): "Orangestar feat.IA",
     ("8.32", "*luna"): "*Luna feat.flower",
@@ -188,6 +211,9 @@ SYNTH_ARTIST_COMPLETIONS = {
 }
 
 COMMENT_TITLE_NORMALIZATIONS = {
+    ("rain stops,good-bye", "におp"): "rain stops, good-bye",
+    ("さよなら花泥棒さん", "メル"): "さようなら、花泥棒さん",
+    ("secret base~君がくれたもの~", "zone"): "secret base ～君がくれたもの～",
     ("ビエロ", "kei"): "ピエロ",
     ("カダロウデイズ", "じん"): "カゲロウデイズ",
     ("夜話ディセイブ", "じん"): "夜咄ディセイブ",
@@ -198,6 +224,12 @@ COMMENT_TITLE_NORMALIZATIONS = {
 
 COMMENT_ARTIST_NORMALIZATIONS = {
     "superfry": "Superfly",
+}
+
+COMMENT_SONG_NORMALIZATIONS = {
+    ("pon de beach", "我那覇響"): ("Pon De Beach", "我那覇響(CV:沼倉愛美)"),
+    ("夏祭り", "whiteberry"): ("夏祭り", "JITTERIN'JINN"),
+    ("ハッピー・ジャムジャム", "しまじろう"): ("ハッピー・ジャムジャム", "M・S・J"),
 }
 
 TITLE_ARTIST_COMPLETIONS = {
@@ -339,6 +371,13 @@ class ExtraComment:
 
 
 @dataclass(frozen=True)
+class CommentEventOverride:
+    title: str
+    artist: str
+    evidence: str = ""
+
+
+@dataclass(frozen=True)
 class SliceDecision:
     index: int
     source_in: str
@@ -453,6 +492,7 @@ def prepare_comment_timestamp_prompt(
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
+    event_overrides = _load_comment_event_overrides(root)
     comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
@@ -477,6 +517,7 @@ def prepare_comment_timestamp_prompt(
                 fetch_error,
                 max_time_drift_seconds=max_time_drift_seconds,
                 comment_json_path=comment_json_path,
+                event_overrides=event_overrides.get(video_id),
             )
         )
 
@@ -563,6 +604,7 @@ def prepare_comment_songlist_mini(
     selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
+    event_overrides = _load_comment_event_overrides(root)
     comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
@@ -587,6 +629,7 @@ def prepare_comment_songlist_mini(
                 fetch_error,
                 max_time_drift_seconds=max_time_drift_seconds,
                 comment_json_path=comment_json_path,
+                event_overrides=event_overrides.get(video_id),
             )
         )
 
@@ -968,6 +1011,7 @@ def _build_video_precheck(
     fetch_error: str,
     max_time_drift_seconds: int,
     comment_json_path: Path | None = None,
+    event_overrides: dict[int, CommentEventOverride] | None = None,
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
@@ -983,6 +1027,11 @@ def _build_video_precheck(
         comment_songs,
         folder,
         max_time_drift_seconds=max_time_drift_seconds,
+    )
+    slice_decisions = _apply_comment_event_overrides(
+        video_id,
+        slice_decisions,
+        event_overrides,
     )
     missing_artist_count = sum(
         1
@@ -1074,6 +1123,106 @@ def _load_comment_artist_overrides(root: Path) -> dict[str, dict[str, str]]:
     return overrides
 
 
+def _load_comment_event_overrides(
+    root: Path,
+) -> dict[str, dict[int, CommentEventOverride]]:
+    path = root / COMMENT_EVENT_OVERRIDES_FILE
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{COMMENT_EVENT_OVERRIDES_FILE} must be a JSON object")
+    overrides: dict[str, dict[int, CommentEventOverride]] = {}
+    for video_id, entries in data.items():
+        if not isinstance(video_id, str) or not video_id.strip() or not isinstance(entries, dict):
+            raise ValueError(
+                f"{COMMENT_EVENT_OVERRIDES_FILE}: every video entry must be an object"
+            )
+        video_overrides: dict[int, CommentEventOverride] = {}
+        for event_key, payload in entries.items():
+            try:
+                event_number = int(event_key)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{COMMENT_EVENT_OVERRIDES_FILE}: invalid event number {event_key!r} "
+                    f"for {video_id}"
+                ) from exc
+            if event_number <= 0 or not isinstance(payload, dict):
+                raise ValueError(
+                    f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_key!r} for {video_id} "
+                    "must be a positive-numbered object"
+                )
+            title = _clean_song_or_artist_part(str(payload.get("title", "")))
+            artist = _clean_artist_part(str(payload.get("artist", "")))
+            evidence = str(payload.get("evidence", "")).strip()
+            candidate = CommentSong("", title, artist, "")
+            if not title or not _is_semantically_complete_artist(candidate):
+                raise ValueError(
+                    f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
+                    "must contain a complete title and artist"
+                )
+            video_overrides[event_number] = CommentEventOverride(
+                title=title,
+                artist=artist,
+                evidence=evidence,
+            )
+        if video_overrides:
+            overrides[video_id] = video_overrides
+    return overrides
+
+
+def _apply_comment_event_overrides(
+    video_id: str,
+    slice_decisions: list[SliceDecision],
+    overrides: dict[int, CommentEventOverride] | None,
+) -> list[SliceDecision]:
+    if not overrides:
+        return slice_decisions
+    updated = list(slice_decisions)
+    by_event: dict[int, list[int]] = {}
+    for position, decision in enumerate(updated):
+        by_event.setdefault(decision.event_number, []).append(position)
+    for event_number, override in overrides.items():
+        positions = by_event.get(event_number, [])
+        if len(positions) != 1:
+            raise ValueError(
+                f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
+                f"matched {len(positions)} EDL rows; expected exactly 1"
+            )
+        position = positions[0]
+        current = updated[position]
+        if current.decision == "use_comment":
+            same_title = _normalize_override_key(current.song) == _normalize_override_key(
+                override.title
+            )
+            same_artist = _normalize_override_key(current.artist) == _normalize_override_key(
+                override.artist
+            )
+            if same_title and same_artist:
+                continue
+            raise ValueError(
+                f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
+                "conflicts with an already complete comment match"
+            )
+        if current.decision != "needs_asr":
+            raise ValueError(
+                f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
+                f"cannot replace decision {current.decision!r}"
+            )
+        reason = "已用按事件核验结果补全"
+        if override.evidence:
+            reason += f"：{override.evidence}"
+        updated[position] = replace(
+            current,
+            matched_comment=f"[event override] {override.title} / {override.artist}",
+            song=override.title,
+            artist=override.artist,
+            decision="use_comment",
+            reason=reason,
+        )
+    return updated
+
+
 def _apply_comment_artist_overrides(
     video_id: str,
     comment_songs: list[CommentSong],
@@ -1128,8 +1277,18 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
 def _normalize_comment_song_fields(song: CommentSong) -> CommentSong:
     title = _clean_song_or_artist_part(song.title)
     artist = _clean_artist_part(song.artist)
+    title, artist = _known_comment_song_normalization(title, artist)
     title = _known_comment_title_normalization(title, artist)
     return CommentSong(song.time, title, artist, song.raw)
+
+
+def _known_comment_song_normalization(title: str, artist: str) -> tuple[str, str]:
+    title_key = _normalize_synth_key(title)
+    artist_key = _normalize_synth_key(artist)
+    for (known_title, known_artist), normalized in COMMENT_SONG_NORMALIZATIONS.items():
+        if title_key == _normalize_synth_key(known_title) and artist_key == _normalize_synth_key(known_artist):
+            return normalized
+    return title, artist
 
 
 def _known_comment_title_normalization(title: str, artist: str) -> str:
@@ -1735,8 +1894,8 @@ def _select_best_comment_songs(sources: list[list[CommentSong]], events: list[Ti
         key=lambda songs: (
             -_comment_event_match_count(songs, events),
             abs(len(songs) - expected),
-            _comment_event_total_drift(songs, events),
             sum(1 for song in songs if not song.has_artist),
+            _comment_event_total_drift(songs, events),
             -len(songs),
         ),
     )
@@ -2309,7 +2468,7 @@ def _clean_song_or_artist_part(text: str) -> str:
     if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
         value = duplicate_parenthetical.group(1).strip()
     preserve_trailing_double_slash = bool(re.search(r"[A-Za-z0-9)\]）]//\s*$", value))
-    value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?|encore|アンコール)\s*", "", value, flags=re.I).strip()
+    value = re.sub(r"^\s*(?:\d{1,3}\s*[\-—–−]|[#＃]\s*\d{1,3}\s*[.)．。、:：\-—–−]?)\s*", "", value, flags=re.I).strip()
     value = re.sub(r"^[\[［]+", "", value).strip()
     if "[" not in value and "［" not in value:
         value = re.sub(r"[\]］]+$", "", value).strip()

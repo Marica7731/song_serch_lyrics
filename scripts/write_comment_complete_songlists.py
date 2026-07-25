@@ -1,0 +1,237 @@
+"""Write final Markdown songlists for videos that passed comment precheck."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.comment_precheck import (  # noqa: E402
+    _extract_video_date,
+    _group_all_timeline_pairs,
+    _resolve_timeline_pairs,
+)
+
+
+UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載")
+
+
+def _load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def _format_date(value: str) -> str:
+    digits = re.sub(r"\D", "", value)
+    if len(digits) == 8:
+        return f"{digits[:4]}-{digits[4:6]}-{digits[6:]}"
+    return ""
+
+
+def _info_metadata(info_dir: Path, video_id: str) -> tuple[str, str]:
+    path = info_dir / f"{video_id}.info.json"
+    if not path.is_file():
+        return "", ""
+    data = _load_json(path)
+    if not isinstance(data, dict):
+        return "", ""
+    date = _format_date(str(data.get("upload_date") or data.get("release_date") or ""))
+    if not date:
+        timestamp = data.get("release_timestamp") or data.get("timestamp")
+        if isinstance(timestamp, (int, float)):
+            date = datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime("%Y-%m-%d")
+    channel = str(data.get("channel") or data.get("uploader") or "").strip()
+    return date, channel
+
+
+def _event_summary(events: list[Any]) -> str:
+    timelines = sorted({event.timeline for event in events})
+    event_numbers = [event.index for event in events]
+    timeline_text = " + ".join(f"`{timeline}.ale` + `{timeline}.edl`" for timeline in timelines)
+    if not event_numbers:
+        return f"{timeline_text}，共 0 段"
+    if len(event_numbers) == 1:
+        event_text = f"事件 #{event_numbers[0]}"
+    elif event_numbers == list(range(event_numbers[0], event_numbers[-1] + 1)):
+        event_text = f"事件 #{event_numbers[0]}～#{event_numbers[-1]}"
+    else:
+        event_text = "事件 " + "、".join(f"#{number}" for number in event_numbers)
+    return f"{timeline_text}，{event_text}，共 {len(event_numbers)} 段"
+
+
+def _display_name(item: dict[str, Any], channel: str, source_name: str = "") -> str:
+    if channel:
+        return channel
+    folder_name = str(item.get("folder_name") or source_name or "").strip()
+    folder_name = re.sub(
+        r"^\[\d{4}-\d{2}-\d{2}\]\[[A-Za-z0-9_-]{11}\]",
+        "",
+        folder_name,
+    ).strip()
+    if folder_name:
+        short_name = re.split(r"[【\[]", folder_name, maxsplit=1)[0].strip()
+        return short_name or folder_name
+    return "VTuber"
+
+
+def _validated_rows(item: dict[str, Any]) -> list[dict[str, Any]]:
+    if item.get("decision") != "comment_ok":
+        raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
+    rows = [
+        row
+        for row in item.get("slice_decisions", [])
+        if row.get("decision") != "ignored_small_slice"
+    ]
+    if len(rows) != item.get("expected_count"):
+        raise ValueError(
+            f"{item.get('video_id', '?')}: rows {len(rows)} != expected {item.get('expected_count')}"
+        )
+    for index, row in enumerate(rows, 1):
+        title = str(row.get("song") or "").strip()
+        artist = str(row.get("artist") or "").strip()
+        if not title or not artist or any(marker in title or marker in artist for marker in UNRESOLVED_MARKERS):
+            raise ValueError(f"{item.get('video_id', '?')}: unresolved row {index}: {title} / {artist}")
+    return rows
+
+
+def render_songlist(
+    item: dict[str, Any],
+    events: list[Any],
+    *,
+    date: str,
+    channel: str,
+) -> tuple[str, str]:
+    video_id = str(item["video_id"])
+    rows = _validated_rows(item)
+    if len(events) != len(rows):
+        raise ValueError(f"{video_id}: timeline events {len(events)} != rows {len(rows)}")
+    for position, (row, event) in enumerate(zip(rows, events, strict=True), 1):
+        if (row.get("source_in"), row.get("source_out")) != (event.src_in, event.src_out):
+            raise ValueError(f"{video_id}: row {position} does not match EDL source range")
+
+    filename = f"歌单_[{date}][{video_id}]_VTuber.md"
+    display_name = _display_name(item, channel, events[0].source_name if events else "")
+    lines = [
+        f"文件名：{filename}",
+        "",
+        f"# [{date}][{video_id}] {display_name}",
+        "",
+        f"- YouTube：https://www.youtube.com/watch?v={video_id}",
+        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单；本文件只接受代码预检为 `comment_ok` 的逐切片结果。",
+        f"- 对齐：{_event_summary(events)}；以下时间统一使用 EDL `src_in/src_out`。",
+        "",
+        "## 主结果",
+        "",
+        "```text",
+    ]
+    for index, row in enumerate(rows, 1):
+        lines.append(f"{index:02d}. {row['song']} - {row['artist']}")
+    lines.extend(["```", "", "## 开始时间索引", "", "```text"])
+    for index, row in enumerate(rows, 1):
+        lines.append(f"{row['source_in']} {index:02d}. {row['song']} / {row['artist']}")
+    lines.extend(["```", "", "## 起止时间索引", "", "```text"])
+    for index, row in enumerate(rows, 1):
+        lines.append(
+            f"{row['source_in']} ~ {row['source_out']} {index:02d}. {row['song']} / {row['artist']}"
+        )
+    lines.extend(
+        [
+            "```",
+            "",
+            "## 规范化备注",
+            "",
+            "- 歌名、歌手与合成音声音源已在评论预检阶段完成规范化；时间戳保持 EDL 原始 source 范围。",
+            "",
+            "## 需人工核对：未识别到的未确定歌曲",
+            "",
+            "无。",
+            "",
+        ]
+    )
+    return filename, "\n".join(lines)
+
+
+def write_songlists(
+    precheck_path: Path,
+    video_ids: list[str],
+    *,
+    output_dir: Path | None = None,
+    info_dir: Path | None = None,
+    overwrite: bool = False,
+    dry_run: bool = False,
+) -> list[dict[str, Any]]:
+    payload = _load_json(precheck_path)
+    root = Path(payload["root_dir"])
+    output_root = output_dir or root
+    info_root = info_dir or root / "youtube_comment_raw"
+    items = {item["video_id"]: item for item in payload["items"]}
+    events_by_video = _group_all_timeline_pairs(_resolve_timeline_pairs(root, None, None))
+    results: list[dict[str, Any]] = []
+
+    for video_id in video_ids:
+        if video_id not in items:
+            raise ValueError(f"{video_id}: not found in precheck JSON")
+        item = items[video_id]
+        info_date, channel = _info_metadata(info_root, video_id)
+        events = events_by_video.get(video_id, [])
+        source_date = next(
+            (
+                _extract_video_date(event.source_name)
+                for event in events
+                if _extract_video_date(event.source_name)
+            ),
+            "",
+        )
+        date = item.get("date") or info_date or source_date
+        if not date:
+            raise ValueError(f"{video_id}: no date in folder or info JSON")
+        filename, text = render_songlist(
+            item,
+            events,
+            date=date,
+            channel=channel,
+        )
+        path = output_root / filename
+        if path.exists() and not overwrite:
+            raise FileExistsError(f"{path} already exists; pass --overwrite to replace it")
+        if not dry_run:
+            path.write_text(text, encoding="utf-8")
+        results.append(
+            {
+                "video_id": video_id,
+                "path": str(path),
+                "songs": item["expected_count"],
+                "written": not dry_run,
+            }
+        )
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("precheck_json", type=Path)
+    parser.add_argument("--video-id", action="append", required=True)
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--info-dir", type=Path)
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    results = write_songlists(
+        args.precheck_json.resolve(),
+        args.video_id,
+        output_dir=args.output_dir.resolve() if args.output_dir else None,
+        info_dir=args.info_dir.resolve() if args.info_dir else None,
+        overwrite=args.overwrite,
+        dry_run=args.dry_run,
+    )
+    print(json.dumps({"written": results}, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
