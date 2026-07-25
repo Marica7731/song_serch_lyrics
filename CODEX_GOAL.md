@@ -30,8 +30,8 @@
 
 - 状态：阶段性交付完成，整体任务仍进行中。
 - 3 对 ALE/EDL 共 556 个事件；ALE/EDL 行数逐对一致，29 个视频 ID 与 29 份 raw JSON 全部一致。
-- 22 个已完成视频的 22 份正式歌单已写入 `E:\clip\a`，共 337 首；歌名/歌手已联网规范化并通过三段式 EDL 校验。
-- 其余 7 个视频共 219 个事件：评论已覆盖 95 段，仍有 124 个 `needs_asr` 事件，不混入本批正式歌单。
+- 23 个已完成视频的 23 份正式歌单已写入 `E:\clip\a`，共 358 首；歌名/歌手已联网规范化并通过三段式 EDL 校验。
+- 其余 6 个视频共 198 个事件：评论或已核验 ASR 覆盖 95 段，仍有 103 个 `needs_asr` 事件，不混入本批正式歌单。
 - 10 份评论预检中第 02、06、07、10 组完成并无前缀；第 01、03、04、05、08、09 组保留 `未完成-`。
 - 已修复：
   - 直接预检入口漏加 `未完成-` 前缀；
@@ -47,21 +47,22 @@
 - mt55 已按 raw JSON 重新对齐：排除非 EDL 切片《犬のおまわりさん》，恢复 `Lovers`、两次 `ray` 到末尾《青春の輪郭》的 10 首。
 - DOpus 活动 `Applications.dop` 已改为调用已安装 UserCommand，并补入独立“评论优先识别”按钮；本轮以代码链路黑盒通过为验收，GUI 点击由用户后续自行验收。
 - `L9RMOuVzM8A` event 18 已用本地 Whisper medium 歌词与原作者页面交叉确认是 `rain stops, good-bye / におP feat.初音ミク`；该场现为 23/23，并保留 event 17/18 两次演唱。
-- `j3TnVsrL4Xk` 已从评论和规范来源补齐 17/21，剩 4 段需听音；`giyE03G1hdc` 已补齐 30/33，剩 3 段需确认歌曲版本。
-- `ScQcqcgRjO8` 的 18 个缺口已完成两批局部 ASR：18/18 个非空 SRT、失败 0，下一步只需据字幕识别并校验歌名/歌手。
-- 剩余 7 个视频的 124 个缺口已重新分组；优先使用现有 ASR 与评论元数据，再只对仍有本地切片的真实缺口运行 ASR。
+- `j3TnVsrL4Xk` 的 4 个缺口已完成局部 ASR 并核验，现为 21/21；对应正式歌单已生成。
+- `giyE03G1hdc` 的 3 个缺口已完成局部 ASR；event 96 已确认，event 81 和 95 因同歌词多版本仍保留待人工听伴奏，现为 31/33。
+- `ScQcqcgRjO8` 的 18 个缺口已完成两批局部 ASR：18/18 个非空 SRT、失败 0；其中 16 首已由连续歌词唯一匹配并写入事件覆盖，event 12 和 18 仍待人工听音。
+- 剩余 6 个视频的 103 个缺口已重新分组；优先使用现有 ASR 与评论元数据，再只对仍有本地切片的真实缺口运行 ASR。
 
 ## 验证证据
 
-- 生产预检：`video_count=29`、`comment_complete_count=22`、`needs_check_count=7`；未完成视频共 219 段，`use_comment=95`、剩余 `needs_asr=124`。
-- mini 黑盒 BAT：`video_count=29`、`comment_complete_count=22`、`needs_check_count=7`、`comment_song_total=450`、退出码 0；减少的 1 条是此前从裸时间戳感想评论误解析出的假歌曲。
-- 正式歌单验证器：`VALIDATION_OK files=22 songs=337 root=E:\clip\a`。
+- 生产预检：`video_count=29`、`comment_complete_count=23`、`needs_check_count=6`；未完成视频共 198 段，`use_comment=95`、剩余 `needs_asr=103`。
+- mini 黑盒 BAT：`video_count=29`、`comment_complete_count=23`、`needs_check_count=6`、`comment_song_total=450`、退出码 0；减少的 1 条是此前从裸时间戳感想评论误解析出的假歌曲。
+- 正式歌单验证器：`VALIDATION_OK files=23 songs=358 root=E:\clip\a`。
 - `tests/test_comment_precheck.py`：88 tests passed；全套：140 tests passed。
 - `tests/test_cli.py`：27 tests passed。
 - DOpus：仓库与已安装的 3 个相关 `.ouc` 字节一致；15 个仓库/安装 `.ouc` XML 全部可解析；活动 `Applications.dop` XML 可解析。
 
 ## 下一步
 
-1. 先据 `ScQcqcgRjO8` 已生成的 18 份 SRT 识别曲目，并听音确认 `j3TnVsrL4Xk` 的 4 段、`giyE03G1hdc` 的 3 段；其余真实缺口继续按事件有界运行 ASR，再生成对应正式歌单。
+1. 人工听伴奏或做音频指纹确认 `giyE03G1hdc` event 81、95 与 `ScQcqcgRjO8` event 12、18；其余真实缺口继续按事件有界运行 ASR，再生成对应正式歌单。
 2. DOpus GUI 正向点击不再作为本轮阻塞项；用户后续自行验收界面即可。
 3. 本轮只提交相关代码、测试、验证器、工作流和目标文档；仓库没有 Git remote，无法 push。
