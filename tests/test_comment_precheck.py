@@ -15,6 +15,7 @@ from app.songfind.comment_precheck import (
     TimelineEvent,
     VideoPrecheck,
     ASR_PROMPT_STATUS_PREFIX,
+    INCOMPLETE_PRECHECK_PREFIX,
     build_comment_songlist_mini,
     build_precheck_prompt,
     _comment_source_drift_seconds,
@@ -34,6 +35,7 @@ from app.songfind.comment_precheck import (
     _slice_decision_to_dict,
     _apply_comment_artist_overrides,
     _complete_known_synth_artists,
+    group_events_by_video,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _http_get,
@@ -221,6 +223,46 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_rejects_reverse_hour_offset_false_match(self):
         self.assertGreater(_comment_source_drift_seconds("0:41:19", "01:41:43:00"), 120)
+
+    def test_uses_edl_frames_when_enforcing_time_drift_limit(self):
+        event = TimelineEvent(
+            1,
+            "Timeline 1",
+            "abc123DEF45",
+            "source.mp4",
+            "0:10:00",
+            "0:13:00",
+            "0:10:00",
+            "0:13:00",
+            src_in_timecode="00:10:00:59",
+            src_out_timecode="00:13:00:00",
+            frame_rate=60.0,
+        )
+
+        check = _build_video_precheck(
+            "abc123DEF45",
+            None,
+            [event],
+            [CommentSong("0:08:00", "Song", "Artist", "")],
+            "",
+            max_time_drift_seconds=120,
+        )
+
+        self.assertEqual(check.slice_decisions[0].decision, "needs_asr")
+
+    def test_rejects_mismatched_edl_and_ale_row_counts(self):
+        edl_events = [
+            {
+                "index": "1",
+                "src_in": "0:10:00",
+                "src_out": "0:13:00",
+                "rec_in": "0:10:00",
+                "rec_out": "0:13:00",
+            }
+        ]
+
+        with self.assertRaisesRegex(ValueError, "EDL event count 1 does not match ALE row count 0"):
+            group_events_by_video(edl_events, [], "Timeline 1")
 
     def test_uses_source_out_when_whole_comment_list_aligns_to_out_points(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -727,6 +769,48 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([song.time for song in songs], ["0:04:55", "0:14:52", "0:19:08"])
         self.assertEqual([song.title for song in songs], ['"超" インフルエンサー→☆', "ロキ", "右肩の蝶"])
         self.assertEqual([song.artist for song in songs], ["松永依織", "みきとP", "のりP"])
+
+    def test_same_line_start_end_timestamps_do_not_shift_following_song_titles(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "1:06:06；1:10:13 花に亡霊 / ヨルシカ",
+                        "1:11:16；1:15:50 風になる / つじあやの",
+                        "1:22:44 犬のおまわりさん / 童謡",
+                        "1:26:25；1:30:40 Lovers / Sumika",
+                        "1:38:24；1:43:28 ray / BUMP OF CHICKEN(チャレンジ)",
+                        "1:47:19；1:52:15 ray / BUMP OF CHICKEN",
+                        "2:36:14；2:41:01 青春の輪郭 / DOLLCHESTRA",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.time, song.title) for song in songs],
+            [
+                ("1:06:06", "花に亡霊"),
+                ("1:11:16", "風になる"),
+                ("1:22:44", "犬のおまわりさん"),
+                ("1:26:25", "Lovers"),
+                ("1:38:24", "ray"),
+                ("1:47:19", "ray"),
+                ("2:36:14", "青春の輪郭"),
+            ],
+        )
+        self.assertEqual(
+            [song.artist for song in songs],
+            [
+                "ヨルシカ",
+                "つじあやの",
+                "童謡",
+                "Sumika",
+                "BUMP OF CHICKEN",
+                "BUMP OF CHICKEN",
+                "DOLLCHESTRA",
+            ],
+        )
 
     def test_description_candidates_ignore_related_video_durations(self):
         data = {
@@ -1358,6 +1442,30 @@ class CommentSourceDriftTests(unittest.TestCase):
             self.assertEqual([path.name for path in outputs], ["未完成-网页版GPT评论预检大提示词.md"])
             self.assertTrue(outputs[0].exists())
             self.assertFalse(normal.exists())
+
+    def test_needs_asr_precheck_without_prompt_state_uses_incomplete_prefix(self):
+        event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")
+        check = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-06-29",
+            folder_name="folder",
+            expected_count=1,
+            local_file_count=1,
+            comment_song_count=0,
+            missing_artist_count=0,
+            decision="needs_asr",
+            reasons=[],
+            events=[event],
+            comment_songs=[],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            normal = root / "precheck.md"
+
+            outputs = _write_precheck_prompts(root, [], [check], normal)
+
+            self.assertEqual(outputs[0].name, f"{INCOMPLETE_PRECHECK_PREFIX}{normal.name}")
+            self.assertIn("ASR", outputs[0].read_text(encoding="utf-8").splitlines()[0])
 
     def test_failed_asr_prompt_keeps_incomplete_filename_prefix(self):
         event = TimelineEvent(1, "Timeline 1", "abc123DEF45", "src.mp4", "0:00:00", "0:01:00", "0:08:53", "0:09:53")

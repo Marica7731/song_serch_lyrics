@@ -312,6 +312,9 @@ class TimelineEvent:
     rec_out: str
     src_in: str
     src_out: str
+    src_in_timecode: str = ""
+    src_out_timecode: str = ""
+    frame_rate: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -838,6 +841,8 @@ def parse_edl_events(path: Path) -> list[dict[str, str]]:
                 "src_out": _format_timecode(match.group("src_out")),
                 "rec_in": _format_timecode(match.group("rec_in")),
                 "rec_out": _format_timecode(match.group("rec_out")),
+                "src_in_timecode": match.group("src_in"),
+                "src_out_timecode": match.group("src_out"),
             }
         )
     if not events:
@@ -871,6 +876,21 @@ def parse_ale_sources(path: Path) -> list[str]:
     return sources
 
 
+def parse_ale_frame_rate(path: Path) -> float:
+    for line in path.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+        if line.strip() == "Column":
+            break
+        key, separator, value = line.partition("\t")
+        if separator and key.strip().upper() == "FPS":
+            try:
+                frame_rate = float(value.strip())
+            except ValueError:
+                break
+            if frame_rate > 0:
+                return frame_rate
+    return 0.0
+
+
 def _group_all_timeline_pairs(
     pairs: list[TimelinePair],
     ignored_edl_events: set[tuple[str, int]] | None = None,
@@ -882,6 +902,7 @@ def _group_all_timeline_pairs(
             parse_ale_sources(pair.ale),
             pair.stem,
             ignored_edl_events=ignored_edl_events,
+            frame_rate=parse_ale_frame_rate(pair.ale),
         )
         for video_id, events in pair_groups.items():
             groups.setdefault(video_id, []).extend(events)
@@ -893,7 +914,12 @@ def group_events_by_video(
     ale_sources: list[str],
     timeline: str,
     ignored_edl_events: set[tuple[str, int]] | None = None,
+    frame_rate: float = 0.0,
 ) -> dict[str, list[TimelineEvent]]:
+    if len(edl_events) != len(ale_sources):
+        raise ValueError(
+            f"{timeline}: EDL event count {len(edl_events)} does not match ALE row count {len(ale_sources)}"
+        )
     groups: dict[str, list[TimelineEvent]] = {}
     for pos, event in enumerate(edl_events):
         event_number = int(event["index"])
@@ -910,6 +936,9 @@ def group_events_by_video(
             rec_out=event["rec_out"],
             src_in=event["src_in"],
             src_out=event["src_out"],
+            src_in_timecode=event.get("src_in_timecode", ""),
+            src_out_timecode=event.get("src_out_timecode", ""),
+            frame_rate=frame_rate,
         )
         groups.setdefault(video_id, []).append(timeline_event)
     return groups
@@ -1311,16 +1340,23 @@ def _best_comment_indices_for_events(
     if not comment_songs:
         return [None] * len(events)
 
-    def drift_for(event_idx: int, song_idx: int) -> int | None:
+    def drift_for(event_idx: int, song_idx: int) -> float | None:
         event = events[event_idx]
         source_time = event.src_out if alignment_field == "src_out" else event.src_in
-        drift = _comment_source_drift_seconds(comment_songs[song_idx].time, source_time)
+        source_timecode = (
+            event.src_out_timecode if alignment_field == "src_out" else event.src_in_timecode
+        ) or source_time
+        drift = _comment_source_drift_seconds(
+            comment_songs[song_idx].time,
+            source_timecode,
+            frame_rate=event.frame_rate,
+        )
         if drift is None or drift > max_time_drift_seconds:
             return None
         return drift
 
     @lru_cache(maxsize=None)
-    def best(event_idx: int, song_idx: int) -> tuple[int, int]:
+    def best(event_idx: int, song_idx: int) -> tuple[int, float]:
         if event_idx >= len(events) or song_idx >= len(comment_songs):
             return (0, 0)
         best_score = best(event_idx + 1, song_idx)
@@ -1357,7 +1393,7 @@ def _best_comment_indices_for_events(
     return matched
 
 
-def _alignment_score_better(left: tuple[int, int], right: tuple[int, int]) -> bool:
+def _alignment_score_better(left: tuple[int, float], right: tuple[int, float]) -> bool:
     left_matches, left_total = left
     right_matches, right_total = right
     if left_matches != right_matches:
@@ -1386,12 +1422,15 @@ def _ordered_alignment_score(
     comment_songs: list[CommentSong],
     field: str,
     max_time_drift_seconds: int,
-) -> tuple[int, int]:
+) -> tuple[int, float]:
     matches = 0
-    total = 0
+    total = 0.0
     for event, song in zip(events, comment_songs, strict=False):
         source_time = event.src_out if field == "src_out" else event.src_in
-        drift = _comment_source_drift_seconds(song.time, source_time)
+        source_timecode = (
+            event.src_out_timecode if field == "src_out" else event.src_in_timecode
+        ) or source_time
+        drift = _comment_source_drift_seconds(song.time, source_timecode, frame_rate=event.frame_rate)
         if drift is None or drift > max_time_drift_seconds:
             total += max_time_drift_seconds + 1
             continue
@@ -1487,19 +1526,29 @@ def _time_drift_reasons(
     drifted: list[str] = []
     for idx, (event, song) in enumerate(zip(events, comment_songs, strict=False), 1):
         source_time = event.src_out if alignment_field == "src_out" else event.src_in
-        drift = _comment_source_drift_seconds(song.time, source_time)
+        source_timecode = (
+            event.src_out_timecode if alignment_field == "src_out" else event.src_in_timecode
+        ) or source_time
+        drift = _comment_source_drift_seconds(song.time, source_timecode, frame_rate=event.frame_rate)
         if drift is None:
             continue
         if drift > max_time_drift_seconds:
-            drifted.append(f"{idx:02d} 段评论时间 {song.time} 与 EDL {alignment_field} {source_time} 相差 {drift}s")
+            drifted.append(
+                f"{idx:02d} 段评论时间 {song.time} 与 EDL {alignment_field} "
+                f"{source_time} 相差 {drift:.3f}s"
+            )
     if not drifted:
         return []
     return [f"评论区时间戳与 EDL source 时间偏差过大：{'；'.join(drifted)}"]
 
 
-def _comment_source_drift_seconds(comment_time: str, source_time: str) -> int | None:
+def _comment_source_drift_seconds(
+    comment_time: str,
+    source_time: str,
+    frame_rate: float = 0.0,
+) -> float | None:
     comment_seconds = _time_to_seconds(comment_time)
-    source_seconds = _timecode_to_seconds(source_time)
+    source_seconds = _timecode_to_precise_seconds(source_time, frame_rate)
     # Compound clips can export a zero source time even when comment timestamps are valid.
     if source_seconds == 0 and comment_seconds > 0:
         return None
@@ -1511,7 +1560,10 @@ def _is_near_any_event_source_out(comment_time: str, events: list[TimelineEvent]
     if comment_seconds <= 0:
         return False
     for event in events:
-        source_out = _timecode_to_seconds(event.src_out)
+        source_out = _timecode_to_precise_seconds(
+            event.src_out_timecode or event.src_out,
+            event.frame_rate,
+        )
         if source_out and abs(comment_seconds - source_out) <= max_drift_seconds:
             return True
     return False
@@ -1523,6 +1575,15 @@ def _timecode_to_seconds(value: str) -> int:
         hours, minutes, seconds, _frames = parts
         return hours * 3600 + minutes * 60 + seconds
     return _time_to_seconds(value)
+
+
+def _timecode_to_precise_seconds(value: str, frame_rate: float = 0.0) -> float:
+    parts = [int(part) for part in value.split(":")]
+    if len(parts) == 4:
+        hours, minutes, seconds, frames = parts
+        base = hours * 3600 + minutes * 60 + seconds
+        return base + (frames / frame_rate if frame_rate > 0 else 0.0)
+    return float(_time_to_seconds(value))
 
 
 def _count_video_files(folder: Path | None) -> int:
@@ -1741,7 +1802,7 @@ def _comment_event_alignment_score(
     songs: list[CommentSong],
     events: list[TimelineEvent],
     max_time_drift_seconds: int = 120,
-) -> tuple[int, int]:
+) -> tuple[int, float]:
     in_score = _greedy_alignment_score(events, songs, "src_in", max_time_drift_seconds)
     out_score = _greedy_alignment_score(events, songs, "src_out", max_time_drift_seconds)
     return max(in_score, out_score, key=lambda item: (item[0], -item[1]))
@@ -1759,16 +1820,24 @@ def _greedy_alignment_score(
     songs: list[CommentSong],
     field: str,
     max_time_drift_seconds: int,
-) -> tuple[int, int]:
+) -> tuple[int, float]:
     matched_indices = _best_comment_indices_for_events(events, songs, max_time_drift_seconds, alignment_field=field)
     matches = sum(1 for idx in matched_indices if idx is not None)
-    total = 0
+    total = 0.0
     for event_idx, song_idx in enumerate(matched_indices):
         if song_idx is None:
             total += max_time_drift_seconds + 1
             continue
-        source_time = events[event_idx].src_out if field == "src_out" else events[event_idx].src_in
-        drift = _comment_source_drift_seconds(songs[song_idx].time, source_time)
+        event = events[event_idx]
+        source_time = event.src_out if field == "src_out" else event.src_in
+        source_timecode = (
+            event.src_out_timecode if field == "src_out" else event.src_in_timecode
+        ) or source_time
+        drift = _comment_source_drift_seconds(
+            songs[song_idx].time,
+            source_timecode,
+            frame_rate=event.frame_rate,
+        )
         total += drift if drift is not None else max_time_drift_seconds + 1
     return matches, total
 
@@ -2001,7 +2070,12 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
             match = TIMESTAMP_RE.search(line)
             if not match:
                 continue
-            tail = _strip_leading_timeline_decorations(line[match.end() :])
+            tail = re.sub(
+                r"^\s*[;；~～\-—–−:：]+\s*(?:(?:\d{1,2}):)?\d{1,2}:\d{2}(?!\d)",
+                "",
+                line[match.end() :],
+            )
+            tail = _strip_leading_timeline_decorations(tail)
             tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
             if not tail:
                 tail = _strip_trailing_timeline_decorations(line[: match.start()])
@@ -2053,10 +2127,17 @@ def _split_collapsed_timeline_line(line: str) -> list[str]:
     if not source:
         return []
     positions: list[int] = []
+    previous_match: re.Match[str] | None = None
     for match in TIMESTAMP_TOKEN_RE.finditer(source):
         token = re.sub(r"^[\[【(（]\s*|\s*[\]】)）]$", "", match.group(0))
         if TIMESTAMP_RE.fullmatch(token):
-            positions.append(match.start())
+            between = source[previous_match.end() : match.start()] if previous_match else ""
+            is_range_end = previous_match is not None and bool(
+                re.fullmatch(r"\s*[;；~～\-—–−:：]+\s*", between)
+            )
+            if not is_range_end:
+                positions.append(match.start())
+            previous_match = match
     positions = sorted(set(positions))
     if len(positions) <= 1:
         return [source]
@@ -2259,7 +2340,7 @@ def _clean_artist_part(text: str) -> str:
         value,
     ).strip()
     value = re.sub(r"\s*[❄✨⭐★☆]*\s*(?:チャレンジ|challenge)\s*$", "", value, flags=re.I).strip()
-    value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
+    value = re.sub(r"\s*(?:[\[【(（]\s*)?(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|チャレンジ|挑戦枠?)(?:\s*[\]】)）])?\s*$", "", value, flags=re.I).strip()
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
     value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
     value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
@@ -2278,7 +2359,7 @@ def _known_comment_artist_normalization(artist: str) -> str:
 def _is_artist_parenthetical_note(text: str) -> bool:
     return bool(
         re.fullmatch(
-            r"(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|挑戦枠?)",
+            r"(?:Original Song|Original|オリジナル(?:曲)?|弾き語り(?:初披露)?|初披露|初公開|途中まで|ワンコーラス|チャレンジ|挑戦枠?)",
             (text or "").strip(),
             flags=re.I,
         )
@@ -2611,8 +2692,9 @@ def _asr_group_title_status(
     checks: list[VideoPrecheck],
     asr_prompt_files_by_video_id: dict[str, list[str]] | None,
 ) -> str:
-    if asr_prompt_files_by_video_id is None or not checks:
+    if not checks:
         return ""
+    asr_prompt_files_by_video_id = asr_prompt_files_by_video_id or {}
     complete_count = 0
     incomplete_count = 0
     for item in checks:

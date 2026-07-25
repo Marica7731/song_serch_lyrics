@@ -33,10 +33,10 @@ EDL:
 ## Codex 优先链路
 
 1. 枚举父目录下一级视频文件夹，从目录名解析 `YYYY-MM-DD`、`YouTube_ID`、VTuber 名。
-2. 解析 EDL：每条事件读取 `event_no, src_in, src_out, rec_in, rec_out`；本链路最终歌单时间戳统一使用 `src_in/src_out`，也就是原视频内部时间。`rec_in/rec_out` 只用于定位剪辑工程 Timeline 全局位置，不进入最终歌单索引。
+2. 解析 EDL：每条事件读取 `event_no, src_in, src_out, rec_in, rec_out`；本链路最终歌单时间戳统一使用 `src_in/src_out`，也就是原视频内部时间。匹配评论时保留 EDL 帧位并读取 ALE `FPS` 做精确偏差计算，仅在最终 Markdown 展示时降到秒。ALE 数据行数与 EDL 事件数不一致时立即报错，禁止按位置静默错配。`rec_in/rec_out` 只用于定位剪辑工程 Timeline 全局位置，不进入最终歌单索引。
 3. 不需要等待本地渲染完成才抓候选歌单。只要 ALE/EDL 能解析出 YouTube ID，就先用普通 YouTube 网页请求读取网页内嵌简介，并用 `youtubei/v1/next` 拉评论和楼中楼；同时把原始结果缓存到根目录 `youtube_comment_raw\<VIDEO_ID>.info.json`。后续判断必须对照这个原始 JSON 和 EDL 时间，不允许只相信预检输出摘要。
 4. 评论或简介只作为候选来源。最终仍要按项目 prompt 规则联网二次核验：修正错字、艺名大小写、原曲作者、VOCALOID/UTAU/CeVIO 原始音源，不把翻唱者、直播主、链接或评论作者写进歌手栏。
-5. 评论候选解析会先做本地低风险清洗：兼容全角数字/冒号、同一行多个时间戳、时间戳与曲目分成两行、多种分隔符 `/／|｜￤∣丨`、开闭幕章节过滤、数字/小数歌名保护和 `DISH//` 这类正式斜杠保护。
+5. 评论候选解析会先做本地低风险清洗：兼容全角数字/冒号、同一行多个时间戳、`开始；结束 歌名 / 歌手` 这类全角分号起止范围、时间戳与曲目分成两行、多种分隔符 `/／|｜￤∣丨`、开闭幕章节过滤、数字/小数歌名保护和 `DISH//` 这类正式斜杠保护。范围中的第二个时间只作为结束时间，不能被拆成下一首歌的开始时间。
 6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再逐条对照原始 JSON、EDL `src_in/src_out`、歌名和歌手/音源字段。只有时间吻合且歌名、歌手、术力口音源都有确认来源的切片，才允许 `use_comment`；如果评论只写 P 主但本地补全表能确认 `P主 feat.音源`，也视为已确认来源，不额外跑 ASR。
 7. 评论完整覆盖且歌手/音源齐全时，右键/评论优先链路不跑 ASR；左键全量复核才跑全部 ASR。评论缺失、时间对不上、缺歌手、缺术力口音源或原始 JSON 与预检摘要冲突时，只把对应事件加入 ASR 队列，不把整场直接当完成。
 8. 评论解析会清理低风险艺名噪声，例如尾部 `さん/様`、歌名前的 `【うろ覚え】`、artist 字段里的 `原キー` 或前置作品名。`原キー`、`うろ覚え`、`途中まで` 这类元信息不能当作歌手齐全；若无法由补全表或可信来源修正，就只把对应切片加入 ASR。
@@ -59,6 +59,31 @@ DOpus 按钮仍保留给手动或临时场景：
 本项目 DOpus 模板以后只维护这四条：`全文件夹识别`、`全文件评论获取`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
 
 Codex 常规链路不默认走 DOpus。只有评论/简介没有歌单、EDL 对齐缺项或用户要单曲兜底时，才调用 CLI 生成临时 prompt。
+
+### DOpus 按钮调用链与额度边界
+
+DOpus 工具栏按钮只负责把当前目录或选择项交给已安装的 UserCommand；实际调用链如下：
+
+```text
+Applications.dop 工具栏按钮
+  → %APPDATA%\GPSoftware\Directory Opus\UserCommands\*.ouc
+  → 仓库根目录 run_*.bat
+  → python -m app.cli ...
+```
+
+- `全文件评论获取` → `run_comment_songlist_mini.bat` → `comment-songlist-mini`
+- `全文件夹识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode all`
+- `评论优先识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode needs_asr`
+
+这三条链路都不会调用 Codex CLI、ChatGPT API 或消耗 Codex 对话额度。评论获取仍需要能访问 YouTube；ASR 使用本机配置的 Whisper 后端和显卡/CPU；最终歌名联网核验仍由人工或另一个可用的网页模型完成。即使 Codex 没有额度，按钮仍能抓评论、生成预检/mini、运行本地 ASR 和生成网页提示词。
+
+静态验收至少确认：
+
+1. `Applications.dop` 中按钮调用的是 UserCommand 名称，不是过期的内嵌脚本。
+2. 仓库 `dopus_user_commands/*.ouc` 与 `%APPDATA%` 已安装版本一致且 XML 可解析。
+3. 全量与评论优先两个 `.ouc` 分别固定传入 `--asr-mode all` 和 `--asr-mode needs_asr`。
+4. `.bat` 能从任意当前目录 `pushd "%~dp0"` 回仓库并把 Python 退出码原样返回。
+5. `tests/test_cli.py` 的 DOpus 模式测试通过；评论按钮的批处理入口至少对一个真实根目录跑出 `comment-songlist-mini` 成功结果。
 
 ## EDL 与歌单数量不一致
 
@@ -96,6 +121,12 @@ Codex 常规链路不默认走 DOpus。只有评论/简介没有歌单、EDL 对
 Get-ChildItem -LiteralPath 'E:\clip\a' -File -Filter '歌单_*.md' |
   Select-Object Name,Length |
   Sort-Object Name
+```
+
+程序化核对每份最终歌单的三段数量、曲目一致性和 EDL `src_in/src_out`：
+
+```powershell
+py -3.11 scripts\validate_final_songlists.py E:\clip\a
 ```
 
 检查根目录没有遗留过程 prompt：

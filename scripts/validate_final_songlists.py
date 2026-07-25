@@ -1,0 +1,122 @@
+"""Validate final songlist Markdown files against same-root ALE/EDL timelines."""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.comment_precheck import (  # noqa: E402
+    _extract_video_id,
+    _group_all_timeline_pairs,
+    _resolve_timeline_pairs,
+)
+
+
+TEXT_BLOCK_RE = re.compile(r"```text\s*\n(.*?)\n```", re.DOTALL)
+MAIN_LINE_RE = re.compile(r"^(?P<index>\d{2})\. (?P<title>.+) - (?P<artist>.+)$")
+START_LINE_RE = re.compile(
+    r"^(?P<start>\d+:\d{2}:\d{2}) (?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+)$"
+)
+RANGE_LINE_RE = re.compile(
+    r"^(?P<start>\d+:\d{2}:\d{2}) ~ (?P<end>\d+:\d{2}:\d{2}) "
+    r"(?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+)$"
+)
+
+
+def _parse_block(block: str, pattern: re.Pattern[str], path: Path, label: str) -> list[re.Match[str]]:
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    matches: list[re.Match[str]] = []
+    for line_number, line in enumerate(lines, 1):
+        match = pattern.fullmatch(line)
+        if not match:
+            raise ValueError(f"{path.name}: invalid {label} line {line_number}: {line}")
+        matches.append(match)
+    return matches
+
+
+def validate_songlists(root: Path) -> tuple[int, int]:
+    events_by_video = _group_all_timeline_pairs(_resolve_timeline_pairs(root, None, None))
+    files = sorted(root.glob("歌单_*_VTuber.md"))
+    if not files:
+        raise ValueError(f"No final songlists found under {root}")
+
+    seen: set[str] = set()
+    song_total = 0
+    for path in files:
+        video_id = _extract_video_id(path.name)
+        if not video_id:
+            raise ValueError(f"{path.name}: filename has no [VIDEO_ID]")
+        if video_id in seen:
+            raise ValueError(f"{video_id}: more than one final songlist")
+        seen.add(video_id)
+
+        events = events_by_video.get(video_id)
+        if not events:
+            raise ValueError(f"{path.name}: no matching ALE/EDL events")
+        text = path.read_text(encoding="utf-8-sig")
+        blocks = TEXT_BLOCK_RE.findall(text)
+        if len(blocks) != 3:
+            raise ValueError(f"{path.name}: expected 3 text blocks, got {len(blocks)}")
+
+        main = _parse_block(blocks[0], MAIN_LINE_RE, path, "main")
+        starts = _parse_block(blocks[1], START_LINE_RE, path, "start-index")
+        ranges = _parse_block(blocks[2], RANGE_LINE_RE, path, "range-index")
+        expected_count = len(events)
+        if not (len(main) == len(starts) == len(ranges) == expected_count):
+            raise ValueError(
+                f"{path.name}: main/start/range/EDL counts "
+                f"{len(main)}/{len(starts)}/{len(ranges)}/{expected_count}"
+            )
+
+        for position, (main_line, start_line, range_line, event) in enumerate(
+            zip(main, starts, ranges, events, strict=True),
+            1,
+        ):
+            expected_index = f"{position:02d}"
+            indexes = {
+                main_line.group("index"),
+                start_line.group("index"),
+                range_line.group("index"),
+            }
+            if indexes != {expected_index}:
+                raise ValueError(f"{path.name}: inconsistent index at row {position}: {sorted(indexes)}")
+            identities = {
+                (main_line.group("title"), main_line.group("artist")),
+                (start_line.group("title"), start_line.group("artist")),
+                (range_line.group("title"), range_line.group("artist")),
+            }
+            if len(identities) != 1:
+                raise ValueError(f"{path.name}: song/artist differs across blocks at row {position}")
+            title, artist = next(iter(identities))
+            if start_line.group("start") != event.src_in:
+                raise ValueError(
+                    f"{path.name}: row {position} start {start_line.group('start')} != EDL {event.src_in}"
+                )
+            if (range_line.group("start"), range_line.group("end")) != (event.src_in, event.src_out):
+                raise ValueError(
+                    f"{path.name}: row {position} range "
+                    f"{range_line.group('start')}~{range_line.group('end')} != "
+                    f"EDL {event.src_in}~{event.src_out}"
+                )
+            if any(marker in value for marker in ("未确定", "待核对") for value in (title, artist)):
+                raise ValueError(f"{path.name}: unresolved song at row {position}")
+        song_total += expected_count
+
+    return len(files), song_total
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root_dir", type=Path)
+    args = parser.parse_args()
+    root = args.root_dir.resolve()
+    file_count, song_total = validate_songlists(root)
+    print(f"VALIDATION_OK files={file_count} songs={song_total} root={root}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

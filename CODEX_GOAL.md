@@ -1,0 +1,58 @@
+# CODEX Goal
+
+## 目标
+
+完整处理 `E:\clip\a`：
+
+1. 优先交付评论已完整覆盖的视频正式歌单，并按项目规范校正歌名、歌手、原作者和合成音源。
+2. 用 raw JSON、ALE、EDL 对照代码预检结果，修正时间戳解析、候选选择和对齐缺陷。
+3. 对评论不足的切片保留 `未完成-`，后续只对真实缺口运行 ASR。
+4. 验证 Directory Opus 按钮不依赖 Codex/ChatGPT 额度，并整理可复用调用链和验收方法。
+
+## 范围
+
+- 仓库：`C:\Users\终焉\Documents\Codex\song_serch_lyrics`
+- 生产数据：`E:\clip\a`
+- Directory Opus：已安装 UserCommand 与当前活动 `Applications.dop`
+- 保留工作区开始前已有的未提交修改，不覆盖、不混入本轮提交。
+
+## 验收条件
+
+- 每份正式歌单包含标题、YouTube、来源/对齐说明、主结果、开始索引、起止索引。
+- 三段曲目数量、编号、歌名、歌手一致，数量等于对应 EDL 事件数；索引使用 EDL `src_in/src_out`。
+- raw JSON 的起止时间范围不会把结束时间误当下一首开始时间。
+- EDL 帧用于内部偏差比较；ALE/EDL 行数不等时立即报错。
+- 未完成分组保留 `未完成-` 前缀；完成分组自动去掉。
+- DOpus 活动按钮调用已安装 UserCommand；UserCommand 调用本地 BAT/CLI，不调用 Codex CLI 或 ChatGPT API。
+- 相关单元测试、真实生产预检、正式歌单验证器和评论 BAT 入口通过。
+
+## 当前状态
+
+- 状态：阶段性交付完成，整体任务仍进行中。
+- 3 对 ALE/EDL 共 556 个事件；ALE/EDL 行数逐对一致，29 个视频 ID 与 29 份 raw JSON 全部一致。
+- 15 个评论完整视频的 15 份正式歌单已写入 `E:\clip\a`，共 209 首；歌名/歌手已联网规范化。
+- 其余 14 个视频仍有 192 个 `needs_asr` 事件，不混入本批正式歌单。
+- 10 份评论预检中第 02 组完成并无前缀；第 01、03～10 组保留 `未完成-`。
+- 已修复：
+  - 直接预检入口漏加 `未完成-` 前缀；
+  - `开始；结束 歌名 / 歌手` 被拆分后导致后续歌名整体错位；
+  - 挑战演唱备注导致艺人字段解析失败；
+  - EDL 帧在偏差比较前被丢弃；
+  - ALE/EDL 行数不等时静默按位置继续。
+- mt55 已按 raw JSON 重新对齐：排除非 EDL 切片《犬のおまわりさん》，恢复 `Lovers`、两次 `ray` 到末尾《青春の輪郭》的 10 首。
+- DOpus 活动 `Applications.dop` 已改为调用已安装 UserCommand，并补入独立“评论优先识别”按钮；最终 GUI 点击由用户后续验收。
+
+## 验证证据
+
+- 生产预检：`video_count=29`、`comment_ok_count=15`、`needs_asr_count=14`。
+- mini 黑盒 BAT：`video_count=29`、`comment_complete_count=15`、`needs_check_count=14`、`comment_song_total=464`、退出码 0。
+- 正式歌单验证器：`VALIDATION_OK files=15 songs=209 root=E:\clip\a`。
+- `tests/test_comment_precheck.py`：79 tests passed。
+- `tests/test_cli.py`：27 tests passed。
+- DOpus：仓库与已安装的 3 个相关 `.ouc` 字节一致；15 个仓库/安装 `.ouc` XML 全部可解析；活动 `Applications.dop` XML 可解析。
+
+## 下一步
+
+1. 对其余 14 个视频的 192 个缺口按事件运行局部 ASR/人工补全，再生成对应正式歌单。
+2. 用户从 DOpus GUI 正向点击“全文件评论获取”“全文件夹识别”“评论优先识别”做最终界面验收。
+3. 本轮只提交相关代码、测试、验证器、工作流和目标文档；仓库没有 Git remote，无法 push。
