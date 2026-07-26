@@ -233,6 +233,11 @@ class CommentSourceDriftTests(unittest.TestCase):
             CommentSong("1:27:30", "Pon De Beach", "我那覇響", ""),
             CommentSong("1:52:17", "夏祭り", "Whiteberry", ""),
             CommentSong("2:06:21", "ハッピー・ジャムジャム", "しまじろう", ""),
+            CommentSong("2:01:49", "イケナイ太陽", "ORANGERANGE", ""),
+            CommentSong("2:08:48", "Together", "あきよしふみえの", ""),
+            CommentSong("2:26:56", 'Don\'t say "lazy"', "放課後ティータイム", ""),
+            CommentSong("2:27:56", "Don't say “lazy”", "放課後ティータイム", ""),
+            CommentSong("2:19:30", "フォニイ", "ツミキ", ""),
         ])
 
         self.assertEqual(
@@ -241,6 +246,11 @@ class CommentSourceDriftTests(unittest.TestCase):
                 ("Pon De Beach", "我那覇響(CV:沼倉愛美)"),
                 ("夏祭り", "JITTERIN'JINN"),
                 ("ハッピー・ジャムジャム", "M・S・J"),
+                ("イケナイ太陽", "ORANGE RANGE"),
+                ("Together", "あきよしふみえ"),
+                ('Don\'t say "lazy"', "桜高軽音部"),
+                ('Don\'t say "lazy"', "桜高軽音部"),
+                ("フォニイ", "ツミキ feat.可不"),
             ],
         )
 

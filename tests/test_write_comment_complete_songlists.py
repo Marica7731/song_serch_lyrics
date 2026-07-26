@@ -109,6 +109,48 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unresolved row 1"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
+    def test_renders_explicit_unconfirmed_row_when_allowed(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "folder_name": "",
+            "expected_count": 1,
+            "decision": "needs_asr",
+            "slice_decisions": [
+                {
+                    "event_number": 7,
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "",
+                    "artist": "",
+                    "decision": "needs_asr",
+                }
+            ],
+        }
+        events = [
+            TimelineEvent(
+                7,
+                "Timeline 1",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+        ]
+
+        _filename, text = render_songlist(
+            item,
+            events,
+            date="2026-07-25",
+            channel="Example Channel",
+            allow_unconfirmed=True,
+        )
+
+        self.assertIn("01. 未确认 - 未确认", text)
+        self.assertIn("EDL 事件 #7，`0:12:34 ~ 0:16:40`：未确认。", text)
+        self.assertIn("无法唯一确认的字段明确写为 `未确认`", text)
+
 
 if __name__ == "__main__":
     unittest.main()

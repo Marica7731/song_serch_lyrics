@@ -230,6 +230,11 @@ COMMENT_SONG_NORMALIZATIONS = {
     ("pon de beach", "我那覇響"): ("Pon De Beach", "我那覇響(CV:沼倉愛美)"),
     ("夏祭り", "whiteberry"): ("夏祭り", "JITTERIN'JINN"),
     ("ハッピー・ジャムジャム", "しまじろう"): ("ハッピー・ジャムジャム", "M・S・J"),
+    ("イケナイ太陽", "orangerange"): ("イケナイ太陽", "ORANGE RANGE"),
+    ("together", "あきよしふみえの"): ("Together", "あきよしふみえ"),
+    ('don\'t say "lazy"', "放課後ティータイム"): ('Don\'t say "lazy"', "桜高軽音部"),
+    ("don't say “lazy”", "放課後ティータイム"): ('Don\'t say "lazy"', "桜高軽音部"),
+    ("フォニイ", "ツミキ"): ("フォニイ", "ツミキ feat.可不"),
 }
 
 TITLE_ARTIST_COMPLETIONS = {

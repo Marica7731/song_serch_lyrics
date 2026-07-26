@@ -18,7 +18,8 @@ from app.songfind.comment_precheck import (  # noqa: E402
 )
 
 
-UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載")
+UNCONFIRMED_MARKER = "未确认"
+UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", UNCONFIRMED_MARKER)
 
 
 def _load_json(path: Path) -> Any:
@@ -78,11 +79,15 @@ def _display_name(item: dict[str, Any], channel: str, source_name: str = "") -> 
     return "VTuber"
 
 
-def _validated_rows(item: dict[str, Any]) -> list[dict[str, Any]]:
-    if item.get("decision") != "comment_ok":
+def _validated_rows(
+    item: dict[str, Any],
+    *,
+    allow_unconfirmed: bool = False,
+) -> list[dict[str, Any]]:
+    if item.get("decision") != "comment_ok" and not allow_unconfirmed:
         raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
     rows = [
-        row
+        dict(row)
         for row in item.get("slice_decisions", [])
         if row.get("decision") != "ignored_small_slice"
     ]
@@ -93,8 +98,25 @@ def _validated_rows(item: dict[str, Any]) -> list[dict[str, Any]]:
     for index, row in enumerate(rows, 1):
         title = str(row.get("song") or "").strip()
         artist = str(row.get("artist") or "").strip()
-        if not title or not artist or any(marker in title or marker in artist for marker in UNRESOLVED_MARKERS):
+        unresolved = (
+            not title
+            or not artist
+            or any(marker in title or marker in artist for marker in UNRESOLVED_MARKERS)
+        )
+        if unresolved and not allow_unconfirmed:
             raise ValueError(f"{item.get('video_id', '?')}: unresolved row {index}: {title} / {artist}")
+        if unresolved:
+            row["song"] = (
+                UNCONFIRMED_MARKER
+                if not title or any(marker in title for marker in UNRESOLVED_MARKERS)
+                else title
+            )
+            row["artist"] = (
+                UNCONFIRMED_MARKER
+                if not artist or any(marker in artist for marker in UNRESOLVED_MARKERS)
+                else artist
+            )
+            row["_unconfirmed"] = True
     return rows
 
 
@@ -104,9 +126,10 @@ def render_songlist(
     *,
     date: str,
     channel: str,
+    allow_unconfirmed: bool = False,
 ) -> tuple[str, str]:
     video_id = str(item["video_id"])
-    rows = _validated_rows(item)
+    rows = _validated_rows(item, allow_unconfirmed=allow_unconfirmed)
     if len(events) != len(rows):
         raise ValueError(f"{video_id}: timeline events {len(events)} != rows {len(rows)}")
     for position, (row, event) in enumerate(zip(rows, events, strict=True), 1):
@@ -115,13 +138,25 @@ def render_songlist(
 
     filename = f"歌单_[{date}][{video_id}]_VTuber.md"
     display_name = _display_name(item, channel, events[0].source_name if events else "")
+    unconfirmed = [
+        (position, row, event)
+        for position, (row, event) in enumerate(zip(rows, events, strict=True), 1)
+        if row.get("_unconfirmed")
+    ]
+    source_note = (
+        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
+        "人工确认覆盖与本地切片 ASR；无法唯一确认的字段明确写为 `未确认`。"
+        if unconfirmed
+        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单；"
+        "本文件只接受代码预检为 `comment_ok` 的逐切片结果。"
+    )
     lines = [
         f"文件名：{filename}",
         "",
         f"# [{date}][{video_id}] {display_name}",
         "",
         f"- YouTube：https://www.youtube.com/watch?v={video_id}",
-        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单；本文件只接受代码预检为 `comment_ok` 的逐切片结果。",
+        source_note,
         f"- 对齐：{_event_summary(events)}；以下时间统一使用 EDL `src_in/src_out`。",
         "",
         "## 主结果",
@@ -144,14 +179,27 @@ def render_songlist(
             "",
             "## 规范化备注",
             "",
-            "- 歌名、歌手与合成音声音源已在评论预检阶段完成规范化；时间戳保持 EDL 原始 source 范围。",
+            (
+                "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
+                "时间戳保持 EDL 原始 source 范围。"
+                if unconfirmed
+                else "- 歌名、歌手与合成音声音源已在评论预检阶段完成规范化；"
+                "时间戳保持 EDL 原始 source 范围。"
+            ),
             "",
             "## 需人工核对：未识别到的未确定歌曲",
             "",
-            "无。",
-            "",
         ]
     )
+    if unconfirmed:
+        for position, _row, event in unconfirmed:
+            lines.append(
+                f"- {position:02d}. EDL 事件 #{event.index}，"
+                f"`{event.src_in} ~ {event.src_out}`：未确认。"
+            )
+    else:
+        lines.append("无。")
+    lines.append("")
     return filename, "\n".join(lines)
 
 
@@ -163,6 +211,7 @@ def write_songlists(
     info_dir: Path | None = None,
     overwrite: bool = False,
     dry_run: bool = False,
+    allow_unconfirmed: bool = False,
 ) -> list[dict[str, Any]]:
     payload = _load_json(precheck_path)
     root = Path(payload["root_dir"])
@@ -194,6 +243,7 @@ def write_songlists(
             events,
             date=date,
             channel=channel,
+            allow_unconfirmed=allow_unconfirmed,
         )
         path = output_root / filename
         if path.exists() and not overwrite:
@@ -205,6 +255,7 @@ def write_songlists(
                 "video_id": video_id,
                 "path": str(path),
                 "songs": item["expected_count"],
+                "unconfirmed": text.count("：未确认。"),
                 "written": not dry_run,
             }
         )
@@ -219,6 +270,11 @@ def main() -> int:
     parser.add_argument("--info-dir", type=Path)
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--allow-unconfirmed",
+        action="store_true",
+        help="Write unresolved rows as 未确认 and list their exact EDL ranges.",
+    )
     args = parser.parse_args()
 
     results = write_songlists(
@@ -228,6 +284,7 @@ def main() -> int:
         info_dir=args.info_dir.resolve() if args.info_dir else None,
         overwrite=args.overwrite,
         dry_run=args.dry_run,
+        allow_unconfirmed=args.allow_unconfirmed,
     )
     print(json.dumps({"written": results}, ensure_ascii=False, indent=2))
     return 0

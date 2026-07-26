@@ -24,6 +24,7 @@ RANGE_LINE_RE = re.compile(
     r"^(?P<start>\d+:\d{2}:\d{2}) ~ (?P<end>\d+:\d{2}:\d{2}) "
     r"(?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+)$"
 )
+UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", "未确认")
 
 
 def _parse_block(block: str, pattern: re.Pattern[str], path: Path, label: str) -> list[re.Match[str]]:
@@ -37,7 +38,12 @@ def _parse_block(block: str, pattern: re.Pattern[str], path: Path, label: str) -
     return matches
 
 
-def validate_songlists(root: Path) -> tuple[int, int]:
+def validate_songlists_report(
+    root: Path,
+    *,
+    allow_unconfirmed: bool = False,
+    require_all_videos: bool = False,
+) -> tuple[int, int, int]:
     events_by_video = _group_all_timeline_pairs(_resolve_timeline_pairs(root, None, None))
     files = sorted(root.glob("歌单_*_VTuber.md"))
     if not files:
@@ -45,6 +51,7 @@ def validate_songlists(root: Path) -> tuple[int, int]:
 
     seen: set[str] = set()
     song_total = 0
+    unconfirmed_total = 0
     for path in files:
         video_id = _extract_video_id(path.name)
         if not video_id:
@@ -101,20 +108,48 @@ def validate_songlists(root: Path) -> tuple[int, int]:
                     f"{range_line.group('start')}~{range_line.group('end')} != "
                     f"EDL {event.src_in}~{event.src_out}"
                 )
-            if any(marker in value for marker in ("未确定", "待核对") for value in (title, artist)):
+            is_unconfirmed = any(
+                marker in value
+                for marker in UNRESOLVED_MARKERS
+                for value in (title, artist)
+            )
+            if is_unconfirmed and not allow_unconfirmed:
                 raise ValueError(f"{path.name}: unresolved song at row {position}")
+            unconfirmed_total += int(is_unconfirmed)
         song_total += expected_count
 
-    return len(files), song_total
+    if require_all_videos:
+        missing = sorted(set(events_by_video) - seen)
+        extra = sorted(seen - set(events_by_video))
+        if missing or extra:
+            raise ValueError(
+                f"songlist coverage differs from ALE/EDL videos: missing={missing} extra={extra}"
+            )
+
+    return len(files), song_total, unconfirmed_total
+
+
+def validate_songlists(root: Path) -> tuple[int, int]:
+    file_count, song_total, _ = validate_songlists_report(root)
+    return file_count, song_total
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root_dir", type=Path)
+    parser.add_argument("--allow-unconfirmed", action="store_true")
+    parser.add_argument("--require-all-videos", action="store_true")
     args = parser.parse_args()
     root = args.root_dir.resolve()
-    file_count, song_total = validate_songlists(root)
-    print(f"VALIDATION_OK files={file_count} songs={song_total} root={root}")
+    file_count, song_total, unconfirmed_total = validate_songlists_report(
+        root,
+        allow_unconfirmed=args.allow_unconfirmed,
+        require_all_videos=args.require_all_videos,
+    )
+    print(
+        f"VALIDATION_OK files={file_count} songs={song_total} "
+        f"unconfirmed={unconfirmed_total} root={root}"
+    )
     return 0
 
 

@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+SCRIPT_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "validate_dopus_workflow.py"
+)
+SPEC = importlib.util.spec_from_file_location("validate_dopus_workflow", SCRIPT_PATH)
+assert SPEC and SPEC.loader
+MODULE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+ValidationError = MODULE.ValidationError
+validate_static = MODULE.validate_static
+
+
+class DopusWorkflowValidationTests(unittest.TestCase):
+    def _write_fixture(self, root: Path) -> tuple[Path, Path]:
+        repo_root = root / "repo"
+        appdata_root = root / "Directory Opus"
+        repo_commands = repo_root / "dopus_user_commands"
+        installed_commands = appdata_root / "UserCommands"
+        buttons_dir = appdata_root / "Buttons"
+        repo_commands.mkdir(parents=True)
+        installed_commands.mkdir(parents=True)
+        buttons_dir.mkdir(parents=True)
+
+        toolbar_buttons = []
+        fixtures = (
+            (
+                "全文件评论获取",
+                "全文件评论获取",
+                "全文件评论获取.ouc",
+                "run_comment_songlist_mini.bat",
+                "",
+            ),
+            (
+                "全文件夹识别",
+                "全文件夹识别",
+                "全文件夹识别.ouc",
+                "run_comment_timestamp_precheck.bat",
+                "--asr-mode all",
+            ),
+            (
+                "评论优先识别",
+                "全文件夹识别（评论优先）",
+                "全文件夹识别（评论优先）.ouc",
+                "run_comment_timestamp_precheck.bat",
+                "--asr-mode needs_asr",
+            ),
+        )
+        bat_modes: dict[str, str] = {}
+        for label, command, filename, bat_name, mode in fixtures:
+            toolbar_buttons.append(
+                "<button><label>"
+                f"{label}</label><function><instruction>{command}</instruction>"
+                "</function></button>"
+            )
+            ouc_text = (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                "<usercommand><function>"
+                f"<instruction>{repo_root / bat_name} {mode}</instruction>"
+                "</function></usercommand>"
+            )
+            (repo_commands / filename).write_text(ouc_text, encoding="utf-8")
+            (installed_commands / filename).write_text(ouc_text, encoding="utf-8")
+            bat_modes[bat_name] = mode
+
+        toolbar = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            f"<toolbar>{''.join(toolbar_buttons)}</toolbar>"
+        )
+        (buttons_dir / "Applications.dop").write_text(toolbar, encoding="utf-8")
+
+        for bat_name in bat_modes:
+            (repo_root / bat_name).write_text(
+                '@echo off\npushd "%~dp0"\n'
+                "python -m app.cli sample\n"
+                'set "ERR=%ERRORLEVEL%"\npopd\nexit /b %ERR%\n',
+                encoding="utf-8",
+            )
+        return repo_root, appdata_root
+
+    def test_accepts_quota_independent_installed_chain(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+
+            report = validate_static(
+                repo_root,
+                appdata_root / "Buttons" / "Applications.dop",
+                appdata_root / "UserCommands",
+            )
+
+            self.assertEqual(report["status"], "ok")
+            self.assertEqual(len(report["checks"]), 3)
+            self.assertTrue(all(item["quota_independent"] for item in report["checks"]))
+
+    def test_rejects_installed_command_drift(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            installed = (
+                appdata_root / "UserCommands" / "全文件评论获取.ouc"
+            )
+            installed.write_text(
+                installed.read_text(encoding="utf-8").replace(
+                    "run_comment_songlist_mini.bat",
+                    "old_entry.bat",
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "不一致"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_same_bat_filename_in_stale_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            repo_ouc = (
+                repo_root / "dopus_user_commands" / "全文件评论获取.ouc"
+            )
+            installed_ouc = (
+                appdata_root / "UserCommands" / "全文件评论获取.ouc"
+            )
+            stale_path = Path(temp_dir) / "old-copy" / "run_comment_songlist_mini.bat"
+            unsafe = repo_ouc.read_text(encoding="utf-8").replace(
+                str(repo_root / "run_comment_songlist_mini.bat"),
+                str(stale_path),
+            )
+            repo_ouc.write_text(unsafe, encoding="utf-8")
+            installed_ouc.write_text(unsafe, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "不是当前仓库"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_explicit_codex_executable(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            repo_ouc = repo_root / "dopus_user_commands" / "全文件评论获取.ouc"
+            installed_ouc = (
+                appdata_root / "UserCommands" / "全文件评论获取.ouc"
+            )
+            unsafe = repo_ouc.read_text(encoding="utf-8").replace(
+                "</function>",
+                "<instruction>codex.exe exec task.md</instruction></function>",
+            )
+            repo_ouc.write_text(unsafe, encoding="utf-8")
+            installed_ouc.write_text(unsafe, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "额度依赖"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -223,6 +224,33 @@ def _direct_video_files_by_event_index(files: list[Path]) -> dict[int, Path]:
     return mapped
 
 
+def _has_video_stream(file_path: Path) -> bool | None:
+    try:
+        completed = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+                str(file_path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    return bool(completed.stdout.strip())
+
+
 def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: float) -> list[str]:
     if not max_mb or max_mb <= 0:
         return []
@@ -238,6 +266,14 @@ def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: floa
                 continue
             try:
                 if child.stat().st_size < limit_bytes:
+                    has_video = _has_video_stream(child)
+                    if has_video is not True:
+                        reason = "audio-only" if has_video is False else "stream probe failed"
+                        print(
+                            f"kept small media < {max_mb:g}MB ({reason}): {child}",
+                            flush=True,
+                        )
+                        continue
                     child.unlink()
                     deleted.append(str(child))
                     print(f"deleted small video < {max_mb:g}MB: {child}", flush=True)
