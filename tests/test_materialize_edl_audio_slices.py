@@ -97,6 +97,35 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
                     selected_video_ids={"h3mL2ea00KI"},
                 )
 
+    def test_build_plan_falls_back_to_local_event_file_when_ale_source_is_blank(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "[2026-07-26][s9MI4cUZ3WA]clip" / "V1-0121_[2026-07-26][s9MI4cUZ3WA]clip.mp4"
+            source.parent.mkdir()
+            source.write_bytes(b"source")
+            edl = root / "Timeline 130.edl"
+            edl.write_text(
+                "121  AX       V     C        "
+                "00:00:00:00 00:00:03:55 00:00:00:00 00:00:03:55\n",
+                encoding="utf-8",
+            )
+            ale = root / "Timeline 130.ale"
+            ale.write_text(
+                "Heading\nFPS\t60\n\nColumn\n"
+                "Name\tSource File Path\tDisplay Name\n\nData\n"
+                "[2026-07-26][s9MI4cUZ3WA]clip.mp4\t\tclip.mp4\n",
+                encoding="utf-8",
+            )
+
+            plan = MODULE.build_slice_plan(
+                root=root,
+                edl_path=edl,
+                ale_path=ale,
+                selected_video_ids={"s9MI4cUZ3WA"},
+            )
+
+            self.assertEqual(plan[0].source, str(source))
+
     def test_materialize_seeks_after_input_and_completes_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

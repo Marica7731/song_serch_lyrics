@@ -92,6 +92,26 @@ def _date(text: str) -> str:
     return match.group("date") if match else "unknown-date"
 
 
+def _local_source_fallback(root: Path, event_number: int, video_id: str) -> str:
+    """Resolve Resolve audio-only ALE rows whose source path was omitted.
+
+    Some timelines contain an A1-only row with an empty ``Source File Path``
+    even though the extracted V1 event file is present under ``root``.  Only
+    accept an unambiguous event-number/video-id match; never guess from a
+    generic video filename.
+    """
+    suffixes = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4a", ".wav"}
+    pattern = f"V1-{event_number:04d}*{video_id}*"
+    candidates = sorted(
+        path
+        for path in root.rglob(pattern)
+        if path.is_file() and path.suffix.lower() in suffixes
+    )
+    if len(candidates) == 1:
+        return str(candidates[0])
+    return ""
+
+
 def build_slice_plan(
     root: Path,
     edl_path: Path,
@@ -123,6 +143,8 @@ def build_slice_plan(
         if video_id not in selected_video_ids:
             continue
         source = row.get("Source File Path") or row.get("UNC") or ""
+        if not source:
+            source = _local_source_fallback(root, int(event["index"]), video_id)
         if not source:
             raise MaterializeError(
                 f"事件 {event['index']} ({video_id}) 缺少 Source File Path"
