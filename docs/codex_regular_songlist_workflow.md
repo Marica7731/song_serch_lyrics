@@ -176,11 +176,13 @@ Get-ChildItem -LiteralPath 'E:\clip\a' -File |
 python -m app.cli full-folder-identify E:\clip\b --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
 ```
 
-评论优先按钮的等价命令（默认音频优先，不等待达芬奇）：
+评论优先按钮的等价命令（默认音频优先，不等待达芬奇）。逐个视频执行时重复 `--video-id`：
 
 ```powershell
-python -m app.cli full-folder-identify E:\clip\a --asr-mode needs_asr --asr-source audio_first --asr-work-root E:\clip\_asr_work\a --asr-audio-format wav --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
+python -m app.cli full-folder-identify E:\clip\a --video-id 5E7xztWEwPM --asr-mode needs_asr --asr-source audio_first --asr-work-root E:\clip\_asr_work\a --asr-audio-format wav --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
 ```
+
+当本地视频文件夹尚未生成时，音频优先链路会把 `E:\clip\_asr_work\a\[日期][VIDEO_ID]恢复切片` 作为该视频的 ASR 根目录，不会因为缺少达芬奇文件夹而跳过。
 
 轻量测试前两个视频，不跑 ASR、不请求模型识别歌名：
 

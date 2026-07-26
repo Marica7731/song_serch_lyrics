@@ -71,10 +71,11 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(_select_full_folder_srt_prefill_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
 
     def test_comment_first_defaults_to_external_audio_workspace(self):
-        args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a"])
+        args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a", "--video-id", "aaa11111111"])
         self.assertEqual(args.asr_mode, "needs_asr")
         self.assertEqual(args.asr_source, "audio_first")
         self.assertEqual(args.asr_audio_format, "wav")
+        self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
 
     def test_asr_files_for_video_prefers_external_audio_manifest(self):

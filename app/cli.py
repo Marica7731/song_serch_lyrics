@@ -157,6 +157,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--videos-per-prompt", type=int, default=3)
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
+    full_folder.add_argument("--video-id", action="append", default=None, help="Only process selected YouTube video ID(s); repeat for multiple IDs.")
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
@@ -1702,6 +1703,7 @@ def main() -> None:
             nonlocal latest_precheck
             latest_precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,
+                video_ids=getattr(args, "video_id", None),
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
                 comment_json_dir=comment_json_dir,
@@ -1830,6 +1832,13 @@ def main() -> None:
             )
             latest_precheck = precheck
             targets = _read_targets_file(precheck.get("asr_targets", ""))
+            if args.video_id:
+                wanted_ids = set(args.video_id)
+                targets = [
+                    target
+                    for target in targets
+                    if _extract_video_id_from_text(Path(target).name) in wanted_ids
+                ]
             _assert_comment_complete_not_queued(precheck, [_extract_video_id_from_text(Path(target).name) for target in targets], target_mode)
             if not targets and target_mode == "all":
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
@@ -1883,6 +1892,13 @@ def main() -> None:
             precheck = refresh_precheck_with_asr(strict=target_mode == "all", asr_targets=target_mode)
         else:
             target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
+            if args.video_id:
+                wanted_ids = set(args.video_id)
+                target_ids = [video_id for video_id in target_ids if video_id in wanted_ids]
+                expected_counts = {
+                    video_id: expected_counts[video_id]
+                    for video_id in target_ids
+                }
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
             print(
@@ -1894,6 +1910,7 @@ def main() -> None:
             deleted_event_indices: dict[str, set[int]] = {}
             initial_precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,
+                video_ids=getattr(args, "video_id", None),
                 fetch_comments=not args.no_fetch_comments,
                 max_time_drift_seconds=args.max_time_drift_seconds,
                 comment_json_dir=comment_json_dir,
@@ -1940,6 +1957,11 @@ def main() -> None:
                     work_root=asr_work_root,
                     audio_format=args.asr_audio_format,
                 )
+                audio_folder_by_video_id = {
+                    video_id: Path(files[0]).parent
+                    for video_id, files in asr_files_by_video_id.items()
+                    if files
+                }
                 prefill_existing_srt_prompts(
                     _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode),
                     initial_precheck,
@@ -1991,7 +2013,9 @@ def main() -> None:
                     flush=True,
                 )
                 for processed_index, video_id in enumerate(asr_target_ids, 1):
-                    folder = folder_by_video_id.get(video_id)
+                    # A DaVinci folder may not exist yet. In audio-first mode
+                    # the materialized external folder is a valid ASR root.
+                    folder = folder_by_video_id.get(video_id) or audio_folder_by_video_id.get(video_id)
                     files_for_video = asr_files_by_video_id.get(video_id, [])
                     if not folder or not files_for_video:
                         continue

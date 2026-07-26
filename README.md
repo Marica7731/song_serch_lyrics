@@ -211,7 +211,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 也可以直接用 CLI：
 
 ```powershell
-py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode needs_asr --asr-source audio_first --asr-work-root "E:\clip\_asr_work\b" --asr-audio-format wav
+py -3.11 -m app.cli full-folder-identify "E:\clip\b" --video-id VIDEO_ID --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode needs_asr --asr-source audio_first --asr-work-root "E:\clip\_asr_work\b" --asr-audio-format wav
 py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode all
 py -3.11 -m app.cli comment-timestamp-precheck "E:\clip\b" --limit-videos 2 --output "E:\clip\b\网页版GPT评论预检大提示词_测试.md"
 py -3.11 -m app.cli comment-songlist-mini "E:\clip\b" --output "E:\clip\b\评论区时间戳歌单_mini.md"
