@@ -84,8 +84,9 @@ def _validated_rows(
     item: dict[str, Any],
     *,
     allow_unconfirmed: bool = False,
+    allow_needs_asr: bool = False,
 ) -> list[dict[str, Any]]:
-    if item.get("decision") != "comment_ok" and not allow_unconfirmed:
+    if item.get("decision") != "comment_ok" and not allow_unconfirmed and not allow_needs_asr:
         raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
     rows = [
         dict(row)
@@ -128,9 +129,16 @@ def render_songlist(
     date: str,
     channel: str,
     allow_unconfirmed: bool = False,
+    allow_needs_asr: bool = False,
 ) -> tuple[str, str]:
     video_id = str(item["video_id"])
-    rows = _validated_rows(item, allow_unconfirmed=allow_unconfirmed)
+    if item.get("decision") != "comment_ok" and not allow_needs_asr and not allow_unconfirmed:
+        raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
+    rows = _validated_rows(
+        item,
+        allow_unconfirmed=allow_unconfirmed,
+        allow_needs_asr=allow_needs_asr,
+    )
     if len(events) != len(rows):
         raise ValueError(f"{video_id}: timeline events {len(events)} != rows {len(rows)}")
     for position, (row, event) in enumerate(zip(rows, events, strict=True), 1):
@@ -148,6 +156,9 @@ def render_songlist(
         f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
         "人工确认覆盖与本地切片 ASR；无法唯一确认的字段明确写为 `未确认`。"
         if unconfirmed
+        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
+        "本地音频优先 ASR 与逐段 EDL/ALE 对齐；本文件包含已核实的 ASR 补全条目。"
+        if item.get("decision") != "comment_ok"
         else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单；"
         "本文件只接受代码预检为 `comment_ok` 的逐切片结果。"
     )
@@ -216,6 +227,7 @@ def write_songlists(
     overwrite: bool = False,
     dry_run: bool = False,
     allow_unconfirmed: bool = False,
+    allow_needs_asr: bool = False,
 ) -> list[dict[str, Any]]:
     payload = _load_json(precheck_path)
     root = root_dir or Path(payload["root_dir"])
@@ -251,6 +263,7 @@ def write_songlists(
             date=date,
             channel=channel,
             allow_unconfirmed=allow_unconfirmed,
+            allow_needs_asr=allow_needs_asr,
         )
         path = output_root / filename
         if path.exists() and not overwrite:
@@ -283,6 +296,11 @@ def main() -> int:
         action="store_true",
         help="Write unresolved rows as 未确认 and list their exact EDL ranges.",
     )
+    parser.add_argument(
+        "--allow-needs-asr",
+        action="store_true",
+        help="Write a needs_asr item only after its ASR result was externally verified.",
+    )
     args = parser.parse_args()
 
     results = write_songlists(
@@ -294,6 +312,7 @@ def main() -> int:
         overwrite=args.overwrite,
         dry_run=args.dry_run,
         allow_unconfirmed=args.allow_unconfirmed,
+        allow_needs_asr=args.allow_needs_asr,
     )
     print(json.dumps({"written": results}, ensure_ascii=False, indent=2))
     return 0

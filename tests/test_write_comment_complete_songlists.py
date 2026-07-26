@@ -199,6 +199,47 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         self.assertIn("EDL 事件 #7，`0:12:34 ~ 0:16:40`：未确认。", text)
         self.assertIn("无法唯一确认的字段明确写为 `未确认`", text)
 
+    def test_renders_verified_asr_completion(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "folder_name": "",
+            "expected_count": 1,
+            "decision": "needs_asr",
+            "slice_decisions": [
+                {
+                    "event_number": 7,
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "DAYBREAK FRONTLINE",
+                    "artist": "Orangestar",
+                    "decision": "needs_asr",
+                }
+            ],
+        }
+        events = [
+            TimelineEvent(
+                7,
+                "Timeline 1",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+        ]
+
+        _filename, text = render_songlist(
+            item,
+            events,
+            date="2026-07-25",
+            channel="Example Channel",
+            allow_needs_asr=True,
+        )
+
+        self.assertIn("01. DAYBREAK FRONTLINE - Orangestar", text)
+        self.assertIn("本地音频优先 ASR 与逐段 EDL/ALE 对齐", text)
+
 
 if __name__ == "__main__":
     unittest.main()

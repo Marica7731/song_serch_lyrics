@@ -220,6 +220,12 @@ py -3.11 scripts\run_asr_manifest_batch.py E:\clip\a\asr_batches\manifest.json -
 py -3.11 scripts\write_comment_complete_songlists.py E:\clip\a\comment-mini-latest.json --video-id L9RMOuVzM8A --output-dir E:\clip\a --info-dir E:\clip\a\youtube_comment_raw
 ```
 
+如果该视频的 `needs_asr` 缺口已经由音频 ASR 和线上歌词/官方资料逐段核实，使用显式的 `--allow-needs-asr` 写入；它会在歌单来源说明中标注“音频优先 ASR 与 EDL/ALE 对齐”，不会把未核实的占位当成完成：
+
+```powershell
+py -3.11 scripts\write_comment_complete_songlists.py E:\clip\_asr_work\a\comment_precheck_20260727.json --video-id TDKYjLOh1m8 --root-dir E:\clip\a --output-dir E:\clip\a --info-dir E:\clip\a\youtube_comment_raw --allow-needs-asr
+```
+
 缺少整份歌单时，对该视频文件夹跑本地转写：
 
 ```powershell
@@ -233,6 +239,8 @@ py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1
 ```
 
 常规链路默认加 `--no-publish-prompts --no-codex-prompts`，让过程 prompt 只保留网页模型需要的 TXT/MD 预检文件。音频优先的 WAV、manifest 和缓存放在 `E:\clip\_asr_work\a`（或 `--asr-work-root` 指定的位置）；`E:\clip\a` 根目录只放最终 `歌单_*.md` 和必要的网页 GPT 预检文件。
+
+Windows 上 faster-whisper 子进程偶尔会返回 `3221226505`，但已经写出可解析的 `job_*_result.json`。批处理器会校验 `prompt_items` 后接受这类可用结果并记录警告；只有没有可用结果时才进入失败/重试，避免把可恢复的 ASR 误报为缺口。
 
 ## 本次样例结果
 

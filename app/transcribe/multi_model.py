@@ -15,6 +15,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from app.batch.scanner import scan_videos
 from app.config import load_config, override_config
@@ -2186,7 +2187,15 @@ def batch_transcribe_compare_parallel_windows(
                     log_handle.close()
                 except Exception:
                     pass
-                if exit_code != 0 or not result_path.exists():
+                recovered_summary: dict[str, Any] | None = None
+                if result_path.exists():
+                    try:
+                        candidate_summary = json.loads(_read_text(result_path))
+                        if isinstance(candidate_summary, dict) and candidate_summary.get("prompt_items"):
+                            recovered_summary = candidate_summary
+                    except (OSError, ValueError, TypeError):
+                        recovered_summary = None
+                if recovered_summary is None:
                     logger.warning(
                         "transcription job %s/%s failed: exit=%s file=%s result_exists=%s",
                         part_idx,
@@ -2216,7 +2225,15 @@ def batch_transcribe_compare_parallel_windows(
                         flush=True,
                     )
                 else:
-                    summary = json.loads(_read_text(result_path))
+                    if exit_code != 0:
+                        logger.warning(
+                            "transcription job %s/%s exited %s but produced a usable result; accepting it: file=%s",
+                            part_idx,
+                            total_jobs,
+                            exit_code,
+                            file_name,
+                        )
+                    summary = recovered_summary
                     completed_summaries[part_idx] = summary
                     prompt_items = summary.get("prompt_items") or []
                     if prompt_items:
