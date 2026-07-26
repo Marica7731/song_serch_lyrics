@@ -257,6 +257,16 @@ py -3.11 scripts\validate_final_songlists.py E:\clip\a `
 
 验收输出必须同时包含 `files`、`songs`、`unconfirmed`；少一份视频、三段式条目不一致、时间范围不等于 EDL `src_in/src_out`、或未加 `--allow-unconfirmed` 却仍有占位，都会失败关闭。
 
+如果用户明确取消某个切片的上传并要求从本地和歌单删除，应把对应全局事件写入根目录 `ignore_edl_events.txt`，例如：
+
+```text
+; 用户明确取消
+Timeline 124 #110
+Timeline 124 #375
+```
+
+预检、ASR 队列、正式歌单生成器和正式歌单验证器都会从源头排除这些事件。不要仅手改 Markdown，否则下次生成会重新出现；也不要修改原始 ALE/EDL 来掩盖用户排除记录。
+
 ## DOpus 按钮链复核
 
 无需点击 GUI 即可先验证活动工具栏、已安装 UserCommand、仓库模板、绝对 BAT 路径、固定模式参数、退出码透传，以及是否误接入 Codex/ChatGPT/OpenAI API：

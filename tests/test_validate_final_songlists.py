@@ -18,6 +18,47 @@ validate_songlists_report = MODULE.validate_songlists_report
 
 
 class ValidateFinalSonglistsTests(unittest.TestCase):
+    def test_passes_loaded_ignored_events_to_timeline_grouping(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "歌单_[2026-07-25][abc123DEF45]_VTuber.md"
+            path.write_text(
+                """```text
+01. Song - Artist
+```
+```text
+0:12:34 01. Song / Artist
+```
+```text
+0:12:34 ~ 0:16:40 01. Song / Artist
+```
+""",
+                encoding="utf-8",
+            )
+            event = TimelineEvent(
+                1,
+                "Timeline",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+            ignored = {("Timeline 124", 110)}
+            with (
+                patch.object(MODULE, "_resolve_timeline_pairs", return_value=["pair"]),
+                patch.object(MODULE, "_load_ignored_edl_events", return_value=ignored),
+                patch.object(
+                    MODULE,
+                    "_group_all_timeline_pairs",
+                    return_value={"abc123DEF45": [event]},
+                ) as group,
+            ):
+                self.assertEqual(validate_songlists_report(root), (1, 1, 0))
+
+            group.assert_called_once_with(["pair"], ignored_edl_events=ignored)
+
     def test_allows_explicit_unconfirmed_and_requires_full_coverage(self):
         event = TimelineEvent(
             7,

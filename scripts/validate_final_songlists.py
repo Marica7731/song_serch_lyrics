@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.songfind.comment_precheck import (  # noqa: E402
     _extract_video_id,
     _group_all_timeline_pairs,
+    _load_ignored_edl_events,
     _resolve_timeline_pairs,
 )
 
@@ -44,7 +45,10 @@ def validate_songlists_report(
     allow_unconfirmed: bool = False,
     require_all_videos: bool = False,
 ) -> tuple[int, int, int]:
-    events_by_video = _group_all_timeline_pairs(_resolve_timeline_pairs(root, None, None))
+    events_by_video = _group_all_timeline_pairs(
+        _resolve_timeline_pairs(root, None, None),
+        ignored_edl_events=_load_ignored_edl_events(root),
+    )
     files = sorted(root.glob("歌单_*_VTuber.md"))
     if not files:
         raise ValueError(f"No final songlists found under {root}")
@@ -148,7 +152,8 @@ def main() -> int:
     )
     print(
         f"VALIDATION_OK files={file_count} songs={song_total} "
-        f"unconfirmed={unconfirmed_total} root={root}"
+        f"unconfirmed={unconfirmed_total} "
+        f"ignored_edl_events={len(_load_ignored_edl_events(root))} root={root}"
     )
     return 0
 

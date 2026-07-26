@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.songfind.comment_precheck import (  # noqa: E402
     _extract_video_date,
     _group_all_timeline_pairs,
+    _load_ignored_edl_events,
     _resolve_timeline_pairs,
 )
 
@@ -218,7 +219,10 @@ def write_songlists(
     output_root = output_dir or root
     info_root = info_dir or root / "youtube_comment_raw"
     items = {item["video_id"]: item for item in payload["items"]}
-    events_by_video = _group_all_timeline_pairs(_resolve_timeline_pairs(root, None, None))
+    events_by_video = _group_all_timeline_pairs(
+        _resolve_timeline_pairs(root, None, None),
+        ignored_edl_events=_load_ignored_edl_events(root),
+    )
     results: list[dict[str, Any]] = []
 
     for video_id in video_ids:
