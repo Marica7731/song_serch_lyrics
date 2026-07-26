@@ -22,6 +22,7 @@ DEFAULT_FFMPEG = Path(
     r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffmpeg.exe"
 )
 MAX_DURATION_DRIFT_SECONDS = 0.1
+SUPPORTED_AUDIO_FORMATS = {"wav", "flac", "mkv"}
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,15 @@ def build_slice_plan(
     edl_path: Path,
     ale_path: Path,
     selected_video_ids: set[str],
+    output_root: Path | None = None,
+    audio_format: str = "wav",
+    require_all_selected: bool = True,
 ) -> list[SlicePlan]:
+    audio_format = audio_format.lower().lstrip(".")
+    if audio_format not in SUPPORTED_AUDIO_FORMATS:
+        raise MaterializeError(
+            f"不支持的音频格式: {audio_format}；可选: {', '.join(sorted(SUPPORTED_AUDIO_FORMATS))}"
+        )
     events = parse_edl_events(edl_path)
     rows = parse_ale_rows(ale_path)
     fps = parse_ale_frame_rate(ale_path)
@@ -125,8 +134,8 @@ def build_slice_plan(
                 f"事件 {event['index']} 起止时间无效: "
                 f"{event['src_in_timecode']} -> {event['src_out_timecode']}"
             )
-        output_dir = root / f"[{_date(name)}][{video_id}]恢复切片"
-        output = output_dir / f"V1-{int(event['index']):04d}_{video_id}.mkv"
+        output_dir = (output_root or root) / f"[{_date(name)}][{video_id}]恢复切片"
+        output = output_dir / f"V1-{int(event['index']):04d}_{video_id}.{audio_format}"
         plan.append(
             SlicePlan(
                 event_number=int(event["index"]),
@@ -141,7 +150,7 @@ def build_slice_plan(
         )
 
     missing = selected_video_ids - {item.video_id for item in plan}
-    if missing:
+    if missing and require_all_selected:
         raise MaterializeError(
             f"ALE/EDL 没有找到目标视频: {', '.join(sorted(missing))}"
         )
@@ -260,12 +269,14 @@ def materialize(
                 "-map",
                 "0:a:0",
                 "-vn",
-                "-c:a",
-                "copy",
-                "-avoid_negative_ts",
-                "make_zero",
-                str(output),
             ]
+            if output.suffix.lower() == ".wav":
+                command.extend(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+            elif output.suffix.lower() == ".flac":
+                command.extend(["-ac", "1", "-ar", "16000", "-c:a", "flac"])
+            else:
+                command.extend(["-c:a", "copy", "-avoid_negative_ts", "make_zero"])
+            command.append(str(output))
             completed = subprocess.run(
                 command,
                 stdout=subprocess.PIPE,
@@ -309,12 +320,14 @@ def materialize(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="按 ALE Source File Path 与 EDL 60fps 源时间生成音频型 MKV 切片。"
+        description="按 ALE Source File Path 与 EDL 源时间生成 ASR 音频切片。默认写入 root 外部的 WAV 工作区。"
     )
     parser.add_argument("root", type=Path)
     parser.add_argument("--edl", type=Path, required=True)
     parser.add_argument("--ale", type=Path, required=True)
     parser.add_argument("--video-id", action="append", required=True)
+    parser.add_argument("--output-dir", type=Path, help="音频切片工作目录；默认 <root> 的同级 _asr_work/<root-name>。")
+    parser.add_argument("--audio-format", choices=["wav", "flac", "mkv"], default="wav")
     parser.add_argument("--ffmpeg", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=180)
@@ -324,13 +337,16 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         root = args.root.resolve()
+        output_dir = (args.output_dir or root.parent / "_asr_work" / root.name).resolve()
         plan = build_slice_plan(
             root=root,
             edl_path=args.edl.resolve(),
             ale_path=args.ale.resolve(),
             selected_video_ids=set(args.video_id),
+            output_root=output_dir,
+            audio_format=args.audio_format,
         )
-        manifest = args.manifest or root / "asr_batches" / "materialized_audio_slices.json"
+        manifest = args.manifest or output_dir / "materialized_audio_slices.json"
         if not args.execute:
             print(
                 json.dumps(

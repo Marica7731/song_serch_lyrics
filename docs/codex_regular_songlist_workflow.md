@@ -41,7 +41,7 @@ EDL:
 7. 评论完整覆盖且歌手/音源齐全时，右键/评论优先链路不跑 ASR；左键全量复核才跑全部 ASR。评论缺失、时间对不上、缺歌手、缺术力口音源或原始 JSON 与预检摘要冲突时，只把对应事件加入 ASR 队列，不把整场直接当完成。
 8. 评论解析会清理低风险艺名噪声，例如尾部 `さん/様`、歌名前的 `【うろ覚え】`、artist 字段里的 `原キー` 或前置作品名。`原キー`、`うろ覚え`、`途中まで` 这类元信息不能当作歌手齐全；若无法由补全表或可信来源修正，就只把对应切片加入 ASR。
 9. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词，再按组交给网页 GPT/子智能体并行搜索。
-10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的 `V1-xxxx` 单文件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。若本地切片尚未渲染完成，先把 ASR 队列算出来并等待达芬奇输出，不能因为当前文件不存在就漏掉该事件。
+10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的事件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。评论优先按钮会直接用 ALE `Source File Path` 与 EDL `src_in/src_out` 在外部 ASR 工作区生成 16kHz 单声道 WAV，然后立即跑 ASR，不等待达芬奇渲染视频切片。只有显式选择 `--asr-source rendered_video` 时才回到视频等待路径。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
 12. 单个缺口经 ASR、歌词和可信来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。预检只允许它补全原本为 `needs_asr` 的事件；事件号不存在、重复、歌名/歌手不完整，或与已有完整评论冲突时立即报错。不要直接手改最终 Markdown 来绕过预检。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
@@ -55,7 +55,7 @@ DOpus 按钮仍保留给手动或临时场景：
 - 少量单曲文件：用 `单曲识别（拖入文件）`，输出 `单曲搜歌提示词.txt`；单曲入口不自动删除 5MB 以下文件。
 - 明确要转写一个或多个视频文件夹：用 `批量识别（选中文件夹）`；点击时会删除选中文件夹内 5MB 以下直属视频切片，不生成 `Codex搜歌任务*.md`，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡生成 `网页版GPT批量识别大提示词_第XX组.md`，同一场不会拆到两个大 MD。
 - 只测试评论区/简介时间戳歌单获取：用 `全文件评论获取`；点击后只输出 `评论区时间戳歌单_mini.md`，每场是可保存为 `歌单_*.md` 的 mini 格式，只含主歌单和开始时间索引，不生成 ASR targets，不跑 ASR。
-- 常规大任务优先用 `全文件夹识别`：左键是全量 ASR 复核；右键/评论优先先按 ALE/EDL 的视频 ID 抓取并缓存原始评论 JSON，再用 EDL source 时间核对评论候选。评论完整且歌手/音源齐全的切片直接写入预检，不进入 ASR 队列；无确认信源的切片等待达芬奇渲染完成后局部 ASR。缺 ALE/EDL 会报错；本地切片尚未齐全时进入等待状态，不把未渲染事件当作已完成。
+- 常规大任务优先用 `全文件夹识别`：左键是全量视频 ASR 复核；右键/评论优先先按 ALE/EDL 的视频 ID 抓取并缓存原始评论 JSON，再用 EDL source 时间核对评论候选。评论完整且歌手/音源齐全的切片直接写入预检，不进入 ASR 队列；无确认信源的切片从 ALE/EDL 源文件切成外部 WAV 后立即局部 ASR，不等待达芬奇。缺 ALE/EDL 会报错；音频中间产物默认放在 `E:\clip\_asr_work\a`，不写入 `E:\clip\a`。
 
 本项目 DOpus 模板以后只维护这四条：`全文件夹识别`、`全文件评论获取`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
 
@@ -73,8 +73,8 @@ Applications.dop 工具栏按钮
 ```
 
 - `全文件评论获取` → `run_comment_songlist_mini.bat` → `comment-songlist-mini`
-- `全文件夹识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode all`
-- `评论优先识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode needs_asr`
+- `全文件夹识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode all`（等待/读取视频切片）
+- `评论优先识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode needs_asr`（默认 `--asr-source audio_first`，外部 WAV 优先）
 
 这三条链路都不会调用 Codex CLI、ChatGPT API 或消耗 Codex 对话额度。评论获取仍需要能访问 YouTube；ASR 使用本机配置的 Whisper 后端和显卡/CPU；最终歌名联网核验仍由人工或另一个可用的网页模型完成。即使 Codex 没有额度，按钮仍能抓评论、生成预检/mini、运行本地 ASR 和生成网页提示词。
 
@@ -82,7 +82,7 @@ Applications.dop 工具栏按钮
 
 1. `Applications.dop` 中按钮调用的是 UserCommand 名称，不是过期的内嵌脚本。
 2. 仓库 `dopus_user_commands/*.ouc` 与 `%APPDATA%` 已安装版本一致且 XML 可解析。
-3. 全量与评论优先两个 `.ouc` 分别固定传入 `--asr-mode all` 和 `--asr-mode needs_asr`。
+3. 全量与评论优先两个 `.ouc` 分别固定传入 `--asr-mode all` 和 `--asr-mode needs_asr`；后者默认走 `audio_first`，无需把音频参数写进按钮。
 4. `.bat` 能从任意当前目录 `pushd "%~dp0"` 回仓库并把 Python 退出码原样返回。
 5. `tests/test_cli.py` 的 DOpus 模式测试通过；评论按钮的批处理入口至少对一个真实根目录跑出 `comment-songlist-mini` 成功结果。
 
@@ -99,14 +99,14 @@ py -3.11 scripts\validate_dopus_workflow.py --run-mini-root E:\clip\a --timeout-
 以本地切片数量和 EDL 事件数作为第一校验：
 
 - `全文件夹识别` 要求 `EDL 数量 == 本地切片数量`，评论歌单数量只作为候选质量信号；即使评论候选完整，也会继续跑 ASR，最终由评论时间戳、ASR、截图/OCR和官方/可信来源交叉核对。
-- `评论歌单数量 < EDL/本地切片数量`：评论缺歌，通常就是本地切片有内容但评论区没写。先按 EDL 缺口列出事件、时间段和 `V1-xxxx` 文件。文件小于 `5 MB` 不能单凭体积删除：只有 `ffprobe` 明确认定它含视频流，并且业务上确认是短空片段或误切片时才删除；音频型 MKV 或探测失败的媒体一律保留。其余真实缺口直接加入 ASR 队列，不重新识别整个文件夹。
+- `评论歌单数量 < EDL/本地切片数量`：评论缺歌，通常就是本地切片有内容但评论区没写。先按 EDL 缺口列出事件、时间段和事件号。文件小于 `5 MB` 不能单凭体积删除：只有 `ffprobe` 明确认定它含视频流，并且业务上确认是短空片段或误切片时才删除；外部音频 WAV/FLAC 或探测失败的媒体一律保留。其余真实缺口直接加入 ASR 队列，不重新识别整个文件夹。
 - `评论歌单数量 > EDL/本地切片数量`：先确认是不是把多条评论/简介混合了，或把 MC、スパチャ、开场/结束说明当成歌曲。只有最佳单条评论/简介仍然真实多歌，且能根据评论时间准确定位原视频片段时，才提示补切并加入单曲 ASR 队列；无法定位时提示用户确认是否需要补切。
-- `本地切片数量 > EDL/评论歌单数量`：本地多切片。逐个检查多出的文件；小于 `5 MB` 也必须先探测媒体流并核对业务内容，只有确认含视频流且确属短空片段或误切片时才删除。音频型 MKV、探测失败或无法确认的文件不删；其余内容走单曲识别。
+- `本地切片数量 > EDL/评论歌单数量`：本地多切片。逐个检查多出的文件；小于 `5 MB` 也必须先探测媒体流并核对业务内容，只有确认含视频流且确属短空片段或误切片时才删除。音频文件、探测失败或无法确认的文件不删；其余内容走单曲识别。
 - `EDL 数量 > 本地切片数量`：EDL 有片段但本地缺文件。直接提示用户缺本地切片，等待用户补切或确认忽略。用户人工确认属于误切片/废片段时，在根目录写 `ignore_edl_events.txt`，每行一个事件，例如 `Timeline 118 #289`；之后代码会从 ALE/EDL 分组源头排除该事件，不等待对应本地切片、不进入 ASR 队列、不回填旧 SRT，也不写进最终歌单。
 
-删除多余小文件前必须确认目标路径在本次视频文件夹内，使用 PowerShell `Remove-Item -LiteralPath` 删除单个文件，不做递归删除。DOpus 的自动清理同样只删除 ffprobe 已确认含视频流的小媒体；音频型 MKV 和探测失败项会输出 `kept small media` 并保留。小于 `5 MB` 的普通短视频通常没有足够歌词上下文，默认不跑 ASR；但从 ALE/EDL 恢复的音频型切片不受此体积规则影响。
+删除多余小文件前必须确认目标路径在本次视频文件夹内，使用 PowerShell `Remove-Item -LiteralPath` 删除单个文件，不做递归删除。DOpus 的自动清理同样只删除 ffprobe 已确认含视频流的小媒体；外部音频 WAV/FLAC 和探测失败项会输出 `kept small media` 并保留。小于 `5 MB` 的普通短视频通常没有足够歌词上下文，默认不跑 ASR；但从 ALE/EDL 恢复的外部音频切片不受此体积规则影响。
 
-如果 EDL 有事件、本地没有切片，但 ALE 的 `Source File Path` 仍指向完好的原始视频，可按 EDL 的全局事件号、60fps 源入点和源出点恢复音频型 MKV。先做 dry-run，核对计划数量、原片路径与目标事件，再显式加 `--execute`：
+如果 EDL 有事件、本地没有视频切片，但 ALE 的 `Source File Path` 仍指向完好的原始视频，可按 EDL 的全局事件号、60fps 源入点和源出点恢复外部音频 WAV。默认工作区是输入根目录同级的 `_asr_work\<根目录名>`；显式 `--output-dir` 可改到其他盘。先做 dry-run，核对计划数量、原片路径与目标事件，再显式加 `--execute`：
 
 ```powershell
 py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
@@ -114,18 +114,20 @@ py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
   --ale "E:\clip\a\Timeline 124.ale" `
   --video-id h3mL2ea00KI `
   --video-id rWiIahvYjgY `
-  --manifest E:\clip\a\asr_batches\materialized_h3_rwi.json
+  --output-dir E:\clip\_asr_work\a `
+  --manifest E:\clip\_asr_work\a\materialized_h3_rwi.json
 
 py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
   --edl "E:\clip\a\Timeline 124.edl" `
   --ale "E:\clip\a\Timeline 124.ale" `
   --video-id h3mL2ea00KI `
   --video-id rWiIahvYjgY `
-  --manifest E:\clip\a\asr_batches\materialized_h3_rwi.json `
+  --output-dir E:\clip\_asr_work\a `
+  --manifest E:\clip\_asr_work\a\materialized_h3_rwi.json `
   --execute
 ```
 
-成功标志为 `MATERIALIZE_OK`。manifest 必须是 `status=complete`，并且 `planned == completed == 结果条数`；每段还会通过 ffprobe 检查音频流、实际时长和文件大小。manifest 会分别保留 EDL 计算出的 `duration_seconds`、ffprobe 得到的 `actual_duration_seconds` 和两者的 `duration_error_seconds`，不能让探测结果覆盖预期值；任一片段的绝对时长偏差超过 0.1 秒即失败。完成摘要还会输出最大/平均绝对时长偏差。脚本使用 `V1-<EDL全局事件号>_<video_id>.mkv` 命名，因此后续预检能直接回挂到对应事件。
+成功标志为 `MATERIALIZE_OK`。manifest 必须是 `status=complete`，并且 `planned == completed == 结果条数`；每段还会通过 ffprobe 检查音频流、实际时长和文件大小。manifest 会分别保留 EDL 计算出的 `duration_seconds`、ffprobe 得到的 `actual_duration_seconds` 和两者的 `duration_error_seconds`，不能让探测结果覆盖预期值；任一片段的绝对时长偏差超过 0.1 秒即失败。完成摘要还会输出最大/平均绝对时长偏差。默认命名为 `V1-<EDL全局事件号>_<video_id>.wav`，不会在 `E:\clip\a` 生成 MKV；需要兼容旧手工链路时才显式使用 `--audio-format mkv`。
 
 ## 输出文件格式
 
@@ -172,6 +174,12 @@ Get-ChildItem -LiteralPath 'E:\clip\a' -File |
 
 ```powershell
 python -m app.cli full-folder-identify E:\clip\b --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
+```
+
+评论优先按钮的等价命令（默认音频优先，不等待达芬奇）：
+
+```powershell
+python -m app.cli full-folder-identify E:\clip\a --asr-mode needs_asr --asr-source audio_first --asr-work-root E:\clip\_asr_work\a --asr-audio-format wav --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --videos-per-prompt 3
 ```
 
 轻量测试前两个视频，不跑 ASR、不请求模型识别歌名：
@@ -222,7 +230,7 @@ py -3.11 -m app.cli batch-transcribe-compare "E:\clip\a\目标视频文件夹" -
 py -3.11 -m app.cli transcribe-files-compare "E:\clip\a\目标视频文件夹\V1-xxxx_....mp4" --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --no-publish-prompts --no-codex-prompts
 ```
 
-常规链路默认加 `--no-publish-prompts --no-codex-prompts`，让过程 prompt 只保留网页模型需要的 TXT/MD 预检文件。`E:\clip\a` 根目录只放最终 `歌单_*.md` 和必要的网页 GPT 预检文件。
+常规链路默认加 `--no-publish-prompts --no-codex-prompts`，让过程 prompt 只保留网页模型需要的 TXT/MD 预检文件。音频优先的 WAV、manifest 和缓存放在 `E:\clip\_asr_work\a`（或 `--asr-work-root` 指定的位置）；`E:\clip\a` 根目录只放最终 `歌单_*.md` 和必要的网页 GPT 预检文件。
 
 ## 本次样例结果
 

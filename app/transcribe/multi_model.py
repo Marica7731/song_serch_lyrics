@@ -61,6 +61,7 @@ RESUME_BLOCKING_QUALITY_REASONS = {
     "repeated_character",
     "repeated_phrase",
 }
+AUDIO_INPUT_EXTS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"}
 
 
 def _create_kill_on_close_job(logger):
@@ -620,7 +621,7 @@ def _transcribe_with_quality_retry(
     best = transcription
     best_input_path = input_path
     best_score = _transcription_quality_score(transcription)
-    original_path = str(video.resolve())
+    original_path = input_path if Path(input_path).suffix.lower() in AUDIO_INPUT_EXTS else str(video.resolve())
     current_language = str(config.get("asr", {}).get("language", "ja")).lower()
     retry_variants: list[tuple[str, dict]] = []
     retry_variants.append((original_path, config))
@@ -732,15 +733,19 @@ def _prepare_transcription_input(video: Path, config: dict, cache_root: Path, lo
         return str(video.resolve()), prep_info
 
     work_root = ensure_dir(cache_root / _cache_key_for_video(video))
-    audio_path = work_root / f"{video.stem}.wav"
-    if not audio_path.exists():
-        logger.info("extracting audio for %s", video.name)
-        extract_audio(
-            str(video),
-            str(audio_path),
-            sr=config["audio"]["sample_rate"],
-            mono=config["audio"].get("mono", True),
-        )
+    if video.suffix.lower() in AUDIO_INPUT_EXTS:
+        audio_path = video
+        prep_info["input_is_audio"] = True
+    else:
+        audio_path = work_root / f"{video.stem}.wav"
+        if not audio_path.exists():
+            logger.info("extracting audio for %s", video.name)
+            extract_audio(
+                str(video),
+                str(audio_path),
+                sr=config["audio"]["sample_rate"],
+                mono=config["audio"].get("mono", True),
+            )
     vocals_path = separate_vocals(
         str(audio_path),
         str(work_root / "separation"),
@@ -787,7 +792,11 @@ def _process_video_for_compare(
     file_result = {"file_path": str(video.resolve()), "models": []}
     primary_written = False
     merged_lines = [f"===== {video.name} ====="]
-    screenshot_paths = _capture_screenshots(video, config, screenshot_root, logger)
+    screenshot_paths = (
+        []
+        if video.suffix.lower() in AUDIO_INPUT_EXTS
+        else _capture_screenshots(video, config, screenshot_root, logger)
+    )
     file_result["screenshots"] = screenshot_paths
     input_path, prep_info = _prepare_transcription_input(video, config, prep_cache_root, logger)
     file_result["prep"] = prep_info

@@ -17,8 +17,8 @@ goto collect_extra_args
 :after_collect_extra_args
 pushd "%~dp0" || exit /b 1
 
-echo Full-folder identify will wait for render outputs to stabilize.
-echo Put ALE/EDL in the root first; each video folder starts ASR once its direct video slice count matches EDL and file sizes stop changing.
+echo Full-folder identify mode selected by extra args.
+echo Comment-first mode uses ALE/EDL source files to create external WAV slices before ASR; full mode waits for rendered video slices.
 echo.
 
 python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 %EXTRA_ARGS%

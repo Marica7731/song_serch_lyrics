@@ -59,7 +59,19 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             self.assertEqual(plan[0].source, str(source))
             self.assertAlmostEqual(plan[0].start_seconds, 313.7333333333)
             self.assertAlmostEqual(plan[0].duration_seconds, 175.2166666667)
-            self.assertTrue(plan[0].output.endswith("V1-0318_h3mL2ea00KI.mkv"))
+            self.assertTrue(plan[0].output.endswith("V1-0318_h3mL2ea00KI.wav"))
+
+            external_root = root / "_asr_work"
+            external_plan = MODULE.build_slice_plan(
+                root=root,
+                edl_path=edl,
+                ale_path=ale,
+                selected_video_ids={"h3mL2ea00KI"},
+                output_root=external_root,
+                audio_format="wav",
+            )
+            self.assertTrue(external_plan[0].output.startswith(str(external_root)))
+            self.assertNotIn(".mkv", external_plan[0].output)
 
     def test_rejects_ale_edl_count_mismatch(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -89,7 +101,7 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             source = root / "source.mp4"
-            output = root / "slices" / "V1-0318_h3mL2ea00KI.mkv"
+            output = root / "slices" / "V1-0318_h3mL2ea00KI.wav"
             ffmpeg = root / "ffmpeg.exe"
             ffprobe = root / "ffprobe.exe"
             manifest = root / "manifest.json"
@@ -135,6 +147,8 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             self.assertLess(command.index("-i"), command.index("-ss"))
             self.assertEqual(command[command.index("-i") + 1], str(source))
             self.assertEqual(command[command.index("-ss") + 1], "313.733333")
+            self.assertIn("-ar", command)
+            self.assertEqual(command[command.index("-ar") + 1], "16000")
             self.assertEqual(report["status"], "complete")
             saved = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertEqual(saved["status"], "complete")

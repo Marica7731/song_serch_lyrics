@@ -3,6 +3,7 @@ import unittest
 import contextlib
 import io
 import json
+import tempfile
 from pathlib import Path
 import sys
 import os
@@ -15,6 +16,8 @@ from app.cli import (
     _archive_full_folder_legacy_merged_prompts,
     _archive_full_folder_precheck_outputs,
     _asr_files_for_video,
+    _base_parser,
+    _default_asr_work_root,
     _assert_comment_complete_not_queued,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
@@ -66,6 +69,39 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "all"), target_ids)
         self.assertEqual(_select_full_folder_asr_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
         self.assertEqual(_select_full_folder_srt_prefill_target_ids(target_ids, precheck, "needs_asr"), ["bbb22222222"])
+
+    def test_comment_first_defaults_to_external_audio_workspace(self):
+        args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a"])
+        self.assertEqual(args.asr_mode, "needs_asr")
+        self.assertEqual(args.asr_source, "audio_first")
+        self.assertEqual(args.asr_audio_format, "wav")
+        self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
+
+    def test_asr_files_for_video_prefers_external_audio_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "[2026-07-18][aaa11111111] sample"
+            folder.mkdir()
+            audio = root / "_asr_work" / "V1-0001_aaa11111111.wav"
+            audio.parent.mkdir()
+            audio.write_bytes(b"wav")
+            precheck = {
+                "items": [
+                    {
+                        "video_id": "aaa11111111",
+                        "slice_decisions": [{"event_number": 1, "decision": "needs_asr", "local_file_path": ""}],
+                    }
+                ]
+            }
+            files = _asr_files_for_video(
+                folder,
+                precheck,
+                "aaa11111111",
+                "needs_asr",
+                {"batch": {"exts": [".mp4"]}},
+                audio_files_by_video_id={"aaa11111111": [str(audio)]},
+            )
+        self.assertEqual(files, [str(audio.resolve())])
 
     def test_needs_asr_targets_ignore_missing_folder_when_comments_cover_all_slices(self):
         target_ids = ["aaa11111111", "bbb22222222"]
@@ -168,6 +204,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("--asr-mode all", default_command)
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
+        self.assertIn("--asr-source audio_first", comment_first_command)
         self.assertNotIn("--asr-mode all", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
 

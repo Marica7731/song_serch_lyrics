@@ -166,6 +166,23 @@ def _base_parser() -> argparse.ArgumentParser:
         default="needs_asr",
         help="needs_asr skips slices fully covered by comment timestamps with artists; all forcibly runs ASR for every matched video slice.",
     )
+    full_folder.add_argument(
+        "--asr-source",
+        choices=["audio_first", "rendered_video"],
+        default="audio_first",
+        help="Input for needs_asr: materialize external WAV/FLAC from ALE/EDL source first, or wait for rendered video slices.",
+    )
+    full_folder.add_argument(
+        "--asr-work-root",
+        default=None,
+        help="External work directory for audio-first ASR. Defaults to <root parent>\\_asr_work\\<root name>; never writes media slices into root.",
+    )
+    full_folder.add_argument(
+        "--asr-audio-format",
+        choices=["wav", "flac"],
+        default="wav",
+        help="Audio format for audio-first ASR materialization (default: wav).",
+    )
     full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
     full_folder.add_argument("--wait-poll-seconds", type=float, default=2.0, help="Render-wait polling interval for full-folder-identify.")
     full_folder.add_argument("--wait-stable-seconds", type=float, default=8.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
@@ -884,6 +901,92 @@ def _resolve_full_folder_wait_targets(root: Path) -> tuple[list[str], dict[str, 
     return ordered_ids, expected_counts
 
 
+def _default_asr_work_root(root: Path, configured: str | None = None) -> Path:
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return (root.parent / "_asr_work" / root.name).resolve()
+
+
+def _materialize_audio_asr_files(
+    root: Path,
+    precheck: dict,
+    target_ids: list[str],
+    work_root: Path,
+    audio_format: str,
+) -> dict[str, list[str]]:
+    """Create/reuse external audio slices for the comment-first ASR queue."""
+    from scripts.materialize_edl_audio_slices import (
+        MaterializeError,
+        _resolve_ffmpeg,
+        build_slice_plan,
+        materialize,
+    )
+    from app.songfind.comment_precheck import _resolve_timeline_pairs
+
+    needed_events = {
+        video_id: _needs_asr_event_numbers(precheck, video_id)
+        for video_id in target_ids
+    }
+    needed_events = {video_id: events for video_id, events in needed_events.items() if events}
+    if not needed_events:
+        return {}
+    timeline_pairs = _resolve_timeline_pairs(root, None, None)
+    if not timeline_pairs:
+        raise RuntimeError(f"ALE/EDL 未找到，无法生成音频 ASR 切片：{root}")
+
+    plans = []
+    selected_ids = set(needed_events)
+    for pair in timeline_pairs:
+        pair_plan = build_slice_plan(
+            root=root,
+            edl_path=pair.edl,
+            ale_path=pair.ale,
+            selected_video_ids=selected_ids,
+            output_root=work_root,
+            audio_format=audio_format,
+            require_all_selected=False,
+        )
+        plans.extend(
+            item
+            for item in pair_plan
+            if item.event_number in needed_events.get(item.video_id, set())
+        )
+    if not plans:
+        raise RuntimeError("ALE/EDL 中没有可供 needs_asr 使用的音频事件")
+
+    work_root.mkdir(parents=True, exist_ok=True)
+    manifest_path = work_root / "materialized_audio_slices.json"
+    try:
+        report = materialize(
+            plan=plans,
+            ffmpeg=_resolve_ffmpeg(None),
+            manifest_path=manifest_path,
+            timeout_seconds=180,
+            overwrite=False,
+        )
+    except (MaterializeError, OSError, subprocess.TimeoutExpired, ValueError) as exc:
+        raise RuntimeError(f"音频 ASR 切片生成失败：{exc}") from exc
+
+    files_by_video_id: dict[str, list[str]] = {video_id: [] for video_id in target_ids}
+    for result in report.get("results", []):
+        output = Path(str(result.get("output", "")))
+        if output.is_file():
+            files_by_video_id.setdefault(str(result.get("video_id", "")), []).append(str(output.resolve()))
+    files_by_video_id = {
+        video_id: list(dict.fromkeys(paths))
+        for video_id, paths in files_by_video_id.items()
+        if paths
+    }
+    missing = sorted(video_id for video_id in needed_events if not files_by_video_id.get(video_id))
+    if missing:
+        raise RuntimeError("音频 ASR 切片生成后仍缺文件：" + ", ".join(missing))
+    print(
+        f"音频优先 ASR 已就绪：工作区={work_root}，格式={audio_format}，切片={sum(len(items) for items in files_by_video_id.values())}，清单={manifest_path}",
+        flush=True,
+    )
+    return files_by_video_id
+
+
 def _select_full_folder_asr_target_ids(target_ids: list[str], precheck: dict, asr_mode: str) -> list[str]:
     if asr_mode == "all":
         return list(target_ids)
@@ -925,7 +1028,18 @@ def _assert_comment_complete_not_queued(precheck: dict, asr_target_ids: list[str
         raise RuntimeError("评论完整的视频被错误加入 ASR 队列：" + ", ".join(wrongly_queued))
 
 
-def _asr_files_for_video(folder: Path, precheck: dict, video_id: str, asr_mode: str, config: dict) -> list[str]:
+def _asr_files_for_video(
+    folder: Path,
+    precheck: dict,
+    video_id: str,
+    asr_mode: str,
+    config: dict,
+    audio_files_by_video_id: dict[str, list[str]] | None = None,
+) -> list[str]:
+    if asr_mode == "needs_asr" and audio_files_by_video_id is not None:
+        external_files = audio_files_by_video_id.get(video_id)
+        if external_files is not None:
+            return list(dict.fromkeys(str(Path(item).resolve()) for item in external_files if Path(item).is_file()))
     direct_files = _direct_video_files(folder, _video_exts(config))
     files_by_event = _direct_video_files_by_event_index(direct_files)
     item = _precheck_items_by_video_id(precheck).get(video_id, {})
@@ -1600,14 +1714,26 @@ def main() -> None:
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
             return latest_precheck
 
-        def prefill_existing_srt_prompts(video_ids: list[str], precheck: dict, asr_mode: str) -> None:
+        def prefill_existing_srt_prompts(
+            video_ids: list[str],
+            precheck: dict,
+            asr_mode: str,
+            audio_files_by_video_id: dict[str, list[str]] | None = None,
+        ) -> None:
             folders = _folder_by_video_id(root)
             changed = False
             for video_id in video_ids:
                 folder = folders.get(video_id)
                 if not folder:
                     continue
-                files_for_video = _asr_files_for_video(folder, precheck, video_id, asr_mode, config)
+                files_for_video = _asr_files_for_video(
+                    folder,
+                    precheck,
+                    video_id,
+                    asr_mode,
+                    config,
+                    audio_files_by_video_id=audio_files_by_video_id,
+                )
                 if asr_mode == "needs_asr" and not files_for_video:
                     continue
                 resolved_root = str(folder.resolve())
@@ -1679,7 +1805,11 @@ def main() -> None:
             refresh_precheck_with_asr(strict=False, asr_targets="none")
             return int(summary.get("files", active_expected_counts.get(video_id, 0) if active_expected_counts else 0) or 0)
 
-        if args.no_wait_for_stable_files:
+        # Audio-first needs ALE/EDL grouping even when the caller passes the
+        # legacy no-wait flag; it never waits for rendered video files.
+        if args.no_wait_for_stable_files and not (
+            args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
+        ):
             candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
             deleted_small_videos.extend(
                 _delete_small_direct_videos(
@@ -1755,7 +1885,12 @@ def main() -> None:
             target_ids, expected_counts = _resolve_full_folder_wait_targets(root)
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
-            print("先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。", flush=True)
+            print(
+                "先按 ALE/EDL 抓取评论区/简介时间戳预检；评论优先队列将从源文件生成外部音频后立即 ASR。"
+                if args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
+                else "先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。",
+                flush=True,
+            )
             deleted_event_indices: dict[str, set[int]] = {}
             initial_precheck = prepare_comment_timestamp_prompt(
                 root_dir=args.root_dir,
@@ -1795,12 +1930,32 @@ def main() -> None:
                 video_id: _asr_files_for_video(folder_by_video_id.get(video_id, root), initial_precheck, video_id, args.asr_mode, config)
                 for video_id in asr_target_ids
             }
-            asr_progress_counts = {
-                video_id: _asr_slice_count_for_video(
+            audio_first = args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
+            if audio_first:
+                asr_work_root = _default_asr_work_root(root, args.asr_work_root)
+                asr_files_by_video_id = _materialize_audio_asr_files(
+                    root=root,
+                    precheck=initial_precheck,
+                    target_ids=asr_target_ids,
+                    work_root=asr_work_root,
+                    audio_format=args.asr_audio_format,
+                )
+                prefill_existing_srt_prompts(
+                    _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode),
                     initial_precheck,
-                    video_id,
                     args.asr_mode,
-                    expected_counts.get(video_id, 0),
+                    audio_files_by_video_id=asr_files_by_video_id,
+                )
+            asr_progress_counts = {
+                video_id: (
+                    len(asr_files_by_video_id.get(video_id, []))
+                    if audio_first
+                    else _asr_slice_count_for_video(
+                        initial_precheck,
+                        video_id,
+                        args.asr_mode,
+                        expected_counts.get(video_id, 0),
+                    )
                 )
                 for video_id in asr_target_ids
             }
@@ -1823,15 +1978,39 @@ def main() -> None:
                     expected_counts,
                 ):
                     print(line, flush=True)
-            pending = list(asr_target_ids)
+            pending = [] if audio_first else list(asr_target_ids)
             states: dict[str, dict] = {}
             started_at = time.monotonic()
             last_status_print = 0.0
             processed_count = 0
             completed_slices = 0
             total_asr_files = sum(asr_progress_counts.get(video_id, 0) for video_id in asr_target_ids)
+            if audio_first:
+                print(
+                    f"音频优先 ASR：跳过达芬奇渲染等待，立即处理 {len(asr_target_ids)} 个视频文件夹，{total_asr_files} 个外部音频切片。",
+                    flush=True,
+                )
+                for processed_index, video_id in enumerate(asr_target_ids, 1):
+                    folder = folder_by_video_id.get(video_id)
+                    files_for_video = asr_files_by_video_id.get(video_id, [])
+                    if not folder or not files_for_video:
+                        continue
+                    completed_slices += run_ready_folder(
+                        str(folder),
+                        processed_index,
+                        len(asr_target_ids),
+                        video_id=video_id,
+                        files_override=files_for_video,
+                        active_target_ids=asr_target_ids,
+                        active_expected_counts=asr_progress_counts,
+                        completed_slices_before=completed_slices,
+                    )
             print(
-                f"等待渲染完成：{len(pending)} 个 ASR 视频文件夹，{total_asr_files} 个 ASR 切片；当前进度 0/{total_asr_files}。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。",
+                (
+                    f"等待渲染完成：{len(pending)} 个 ASR 视频文件夹，{total_asr_files} 个 ASR 切片；当前进度 0/{total_asr_files}。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。"
+                    if not audio_first
+                    else f"音频优先 ASR 已提交：{completed_slices}/{total_asr_files} 个切片。"
+                ),
                 flush=True,
             )
             while pending:

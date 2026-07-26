@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import sys
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -20,6 +21,30 @@ from app.transcribe.multi_model import (
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
+    def test_audio_input_skips_extract_before_separation(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            audio = Path(temp_dir) / "V1-0001_sample.wav"
+            audio.write_bytes(b"wav")
+            config = {
+                "separation": {"enabled": True, "model": "htdemucs"},
+                "audio": {"sample_rate": 16000, "mono": True},
+            }
+            with (
+                mock.patch.object(multi_model, "extract_audio") as extract,
+                mock.patch.object(multi_model, "separate_vocals", return_value="vocals.wav") as separate,
+            ):
+                input_path, prep = multi_model._prepare_transcription_input(
+                    audio,
+                    config,
+                    Path(temp_dir) / "cache",
+                    mock.Mock(),
+                )
+
+        self.assertEqual(input_path, "vocals.wav")
+        self.assertTrue(prep["input_is_audio"])
+        extract.assert_not_called()
+        separate.assert_called_once()
+
     def test_web_prompt_moves_feat_guest_to_artist_field(self):
         text = build_web_prompt(
             [
