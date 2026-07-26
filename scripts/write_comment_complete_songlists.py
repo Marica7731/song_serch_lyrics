@@ -162,14 +162,16 @@ def render_songlist(
         "",
         "## 主结果",
         "",
+        "命名用歌单：",
+        "",
         "```text",
     ]
     for index, row in enumerate(rows, 1):
         lines.append(f"{index:02d}. {row['song']} - {row['artist']}")
-    lines.extend(["```", "", "## 开始时间索引", "", "```text"])
+    lines.extend(["```", "", "### 开始时间索引", "", "```text"])
     for index, row in enumerate(rows, 1):
         lines.append(f"{row['source_in']} {index:02d}. {row['song']} / {row['artist']}")
-    lines.extend(["```", "", "## 起止时间索引", "", "```text"])
+    lines.extend(["```", "", "### 起止时间索引", "", "```text"])
     for index, row in enumerate(rows, 1):
         lines.append(
             f"{row['source_in']} ~ {row['source_out']} {index:02d}. {row['song']} / {row['artist']}"
@@ -178,7 +180,7 @@ def render_songlist(
         [
             "```",
             "",
-            "## 规范化备注",
+            "### 规范化备注",
             "",
             (
                 "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
@@ -188,7 +190,7 @@ def render_songlist(
                 "时间戳保持 EDL 原始 source 范围。"
             ),
             "",
-            "## 需人工核对：未识别到的未确定歌曲",
+            "### 需人工核对：未识别到的未确定歌曲",
             "",
         ]
     )
@@ -208,6 +210,7 @@ def write_songlists(
     precheck_path: Path,
     video_ids: list[str],
     *,
+    root_dir: Path | None = None,
     output_dir: Path | None = None,
     info_dir: Path | None = None,
     overwrite: bool = False,
@@ -215,7 +218,7 @@ def write_songlists(
     allow_unconfirmed: bool = False,
 ) -> list[dict[str, Any]]:
     payload = _load_json(precheck_path)
-    root = Path(payload["root_dir"])
+    root = root_dir or Path(payload["root_dir"])
     output_root = output_dir or root
     info_root = info_dir or root / "youtube_comment_raw"
     items = {item["video_id"]: item for item in payload["items"]}
@@ -270,6 +273,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("precheck_json", type=Path)
     parser.add_argument("--video-id", action="append", required=True)
+    parser.add_argument("--root-dir", type=Path)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--info-dir", type=Path)
     parser.add_argument("--overwrite", action="store_true")
@@ -284,6 +288,7 @@ def main() -> int:
     results = write_songlists(
         args.precheck_json.resolve(),
         args.video_id,
+        root_dir=args.root_dir.resolve() if args.root_dir else None,
         output_dir=args.output_dir.resolve() if args.output_dir else None,
         info_dir=args.info_dir.resolve() if args.info_dir else None,
         overwrite=args.overwrite,

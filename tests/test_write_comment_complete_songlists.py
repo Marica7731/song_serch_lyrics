@@ -74,10 +74,58 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
 
         self.assertEqual(filename, "歌单_[2026-07-25][abc123DEF45]_VTuber.md")
         self.assertEqual(text.count("```text"), 3)
+        self.assertEqual(text.count("\n## "), 1)
+        self.assertIn("命名用歌单：\n\n```text", text)
+        self.assertIn("### 开始时间索引", text)
+        self.assertIn("### 起止时间索引", text)
         self.assertIn("01. Song - Artist", text)
         self.assertIn("0:12:34 01. Song / Artist", text)
         self.assertIn("0:12:34 ~ 0:16:40 01. Song / Artist", text)
         self.assertIn("`Timeline 1.ale` + `Timeline 1.edl`，事件 #7", text)
+
+    def test_avoids_biliup_false_multi_section_video_id(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "folder_name": "",
+            "expected_count": 1,
+            "decision": "comment_ok",
+            "slice_decisions": [
+                {
+                    "event_number": 7,
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "Kilimanjaro",
+                    "artist": "Artist",
+                    "decision": "use_comment",
+                }
+            ],
+        }
+        events = [
+            TimelineEvent(
+                7,
+                "Timeline 1",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+        ]
+
+        _filename, text = render_songlist(
+            item,
+            events,
+            date="2026-07-25",
+            channel="Example Channel",
+        )
+
+        self.assertEqual(
+            text.count("\n## "),
+            1,
+            "仅保留一个二级标题，避免 11 字符歌名被 biliup 误判为多视频 section ID",
+        )
+        self.assertIn("01. Kilimanjaro - Artist", text)
 
     def test_rejects_non_complete_item(self):
         item = {
