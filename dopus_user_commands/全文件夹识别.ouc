@@ -64,8 +64,8 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
 		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
-		<instruction>    asrModeArg = &quot; --asr-mode all&quot;</instruction>
-		<instruction>    DOpus.Output &quot;全量模式：所有匹配切片都会跑 ASR。&quot;</instruction>
+		<instruction>    asrModeArg = &quot; --asr-mode all --asr-source audio_first&quot;</instruction>
+		<instruction>    DOpus.Output &quot;全量音频优先模式：按 ALE/EDL 一次性生成全部外部 WAV，所有匹配切片都会进入 ASR 队列，不等待达芬奇视频切片。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>

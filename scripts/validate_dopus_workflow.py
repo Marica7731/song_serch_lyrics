@@ -34,14 +34,14 @@ EXPECTATIONS = (
         user_command="全文件夹识别",
         filename="全文件夹识别.ouc",
         bat_name="run_comment_timestamp_precheck.bat",
-        required_text="--asr-mode all",
+        required_text="--asr-mode all --asr-source audio_first",
     ),
     CommandExpectation(
         toolbar_label="评论优先识别",
         user_command="全文件夹识别（评论优先）",
         filename="全文件夹识别（评论优先）.ouc",
         bat_name="run_comment_timestamp_precheck.bat",
-        required_text="--asr-mode needs_asr",
+        required_text="--asr-mode needs_asr --asr-source audio_first",
     ),
 )
 
@@ -280,6 +280,27 @@ def _default_appdata_root() -> Path:
     return Path(appdata) / "GPSoftware" / "Directory Opus"
 
 
+def _find_active_toolbar(appdata_root: Path) -> Path:
+    buttons_dir = appdata_root / "Buttons"
+    preferred = [buttons_dir / "应用.dop", buttons_dir / "Applications.dop"]
+    candidates = preferred + sorted(
+        path for path in buttons_dir.glob("*.dop") if path not in preferred
+    )
+    required_labels = {item.toolbar_label for item in EXPECTATIONS}
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            commands = _toolbar_commands(path)
+        except ValidationError:
+            continue
+        if required_labels.issubset(commands):
+            return path
+    raise ValidationError(
+        f"未找到同时包含全部目标按钮的活动工具栏：{buttons_dir}"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="验证 DOpus 工具栏 -> UserCommand -> BAT -> 本地 CLI 调用链。"
@@ -298,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         appdata_root = args.appdata_root or _default_appdata_root()
         report = validate_static(
             repo_root=args.repo_root,
-            toolbar_path=appdata_root / "Buttons" / "Applications.dop",
+            toolbar_path=_find_active_toolbar(appdata_root),
             installed_commands_dir=appdata_root / "UserCommands",
         )
         if args.run_mini_root:

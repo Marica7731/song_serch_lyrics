@@ -914,8 +914,9 @@ def _materialize_audio_asr_files(
     target_ids: list[str],
     work_root: Path,
     audio_format: str,
+    asr_mode: str = "needs_asr",
 ) -> dict[str, list[str]]:
-    """Create/reuse external audio slices for the comment-first ASR queue."""
+    """Create/reuse external audio slices for the full-folder ASR queue."""
     from scripts.materialize_edl_audio_slices import (
         MaterializeError,
         _resolve_ffmpeg,
@@ -924,10 +925,18 @@ def _materialize_audio_asr_files(
     )
     from app.songfind.comment_precheck import _resolve_timeline_pairs
 
-    needed_events = {
-        video_id: _needs_asr_event_numbers(precheck, video_id)
-        for video_id in target_ids
-    }
+    if asr_mode == "all":
+        needed_events = {
+            video_id: _active_event_numbers(precheck, video_id)
+            for video_id in target_ids
+        }
+    elif asr_mode == "needs_asr":
+        needed_events = {
+            video_id: _needs_asr_event_numbers(precheck, video_id)
+            for video_id in target_ids
+        }
+    else:
+        raise ValueError(f"unsupported full-folder asr mode: {asr_mode}")
     needed_events = {video_id: events for video_id, events in needed_events.items() if events}
     if not needed_events:
         return {}
@@ -953,7 +962,7 @@ def _materialize_audio_asr_files(
             if item.event_number in needed_events.get(item.video_id, set())
         )
     if not plans:
-        raise RuntimeError("ALE/EDL 中没有可供 needs_asr 使用的音频事件")
+        raise RuntimeError(f"ALE/EDL 中没有可供 {asr_mode} 使用的音频事件")
 
     work_root.mkdir(parents=True, exist_ok=True)
     manifest_path = work_root / "materialized_audio_slices.json"
@@ -1037,7 +1046,7 @@ def _asr_files_for_video(
     config: dict,
     audio_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> list[str]:
-    if asr_mode == "needs_asr" and audio_files_by_video_id is not None:
+    if audio_files_by_video_id is not None:
         external_files = audio_files_by_video_id.get(video_id)
         if external_files is not None:
             return list(dict.fromkeys(str(Path(item).resolve()) for item in external_files if Path(item).is_file()))
@@ -1809,9 +1818,7 @@ def main() -> None:
 
         # Audio-first needs ALE/EDL grouping even when the caller passes the
         # legacy no-wait flag; it never waits for rendered video files.
-        if args.no_wait_for_stable_files and not (
-            args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
-        ):
+        if args.no_wait_for_stable_files and args.asr_source != "audio_first":
             candidate_video_roots = _expand_transcribe_roots([args.root_dir], config=config, expand_parent_folders=True)
             deleted_small_videos.extend(
                 _delete_small_direct_videos(
@@ -1902,8 +1909,8 @@ def main() -> None:
             if not target_ids:
                 raise SystemExit(f"ALE/EDL 未匹配到任何可等待的视频 ID：{root}")
             print(
-                "先按 ALE/EDL 抓取评论区/简介时间戳预检；评论优先队列将从源文件生成外部音频后立即 ASR。"
-                if args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
+                "先按 ALE/EDL 抓取评论区/简介时间戳预检；ASR 队列将从源文件批量生成外部音频后立即处理。"
+                if args.asr_source == "audio_first"
                 else "先按 ALE/EDL 抓取评论区/简介时间戳预检；本地切片可继续等待达芬奇渲染。",
                 flush=True,
             )
@@ -1947,7 +1954,7 @@ def main() -> None:
                 video_id: _asr_files_for_video(folder_by_video_id.get(video_id, root), initial_precheck, video_id, args.asr_mode, config)
                 for video_id in asr_target_ids
             }
-            audio_first = args.asr_mode == "needs_asr" and args.asr_source == "audio_first"
+            audio_first = args.asr_source == "audio_first"
             if audio_first:
                 asr_work_root = _default_asr_work_root(root, args.asr_work_root)
                 asr_files_by_video_id = _materialize_audio_asr_files(
@@ -1956,6 +1963,7 @@ def main() -> None:
                     target_ids=asr_target_ids,
                     work_root=asr_work_root,
                     audio_format=args.asr_audio_format,
+                    asr_mode=args.asr_mode,
                 )
                 audio_folder_by_video_id = {
                     video_id: Path(files[0]).parent

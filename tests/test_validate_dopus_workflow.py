@@ -47,14 +47,14 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 "全文件夹识别",
                 "全文件夹识别.ouc",
                 "run_comment_timestamp_precheck.bat",
-                "--asr-mode all",
+                "--asr-mode all --asr-source audio_first",
             ),
             (
                 "评论优先识别",
                 "全文件夹识别（评论优先）",
                 "全文件夹识别（评论优先）.ouc",
                 "run_comment_timestamp_precheck.bat",
-                "--asr-mode needs_asr",
+                "--asr-mode needs_asr --asr-source audio_first",
             ),
         )
         bat_modes: dict[str, str] = {}

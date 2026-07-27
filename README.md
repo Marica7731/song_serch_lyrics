@@ -1,5 +1,7 @@
 # music_id_local
 
+> 2026-07-27：DOpus 的 `全文件夹识别` 与 `评论优先识别` 均改为外部 WAV 音频优先链路。前者固定传入 `--asr-mode all --asr-source audio_first`，一次性批量恢复全部有效 EDL 事件后自动跑完全量 ASR；后者固定传入 `--asr-mode needs_asr --asr-source audio_first`，只恢复评论缺口/冲突事件。两者都不等待 DaVinci 视频切片，也不在生产目录生成 MKV/MP4 中间产物。`全文件评论获取` 仍保持只抓评论。
+
 本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前实用主线已经收敛到 Windows + Python CLI 下的 `openai_whisper.small` 单模型转写，并保留后端扩展接口。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
 
 ## 当前实现状态

@@ -1,4 +1,4 @@
-"""Combine per-video final songlists into one auditable Markdown file."""
+"""Combine final songlists using the established GPT merged-file format."""
 
 from __future__ import annotations
 
@@ -10,79 +10,44 @@ from pathlib import Path
 FILE_RE = re.compile(r"^歌单_\[(?P<date>[^]]+)\]\[(?P<video_id>[^]]+)\]_VTuber\.md$")
 
 
-def _block(lines: list[str], heading: str, stop_prefixes: tuple[str, ...]) -> list[str]:
-    start = lines.index(heading)
-    stop = next(
-        (i for i in range(start + 1, len(lines)) if lines[i].startswith(stop_prefixes)),
-        len(lines),
-    )
-    return lines[start:stop]
-
-
 def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple[int, int, int]:
-    files = sorted(p for p in root.glob("歌单_*_VTuber.md") if FILE_RE.match(p.name))
+    files = sorted(path for path in root.glob("歌单_*_VTuber.md") if FILE_RE.match(path.name))
     if not files:
         raise ValueError(f"no per-video songlists under {root}")
-    sections: list[str] = []
+
+    documents: list[str] = []
     unresolved: list[str] = []
     songs = 0
     for path in files:
         match = FILE_RE.match(path.name)
         assert match
         video_id = match.group("video_id")
-        text = path.read_text(encoding="utf-8-sig")
-        lines = text.splitlines()
+        text = path.read_text(encoding="utf-8-sig").strip()
+        if not text.startswith(f"文件名：{path.name}"):
+            raise ValueError(f"{path}: missing exact 文件名 line")
         try:
-            main = _block(lines, "## 主结果", ("### ",))
-            begin = _block(lines, "### 开始时间索引", ("### ",))
-            ranges = _block(lines, "### 起止时间索引", ("### ",))
-        except ValueError as exc:
-            raise ValueError(f"{path}: missing 主结果 section") from exc
-        songs += sum(1 for line in main if re.match(r"^\d{2}\. ", line))
-        manual_at = next((i for i, line in enumerate(lines) if line.startswith("### 需人工")), len(lines))
-        manual = [line for line in lines[manual_at + 1 :] if line.startswith("- ")]
-        for line in manual:
-            if "未确认" in line or "未确定" in line:
-                unresolved.append(f"- {video_id}：{line[2:]}")
-        youtube = next((line[2:].strip() for line in lines if line.startswith("- YouTube：")), f"https://www.youtube.com/watch?v={video_id}")
-        source = next((line[2:].strip().removeprefix("来源核对：").strip() for line in lines if line.startswith("- 来源核对：")), "评论区、音频 ASR 与原始 JSON/ALE/EDL 已核对")
-        alignment = next((line[2:].strip().removeprefix("对齐：").strip() for line in lines if line.startswith("- 对齐：")), "使用 EDL source in/out；数量一致。")
-        manual_heading = "## 需人工核对：未识别到的未确定歌曲"
-        manual_lines = manual or ["无"]
-        sections.append(
-            "\n".join(
-                [
-                    f"## [{match.group('date')}][{video_id}] VTuber",
-                    "",
-                    youtube,
-                    "",
-                    f"核对说明：{source}",
-                    "",
-                    f"对齐：{alignment}",
-                    "",
-                    *main,
-                    "",
-                    *begin,
-                    "",
-                    *ranges,
-                    "",
-                    manual_heading,
-                    "",
-                    *manual_lines,
-                ]
-            ).rstrip()
-        )
-    header = [
-        f"文件名：歌单_[{date}]_VTuber_第{group}组合并.md",
-        "",
-        f"# [{date}] VTuber 歌单 第{group}组",
-        "",
-        f"本文件包含 {len(files)} 个视频、{songs} 段；各 section 按输入顺序保留，时间戳使用 EDL source in/out，未确认项不作猜测性定稿。",
-        "",
-    ]
-    footer = ["# 本组未确定歌曲汇总", ""]
-    footer.extend(unresolved or ["无"])
-    output.write_text("\n\n".join(["\n".join(header), *sections, "\n".join(footer)]) + "\n", encoding="utf-8")
+            main = text.split("命名用歌单：", 1)[1].split("```text", 1)[1].split("```", 1)[0]
+        except IndexError as exc:
+            raise ValueError(f"{path}: missing main songlist block") from exc
+        songs += len(re.findall(r"^\d{2}\. ", main, re.MULTILINE))
+        manual = text.split("### 需人工核对：未识别到的未确定歌曲", 1)
+        if len(manual) == 2:
+            for line in manual[1].splitlines():
+                if line.startswith("- ") and ("未确认" in line or "未确定" in line):
+                    unresolved.append(f"- {video_id}：{line[2:]}")
+        documents.append(text)
+
+    header = "\n".join(
+        [
+            f"文件名：歌单_[{date}]_VTuber_第{group}组合并.md",
+            "",
+            f"# 第{group}组合并歌单",
+            "",
+            f"本文件按 EDL source in/out 对齐，共收录 {len(files)} 个视频、{songs} 个切片。评论区或简介时间戳仅作为候选；最终曲名与原唱名义结合本地 ASR、原始 JSON、ALE/EDL 及可靠线上资料交叉核对。",
+        ]
+    )
+    footer = "\n".join(["# 本组未确定歌曲汇总", "", *(unresolved or ["无"])])
+    output.write_text(header + "\n\n" + "\n\n---\n\n".join(documents) + "\n\n" + footer + "\n", encoding="utf-8")
     return len(files), songs, len(unresolved)
 
 
