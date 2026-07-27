@@ -382,7 +382,7 @@ class CommentSourceDriftTests(unittest.TestCase):
 
             check = _build_video_precheck("1kakQd5HOgc", folder, events, comments, "", 120)
 
-        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
         self.assertEqual([item.song for item in check.slice_decisions], ["Familia", "DISCOTHEQUE", "U&I"])
 
@@ -416,7 +416,7 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertEqual(check.local_file_count, 2)
         self.assertEqual(check.expected_count, 3)
-        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
         self.assertIn("本地切片数量少 1 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定", check.reasons)
         self.assertIsNone(targets)
@@ -505,7 +505,7 @@ class CommentSourceDriftTests(unittest.TestCase):
             targets, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
 
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "ignored_small_slice", "use_comment"])
-        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual(_slice_decision_to_dict(check.slice_decisions[1])["event_number"], 2)
         self.assertIn("已忽略 1 段本地小碎片/短切片", check.reasons)
         self.assertIn("01. Song 1 - Artist 1", text)
@@ -560,7 +560,7 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(result["ignored_edl_events"], [{"timeline": "Timeline 1", "event": 2}])
         self.assertEqual(item["expected_count"], 1)
         self.assertEqual([decision["event_number"] for decision in item["slice_decisions"]], [1])
-        self.assertEqual(item["decision"], "comment_ok")
+        self.assertEqual(item["decision"], "comment_candidate_complete")
         self.assertNotIn("#002", text)
 
     def test_filters_superchat_and_endcard_comment_chapters(self):
@@ -1010,10 +1010,10 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("第 2/3 组", text)
         self.assertIn("每份第一行必须从行首写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`", text)
         self.assertIn("前面禁止加 `#`、`##`、列表符号、引用符或代码块标记", text)
-        self.assertIn("评论区/简介时间戳与 EDL source in/out 已一一对齐", text)
-        self.assertIn("评论直用条件", text)
-        self.assertIn("不要求 ASR", text)
-        self.assertIn("线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源", text)
+        self.assertIn("评论时间与 EDL 对齐只表示可以跳过 ASR", text)
+        self.assertIn("`use_comment` 只表示评论时间与 EDL 对齐", text)
+        self.assertIn("可跳过 ASR", text)
+        self.assertIn("线上歌词页、官方 MV/发行页、音乐平台或可信数据库独立核对", text)
         self.assertIn("需人工核对：未识别到的未确定歌曲", text)
         self.assertIn("只有主歌单、开始时间索引、起止时间索引都没有 `未确定`", text)
         self.assertIn("本组未确定歌曲汇总", text)
@@ -1042,7 +1042,7 @@ class CommentSourceDriftTests(unittest.TestCase):
 
             check = _build_video_precheck("videoid", folder, events, comments, "", 120)
 
-        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual(sum(1 for item in check.slice_decisions if item.decision == "needs_asr"), 0)
         self.assertEqual(len(check.extra_comments), 0)
 
@@ -1064,7 +1064,7 @@ class CommentSourceDriftTests(unittest.TestCase):
 
             check = _build_video_precheck("videoid", folder, events, comments, "", 120)
 
-        self.assertEqual(check.decision, "comment_ok")
+        self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual(sum(1 for item in check.slice_decisions if item.decision == "needs_asr"), 0)
         self.assertEqual(len(check.extra_comments), 1)
         self.assertEqual(check.extra_comments[0].title, "Extra")
@@ -1996,8 +1996,8 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         item = result["items"][0]
         self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
-        self.assertEqual(item["decision"], "comment_ok")
-        self.assertEqual(result["comment_ok_count"], 1)
+        self.assertEqual(item["decision"], "comment_candidate_complete")
+        self.assertEqual(result["comment_candidate_complete_count"], 1)
         self.assertEqual(result["needs_asr_count"], 0)
         self.assertEqual(item["local_file_count"], 1)
         self.assertEqual(item["comment_song_count"], 2)
@@ -2202,18 +2202,18 @@ class CommentSourceDriftTests(unittest.TestCase):
                 18: CommentEventOverride(
                     "rain stops, good-bye",
                     "におP feat.初音ミク",
-                    "ASR 歌词与作者页面交叉核验",
+                    "ASR 歌词与作者页面交叉核验：https://example.com/song",
                 )
             },
         )
 
         self.assertEqual(updated[0], decisions[0])
-        self.assertEqual(updated[1].decision, "use_comment")
+        self.assertEqual(updated[1].decision, "verified_source")
         self.assertEqual(updated[1].song, "rain stops, good-bye")
         self.assertEqual(updated[1].artist, "におP feat.初音ミク")
         self.assertIn("ASR 歌词", updated[1].reason)
 
-    def test_event_override_rejects_missing_or_conflicting_event(self):
+    def test_event_override_rejects_missing_event_and_corrects_comment(self):
         complete = SliceDecision(
             index=1,
             source_in="0:10:00",
@@ -2226,12 +2226,17 @@ class CommentSourceDriftTests(unittest.TestCase):
             reason="complete",
             event_number=1,
         )
-        override = CommentEventOverride("Replacement", "Other Artist", "manual")
+        override = CommentEventOverride(
+            "Replacement",
+            "Other Artist",
+            "https://example.com/replacement",
+        )
 
         with self.assertRaisesRegex(ValueError, "matched 0 EDL rows"):
             _apply_comment_event_overrides("videoid", [complete], {2: override})
-        with self.assertRaisesRegex(ValueError, "conflicts with an already complete comment"):
-            _apply_comment_event_overrides("videoid", [complete], {1: override})
+        corrected = _apply_comment_event_overrides("videoid", [complete], {1: override})
+        self.assertEqual(corrected[0].decision, "verified_source")
+        self.assertEqual(corrected[0].song, "Replacement")
 
     def test_event_override_loader_rejects_incomplete_artist(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2243,7 +2248,7 @@ class CommentSourceDriftTests(unittest.TestCase):
                             "18": {
                                 "title": "rain stops, good-bye",
                                 "artist": "",
-                                "evidence": "ASR",
+                                "evidence": "https://example.com/song",
                             }
                         }
                     },
@@ -2253,6 +2258,28 @@ class CommentSourceDriftTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(ValueError, "complete title and artist"):
+                _load_comment_event_overrides(root)
+
+    def test_event_override_loader_requires_independent_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "comment_event_overrides.json").write_text(
+                json.dumps(
+                    {
+                        "videoid": {
+                            "18": {
+                                "title": "rain stops, good-bye",
+                                "artist": "におP feat.初音ミク",
+                                "evidence": "",
+                            }
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "independent http\\(s\\) evidence URL"):
                 _load_comment_event_overrides(root)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):

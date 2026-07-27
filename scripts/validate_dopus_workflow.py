@@ -259,7 +259,7 @@ def run_mini_blackbox(
 
     required = (
         "video_count",
-        "comment_complete_count",
+        "comment_candidate_complete_count",
         "needs_check_count",
         "comment_song_total",
     )

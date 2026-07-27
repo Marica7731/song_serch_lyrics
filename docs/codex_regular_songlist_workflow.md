@@ -79,13 +79,13 @@ EDL:
 3. 不需要等待本地渲染完成才抓候选歌单。只要 ALE/EDL 能解析出 YouTube ID，就先用普通 YouTube 网页请求读取网页内嵌简介，并用 `youtubei/v1/next` 拉评论和楼中楼；同时把原始结果缓存到根目录 `youtube_comment_raw\<VIDEO_ID>.info.json`。后续判断必须对照这个原始 JSON 和 EDL 时间，不允许只相信预检输出摘要。
 4. 评论或简介只作为候选来源。最终仍要按项目 prompt 规则联网二次核验：修正错字、艺名大小写、原曲作者、VOCALOID/UTAU/CeVIO 原始音源，不把翻唱者、直播主、链接或评论作者写进歌手栏。
 5. 评论候选解析会先做本地低风险清洗：兼容全角数字/冒号、同一行多个时间戳、`开始；结束 歌名 / 歌手` 这类全角分号起止范围、时间戳与曲目分成两行、多种分隔符 `/／|｜￤∣丨`、开闭幕章节过滤、数字/小数歌名保护和 `DISH//` 这类正式斜杠保护。范围中的第二个时间只作为结束时间，不能被拆成下一首歌的开始时间。
-6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再逐条对照原始 JSON、EDL `src_in/src_out`、歌名和歌手/音源字段。只有时间吻合且歌名、歌手、术力口音源都有确认来源的切片，才允许 `use_comment`；如果评论只写 P 主但本地补全表能确认 `P主 feat.音源`，也视为已确认来源，不额外跑 ASR。
-7. 评论完整覆盖且歌手/音源齐全时，右键/评论优先链路不跑 ASR；左键全量复核才跑全部 ASR。评论缺失、时间对不上、缺歌手、缺术力口音源或原始 JSON 与预检摘要冲突时，只把对应事件加入 ASR 队列，不把整场直接当完成。
+6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再逐条对照原始 JSON 与 EDL `src_in/src_out`。`use_comment` 只代表时间对齐且字段看起来完整，可用于跳过 ASR；它不代表歌名歌手正确，也不能直接进入最终歌单。
+7. 评论完整覆盖且歌手/音源字段齐全时，右键/评论优先链路可以不跑 ASR；左键全量复核才跑全部 ASR。但两条链路最终都必须逐首用独立来源核验歌名、歌手和术力口音源。评论缺失、时间对不上、缺歌手、缺术力口音源或原始 JSON 与预检摘要冲突时，只把对应事件加入 ASR 队列。
 8. 评论解析会清理低风险艺名噪声，例如尾部 `さん/様`、歌名前的 `【うろ覚え】`、artist 字段里的 `原キー` 或前置作品名。`原キー`、`うろ覚え`、`途中まで` 这类元信息不能当作歌手齐全；若无法由补全表或可信来源修正，就只把对应切片加入 ASR。
 9. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词，再按组交给网页 GPT/子智能体并行搜索。
 10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的事件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。评论优先按钮会直接用 ALE `Source File Path` 与 EDL `src_in/src_out` 在外部 ASR 工作区生成 16kHz 单声道 WAV，然后立即跑 ASR，不等待达芬奇渲染视频切片。只有显式选择 `--asr-source rendered_video` 时才回到视频等待路径。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
-12. 单个缺口经 ASR、歌词和可信来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。预检只允许它补全原本为 `needs_asr` 的事件；事件号不存在、重复、歌名/歌手不完整，或与已有完整评论冲突时立即报错。不要直接手改最终 Markdown 来绕过预检。
+12. 评论区条目无论是否时间对齐，都只是候选。每一段经 ASR、官方页、发行页、音乐平台或可信歌词来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。核验结果允许纠正“看起来完整但实际错误”的评论；`evidence` 必须包含可审计的 `http(s)` 来源 URL，单写“ASR”“已确认”不能通过。不要直接手改最终 Markdown 来绕过核验。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 
 ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
@@ -96,7 +96,7 @@ DOpus 按钮仍保留给手动或临时场景：
 
 - 少量单曲文件：用 `单曲识别（拖入文件）`，输出 `单曲搜歌提示词.txt`；单曲入口不自动删除 5MB 以下文件。
 - 明确要转写一个或多个视频文件夹：用 `批量识别（选中文件夹）`；点击时会删除选中文件夹内 5MB 以下直属视频切片，不生成 `Codex搜歌任务*.md`，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡生成 `网页版GPT批量识别大提示词_第XX组.md`，同一场不会拆到两个大 MD。
-- 只测试评论区/简介时间戳歌单获取：用 `全文件评论获取`；点击后只输出 `评论区时间戳歌单_mini.md`，每场是可保存为 `歌单_*.md` 的 mini 格式，只含主歌单和开始时间索引，不生成 ASR targets，不跑 ASR。
+- 只测试评论区/简介时间戳歌单获取：用 `全文件评论获取`；点击后只输出 `评论区时间戳歌单_mini.md` 候选预览，只含主歌单和开始时间索引，不生成 ASR targets、不跑 ASR，也禁止直接作为最终歌单上传。
 - 常规大任务优先用 `全文件夹识别`：左键是全量视频 ASR 复核；右键/评论优先先按 ALE/EDL 的视频 ID 抓取并缓存原始评论 JSON，再用 EDL source 时间核对评论候选。评论完整且歌手/音源齐全的切片直接写入预检，不进入 ASR 队列；无确认信源的切片从 ALE/EDL 源文件切成外部 WAV 后立即局部 ASR，不等待达芬奇。缺 ALE/EDL 会报错；音频中间产物默认放在 `E:\clip\_asr_work\a`，不写入 `E:\clip\a`。
 
 本项目 DOpus 模板以后只维护这四条：`全文件夹识别`、`全文件评论获取`、`批量识别（选中文件夹）`、`单曲识别（拖入文件）`。旧的当前文件夹、整层父目录、任务合并按钮不再维护；确实需要时直接走 CLI。
@@ -180,7 +180,8 @@ py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
 - 来源：评论作者、简介、ASR + Codex 搜索等
 - 对齐：使用哪个 EDL、事件范围、本地切片范围、数量是否一致
 - 主结果 `text` 代码块：只放 `NN. 歌名 - 歌手`；代码块前固定写 `命名用歌单：`
-- 时间戳索引 `text` 代码块：主结果后空一行追加两份索引。第一份为开始时间版，格式 `开始时间 NN. 歌名 / 歌手`；第二份为起止时间版，格式 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`。有动画、电影、游戏、CM 等来源时，在歌手后用 tab 追加 `「来源」`，例如 `0:30:06 01. 歌名 / 歌手	「TVアニメ XXX」` 和 `0:30:06 ~ 0:32:30 01. 歌名 / 歌手	「TVアニメ XXX」`。
+- 时间戳索引 `text` 代码块：主结果后空一行追加两份索引。第一份为开始时间版，格式 `开始时间 NN. 歌名 / 歌手`；第二份为起止时间版，格式 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`。两份索引都不再追加作品、动画、电影、游戏、角色或版本来源；三段歌名与歌手必须完全一致。
+- 独立核验证据：三个代码块之后写 `### 独立核验证据`，每个已确认条目一行 `- NN. 歌名 / 歌手 | https://...`。这是生产校验凭据，不是时间戳歌曲来源尾注；编号、歌名和歌手必须与三段歌单完全一致。
 - 规范化备注：只列有实际修正价值的错字、原曲作者、音源、大小写或低置信项
 
 为兼容 biliup 批量命名，单视频歌单只保留一个二级标题 `## 主结果`，时间戳和备注使用三级标题。否则 `Kilimanjaro`、`THUNDERBIRD`、`Anniversary` 这类恰好 11 个英文字符的歌名会被旧版 biliup 误判成 YouTube ID，并把单文件错误拆成多个视频 section。
@@ -256,7 +257,7 @@ py -3.11 scripts\write_asr_batches.py E:\clip\a\comment-mini-latest.json --outpu
 py -3.11 scripts\run_asr_manifest_batch.py E:\clip\a\asr_batches\manifest.json --video-id ScQcqcgRjO8 --batch 1 --timeout-seconds 1800
 ```
 
-把已经达到 `comment_ok` 的指定视频写成正式三段式歌单：
+`comment_candidate_complete` 只表示评论时间戳覆盖完整，不能写成正式歌单。先为每个 EDL 事件写入带 `http(s)` 来源 URL 的 `evidence` 独立核验结果；预检达到 `verified_complete` 后，才能写正式三段式歌单：
 
 ```powershell
 py -3.11 scripts\write_comment_complete_songlists.py E:\clip\a\comment-mini-latest.json --video-id L9RMOuVzM8A --output-dir E:\clip\a --info-dir E:\clip\a\youtube_comment_raw
@@ -318,6 +319,8 @@ py -3.11 scripts\validate_final_songlists.py E:\clip\a `
 ```
 
 验收输出必须同时包含 `files`、`songs`、`unconfirmed`；少一份视频、三段式条目不一致、时间范围不等于 EDL `src_in/src_out`、或未加 `--allow-unconfirmed` 却仍有占位，都会失败关闭。
+
+除此之外，默认生产校验还要求每个已确认条目拥有独立核验证据。证据可以来自最终 Markdown 的 `### 独立核验证据` 附录，也可以来自根目录 `comment_event_overrides.json`；两种形式都必须包含 `http(s)` URL，并且歌名、歌手必须与最终条目一致。仅有评论区候选、裸 ASR 或“已确认”文字会失败关闭。
 
 如果用户明确取消某个切片的上传并要求从本地和歌单删除，应把对应全局事件写入根目录 `ignore_edl_events.txt`，例如：
 

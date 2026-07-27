@@ -283,7 +283,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         result = json.loads(stdout.getvalue())
         item = result["items"][0]
         self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
-        self.assertEqual(item["decision"], "comment_ok")
+        self.assertEqual(item["decision"], "comment_candidate_complete")
         self.assertEqual(item["slice_decisions"][0]["song"], "CLI JSON Song")
         self.assertEqual(item["slice_decisions"][0]["artist"], "CLI JSON Artist")
 
@@ -378,7 +378,10 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             result = json.loads(stdout.getvalue())
             text = output.read_text(encoding="utf-8")
-            self.assertEqual(result["items"][0]["decision"], "comment_ok")
+            self.assertEqual(
+                result["items"][0]["decision"],
+                "comment_candidate_complete",
+            )
             self.assertIn("01. Mini JSON Song - Mini JSON Artist", text)
             self.assertEqual(
                 result["comment_audit"]["audit_dir"],
@@ -604,8 +607,8 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("## [YYYY-MM-DD][VIDEO_ID] VTuber", first)
             self.assertIn("开始时间索引", first)
             self.assertIn("起止时间索引", first)
-            self.assertIn("普通主歌单不用带来源", first)
-            self.assertIn("只允许写在两段时间戳索引里", first)
+            self.assertIn("全部禁止歌曲来源尾注", first)
+            self.assertIn("三段必须使用完全相同的歌名与歌手", first)
             self.assertIn("秦基博", first)
             self.assertIn("ONE OK ROCK", first)
             self.assertIn("前前前世", first)
@@ -737,8 +740,9 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("YouTube：https://www.youtube.com/watch?v=VIDEO_ID", text)
             self.assertIn("核对说明：ASR 连续歌词", text)
             self.assertIn("对齐：使用 EDL source in/out", text)
-            self.assertIn("0:30:06 01. 歌名 / 歌手\t「来源」", text)
-            self.assertIn("0:30:06 ~ 0:32:30 01. 歌名 / 歌手\t「来源」", text)
+            self.assertIn("0:30:06 01. 歌名 / 歌手", text)
+            self.assertIn("0:30:06 ~ 0:32:30 01. 歌名 / 歌手", text)
+            self.assertNotIn("「来源」", text)
             self.assertIn("## 需人工核对：未识别到的未确定歌曲", text)
             self.assertIn("# 本组未确定歌曲汇总", text)
             self.assertIn("#### EDL source in/out 对齐", text)

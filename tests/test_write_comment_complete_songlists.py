@@ -40,7 +40,7 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             "video_id": "abc123DEF45",
             "folder_name": "",
             "expected_count": 1,
-            "decision": "comment_ok",
+            "decision": "verified_complete",
             "slice_decisions": [
                 {
                     "event_number": 7,
@@ -48,7 +48,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
                     "source_out": "0:16:40",
                     "song": "Song",
                     "artist": "Artist",
-                    "decision": "use_comment",
+                    "decision": "verified_source",
+                    "evidence": "https://example.com/song",
                 }
             ],
         }
@@ -81,6 +82,11 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         self.assertIn("01. Song - Artist", text)
         self.assertIn("0:12:34 01. Song / Artist", text)
         self.assertIn("0:12:34 ~ 0:16:40 01. Song / Artist", text)
+        self.assertIn("### 独立核验证据", text)
+        self.assertIn(
+            "- 01. Song / Artist | https://example.com/song",
+            text,
+        )
         self.assertIn("`Timeline 1.ale` + `Timeline 1.edl`，事件 #7", text)
 
     def test_avoids_biliup_false_multi_section_video_id(self):
@@ -88,7 +94,7 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             "video_id": "abc123DEF45",
             "folder_name": "",
             "expected_count": 1,
-            "decision": "comment_ok",
+            "decision": "verified_complete",
             "slice_decisions": [
                 {
                     "event_number": 7,
@@ -96,7 +102,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
                     "source_out": "0:16:40",
                     "song": "Kilimanjaro",
                     "artist": "Artist",
-                    "decision": "use_comment",
+                    "decision": "verified_source",
+                    "evidence": "https://example.com/kilimanjaro",
                 }
             ],
         }
@@ -135,14 +142,14 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             "slice_decisions": [],
         }
 
-        with self.assertRaisesRegex(ValueError, "not comment_ok"):
+        with self.assertRaisesRegex(ValueError, "rows 0 != expected 1"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
     def test_rejects_unresolved_artist(self):
         item = {
             "video_id": "abc123DEF45",
             "expected_count": 1,
-            "decision": "comment_ok",
+            "decision": "comment_candidate_complete",
             "slice_decisions": [
                 {
                     "source_in": "0:12:34",
@@ -154,7 +161,7 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             ],
         }
 
-        with self.assertRaisesRegex(ValueError, "unresolved row 1"):
+        with self.assertRaisesRegex(ValueError, "歌名或歌手未确认"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
     def test_renders_explicit_unconfirmed_row_when_allowed(self):
@@ -196,7 +203,10 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         )
 
         self.assertIn("01. 未确认 - 未确认", text)
-        self.assertIn("EDL 事件 #7，`0:12:34 ~ 0:16:40`：未确认。", text)
+        self.assertIn(
+            "EDL 事件 #7，`0:12:34 ~ 0:16:40`：歌名或歌手未确认。",
+            text,
+        )
         self.assertIn("无法唯一确认的字段明确写为 `未确认`", text)
 
     def test_renders_verified_asr_completion(self):
@@ -211,8 +221,9 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
                     "source_in": "0:12:34",
                     "source_out": "0:16:40",
                     "song": "DAYBREAK FRONTLINE",
-                    "artist": "Orangestar",
-                    "decision": "needs_asr",
+                    "artist": "Orangestar feat.IA",
+                    "decision": "verified_asr",
+                    "evidence": "https://www.youtube.com/watch?v=example",
                 }
             ],
         }
@@ -237,8 +248,47 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             allow_needs_asr=True,
         )
 
-        self.assertIn("01. DAYBREAK FRONTLINE - Orangestar", text)
-        self.assertIn("本地音频优先 ASR 与逐段 EDL/ALE 对齐", text)
+        self.assertIn("01. DAYBREAK FRONTLINE - Orangestar feat.IA", text)
+        self.assertIn("独立来源证据核验", text)
+
+    def test_rejects_complete_comment_candidate_without_independent_evidence(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "expected_count": 1,
+            "decision": "comment_candidate_complete",
+            "slice_decisions": [
+                {
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "Song",
+                    "artist": "Artist",
+                    "decision": "use_comment",
+                }
+            ],
+        }
+
+        with self.assertRaisesRegex(ValueError, "缺少独立核验证据"):
+            render_songlist(item, [], date="2026-07-25", channel="")
+
+    def test_rejects_verified_synth_song_without_voice(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "expected_count": 1,
+            "decision": "verified_complete",
+            "slice_decisions": [
+                {
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "DAYBREAK FRONTLINE",
+                    "artist": "Orangestar",
+                    "decision": "verified_source",
+                    "evidence": "https://example.com/daybreak-frontline",
+                }
+            ],
+        }
+
+        with self.assertRaisesRegex(ValueError, "P主 feat.音源"):
+            render_songlist(item, [], date="2026-07-25", channel="")
 
 
 if __name__ == "__main__":

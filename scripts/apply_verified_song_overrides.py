@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.comment_precheck import (  # noqa: E402
+    final_song_identity_error,
+    has_independent_verification_evidence,
+)
 
 
 def apply_overrides(source: Path, overrides_path: Path, output: Path) -> tuple[int, int]:
@@ -20,14 +28,42 @@ def apply_overrides(source: Path, overrides_path: Path, output: Path) -> tuple[i
         for event_number, values in event_map.items():
             if event_number not in rows:
                 raise ValueError(f"{video_id}: event not found: {event_number}")
+            title = str(values.get("song") or values.get("title") or "").strip()
+            artist = str(values.get("artist") or "").strip()
+            evidence = str(values.get("evidence") or "").strip()
+            if not has_independent_verification_evidence(evidence):
+                raise ValueError(
+                    f"{video_id}: event {event_number} requires an independent http(s) evidence URL"
+                )
+            naming_error = final_song_identity_error(title, artist)
+            if naming_error:
+                raise ValueError(
+                    f"{video_id}: event {event_number} invalid identity: {naming_error}"
+                )
             row = rows[event_number]
-            row["song"] = values["song"]
-            row["artist"] = values["artist"]
+            row["song"] = title
+            row["artist"] = artist
             row["decision"] = "verified_asr"
-            row["reason"] = values.get("reason", "ASR 连续歌词与可靠线上资料交叉核对")
+            row["reason"] = f"独立来源核验：{evidence}"
+            row["evidence"] = evidence
             applied += 1
-        item["decision"] = "needs_asr"
-        item["reasons"] = ["已应用按 EDL 事件号核实的曲名覆盖；未覆盖条目继续保留原状态"]
+        active_rows = [
+            row
+            for row in item["slice_decisions"]
+            if row.get("decision") != "ignored_small_slice"
+        ]
+        item["decision"] = (
+            "verified_complete"
+            if active_rows
+            and all(
+                row.get("decision") in {"verified_asr", "verified_source"}
+                for row in active_rows
+            )
+            else "needs_asr"
+        )
+        item["reasons"] = [
+            "已应用按 EDL 事件号记录的独立核验结果；未覆盖条目仍禁止进入最终歌单"
+        ]
         videos += 1
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return videos, applied

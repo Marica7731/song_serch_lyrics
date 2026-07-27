@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.comment_precheck import final_song_identity_error  # noqa: E402
 
 
 FILE_RE = re.compile(r"^歌单_\[(?P<date>[^]]+)\]\[(?P<video_id>[^]]+)\]_VTuber\.md$")
+SONG_LINE_RE = re.compile(
+    r"^(?:(?:\d+:\d{2}:\d{2})(?: ~ \d+:\d{2}:\d{2})? )?"
+    r"\d{2}\. (?P<title>.+) (?:-|/) (?P<artist>.+)$"
+)
 
 
 def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple[int, int, int]:
@@ -25,6 +34,19 @@ def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple
         text = path.read_text(encoding="utf-8-sig").strip()
         if not text.startswith(f"文件名：{path.name}"):
             raise ValueError(f"{path}: missing exact 文件名 line")
+        for line_number, line in enumerate(text.splitlines(), 1):
+            match_line = SONG_LINE_RE.fullmatch(line.strip())
+            if not match_line:
+                continue
+            naming_error = final_song_identity_error(
+                match_line.group("title"),
+                match_line.group("artist"),
+            )
+            if naming_error:
+                raise ValueError(
+                    f"{path.name}: invalid song identity at line {line_number}: "
+                    f"{naming_error}"
+                )
         try:
             main = text.split("命名用歌单：", 1)[1].split("```text", 1)[1].split("```", 1)[0]
         except IndexError as exc:

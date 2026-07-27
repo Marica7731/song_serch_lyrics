@@ -186,7 +186,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；网页提示词允许 `use_comment` 切片直接采用已对齐且歌名歌手齐全的评论候选，线上歌词页/官方页作为强核对来源，ASR 只用于评论缺失、缺歌手、缺歌名、错位或冲突切片
-- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数。预检 MD 会列出切片级 `use_comment/needs_asr` 判定和额外评论候选，额外评论只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；普通主歌单不带作品/角色/版本来源，来源只写进两段时间戳索引；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
+- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数。预检 MD 会列出切片级 `use_comment/needs_asr` 判定和额外评论候选，额外评论只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；主歌单和两段时间戳索引全部不带作品/角色/版本来源；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
@@ -242,7 +242,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 - 每组 TXT prompt 都要求网页模型先用一个 `text` 代码块输出主结果，并在代码块末尾多留一个空行；如果有 `未确定 - 未确定`，会要求它再输出第二个 `text` 代码块列出对应编号和文件名，方便定位问题视频
 - DOpus 按钮默认不输出 Markdown 任务文件；需要人工拆给其他工具时，使用网页 TXT prompt 或显式 CLI 参数另行生成
 - 如果你在后续对话补充某个未确定编号的 `歌名 - 歌手`，prompt 会要求网页模型先尝试校验官方写法；查不到可靠来源但你给了明确结果时，直接采用你的补充，并重新输出本组完整歌单，禁止只回复单个补充项
-- 术力口/VOCALOID 曲会提示网页模型优先找原创曲，不把翻唱当原唱；歌手栏写 `P主或作者 feat. 原始音源歌姬/声库`
+- 术力口/VOCALOID 曲会提示网页模型优先找原创曲，不把翻唱当原唱；歌手栏写 `P主或作者 feat.原始音源歌姬/声库`
 - 普通组合、双人组、多人歌手或联合艺人不会强制使用 `feat.`，按官方写法用 `、`、`/`、`&` 等连接
 - 数字、小数或符号开头的歌名会被提示为合法标题并要求原样保留，例如 `8.32 - *Luna`，避免网页模型把 `8.32` 当编号或噪声洗掉
 - 官方歌名或歌手名自带的圆括号会要求保留；注音、罗马字、英文对照、翻译、演唱说明这类非官方补充会要求删除
@@ -348,10 +348,11 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - prompt 示例：7 首生成 1 个 prompt，14 首拆成 7+7，21 首拆成 7+7+7，28 首拆成 7+7+7+7，40 首拆成 7+7+7+7+6+6
 - 普通 TXT prompt 会要求网页模型最终先输出主结果 `text` 代码块；若存在未确定项，再追加一个 `text` 代码块列出未确定文件。全文件夹分组大 MD 会进一步要求网页模型把每个视频文件夹包装成完整 `歌单_*.md` 内容。网页模型必须把线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
 - 用户补充未确定项后，prompt 会要求网页模型重新输出完整编号范围，保留已确认行并替换补充行，不能只输出补充的单项
-- 术力口/VOCALOID 曲会优先要求原创曲和原始音源歌姬，例如 `秘蜜〜黒の誓い〜 - ひとしずくP feat. 鏡音リン・鏡音レン`
+- 术力口/VOCALOID 曲会优先要求原创曲和原始音源歌姬，例如 `秘蜜〜黒の誓い〜 - ひとしずくP feat.鏡音リン・鏡音レン`
 - prompt 会要求标准化官方歌名和歌手名：保留官方括号，删除非官方注音/罗马字/英文对照，按原唱或原曲作者优先，不把翻唱者或直播主误写成歌手
 - 日本个人艺人有日文标准名时会优先使用日文名，例如 `MIKA NAKASHIMA` 规范为 `中島美嘉`；日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不加空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；官方拉丁字母艺名或团体名则保留原大小写和英文单词空格，例如 `ONE OK ROCK`
-- 在最终标准歌单里，普通主歌单不带作品、角色/声优或版本来源；这些来源只允许写进开始时间索引和起止时间索引，放在歌手后用 `「」` 标注。方括号禁止用于网页名、引用编号、搜索证据或解释
+- 在最终标准歌单里，主歌单、开始时间索引和起止时间索引都不再输出作品、角色/声优或版本来源；三段只保留一致的歌名与歌手
+- 评论区/简介只提供候选，不能直接成为最终歌名。三个代码块之后必须用 `### 独立核验证据` 按编号记录实际核对歌名歌手的 `http(s)` URL；术力口缺少 `feat.音源`、证据缺失或证据身份与歌单不一致时最终验证失败
 - `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ`、`My Hero Academia` 相关歌曲不追加作品来源尾注，例如输出 `空に歌えば - amazarashi`，不输出 `[TVアニメ 僕のヒーローアカデミア]`
 - `screenshots/...` 和 `截图清单.txt` 只提供辅助截图，不参与 OCR 和自动判断
 

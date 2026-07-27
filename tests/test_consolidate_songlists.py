@@ -43,6 +43,27 @@ class ConsolidateSonglistsTests(unittest.TestCase):
         self.assertIn("文件名：歌单_[2026-07-27][bbb22222222]_VTuber.md", text)
         self.assertIn("# 本组未确定歌曲汇总\n\n无", text)
 
+    def test_rejects_synth_producer_without_voice_before_merge(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            name = "歌单_[2026-07-27][aaa11111111]_VTuber.md"
+            (root / name).write_text(
+                "\n".join(
+                    [
+                        f"文件名：{name}",
+                        "",
+                        "命名用歌单：",
+                        "```text",
+                        "01. DAYBREAK FRONTLINE - Orangestar",
+                        "```",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "P主 feat.音源"):
+                consolidate(root, root / "merged.md", "2026-07-27", "01")
+
 
 if __name__ == "__main__":
     unittest.main()

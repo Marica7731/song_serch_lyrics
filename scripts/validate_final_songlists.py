@@ -11,8 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.songfind.comment_precheck import (  # noqa: E402
     _extract_video_id,
     _group_all_timeline_pairs,
+    _load_comment_event_overrides,
     _load_ignored_edl_events,
     _resolve_timeline_pairs,
+    final_song_identity_error,
 )
 
 
@@ -24,6 +26,10 @@ START_LINE_RE = re.compile(
 RANGE_LINE_RE = re.compile(
     r"^(?P<start>\d+:\d{2}:\d{2}) ~ (?P<end>\d+:\d{2}:\d{2}) "
     r"(?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+)$"
+)
+EVIDENCE_LINE_RE = re.compile(
+    r"^- (?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+) "
+    r"\| (?P<url>https?://\S+)$"
 )
 UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", "未确认")
 
@@ -44,6 +50,7 @@ def validate_songlists_report(
     *,
     allow_unconfirmed: bool = False,
     require_all_videos: bool = False,
+    require_verified_evidence: bool = True,
 ) -> tuple[int, int, int]:
     events_by_video = _group_all_timeline_pairs(
         _resolve_timeline_pairs(root, None, None),
@@ -52,6 +59,11 @@ def validate_songlists_report(
     files = sorted(root.glob("歌单_*_VTuber.md"))
     if not files:
         raise ValueError(f"No final songlists found under {root}")
+    verified_by_video = (
+        _load_comment_event_overrides(root)
+        if require_verified_evidence
+        else {}
+    )
 
     seen: set[str] = set()
     song_total = 0
@@ -75,6 +87,14 @@ def validate_songlists_report(
         main = _parse_block(blocks[0], MAIN_LINE_RE, path, "main")
         starts = _parse_block(blocks[1], START_LINE_RE, path, "start-index")
         ranges = _parse_block(blocks[2], RANGE_LINE_RE, path, "range-index")
+        inline_matches = [
+            match
+            for line in text.splitlines()
+            if (match := EVIDENCE_LINE_RE.fullmatch(line.strip()))
+        ]
+        inline_evidence = {match.group("index"): match for match in inline_matches}
+        if len(inline_matches) != len(inline_evidence):
+            raise ValueError(f"{path.name}: duplicate independent evidence index")
         expected_count = len(events)
         if not (len(main) == len(starts) == len(ranges) == expected_count):
             raise ValueError(
@@ -117,6 +137,33 @@ def validate_songlists_report(
                 for marker in UNRESOLVED_MARKERS
                 for value in (title, artist)
             )
+            naming_error = "" if is_unconfirmed else final_song_identity_error(title, artist)
+            if naming_error:
+                raise ValueError(
+                    f"{path.name}: invalid song identity at row {position}: "
+                    f"{title} / {artist}: {naming_error}"
+                )
+            if require_verified_evidence and not is_unconfirmed:
+                inline = inline_evidence.get(expected_index)
+                verified = verified_by_video.get(video_id, {}).get(event.index)
+                if inline is not None:
+                    if (
+                        inline.group("title"),
+                        inline.group("artist"),
+                    ) != (title, artist):
+                        raise ValueError(
+                            f"{path.name}: row {position} differs from inline evidence"
+                        )
+                elif verified is None:
+                    raise ValueError(
+                        f"{path.name}: row {position} EDL event #{event.index} "
+                        "has no independent verification entry"
+                    )
+                elif (title, artist) != (verified.title, verified.artist):
+                    raise ValueError(
+                        f"{path.name}: row {position} differs from verified evidence: "
+                        f"{title} / {artist} != {verified.title} / {verified.artist}"
+                    )
             if is_unconfirmed and not allow_unconfirmed:
                 raise ValueError(f"{path.name}: unresolved song at row {position}")
             unconfirmed_total += int(is_unconfirmed)

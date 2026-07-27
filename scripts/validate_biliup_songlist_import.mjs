@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const args = process.argv.slice(2)
 const option = name => {
@@ -25,12 +25,22 @@ if (!songlistPath || !biliupRepo || !expectedSections || !expectedSongs) {
 
 const sourceFile = path.join(biliupRepo, 'src', 'utils', 'batchRenameText.ts')
 const tscPath = path.join(biliupRepo, 'node_modules', 'typescript', 'bin', 'tsc')
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const namingValidator = path.join(scriptDir, 'validate_songlist_naming.py')
 if (!existsSync(sourceFile) || !existsSync(tscPath) || !existsSync(songlistPath)) {
     throw new Error('Missing songlist, biliup parser source, or installed TypeScript compiler')
+}
+if (!existsSync(namingValidator)) {
+    throw new Error(`Missing naming validator: ${namingValidator}`)
 }
 
 const tempDir = mkdtempSync(path.join(tmpdir(), 'songlist-biliup-import-'))
 try {
+    const python = process.platform === 'win32' ? 'py' : 'python3'
+    const pythonArgs = process.platform === 'win32'
+        ? ['-3.11', namingValidator, songlistPath]
+        : [namingValidator, songlistPath]
+    execFileSync(python, pythonArgs, { stdio: 'inherit' })
     execFileSync(
         process.execPath,
         [

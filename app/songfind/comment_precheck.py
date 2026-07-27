@@ -340,6 +340,7 @@ SYNTH_VOICE_KEYWORDS = (
     "VY1",
     "洛天依",
 )
+SONG_SOURCE_SUFFIX_RE = re.compile(r"「[^」]+」\s*$")
 
 
 @dataclass(frozen=True)
@@ -572,7 +573,10 @@ def prepare_comment_timestamp_prompt(
         "video_count": len(checks),
         "prompt_video_count": len(prompt_checks),
         "skipped_empty_prompt_count": len(checks) - len(prompt_checks),
-        "comment_ok_count": sum(1 for item in checks if item.decision == "comment_ok"),
+        "verified_complete_count": sum(1 for item in checks if item.decision == "verified_complete"),
+        "comment_candidate_complete_count": sum(
+            1 for item in checks if item.decision == "comment_candidate_complete"
+        ),
         "needs_asr_count": sum(1 for item in checks if item.decision == "needs_asr"),
         "items": [
             {
@@ -665,8 +669,13 @@ def prepare_comment_songlist_mini(
             for timeline, event_number in sorted(ignored_edl_events)
         ],
         "video_count": len(checks),
-        "comment_complete_count": sum(1 for item in checks if item.decision == "comment_ok"),
-        "needs_check_count": sum(1 for item in checks if item.decision != "comment_ok"),
+        "comment_candidate_complete_count": sum(
+            1 for item in checks if item.decision == "comment_candidate_complete"
+        ),
+        "verified_complete_count": sum(
+            1 for item in checks if item.decision == "verified_complete"
+        ),
+        "needs_check_count": sum(1 for item in checks if item.decision != "verified_complete"),
         "comment_song_total": sum(item.comment_song_count for item in checks),
         "items": [
             {
@@ -1314,16 +1323,30 @@ def _build_video_precheck(
         reasons.append(f"评论区有 {missing_artist_count} 行缺歌手/音源")
     if expected_count == 0:
         reasons.append("ALE/EDL 未匹配到该视频切片")
-    decision = (
-        "comment_ok"
-        if expected_count > 0
+    complete_comment_candidates = (
+        expected_count > 0
         and slice_decisions
-        and all(item.decision in {"use_comment", "ignored_small_slice"} for item in slice_decisions)
+        and all(
+            item.decision in {"use_comment", "verified_source", "ignored_small_slice"}
+            for item in slice_decisions
+        )
         and not fetch_error
+    )
+    verified_complete = complete_comment_candidates and all(
+        item.decision in {"verified_source", "ignored_small_slice"}
+        for item in slice_decisions
+    )
+    decision = (
+        "verified_complete"
+        if verified_complete
+        else "comment_candidate_complete"
+        if complete_comment_candidates
         else "needs_asr"
     )
-    if decision == "comment_ok":
+    if decision in {"verified_complete", "comment_candidate_complete"}:
         reasons = [reason for reason in reasons if not reason.startswith("发现 ")]
+    if decision == "comment_candidate_complete":
+        reasons.append("评论候选仅完成时间对齐，歌名和歌手尚未经过独立来源核验")
     date = ""
     folder_name = ""
     if folder:
@@ -1411,6 +1434,17 @@ def _load_comment_event_overrides(
                     f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
                     "must contain a complete title and artist"
                 )
+            naming_error = final_song_identity_error(title, artist)
+            if naming_error:
+                raise ValueError(
+                    f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id}: "
+                    f"{naming_error}"
+                )
+            if not has_independent_verification_evidence(evidence):
+                raise ValueError(
+                    f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
+                    "must contain an independent http(s) evidence URL"
+                )
             video_overrides[event_number] = CommentEventOverride(
                 title=title,
                 artist=artist,
@@ -1441,33 +1475,18 @@ def _apply_comment_event_overrides(
             )
         position = positions[0]
         current = updated[position]
-        if current.decision == "use_comment":
-            same_title = _normalize_override_key(current.song) == _normalize_override_key(
-                override.title
-            )
-            same_artist = _normalize_override_key(current.artist) == _normalize_override_key(
-                override.artist
-            )
-            if same_title and same_artist:
-                continue
-            raise ValueError(
-                f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
-                "conflicts with an already complete comment match"
-            )
-        if current.decision != "needs_asr":
+        if current.decision not in {"use_comment", "needs_asr", "verified_source"}:
             raise ValueError(
                 f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
                 f"cannot replace decision {current.decision!r}"
             )
-        reason = "已用按事件核验结果补全"
-        if override.evidence:
-            reason += f"：{override.evidence}"
+        reason = f"已用独立来源按事件核验：{override.evidence}"
         updated[position] = replace(
             current,
             matched_comment=f"[event override] {override.title} / {override.artist}",
             song=override.title,
             artist=override.artist,
-            decision="use_comment",
+            decision="verified_source",
             reason=reason,
         )
     return updated
@@ -1616,6 +1635,45 @@ def _is_semantically_complete_artist(song: CommentSong) -> bool:
         return False
     artist_key = _normalize_synth_key(song.artist)
     return not (artist_key in SYNTH_PRODUCER_ALIASES and "feat." not in song.artist.casefold())
+
+
+def final_song_identity_error(title: str, artist: str) -> str:
+    """Return the production-blocking naming error for one final song identity."""
+    title = (title or "").strip()
+    artist = (artist or "").strip()
+    if "\t" in title or "\t" in artist or SONG_SOURCE_SUFFIX_RE.search(title) or SONG_SOURCE_SUFFIX_RE.search(artist):
+        return "时间戳和主歌单均禁止追加歌曲来源尾注"
+    if not title or not artist:
+        return "歌名或歌手为空"
+    spaced_feat = re.search(r"\bfeat\.(?P<space>\s+)(?P<voice>.+)$", artist, flags=re.IGNORECASE)
+    if spaced_feat:
+        producer = artist[: spaced_feat.start()].strip()
+        voice = spaced_feat.group("voice")
+        is_known_synth_producer = _normalize_synth_key(producer) in SYNTH_PRODUCER_ALIASES
+        has_synth_voice = any(
+            keyword.casefold() in voice.casefold()
+            for keyword in SYNTH_VOICE_KEYWORDS
+        )
+        if is_known_synth_producer or has_synth_voice:
+            return "术力口 feat. 后禁止空格，必须写成 P主 feat.音源"
+    if not _is_semantically_complete_artist(CommentSong("", title, artist, "")):
+        if _known_synth_artist_completion(title, artist):
+            return "术力口歌手缺少音源，必须写成 P主 feat.音源"
+        artist_key = _normalize_synth_key(artist)
+        if artist_key in SYNTH_PRODUCER_ALIASES and "feat." not in artist.casefold():
+            return "术力口歌手缺少音源，必须写成 P主 feat.音源"
+        return "歌手字段不完整"
+    return ""
+
+
+def has_independent_verification_evidence(evidence: str) -> bool:
+    """Require an auditable external source URL, not a comment or bare ASR claim."""
+    return bool(independent_verification_url(evidence))
+
+
+def independent_verification_url(evidence: str) -> str:
+    match = re.search(r"https?://[^\s]+", evidence or "", flags=re.IGNORECASE)
+    return match.group(0).rstrip(".,;，。；）)]}") if match else ""
 
 
 def _is_artist_metadata_only(artist: str) -> bool:
@@ -3057,21 +3115,21 @@ def build_precheck_prompt(
         "",
         "## 任务",
         "",
-        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论区/简介时间戳与 EDL source in/out 已一一对齐且歌名歌手齐全的切片可以直接使用评论候选，不要求 ASR；评论缺失、缺歌手、缺歌名、错位或冲突切片才使用 ASR 兜底。线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源，歌名、歌手、来源必须据此二次核对和规范化。",
+        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论时间与 EDL 对齐只表示可以跳过 ASR，绝不表示歌名歌手正确；每一首都必须再用线上歌词页、官方 MV/发行页、音乐平台或可信数据库独立核对。无法独立确认的条目必须写未确定。",
         "",
         "## 固定输出格式",
         "",
         "0. 最终回答只允许输出可直接保存的 Markdown 文件内容。禁止写开场说明、处理进度、识别总结、证据散文、`我会...`、`已完成...`、`现在进入...` 等对话文字。",
         "1. 每个视频单独输出一份最终歌单，文件名格式 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`；每份第一行必须从行首写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`，前面禁止加 `#`、`##`、列表符号、引用符或代码块标记。",
         "2. 每份 Markdown 必须包含标题、来源核对、主歌单 `text` 代码块、开始时间版索引 `text` 代码块、起止时间版索引 `text` 代码块。",
-        "3. 主歌单只写 `NN. 歌名 - 歌手`，不要写来源；代码块必须使用三反引号 `text`。主歌单歌手字段只保留正式原唱/作者/P主/音源，不写作品名、动画名、电影名、角色名或版本来源；例如时间戳证据可以保留 `Ado(ウタ from ONE PIECE FILM RED)`，但主歌单必须写 `逆光 - Ado`。",
-        "4. 开始时间版索引写 `开始时间 NN. 歌名 / 歌手`，有来源时追加一个 tab 和 `「来源」`。",
-        "5. 起止时间版索引写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，来源写法同上。",
+        "3. 主歌单只写 `NN. 歌名 - 歌手`；两段时间戳索引只写时间、编号、歌名和歌手。三个代码块全部禁止作品、动画、电影、游戏、角色、版本等歌曲来源尾注，并必须使用完全相同的歌名和歌手。",
+        "4. 开始时间版索引固定写 `开始时间 NN. 歌名 / 歌手`，不追加任何来源。",
+        "5. 起止时间版索引固定写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，不追加任何来源。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "7. 评论直用条件：该 EDL 切片在“切片级判定”中为 `use_comment`，且评论候选同时包含语义完整的歌名和歌手，时间偏差不超过配置阈值，不存在同一 EDL 段内无法消解的多个冲突候选。满足这些条件时，不要求 ASR；只需用线上官方/发行/音乐平台/可信歌词来源规范化正式歌名、原唱、P主、音源和作品来源。注意：P主/术力口曲只写了 P主、作曲者或投稿者但没有写音源时，不能视为歌手齐全，必须补成 `P主 feat.音源`；查不到音源就写未确定。",
+        "7. `use_comment` 只表示评论时间与 EDL 对齐、可跳过 ASR，不表示歌名歌手已经确认。评论候选必须逐首用独立的官方/发行/音乐平台/可信歌词来源核验后才能定稿；P主/术力口曲只写 P主、作曲者或投稿者但没有音源时必须补成 `P主 feat.音源`，查不到音源就写未确定。",
         "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
         "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
-        "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片仍可直接使用评论候选并做线上规范化核对，不能因为某个切片缺口而把整场评论候选全部降级。",
+        "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片可作为待联网核验候选，但在独立来源确认前禁止写入最终歌单。",
         "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat.音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
         "12. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`。",
@@ -3085,6 +3143,7 @@ def build_precheck_prompt(
         "21. 只有当最终歌单、时间戳索引、人工核对节或本组汇总里实际存在未确定项时，才额外生成一份“未确定歌曲搜歌 Markdown”；如果没有未确定项，禁止生成这个文件，禁止输出空壳。",
         "22. 未确定歌曲搜歌 Markdown 不是歌单正文，只用于后续二次搜索。可下载附件实际文件名必须使用短 ASCII 英文名，例如 `unknown_song_search_group01.md`；正文第一行写 `文件名：未确定歌曲搜歌_[YYYY-MM-DD]_VTuber_第XX组.md`。",
         "23. 未确定歌曲搜歌 Markdown 必须逐条列出：视频 section、编号、文件名或切片名、EDL source in/out、ASR 可疑歌词片段、评论区候选、已排除/冲突证据、需要下一轮搜索的问题。没有这些信息的字段写 `未提供`，但不要省略编号。",
+        "24. 每个视频的三个歌单代码块之后必须写 `### 独立核验证据`；每个已确认条目一行 `- NN. 歌名 / 歌手 | https://...`。URL 必须是实际用于核对歌名歌手的独立页面，编号和身份必须与歌单一致；评论链接、空泛“已确认”或裸 ASR 不能代替。",
         "",
         "## 输入文件",
         "",
@@ -3190,8 +3249,10 @@ def _format_comment_songlist_mini_section(item: VideoPrecheck) -> list[str]:
 def _precheck_reason_summary(item: VideoPrecheck) -> str:
     if item.reasons:
         return "；".join(item.reasons)
-    if item.decision == "comment_ok":
-        return "评论候选数量完整；无需 ASR，仍需线上强来源复核"
+    if item.decision in {"comment_ok", "comment_candidate_complete"}:
+        return "评论候选数量完整；无需 ASR，但未经过独立来源复核，禁止直接作为最终歌单"
+    if item.decision == "verified_complete":
+        return "每一段歌名与歌手均有独立核验证据"
     return "评论候选不完整；需 ASR/人工补充"
 
 
@@ -3383,7 +3444,7 @@ def _fence_text(text: str) -> str:
 
 
 def _display_precheck_decision(decision: str) -> str:
-    if decision == "comment_ok":
+    if decision in {"comment_ok", "comment_candidate_complete"}:
         return "comment_candidate_complete"
     return decision
 

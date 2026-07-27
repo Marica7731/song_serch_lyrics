@@ -16,11 +16,15 @@ from app.songfind.comment_precheck import (  # noqa: E402
     _group_all_timeline_pairs,
     _load_ignored_edl_events,
     _resolve_timeline_pairs,
+    final_song_identity_error,
+    has_independent_verification_evidence,
+    independent_verification_url,
 )
 
 
 UNCONFIRMED_MARKER = "未确认"
 UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", UNCONFIRMED_MARKER)
+VERIFIED_ROW_DECISIONS = {"verified_source", "verified_asr"}
 
 
 def _load_json(path: Path) -> Any:
@@ -86,8 +90,6 @@ def _validated_rows(
     allow_unconfirmed: bool = False,
     allow_needs_asr: bool = False,
 ) -> list[dict[str, Any]]:
-    if item.get("decision") != "comment_ok" and not allow_unconfirmed and not allow_needs_asr:
-        raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
     rows = [
         dict(row)
         for row in item.get("slice_decisions", [])
@@ -105,20 +107,29 @@ def _validated_rows(
             or not artist
             or any(marker in title or marker in artist for marker in UNRESOLVED_MARKERS)
         )
-        if unresolved and not allow_unconfirmed:
-            raise ValueError(f"{item.get('video_id', '?')}: unresolved row {index}: {title} / {artist}")
-        if unresolved:
-            row["song"] = (
-                UNCONFIRMED_MARKER
-                if not title or any(marker in title for marker in UNRESOLVED_MARKERS)
-                else title
+        naming_error = "" if unresolved else final_song_identity_error(title, artist)
+        evidence = str(row.get("evidence") or row.get("reason") or "")
+        verified = (
+            row.get("decision") in VERIFIED_ROW_DECISIONS
+            and has_independent_verification_evidence(evidence)
+        )
+        if unresolved or naming_error or not verified:
+            reason = (
+                "歌名或歌手未确认"
+                if unresolved
+                else naming_error
+                if naming_error
+                else "评论候选缺少独立核验证据"
             )
-            row["artist"] = (
-                UNCONFIRMED_MARKER
-                if not artist or any(marker in artist for marker in UNRESOLVED_MARKERS)
-                else artist
-            )
+            if not allow_unconfirmed:
+                raise ValueError(
+                    f"{item.get('video_id', '?')}: row {index} blocked: "
+                    f"{title} / {artist}: {reason}"
+                )
+            row["song"] = UNCONFIRMED_MARKER
+            row["artist"] = UNCONFIRMED_MARKER
             row["_unconfirmed"] = True
+            row["_unconfirmed_reason"] = reason
     return rows
 
 
@@ -132,8 +143,6 @@ def render_songlist(
     allow_needs_asr: bool = False,
 ) -> tuple[str, str]:
     video_id = str(item["video_id"])
-    if item.get("decision") != "comment_ok" and not allow_needs_asr and not allow_unconfirmed:
-        raise ValueError(f"{item.get('video_id', '?')}: precheck decision is not comment_ok")
     rows = _validated_rows(
         item,
         allow_unconfirmed=allow_unconfirmed,
@@ -156,11 +165,8 @@ def render_songlist(
         f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
         "人工确认覆盖与本地切片 ASR；无法唯一确认的字段明确写为 `未确认`。"
         if unconfirmed
-        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
-        "本地音频优先 ASR 与逐段 EDL/ALE 对齐；本文件包含已核实的 ASR 补全条目。"
-        if item.get("decision") != "comment_ok"
-        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单；"
-        "本文件只接受代码预检为 `comment_ok` 的逐切片结果。"
+        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 仅作为候选；"
+        "每一条最终歌名和歌手均已通过按 EDL 事件记录的独立来源证据核验。"
     )
     lines = [
         f"文件名：{filename}",
@@ -187,9 +193,22 @@ def render_songlist(
         lines.append(
             f"{row['source_in']} ~ {row['source_out']} {index:02d}. {row['song']} / {row['artist']}"
         )
+    lines.extend(["```", "", "### 独立核验证据", ""])
+    verified_evidence_rows = [
+        (
+            index,
+            row,
+            independent_verification_url(
+                str(row.get("evidence") or row.get("reason") or "")
+            ),
+        )
+        for index, row in enumerate(rows, 1)
+        if not row.get("_unconfirmed")
+    ]
+    for index, row, url in verified_evidence_rows:
+        lines.append(f"- {index:02d}. {row['song']} / {row['artist']} | {url}")
     lines.extend(
         [
-            "```",
             "",
             "### 规范化备注",
             "",
@@ -197,7 +216,7 @@ def render_songlist(
                 "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
                 "时间戳保持 EDL 原始 source 范围。"
                 if unconfirmed
-                else "- 歌名、歌手与合成音声音源已在评论预检阶段完成规范化；"
+                else "- 歌名、歌手与合成音声音源已通过独立来源核验并完成规范化；"
                 "时间戳保持 EDL 原始 source 范围。"
             ),
             "",
@@ -209,7 +228,8 @@ def render_songlist(
         for position, _row, event in unconfirmed:
             lines.append(
                 f"- {position:02d}. EDL 事件 #{event.index}，"
-                f"`{event.src_in} ~ {event.src_out}`：未确认。"
+                f"`{event.src_in} ~ {event.src_out}`："
+                f"{_row.get('_unconfirmed_reason', '未确认')}。"
             )
     else:
         lines.append("无。")
@@ -299,7 +319,7 @@ def main() -> int:
     parser.add_argument(
         "--allow-needs-asr",
         action="store_true",
-        help="Write a needs_asr item only after its ASR result was externally verified.",
+        help="Compatibility flag only; every non-placeholder row still requires verified_source/verified_asr evidence.",
     )
     args = parser.parse_args()
 
