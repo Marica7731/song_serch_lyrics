@@ -1,30 +1,33 @@
-# 目标：E:\clip\a 完整歌单与音频优先 DOpus 工作流
+# 目标：全量音频 ASR 与评论解析证据导出
 
 ## 目标与范围
 
-- 核对 `E:\clip\a` 的原始评论 JSON、ALE/EDL `src_in/src_out` 与 ASR 证据，生成可直接导入命名工具的逐视频歌单和完整合并歌单。
-- 中间音频只写入 `E:\clip\_asr_work\a`，不在生产目录生成 MKV/MP4 中间物。
-- 修复评论优先/全文件夹识别链路；按用户后续明确授权同步已安装的 DOpus UserCommand，但不执行 GUI 点击。
-- 禁止无证据猜测、禁止把 EDL 事件号当歌单序号、禁止删除用户生产文件。
+- `全文件夹识别` 点击后按 ALE/EDL 的全部有效事件，一次性在外部工作区物化 WAV 并进入 ASR，不等待 DaVinci 视频切片。
+- 原始评论缓存保留为 `youtube_comment_raw/<video_id>.info.json`；同时导出解析器实际读取的原文、全部解析候选、最终选择结果、ALE/EDL 事件和逐段判定。
+- 生成机器可读 JSON 与便于人工比较的 Markdown，支持后续修正解析代码和积累训练样本。
+- `全文件评论获取` 也生成同一套评论证据，但不启动 ASR。
+- 更新常规工作流文档与 DOpus 静态链路校验。
+
+## 禁止事项
+
+- 本轮只修改代码、测试、文档和仓库内 DOpus 命令模板；不启动生产 ASR，不代点 DOpus GUI。
+- 不删除或改写 `E:\clip\a` 的用户歌单、评论 raw JSON、ALE/EDL、视频或现有音频。
+- 不在 `E:\clip\a` 生成 MKV/MP4 中间文件；音频默认写到 `E:\clip\_asr_work\a`。
+- 不把解析候选当成最终歌名；审计产物只用于比较和训练。
 
 ## 验收条件
 
-- 逐视频歌单数量、三段命名/时间索引与有效 EDL 事件严格一致。
-- 合并歌单采用历史正确的重复 `文件名：` + 完整逐视频正文格式，并通过 biliup 当前实际解析器。
-- `全文件夹识别` 批量恢复全部有效事件的外部 WAV；`评论优先识别` 只恢复缺口/冲突事件；两者均不等待 DaVinci 视频切片。
-- 代码回归测试、DOpus 安装态静态链路验证通过；GUI 点击由用户自行验证。
+- 全量入口仍固定为 `--asr-mode all --asr-source audio_first --asr-audio-format wav`。
+- 评论 raw、raw 文本提取、代码解析候选、选中候选、EDL/ALE 事件及逐段判定均有明确路径并写入审计 manifest。
+- JSON 产物可稳定重跑、UTF-8 编码、字段有 schema 版本；Markdown 可直接查看原文与代码结果。
+- 评论获取入口和全量入口均覆盖测试；Python 回归测试、语法检查及仓库 DOpus 静态契约测试通过。
+- 只提交本轮相关文件；仓库无 remote 时明确记录未 push。
 
 ## 当前状态
 
-- 11 个视频、222 个有效事件全部生成正式歌单；校验为 `files=11 songs=222 unconfirmed=0 ignored_edl_events=0`。
-- `l64ztRsS6XI` 已按 `event 12 → 歌单 01` 至 `event 38 → 歌单 27` 整表重建，修复旧结果错位；第 09 首修正为 `青 - 164 feat. GUMI`。
-- `igsLpt3R58E` 的 10 个缺口和 `_V2TtbsnmHo` 的 1 个缺口均已补全；原 31 个未确认项全部闭合。
-- `歌单_[2026-07-27]_VTuber_第01组合并.md` 与 `歌单_[2026-07-27]_VTuber_完整汇总.md` 均已重建。biliup 当前解析器确认 11 个 section、222 条命名行。
-- `全文件夹识别` 已固定为 `--asr-mode all --asr-source audio_first`；`评论优先识别` 为 `--asr-mode needs_asr --asr-source audio_first`。
-- 两份已安装 DOpus UserCommand 已同步；活动 `应用.dop` → UserCommand → BAT 静态链路验证通过。
-- Python 回归测试 164 项通过；biliup 导入解析器测试通过。
-
-## 下一步
-
-- 审查并只提交本轮相关文件。仓库无 remote，无法 push 或线上发布。
-- 用户从 DOpus 实际点击两个 ASR 按钮完成最终 GUI 黑盒验证。
+- 已实现统一 `comment_audit` 产物，并接入评论获取、评论预检和全文件夹识别三个 CLI 路径。
+- `全文件夹识别` 仓库模板固定传入 `--asr-mode all --asr-source audio_first --asr-audio-format wav`；默认 WAV 工作区位于生产根目录外。
+- 原始抓取缓存、逐 raw parser 输出、最终选择、ALE/EDL 事件和逐段判定均写入带 SHA-256 与 schema 版本的审计文件。
+- Python 语法检查通过；全量回归测试 `166/166` 通过；`git diff --check` 通过。
+- 已安装 DOpus UserCommand 尚未覆盖为新仓库模板，安装态严格一致性检查因此失败；GUI 与安装态同步留给用户验证。
+- 最终 diff 已审计并提交；未启动实际 ASR、未点击 DOpus GUI、未改写或删除 `E:\clip\a` 用户数据。

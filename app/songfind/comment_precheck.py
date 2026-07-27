@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import html
 import re
 import time
 import unicodedata
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -484,6 +487,7 @@ def prepare_comment_timestamp_prompt(
     strict: bool = False,
     asr_targets: str = "needs_asr",
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
+    comment_audit_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -543,6 +547,11 @@ def prepare_comment_timestamp_prompt(
         if _has_precheck_prompt_payload(item, asr_prompt_files_by_video_id)
     ]
     asr_targets_path, asr_file_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
+    comment_audit = (
+        _write_comment_audit_bundle(root, timeline_pairs, checks, comment_audit_dir)
+        if comment_audit_dir
+        else {}
+    )
 
     return {
         "root_dir": str(root),
@@ -559,6 +568,7 @@ def prepare_comment_timestamp_prompt(
         "asr_targets": str(asr_targets_path) if asr_targets_path else "",
         "asr_file_targets": str(asr_file_targets_path) if asr_file_targets_path else "",
         "asr_command": str(asr_command) if asr_command else "",
+        "comment_audit": comment_audit,
         "video_count": len(checks),
         "prompt_video_count": len(prompt_checks),
         "skipped_empty_prompt_count": len(checks) - len(prompt_checks),
@@ -596,6 +606,7 @@ def prepare_comment_songlist_mini(
     fetch_comments: bool = True,
     comment_json_dir: str | Path | None = None,
     max_time_drift_seconds: int = 120,
+    comment_audit_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -640,9 +651,15 @@ def prepare_comment_songlist_mini(
 
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(build_comment_songlist_mini(root, checks).rstrip() + "\n", encoding="utf-8")
+    comment_audit = (
+        _write_comment_audit_bundle(root, timeline_pairs, checks, comment_audit_dir)
+        if comment_audit_dir
+        else {}
+    )
     return {
         "root_dir": str(root),
         "output": str(out),
+        "comment_audit": comment_audit,
         "ignored_edl_events": [
             {"timeline": timeline, "event": event_number}
             for timeline, event_number in sorted(ignored_edl_events)
@@ -696,6 +713,234 @@ def _extra_comment_to_dict(item: ExtraComment) -> dict[str, str]:
         "artist": item.artist,
         "reason": item.reason,
         "raw": item.raw,
+    }
+
+
+def _comment_song_to_dict(item: CommentSong) -> dict[str, str]:
+    return {
+        "time": item.time,
+        "title": item.title,
+        "artist": item.artist,
+        "raw": item.raw,
+    }
+
+
+def _timeline_event_to_dict(item: TimelineEvent) -> dict[str, Any]:
+    return {
+        "event_number": item.index,
+        "timeline": item.timeline,
+        "video_id": item.video_id,
+        "source_name": item.source_name,
+        "source_in": item.src_in,
+        "source_out": item.src_out,
+        "record_in": item.rec_in,
+        "record_out": item.rec_out,
+        "source_in_timecode": item.src_in_timecode,
+        "source_out_timecode": item.src_out_timecode,
+        "frame_rate": item.frame_rate,
+    }
+
+
+def _write_comment_audit_bundle(
+    root: Path,
+    timeline_pairs: list[TimelinePair],
+    checks: list[VideoPrecheck],
+    audit_dir: str | Path,
+) -> dict[str, Any]:
+    """Persist raw comment text and every parser decision for training/auditing."""
+    audit_root = Path(audit_dir).resolve()
+    audit_root.mkdir(parents=True, exist_ok=True)
+    generated_at = datetime.now(timezone.utc).isoformat()
+    manifest_items: list[dict[str, Any]] = []
+    markdown_lines = [
+        "# 评论区 raw 与代码解析结果对照",
+        "",
+        f"- schema_version：1",
+        f"- 生成时间（UTC）：{generated_at}",
+        f"- 根目录：`{root}`",
+        f"- 审计目录：`{audit_root}`",
+        "",
+        "原始抓取缓存始终保留在 `youtube_comment_raw/<video_id>.info.json`；本目录只提取解析器实际读取的文本、全部代码解析候选、最终选择和 ALE/EDL 对齐结果，便于修正代码与积累训练样本。",
+    ]
+    for pair in timeline_pairs:
+        markdown_lines.append(f"- Timeline：`{pair.stem}`；EDL=`{pair.edl}`；ALE=`{pair.ale}`")
+
+    for check in checks:
+        raw_path = check.comment_json_path.resolve() if check.comment_json_path else None
+        raw_texts: list[str] = []
+        raw_error = ""
+        raw_sha256 = ""
+        raw_size = 0
+        if raw_path and raw_path.is_file():
+            try:
+                raw_bytes = raw_path.read_bytes()
+                raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+                raw_size = len(raw_bytes)
+                raw_data = json.loads(raw_bytes.decode("utf-8-sig"))
+                raw_texts = _extract_info_json_comment_texts(raw_data)
+            except Exception as exc:  # noqa: BLE001 - audit must preserve parse failures.
+                raw_error = f"{type(exc).__name__}: {exc}"
+
+        raw_rows = []
+        for text_index, raw_text in enumerate(raw_texts, 1):
+            parsed_songs = _parse_timestamp_songs([raw_text])
+            raw_rows.append(
+                {
+                    "text_index": text_index,
+                    "raw_text": raw_text,
+                    "code_parser_output": [_comment_song_to_dict(song) for song in parsed_songs],
+                }
+            )
+
+        item_payload = {
+            "schema_version": 1,
+            "generated_at_utc": generated_at,
+            "video_id": check.video_id,
+            "folder_name": check.folder_name,
+            "comment_raw_json": str(raw_path) if raw_path else "",
+            "comment_raw_sha256": raw_sha256,
+            "comment_raw_size_bytes": raw_size,
+            "comment_raw_read_error": raw_error,
+            "raw_text_count": len(raw_rows),
+            "raw_texts": raw_rows,
+            "code_selected_comment_songs": [
+                _comment_song_to_dict(song) for song in check.comment_songs
+            ],
+            "edl_ale_events": [_timeline_event_to_dict(event) for event in check.events],
+            "code_slice_decisions": [
+                _slice_decision_to_dict(decision) for decision in check.slice_decisions
+            ],
+            "code_extra_comments": [
+                _extra_comment_to_dict(comment) for comment in check.extra_comments
+            ],
+            "code_video_decision": check.decision,
+            "code_reasons": check.reasons,
+            "fetch_error": check.fetch_error,
+        }
+        item_path = audit_root / f"{check.video_id}.raw_vs_parser.json"
+        item_path.write_text(
+            json.dumps(item_payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        manifest_items.append(
+            {
+                "video_id": check.video_id,
+                "folder_name": check.folder_name,
+                "comment_raw_json": str(raw_path) if raw_path else "",
+                "audit_json": str(item_path),
+                "raw_text_count": len(raw_rows),
+                "selected_comment_song_count": len(check.comment_songs),
+                "edl_ale_event_count": len(check.events),
+                "slice_decision_count": len(check.slice_decisions),
+                "decision": check.decision,
+                "fetch_error": check.fetch_error,
+                "comment_raw_read_error": raw_error,
+            }
+        )
+
+        markdown_lines.extend(
+            [
+                "",
+                f"## {check.video_id} {check.folder_name}".rstrip(),
+                "",
+                f"- 原始 JSON：`{raw_path or '未生成'}`",
+                f"- 逐视频审计 JSON：`{item_path}`",
+                f"- raw 文本：{len(raw_rows)}；选中候选：{len(check.comment_songs)}；ALE/EDL 事件：{len(check.events)}",
+                f"- 代码判定：`{check.decision}`",
+            ]
+        )
+        if check.fetch_error or raw_error:
+            markdown_lines.append(
+                f"- 错误：{check.fetch_error or raw_error}"
+            )
+        for raw_row in raw_rows:
+            markdown_lines.extend(
+                [
+                    "",
+                    f"### raw 文本 #{raw_row['text_index']}",
+                    "",
+                    "<pre>",
+                    html.escape(raw_row["raw_text"]),
+                    "</pre>",
+                    "",
+                    "代码对该 raw 文本的解析：",
+                    "",
+                    "```text",
+                ]
+            )
+            parsed_rows = raw_row["code_parser_output"]
+            if parsed_rows:
+                for index, song in enumerate(parsed_rows, 1):
+                    markdown_lines.append(
+                        f"{index:02d}. {song['time']} {song['title']} / {song['artist'] or '未記載'}"
+                    )
+            else:
+                markdown_lines.append("未解析出时间戳歌曲。")
+            markdown_lines.append("```")
+
+        markdown_lines.extend(["", "### 代码最终选择", "", "```text"])
+        if check.comment_songs:
+            for index, song in enumerate(check.comment_songs, 1):
+                markdown_lines.append(
+                    f"{index:02d}. {song.time} {song.title} / {song.artist or '未記載'}"
+                )
+        else:
+            markdown_lines.append("未选择评论候选。")
+        markdown_lines.extend(["```", "", "### ALE/EDL 与逐段代码判定", "", "```text"])
+        for index, event in enumerate(check.events, 1):
+            decision = (
+                check.slice_decisions[index - 1]
+                if index <= len(check.slice_decisions)
+                else None
+            )
+            if decision and decision.event_number != event.index:
+                decision = next(
+                    (
+                        candidate
+                        for candidate in check.slice_decisions
+                        if candidate.event_number == event.index
+                    ),
+                    None,
+                )
+            if decision:
+                markdown_lines.append(
+                    f"{index:02d}. [{event.timeline} #{event.index:03d}] "
+                    f"{event.src_in} ~ {event.src_out} | {decision.decision} | "
+                    f"{decision.song or '未确定'} / {decision.artist or '未記載'} | "
+                    f"{decision.reason}"
+                )
+            else:
+                markdown_lines.append(
+                    f"{index:02d}. [{event.timeline} #{event.index:03d}] "
+                    f"{event.src_in} ~ {event.src_out} | 未生成逐段判定"
+                )
+        markdown_lines.append("```")
+
+    markdown_path = audit_root / "comment_raw_vs_parser.md"
+    markdown_path.write_text("\n".join(markdown_lines).rstrip() + "\n", encoding="utf-8")
+    manifest_path = audit_root / "manifest.json"
+    manifest = {
+        "schema_version": 1,
+        "generated_at_utc": generated_at,
+        "root_dir": str(root),
+        "audit_dir": str(audit_root),
+        "markdown": str(markdown_path),
+        "timeline_pairs": [
+            {"stem": pair.stem, "edl": str(pair.edl), "ale": str(pair.ale)}
+            for pair in timeline_pairs
+        ],
+        "item_count": len(manifest_items),
+        "items": manifest_items,
+    }
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return {
+        "audit_dir": str(audit_root),
+        "manifest": str(manifest_path),
+        "markdown": str(markdown_path),
+        "item_count": len(manifest_items),
     }
 
 

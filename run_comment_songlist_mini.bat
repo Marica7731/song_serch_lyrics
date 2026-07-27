@@ -9,6 +9,10 @@ if "%ROOT%"=="" (
 
 pushd "%~dp0" || exit /b 1
 
+echo Raw comments: "%ROOT%\youtube_comment_raw"
+echo Raw-vs-parser audit: "%ROOT%\comment_audit"
+echo.
+
 python -m app.cli comment-songlist-mini "%ROOT%"
 
 set "ERR=%ERRORLEVEL%"

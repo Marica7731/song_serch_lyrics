@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件评论获取</label>
-	<tip>扫描当前目录或所选 ALE/EDL 所在目录的全部同名时间线对，实时抓 YouTube 评论区/简介时间戳歌单，不跑 ASR</tip>
+	<tip>抓取全部 YouTube 评论区/简介并保留 raw JSON，同时导出原文、代码解析候选与 ALE/EDL 逐段对照；不跑 ASR</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -71,6 +71,7 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
 		<instruction>    DOpus.Output &quot;全文件评论获取根目录：&quot; &amp; rootDir</instruction>
+		<instruction>    DOpus.Output &quot;评论证据：raw JSON 写入 youtube_comment_raw；原文、代码解析候选与 ALE/EDL 逐段对照写入 comment_audit。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_songlist_mini.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot;</instruction>
 		<instruction>End Function</instruction>
 	</function>

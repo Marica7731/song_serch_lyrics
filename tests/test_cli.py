@@ -222,6 +222,8 @@ class BatchMergedPromptTests(unittest.TestCase):
 
         self.assertIn("--asr-mode all", default_command)
         self.assertIn("--asr-source audio_first", default_command)
+        self.assertIn("--asr-audio-format wav", default_command)
+        self.assertIn("comment_audit", default_command)
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
         self.assertIn("--asr-source audio_first", comment_first_command)
@@ -326,6 +328,11 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertTrue(info_json.is_file())
             self.assertEqual(result["items"][0]["comment_json_path"], str(info_json.resolve()))
             self.assertEqual(result["items"][0]["slice_decisions"][0]["song"], "Default Cache Song")
+            self.assertEqual(
+                result["comment_audit"]["audit_dir"],
+                str((root / "comment_audit").resolve()),
+            )
+            self.assertTrue(Path(result["comment_audit"]["manifest"]).is_file())
 
     def test_comment_songlist_mini_cli_uses_comment_json_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,6 +380,11 @@ class BatchMergedPromptTests(unittest.TestCase):
             text = output.read_text(encoding="utf-8")
             self.assertEqual(result["items"][0]["decision"], "comment_ok")
             self.assertIn("01. Mini JSON Song - Mini JSON Artist", text)
+            self.assertEqual(
+                result["comment_audit"]["audit_dir"],
+                str((root / "comment_audit").resolve()),
+            )
+            self.assertTrue(Path(result["comment_audit"]["markdown"]).is_file())
 
     def test_full_folder_wait_targets_filter_ignored_edl_events(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -28,13 +28,14 @@ EXPECTATIONS = (
         user_command="全文件评论获取",
         filename="全文件评论获取.ouc",
         bat_name="run_comment_songlist_mini.bat",
+        required_text="comment_audit",
     ),
     CommandExpectation(
         toolbar_label="全文件夹识别",
         user_command="全文件夹识别",
         filename="全文件夹识别.ouc",
         bat_name="run_comment_timestamp_precheck.bat",
-        required_text="--asr-mode all --asr-source audio_first",
+        required_text="--asr-mode all --asr-source audio_first --asr-audio-format wav",
     ),
     CommandExpectation(
         toolbar_label="评论优先识别",

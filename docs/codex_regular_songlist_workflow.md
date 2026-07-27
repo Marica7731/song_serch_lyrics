@@ -2,23 +2,57 @@
 
 ## 2026-07-27 音频优先按钮流程
 
-- `全文件夹识别` 固定使用 `--asr-mode all --asr-source audio_first`：先核对原始评论 JSON 与 ALE/EDL，再从 ALE `Source File Path` 按全部有效 EDL 事件一次性批量生成外部 WAV，随后逐视频自动完成全量 ASR。
+- `全文件夹识别` 固定使用 `--asr-mode all --asr-source audio_first --asr-audio-format wav`：先核对原始评论 JSON 与 ALE/EDL，再从 ALE `Source File Path` 按全部有效 EDL 事件一次性批量生成外部 WAV，随后逐视频自动完成全量 ASR。
 - `评论优先识别` 固定使用 `--asr-mode needs_asr --asr-source audio_first`：采用同一批量恢复链路，但只生成并识别评论缺口、缺歌手/歌名、错位或冲突事件。
 - 两个入口都不等待 DaVinci 视频切片，不在 `E:\clip\a` 生成 MKV/MP4 中间产物；默认工作区为 `E:\clip\_asr_work\a`。
 - `全文件评论获取` 仍是只获取评论/简介的轻量入口，不隐式启动 ASR。
+- 两个入口都会保留 `youtube_comment_raw\<VIDEO_ID>.info.json`，并生成 `comment_audit\manifest.json`、`comment_audit\comment_raw_vs_parser.md` 与逐视频 `*.raw_vs_parser.json`，把原文、代码解析候选、选中候选、ALE/EDL 事件和逐段判定并排保存。
 - 歌单合并必须复用历史正确的“重复 `文件名：歌单_[日期][视频ID]_VTuber.md` + 完整逐视频正文”格式，并以 biliup 实际导入解析器验证 section 数和命名行总数。
 
 ## 功能说明
 
 这个流程用于把直播切片目录整理成每个视频一份完整歌单文件。目标是优先利用 YouTube 评论区、简介或已存在时间戳歌单，只有缺歌单或缺片段时才跑本地 ASR 和搜歌。
 
-常规输出只放最终歌单：
+常规生产根目录保留最终歌单，以及用户明确要求长期保留的评论训练证据：
 
 ```text
 歌单_[YYYY-MM-DD][VIDEO_ID]_VTUBER.md
+youtube_comment_raw\<VIDEO_ID>.info.json
+comment_audit\manifest.json
+comment_audit\comment_raw_vs_parser.md
+comment_audit\<VIDEO_ID>.raw_vs_parser.json
 ```
 
-过程 prompt、ASR 结果和截图清单只作为中间证据保留在对应视频目录的 `_lyrics_compare/` 或 `_single_song_compare/`，不要长期散落在 `E:\clip\a` 根目录。
+过程 prompt、ASR 结果和截图清单只作为中间证据保留在对应视频目录的 `_lyrics_compare/`、`_single_song_compare/` 或外部 `_asr_work`；评论 raw 与 parser 审计是可复用训练证据，不属于应清理的临时 prompt。
+
+## 评论 raw 与代码结果审计
+
+每次 `全文件夹识别` 或 `全文件评论获取` 都会刷新以下稳定路径：
+
+- `youtube_comment_raw\<VIDEO_ID>.info.json`：抓取到的完整原始缓存，包含顶层评论、楼中楼响应、简介和原始 YouTube 数据。
+- `comment_audit\<VIDEO_ID>.raw_vs_parser.json`：该视频的训练样本。字段包括 raw JSON 路径、SHA-256、解析器实际读取的每段原文、每段原文的全部 parser 输出、最终选中候选、ALE/EDL 事件、逐段 `use_comment/needs_asr` 判定和额外候选。
+- `comment_audit\manifest.json`：本轮全部视频的机器可读索引，带 `schema_version=1`、Timeline ALE/EDL 路径和逐视频产物路径。
+- `comment_audit\comment_raw_vs_parser.md`：人工查看版；每段 raw 原文下面紧跟代码解析结果，再列最终选择及 ALE/EDL 逐段对齐。
+
+审计文件不是最终歌名结论。parser 输出与评论候选仍可能错误；它们的用途是让代码优化前后可以对同一 raw、同一 EDL 事件做可重复比较。需要改解析规则时，应先把失败样本加入测试，再修改 parser，最后比较 `*.raw_vs_parser.json` 的字段变化。
+
+只抓评论、不跑 ASR：
+
+```powershell
+python -m app.cli comment-songlist-mini E:\clip\a
+```
+
+全量音频 ASR：
+
+```powershell
+python -m app.cli full-folder-identify E:\clip\a `
+  --asr-mode all `
+  --asr-source audio_first `
+  --asr-audio-format wav `
+  --asr-work-root E:\clip\_asr_work\a
+```
+
+若不显式指定目录，评论 raw 默认写入 `<root>\youtube_comment_raw`，审计结果默认写入 `<root>\comment_audit`，WAV 默认写入 `<root parent>\_asr_work\<root name>`。
 
 ## 最少输入
 
@@ -80,8 +114,8 @@ Applications.dop 工具栏按钮
   → python -m app.cli ...
 ```
 
-- `全文件评论获取` → `run_comment_songlist_mini.bat` → `comment-songlist-mini`
-- `全文件夹识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode all`（等待/读取视频切片）
+- `全文件评论获取` → `run_comment_songlist_mini.bat` → `comment-songlist-mini` → `youtube_comment_raw + comment_audit`
+- `全文件夹识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode all --asr-source audio_first --asr-audio-format wav`（按 ALE/EDL 全量生成外部 WAV，不等待视频切片）
 - `评论优先识别` → `run_comment_timestamp_precheck.bat` → `full-folder-identify --asr-mode needs_asr`（默认 `--asr-source audio_first`，外部 WAV 优先）
 
 这三条链路都不会调用 Codex CLI、ChatGPT API 或消耗 Codex 对话额度。评论获取仍需要能访问 YouTube；ASR 使用本机配置的 Whisper 后端和显卡/CPU；最终歌名联网核验仍由人工或另一个可用的网页模型完成。即使 Codex 没有额度，按钮仍能抓评论、生成预检/mini、运行本地 ASR 和生成网页提示词。
@@ -90,7 +124,7 @@ Applications.dop 工具栏按钮
 
 1. `Applications.dop` 中按钮调用的是 UserCommand 名称，不是过期的内嵌脚本。
 2. 仓库 `dopus_user_commands/*.ouc` 与 `%APPDATA%` 已安装版本一致且 XML 可解析。
-3. 全量与评论优先两个 `.ouc` 分别固定传入 `--asr-mode all` 和 `--asr-mode needs_asr`；后者默认走 `audio_first`，无需把音频参数写进按钮。
+3. 全量 `.ouc` 固定传入 `--asr-mode all --asr-source audio_first --asr-audio-format wav`；评论优先 `.ouc` 固定传入 `--asr-mode needs_asr --asr-source audio_first`；评论获取 `.ouc` 明确显示 `comment_audit` 证据目录。
 4. `.bat` 能从任意当前目录 `pushd "%~dp0"` 回仓库并把 Python 退出码原样返回。
 5. `tests/test_cli.py` 的 DOpus 模式测试通过；评论按钮的批处理入口至少对一个真实根目录跑出 `comment-songlist-mini` 成功结果。
 

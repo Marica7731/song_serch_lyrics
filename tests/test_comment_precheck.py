@@ -2077,6 +2077,67 @@ class CommentSourceDriftTests(unittest.TestCase):
                 ["Cached Song One", "Cached Song Two"],
             )
 
+    def test_writes_raw_vs_parser_audit_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][abc123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            folder = root / "[2026-06-29][abc123DEF45] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            json_dir = root / "youtube_comment_raw"
+            json_dir.mkdir()
+            info_json = json_dir / "abc123DEF45.info.json"
+            raw_comment = "0:08:53 Audit Song / Audit Artist"
+            info_json.write_text(
+                json.dumps(
+                    {
+                        "comments": [{"text": raw_comment}],
+                        "description": "0:30:00 Description Candidate / Description Artist",
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            audit_dir = root / "comment_audit"
+
+            result = prepare_comment_timestamp_prompt(
+                root,
+                comment_json_dir=json_dir,
+                comment_audit_dir=audit_dir,
+                asr_targets="none",
+            )
+
+            audit = result["comment_audit"]
+            manifest_path = Path(audit["manifest"])
+            markdown_path = Path(audit["markdown"])
+            self.assertTrue(manifest_path.is_file())
+            self.assertTrue(markdown_path.is_file())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["schema_version"], 1)
+            self.assertEqual(manifest["item_count"], 1)
+            item_path = Path(manifest["items"][0]["audit_json"])
+            item = json.loads(item_path.read_text(encoding="utf-8"))
+            self.assertEqual(item["schema_version"], 1)
+            self.assertEqual(item["comment_raw_json"], str(info_json.resolve()))
+            self.assertEqual(len(item["comment_raw_sha256"]), 64)
+            self.assertEqual(item["raw_texts"][0]["raw_text"], raw_comment)
+            self.assertEqual(
+                item["raw_texts"][0]["code_parser_output"][0]["title"],
+                "Audit Song",
+            )
+            self.assertEqual(item["edl_ale_events"][0]["event_number"], 1)
+            self.assertEqual(item["code_slice_decisions"][0]["decision"], "use_comment")
+            markdown = markdown_path.read_text(encoding="utf-8")
+            self.assertIn(raw_comment, markdown)
+            self.assertIn("Audit Song / Audit Artist", markdown)
+
     def test_http_get_retries_after_429(self):
         class Response:
             def __enter__(self):

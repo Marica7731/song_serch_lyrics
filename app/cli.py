@@ -126,6 +126,7 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_precheck.add_argument("--limit-videos", type=int, default=None, help="Only precheck the first N videos after ALE/EDL grouping.")
     comment_precheck.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
     comment_precheck.add_argument("--comment-json-dir", default=None, help="Directory containing yt-dlp <video_id>.info.json files with raw comments.")
+    comment_precheck.add_argument("--comment-audit-dir", default=None, help="Write raw-vs-parser JSON/Markdown evidence. Defaults to <root>\\comment_audit.")
     comment_precheck.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build ALE/EDL grouping prompt.")
     comment_precheck.add_argument("--videos-per-prompt", type=int, default=None, help="Split output prompt Markdown every N video folders.")
     comment_precheck.add_argument("--strict", action="store_true", help="Fail when ALE/EDL, video folders, or local slice counts are missing/mismatched.")
@@ -141,6 +142,7 @@ def _base_parser() -> argparse.ArgumentParser:
     comment_mini.add_argument("--limit-videos", type=int, default=None, help="Only fetch the first N videos after folder/ALE grouping.")
     comment_mini.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
     comment_mini.add_argument("--comment-json-dir", default=None, help="Directory containing yt-dlp <video_id>.info.json files. Avoids live YouTube comment fetches.")
+    comment_mini.add_argument("--comment-audit-dir", default=None, help="Write raw-vs-parser JSON/Markdown evidence. Defaults to <root>\\comment_audit.")
     comment_mini.add_argument("--no-fetch-comments", action="store_true", help="Do not hit YouTube; only build empty mini songlists.")
 
     full_folder = subparsers.add_parser(
@@ -157,6 +159,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--videos-per-prompt", type=int, default=3)
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
+    full_folder.add_argument("--comment-audit-dir", default=None, help="Write raw-vs-parser JSON/Markdown evidence. Defaults to <root>\\comment_audit.")
     full_folder.add_argument("--video-id", action="append", default=None, help="Only process selected YouTube video ID(s); repeat for multiple IDs.")
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
@@ -1637,6 +1640,7 @@ def main() -> None:
 
         root = Path(args.root_dir).resolve()
         comment_json_dir = args.comment_json_dir or str(root / "youtube_comment_raw")
+        comment_audit_dir = args.comment_audit_dir or str(root / "comment_audit")
         result = prepare_comment_timestamp_prompt(
             root_dir=args.root_dir,
             edl_path=args.edl,
@@ -1650,6 +1654,7 @@ def main() -> None:
             videos_per_prompt=args.videos_per_prompt,
             strict=args.strict,
             asr_targets=args.asr_targets,
+            comment_audit_dir=comment_audit_dir,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
@@ -1659,6 +1664,7 @@ def main() -> None:
 
         root = Path(args.root_dir).resolve()
         comment_json_dir = args.comment_json_dir or str(root / "youtube_comment_raw")
+        comment_audit_dir = args.comment_audit_dir or str(root / "comment_audit")
         result = prepare_comment_songlist_mini(
             root_dir=args.root_dir,
             output_path=args.output,
@@ -1667,6 +1673,7 @@ def main() -> None:
             fetch_comments=not args.no_fetch_comments,
             comment_json_dir=comment_json_dir,
             max_time_drift_seconds=args.max_time_drift_seconds,
+            comment_audit_dir=comment_audit_dir,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
@@ -1683,6 +1690,7 @@ def main() -> None:
             runner_config_overrides = None
         root = Path(args.root_dir).resolve()
         comment_json_dir = str(Path(args.comment_json_dir).resolve()) if args.comment_json_dir else str(root / "youtube_comment_raw")
+        comment_audit_dir = str(Path(args.comment_audit_dir).resolve()) if args.comment_audit_dir else str(root / "comment_audit")
         songfind_cfg = config.get("songfind", {})
         parallel_prompt_groups = bool(songfind_cfg.get("parallel_prompt_groups", False))
         runner = batch_transcribe_compare_parallel_windows if parallel_prompt_groups else batch_transcribe_compare
@@ -1720,6 +1728,7 @@ def main() -> None:
                 strict=strict,
                 asr_targets=asr_targets,
                 asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
+                comment_audit_dir=comment_audit_dir,
             )
             outputs = latest_precheck.get("outputs") or [latest_precheck.get("output", "")]
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
@@ -1836,6 +1845,7 @@ def main() -> None:
                 videos_per_prompt=args.videos_per_prompt,
                 strict=target_mode == "all",
                 asr_targets=target_mode,
+                comment_audit_dir=comment_audit_dir,
             )
             latest_precheck = precheck
             targets = _read_targets_file(precheck.get("asr_targets", ""))
@@ -1925,6 +1935,7 @@ def main() -> None:
                 strict=False,
                 asr_targets="none",
                 asr_prompt_files_by_video_id={},
+                comment_audit_dir=comment_audit_dir,
             )
             latest_precheck = initial_precheck
             active_event_numbers_by_video_id = {
@@ -2126,6 +2137,7 @@ def main() -> None:
                 strict=args.asr_mode == "all",
                 asr_targets=args.asr_mode,
                 asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
+                comment_audit_dir=comment_audit_dir,
             )
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)

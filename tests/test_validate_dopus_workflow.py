@@ -40,14 +40,14 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 "全文件评论获取",
                 "全文件评论获取.ouc",
                 "run_comment_songlist_mini.bat",
-                "",
+                "comment_audit",
             ),
             (
                 "全文件夹识别",
                 "全文件夹识别",
                 "全文件夹识别.ouc",
                 "run_comment_timestamp_precheck.bat",
-                "--asr-mode all --asr-source audio_first",
+                "--asr-mode all --asr-source audio_first --asr-audio-format wav",
             ),
             (
                 "评论优先识别",
