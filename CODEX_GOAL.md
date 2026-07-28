@@ -30,6 +30,7 @@
 
 - 已核对 `Timeline 134/135.ale/.edl`：17 个视频、302 个有效事件。
 - 外部工作区 `E:\clip\_asr_work\a` 已完成 47/47 个存疑 WAV，manifest 的任务指纹与音频完整性均通过；未在 `E:\clip\a` 新增临时音视频。
+- 最终存储审计发现早期错误路径遗留的 7 个 `_lyrics_compare\_cache\...\vocals.wav`，已逐个移入 Windows 回收站；`E:\clip\a` 当前递归 WAV 数为 0，可从回收站恢复。
 - 已逐事件合并 Apple Music、Spotify、MusicBrainz、YouTube/Niconico/公开歌切档案及其他可审计网页证据；评论只作候选。最终预检为 17 个 `verified_complete`、302/302 条有 URL 证据、0 条未确认。
 - 已生成 17 份单歌单和 `E:\clip\a\歌单_[2026-07-29]_VTuber_完整汇总.md`；验证结果为 17 sections、302 songs、0 unconfirmed。
 - 已定位韩语切片失败根因：固定 `language=ja`。低质量 ASR 现在先自动检测语言，再以 large-v3 自动语言重跑；重复幻觉关键词会触发重跑。
