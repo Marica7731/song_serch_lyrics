@@ -73,8 +73,9 @@ songfind:
   parallel_transcribe_workers: 3
   parallel_chunk_workers: 1
   parallel_job_timeout_sec: 600
-  quality_retry_max_attempts: 1
+  quality_retry_max_attempts: 2
   quality_retry_time_budget_sec: 120
+  quality_retry_models: "faster_whisper:large-v3"
   cleanup_parallel_chunks: true
   export_transcription_summary: false
   export_screenshot_manifest_json: false

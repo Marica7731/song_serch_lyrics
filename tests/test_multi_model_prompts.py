@@ -21,6 +21,114 @@ from app.transcribe.multi_model import (
 
 
 class ParallelPromptIndexTests(unittest.TestCase):
+    def test_low_quality_audio_automatically_retries_with_language_detection(self):
+        bad = {
+            "text": "Sound Hodori\n" * 8,
+            "engine": "faster_whisper",
+            "model_size": "medium",
+            "confidence": 0.0,
+            "segments": [],
+        }
+        good = {
+            "text": "외로운 날들이여 모두 다 안녕",
+            "engine": "faster_whisper",
+            "model_size": "medium",
+            "language": "ko",
+            "confidence": 0.8,
+            "segments": [],
+        }
+        config = {
+            "asr": {"language": "ja"},
+            "songfind": {
+                "quality_retry_max_attempts": 1,
+                "quality_retry_time_budget_sec": 120,
+                "quality_retry_models": "faster_whisper:large-v3",
+            },
+        }
+        medium = {"engine": "faster_whisper", "model_size": "medium"}
+
+        with mock.patch.object(
+            multi_model,
+            "_transcribe_with_spec",
+            side_effect=[bad, good],
+        ) as transcribe:
+            result, result_path, retry = multi_model._transcribe_with_quality_retry(
+                Path("V1-0001_sample.wav"),
+                "V1-0001_sample.wav",
+                medium,
+                config,
+                "cuda",
+                mock.Mock(),
+            )
+
+        self.assertEqual(result["model_size"], "medium")
+        self.assertEqual(result["language"], "ko")
+        self.assertEqual(result_path, "V1-0001_sample.wav")
+        self.assertTrue(retry["rerun_used"])
+        self.assertEqual(retry["rerun_reason"], "known_garbage")
+        self.assertEqual(retry["rerun_model"], "faster_whisper.medium")
+        self.assertEqual(retry["rerun_language"], "ko")
+        self.assertEqual(
+            [call.args[1]["model_size"] for call in transcribe.call_args_list],
+            ["medium", "medium"],
+        )
+        self.assertEqual(
+            [call.kwargs["config"]["asr"]["language"] for call in transcribe.call_args_list],
+            ["ja", "auto"],
+        )
+
+    def test_auto_language_retry_can_fall_through_to_larger_model(self):
+        bad = {
+            "text": "お疲れ様でした" * 12,
+            "engine": "faster_whisper",
+            "model_size": "medium",
+            "language": "ja",
+            "confidence": 0.0,
+            "segments": [],
+        }
+        still_bad = dict(bad)
+        still_bad["language"] = "ko"
+        good = {
+            "text": "외로운 날들이여 모두 다 안녕",
+            "engine": "faster_whisper",
+            "model_size": "large-v3",
+            "language": "ko",
+            "confidence": 0.8,
+            "segments": [],
+        }
+        config = {
+            "asr": {"language": "ja"},
+            "songfind": {
+                "quality_retry_max_attempts": 2,
+                "quality_retry_time_budget_sec": 120,
+                "quality_retry_models": "faster_whisper:large-v3",
+            },
+        }
+        medium = {"engine": "faster_whisper", "model_size": "medium"}
+
+        with mock.patch.object(
+            multi_model,
+            "_transcribe_with_spec",
+            side_effect=[bad, still_bad, good],
+        ) as transcribe:
+            result, _result_path, retry = multi_model._transcribe_with_quality_retry(
+                Path("V1-0001_sample.wav"),
+                "V1-0001_sample.wav",
+                medium,
+                config,
+                "cuda",
+                mock.Mock(),
+            )
+
+        self.assertEqual(result["model_size"], "large-v3")
+        self.assertEqual(result["language"], "ko")
+        self.assertEqual(retry["rerun_model"], "faster_whisper.large-v3")
+        self.assertEqual(retry["rerun_language"], "ko")
+        self.assertEqual(
+            [call.kwargs["config"]["asr"]["language"] for call in transcribe.call_args_list],
+            ["ja", "auto", "auto"],
+        )
+
     def test_audio_input_skips_extract_before_separation(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             audio = Path(temp_dir) / "V1-0001_sample.wav"

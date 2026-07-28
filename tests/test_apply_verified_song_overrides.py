@@ -62,6 +62,10 @@ class ApplyVerifiedSongOverridesTests(unittest.TestCase):
                 "Orangestar feat.IA",
             )
             self.assertEqual(item["slice_decisions"][0]["decision"], "verified_asr")
+            self.assertEqual(item["use_comment_count"], 0)
+            self.assertEqual(item["needs_asr_slice_count"], 0)
+            self.assertEqual(payload["verified_complete_count"], 1)
+            self.assertEqual(payload["needs_asr_count"], 0)
 
     def test_rejects_missing_evidence_and_missing_synth_voice(self):
         with tempfile.TemporaryDirectory() as tmp:

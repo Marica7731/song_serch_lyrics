@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.songfind.comment_precheck import (
     CommentEventOverride,
     CommentSong,
+    CommentTitleReview,
     SliceDecision,
     TimelineEvent,
     VideoPrecheck,
@@ -25,9 +26,11 @@ from app.songfind.comment_precheck import (
     _parse_timestamp_songs,
     _extract_comment_reply_continuation_tokens,
     _extract_description_candidates,
+    _extract_info_json_chapter_texts,
     _extract_video_date,
     _extract_video_id,
     _extract_asr_prompt_evidence,
+    final_song_identity_error,
     _format_video_section,
     _format_asr_prompt_section,
     _asr_prompt_title_status,
@@ -36,20 +39,99 @@ from app.songfind.comment_precheck import (
     _slice_decision_to_dict,
     _apply_comment_artist_overrides,
     _apply_comment_event_overrides,
+    _apply_comment_title_reviews,
     _complete_known_synth_artists,
     group_events_by_video,
     _merge_ordered_comment_song_sources,
     _parse_timestamp_songs,
     _http_get,
     _load_comment_event_overrides,
+    _load_comment_title_reviews,
     _write_precheck_prompts,
     _write_asr_followup_files,
+    _write_comment_identity_review_prompt,
     prepare_comment_timestamp_prompt,
     _select_best_comment_songs,
 )
 
 
+class InfoJsonChapterTests(unittest.TestCase):
+    def test_extracts_and_deduplicates_macro_marker_song_chapters(self):
+        marker = {
+            "macroMarkersListItemRenderer": {
+                "title": {"simpleText": "안녕/박혜경"},
+                "timeDescription": {"simpleText": "1:38:38"},
+            }
+        }
+        data = {"raw": {"initial_data": {"one": marker, "duplicate": marker}}}
+
+        self.assertEqual(
+            _extract_info_json_chapter_texts(data),
+            ["1:38:38 안녕/박혜경"],
+        )
+        songs = _parse_timestamp_songs(_extract_info_json_chapter_texts(data))
+        self.assertEqual(
+            [(song.time, song.title, song.artist) for song in songs],
+            [("1:38:38", "안녕", "박혜경")],
+        )
+
+
 class CommentSourceDriftTests(unittest.TestCase):
+    def test_writes_identity_review_prompt_for_every_comment_candidate(self):
+        decision = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Candidate / Artist",
+            "Candidate",
+            "Artist",
+            "use_comment",
+            "评论候选待独立核验",
+            event_number=7,
+        )
+        check = VideoPrecheck(
+            video_id="abc123DEF45",
+            date="2026-07-29",
+            folder_name="sample",
+            folder_path=None,
+            events=[],
+            comment_songs=[],
+            expected_count=1,
+            local_file_count=0,
+            comment_song_count=1,
+            missing_artist_count=0,
+            decision="comment_candidate_complete",
+            reasons=[],
+            fetch_error="",
+            slice_decisions=[decision],
+            extra_comments=[],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prompt = _write_comment_identity_review_prompt(root, [check])
+            self.assertIsNotNone(prompt)
+            text = prompt.read_text(encoding="utf-8")
+            template = json.loads(
+                (root / "comment_audit" / "comment_identity_review_template.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+
+        self.assertIn("https://www.youtube.com/watch?v=abc123DEF45", text)
+        self.assertIn("每条都必须联网核对歌名、正式艺人和时间对应", text)
+        self.assertEqual(template["abc123DEF45"]["7"]["evidence"], "")
+
+    def test_final_identity_allows_quoted_title_but_rejects_appended_source(self):
+        self.assertEqual(
+            final_song_identity_error("「ずっと大好きだよ」「ほんと？…」", "RADWIMPS"),
+            "",
+        )
+        self.assertIn(
+            "禁止追加歌曲来源尾注",
+            final_song_identity_error("歌曲名 「动画作品名」", "歌手"),
+        )
+
     def test_asr_prompt_section_includes_incomplete_status(self):
         lines = _format_asr_prompt_section([f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~34/35；将从 35 开始重跑。"])
         text = "\n".join(lines)
@@ -150,9 +232,15 @@ class CommentSourceDriftTests(unittest.TestCase):
             max_time_drift_seconds=120,
         )
 
-        self.assertEqual(check.slice_decisions[0].decision, "needs_asr")
-        self.assertEqual(check.slice_decisions[0].reason, "评论候选缺音源")
-        self.assertIn("评论区有 1 行缺歌手/音源", check.reasons)
+        self.assertEqual(check.slice_decisions[0].decision, "needs_title_review")
+        self.assertEqual(
+            check.slice_decisions[0].reason,
+            "评论已有歌名但缺歌手/音源；须先联网核对是否存在同名歌曲，未核对前不切 WAV",
+        )
+        self.assertIn(
+            "评论有歌名但缺歌手/音源：1 段须先联网核对同名歧义，未核对前不进入 ASR",
+            check.reasons,
+        )
 
     def test_current_clip_a_synth_artist_completions(self):
         songs = _complete_known_synth_artists([
@@ -260,6 +348,16 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(
             [(song.time, song.title, song.artist) for song in songs],
             [("0:15:50", "アンコール", "YOASOBI")],
+        )
+
+    def test_strips_visual_track_number_separator_from_title(self):
+        songs = _parse_timestamp_songs(
+            ["0:52:10 09≫ノンブレス・オブリージュ / ピノキオピー"]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("ノンブレス・オブリージュ", "ピノキオピー")],
         )
 
     def test_ignores_multi_timestamp_impression_comment(self):
@@ -445,7 +543,10 @@ class CommentSourceDriftTests(unittest.TestCase):
         )
 
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "needs_asr", "use_comment"])
-        self.assertEqual(check.slice_decisions[1].reason, "未匹配到时间接近的评论候选")
+        self.assertEqual(
+            check.slice_decisions[1].reason,
+            "存在未对齐评论候选，疑似评论时间戳错误或切片边界冲突",
+        )
         self.assertEqual(check.slice_decisions[2].song, "右肩の蝶")
 
     def test_local_file_mapping_uses_edl_event_number_instead_of_list_position(self):
@@ -1104,9 +1205,17 @@ class CommentSourceDriftTests(unittest.TestCase):
             )
 
         self.assertEqual(sum(1 for item in missing.slice_decisions if item.decision == "needs_asr"), 1)
-        self.assertEqual(missing.slice_decisions[1].reason, "未匹配到时间接近的评论候选")
-        self.assertEqual(sum(1 for item in missing_artist.slice_decisions if item.decision == "needs_asr"), 1)
-        self.assertEqual(missing_artist.slice_decisions[1].reason, "评论候选缺歌手")
+        self.assertEqual(missing.slice_decisions[1].reason, "评论歌单未覆盖该 EDL 事件")
+        self.assertEqual(
+            sum(
+                1
+                for item in missing_artist.slice_decisions
+                if item.decision == "needs_title_review"
+            ),
+            1,
+        )
+        self.assertEqual(missing_artist.decision, "needs_title_review")
+        self.assertIn("须先联网核对是否存在同名歌曲", missing_artist.slice_decisions[1].reason)
 
     def test_missing_artist_candidate_is_not_dropped_when_it_matches_edl_time(self):
         events = [
@@ -1124,8 +1233,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         check = _build_video_precheck("videoid", None, events, comments, "", 120)
 
         self.assertEqual(check.slice_decisions[1].matched_comment, "0:20:00 Song 2 / 未記載")
-        self.assertEqual(check.slice_decisions[1].decision, "needs_asr")
-        self.assertEqual(check.slice_decisions[1].reason, "评论候选缺歌手")
+        self.assertEqual(check.slice_decisions[1].decision, "needs_title_review")
+        self.assertEqual(check.slice_decisions[1].reason_code, "missing_artist_review")
 
     def test_current_synth_artist_completions(self):
         completed = _complete_known_synth_artists(
@@ -1214,6 +1323,42 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual([song.title for song in songs], ["生きてることが辛いなら", "エンドレス・サマー", "ひまわりの約束", "覚醒"])
         self.assertEqual([song.artist for song in songs], ["森山直太朗", "NEWS", "秦基博", "Superfly"])
 
+    def test_normalizes_current_clip_a_comment_export_noise(self):
+        songs = _complete_known_synth_artists(
+            _parse_timestamp_songs(
+                [
+                    "\n".join(
+                        [
+                            "0:01:00 # あくあ色ぱれっと / 湊あくあ",
+                            "0:02:00 No01. 踊れオーケストラ / YASUHIRO(康寛) feat.IA",
+                            "0:03:00 みむかゥわナイストライ / " + ("ぬ" * 70),
+                            "0:04:00 アイワナムチュー feat. asmi, すりぃ / MAISONdes",
+                            "0:05:00 千本桜 / 黒うさP",
+                            "0:06:00 コネクト / Claris",
+                            "0:07:00 病名恋ワズライ / Honey Work",
+                            "0:08:00 いーあるふぁんくらぶ / みきとP feat.GUMI,鏡音リン",
+                            "0:09:00 シャルル / バルーン feat.v flower",
+                        ]
+                    )
+                ]
+            )
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [
+                ("あくあ色ぱれっと", "湊あくあ"),
+                ("踊れオーケストラ", "YASUHIRO(康寛) feat.IA"),
+                ("みむかゥわナイストライ", "ぬ" * 16 + " feat.初音ミク"),
+                ("アイワナムチュー", "MAISONdes feat.asmi・すりぃ"),
+                ("千本桜", "黒うさP feat.初音ミク"),
+                ("コネクト", "ClariS"),
+                ("病名恋ワズライ", "HoneyWorks feat.GUMI"),
+                ("いーあるふぁんくらぶ", "みきとP feat.GUMI・鏡音リン"),
+                ("シャルル", "バルーン feat.flower"),
+            ],
+        )
+
     def test_vocaloid_setlist_comment_typos_and_producer_only_artists_are_normalized(self):
         completed = _complete_known_synth_artists(
             [
@@ -1289,9 +1434,12 @@ class CommentSourceDriftTests(unittest.TestCase):
             max_time_drift_seconds=120,
         )
 
-        self.assertEqual(check.decision, "needs_asr")
-        self.assertEqual(check.slice_decisions[0].decision, "needs_asr")
-        self.assertEqual(check.slice_decisions[0].reason, "评论候选缺音源")
+        self.assertEqual(check.decision, "needs_title_review")
+        self.assertEqual(check.slice_decisions[0].decision, "needs_title_review")
+        self.assertEqual(
+            check.slice_decisions[0].reason,
+            "评论已有歌名但缺歌手/音源；须先联网核对是否存在同名歌曲，未核对前不切 WAV",
+        )
 
     def test_comment_artist_cleanup_removes_notes_and_work_prefix(self):
         songs = _parse_timestamp_songs(
@@ -1992,7 +2140,11 @@ class CommentSourceDriftTests(unittest.TestCase):
                 "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources",
                 side_effect=AssertionError("network fetch should not run"),
             ):
-                result = prepare_comment_timestamp_prompt(root, comment_json_dir=json_dir)
+                result = prepare_comment_timestamp_prompt(
+                    root,
+                    comment_json_dir=json_dir,
+                    fetch_comments=False,
+                )
 
         item = result["items"][0]
         self.assertEqual(item["comment_json_path"], str(info_json.resolve()))
@@ -2281,6 +2433,165 @@ class CommentSourceDriftTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "independent http\\(s\\) evidence URL"):
                 _load_comment_event_overrides(root)
+
+    def test_title_review_unique_result_skips_asr_and_adds_verified_artist(self):
+        pending = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Song / 未記載",
+            "Song",
+            "未記載",
+            "needs_asr",
+            "评论候选缺歌手",
+            event_number=7,
+            reason_code="missing_artist_review",
+        )
+        review = CommentTitleReview(
+            ambiguous=False,
+            title="Corrected Song",
+            artist="Official Artist",
+            evidence="https://example.com/official-song",
+        )
+
+        updated = _apply_comment_title_reviews("abc123DEF45", [pending], {7: review})
+
+        self.assertEqual(updated[0].decision, "verified_source")
+        self.assertEqual(updated[0].song, "Corrected Song")
+        self.assertEqual(updated[0].artist, "Official Artist")
+        self.assertEqual(updated[0].reason_code, "unique_title_artist_verified")
+
+    def test_title_review_ambiguous_result_requires_asr(self):
+        pending = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Song / 未記載",
+            "Song",
+            "未記載",
+            "needs_asr",
+            "评论候选缺歌手",
+            event_number=7,
+            reason_code="missing_artist_review",
+        )
+        review = CommentTitleReview(
+            ambiguous=True,
+            same_title_matches=(
+                ("Artist A", "https://example.com/a"),
+                ("Artist B", "https://example.com/b"),
+            ),
+        )
+
+        updated = _apply_comment_title_reviews("abc123DEF45", [pending], {7: review})
+
+        self.assertEqual(updated[0].decision, "needs_asr")
+        self.assertEqual(
+            updated[0].reason_code,
+            "missing_artist_same_title_ambiguous",
+        )
+
+    def test_stale_title_review_is_ignored_after_parser_fills_artist(self):
+        complete = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Song / Artist",
+            "Song",
+            "Artist",
+            "use_comment",
+            "评论候选",
+            event_number=7,
+        )
+        old_review = CommentTitleReview(
+            ambiguous=False,
+            title="Song",
+            artist="Artist",
+            evidence="https://example.com/song",
+        )
+
+        self.assertEqual(
+            _apply_comment_title_reviews(
+                "abc123DEF45",
+                [complete],
+                {7: old_review},
+            ),
+            [complete],
+        )
+
+    def test_title_review_for_unknown_event_still_fails(self):
+        complete = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Song / Artist",
+            "Song",
+            "Artist",
+            "use_comment",
+            "评论候选",
+            event_number=7,
+        )
+        old_review = CommentTitleReview(
+            ambiguous=False,
+            title="Song",
+            artist="Artist",
+            evidence="https://example.com/song",
+        )
+
+        with self.assertRaisesRegex(ValueError, "unknown EDL events"):
+            _apply_comment_title_reviews(
+                "abc123DEF45",
+                [complete],
+                {8: old_review},
+            )
+
+    def test_title_review_loader_rejects_unsupported_ambiguity_claim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "comment_title_reviews.json").write_text(
+                json.dumps(
+                    {
+                        "abc123DEF45": {
+                            "7": {
+                                "ambiguous": True,
+                                "same_title_matches": [
+                                    {
+                                        "artist": "Only Artist",
+                                        "url": "https://example.com/only",
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "at least two URL-backed"):
+                _load_comment_title_reviews(root)
+
+    def test_title_review_loader_requires_verified_title_for_unique_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "comment_title_reviews.json").write_text(
+                json.dumps(
+                    {
+                        "abc123DEF45": {
+                            "7": {
+                                "ambiguous": False,
+                                "artist": "Official Artist",
+                                "evidence": "https://example.com/official",
+                                "same_title_matches": [],
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "requires the verified title"):
+                _load_comment_title_reviews(root)
 
     def test_strict_precheck_fails_on_missing_local_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

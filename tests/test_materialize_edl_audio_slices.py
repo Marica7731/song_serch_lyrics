@@ -126,7 +126,7 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
 
             self.assertEqual(plan[0].source, str(source))
 
-    def test_materialize_seeks_after_input_and_completes_manifest(self):
+    def test_materialize_uses_fast_input_seek_and_completes_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             source = root / "source.mp4"
@@ -173,7 +173,7 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
                 )
 
             command = run.call_args.args[0]
-            self.assertLess(command.index("-i"), command.index("-ss"))
+            self.assertLess(command.index("-ss"), command.index("-i"))
             self.assertEqual(command[command.index("-i") + 1], str(source))
             self.assertEqual(command[command.index("-ss") + 1], "313.733333")
             self.assertIn("-ar", command)
@@ -181,6 +181,9 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             self.assertEqual(report["status"], "complete")
             saved = json.loads(manifest.read_text(encoding="utf-8"))
             self.assertEqual(saved["status"], "complete")
+            self.assertEqual(saved["schema_version"], 2)
+            self.assertEqual(len(saved["task_fingerprint"]), 64)
+            self.assertEqual(len(saved["results"][0]["item_fingerprint"]), 64)
             self.assertEqual(saved["completed"], 1)
             self.assertEqual(saved["created"], 1)
             self.assertEqual(saved["results"][0]["duration_seconds"], 175.216667)
@@ -213,6 +216,67 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
                 with self.assertRaisesRegex(MODULE.MaterializeError, "时长异常"):
                     MODULE._probe_output(root / "ffprobe.exe", output, 10.0)
+
+    def test_batch_prune_recycles_only_unrelated_recovery_directories(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "work"
+            current = root / "[2026-07-29][aaa11111111]恢复切片"
+            stale = root / "[2026-07-27][bbb22222222]恢复切片"
+            current.mkdir(parents=True)
+            stale.mkdir()
+
+            with mock.patch.object(MODULE, "_send_to_recycle_bin") as recycle:
+                report = MODULE.recycle_unrelated_recovery_directories(
+                    root,
+                    {"aaa11111111"},
+                )
+
+            recycle.assert_called_once_with(stale)
+            self.assertEqual(report["kept"], [str(current.resolve())])
+            self.assertEqual(len(report["recycled"]), 1)
+
+    def test_workspace_resume_requires_matching_plan_manifest(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "work"
+            source = Path(temp_dir) / "source.mp4"
+            output = root / "[2026-07-29][aaa11111111]恢复切片" / "V1-0007_aaa11111111.wav"
+            manifest = root / "materialized_audio_slices.json"
+            output.parent.mkdir(parents=True)
+            source.write_bytes(b"source")
+            output.write_bytes(b"wav")
+            item = MODULE.SlicePlan(
+                event_number=7,
+                video_id="aaa11111111",
+                source=str(source),
+                output=str(output),
+                src_in_timecode="00:00:10:00",
+                src_out_timecode="00:00:20:00",
+                start_seconds=10.0,
+                duration_seconds=10.0,
+            )
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "results": [
+                            {
+                                **MODULE.asdict(item),
+                                "item_fingerprint": MODULE.plan_item_fingerprint(item),
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(MODULE, "_send_to_recycle_bin") as recycle:
+                report = MODULE.prepare_materialization_workspace(
+                    root,
+                    [item],
+                    manifest,
+                )
+
+            recycle.assert_not_called()
+            self.assertEqual(report["resumable"], [str(output.resolve())])
 
 
 if __name__ == "__main__":

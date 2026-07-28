@@ -19,6 +19,7 @@ from app.cli import (
     _base_parser,
     _default_asr_work_root,
     _assert_comment_complete_not_queued,
+    _assert_title_reviews_complete,
     _balanced_prompt_entry_groups,
     _build_merged_web_prompt_markdown,
     _deleted_event_indices_by_video_id,
@@ -30,6 +31,7 @@ from app.cli import (
     _select_full_folder_srt_prefill_target_ids,
     _asr_slice_count_for_video,
     _select_embeddable_web_prompt_files,
+    _validate_video_file_targets,
     _write_merged_web_prompt_markdowns,
     main,
 )
@@ -38,6 +40,18 @@ from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_selected_file_transcription_accepts_external_wav_slice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "V1-0001_example.wav"
+            audio.write_bytes(b"wav")
+
+            files = _validate_video_file_targets(
+                [str(audio)],
+                {"batch": {"exts": [".mp4"]}},
+            )
+
+        self.assertEqual(files, [str(audio.resolve())])
+
     def _write_prompt_with_song_count(self, path: Path, song_count: int) -> None:
         lines = []
         for idx in range(song_count):
@@ -77,6 +91,26 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(args.asr_audio_format, "wav")
         self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
+
+    def test_comment_first_blocks_before_wav_when_title_review_is_pending(self):
+        precheck = {
+            "title_review_prompt": r"E:\clip\a\GPT歌单归属核对_无歌手同名歧义.md",
+            "items": [
+                {
+                    "video_id": "aaa11111111",
+                    "slice_decisions": [
+                        {
+                            "event_number": 7,
+                            "song": "Same Name",
+                            "decision": "needs_title_review",
+                        }
+                    ],
+                }
+            ],
+        }
+        with self.assertRaisesRegex(SystemExit, "未核对前不会切 WAV"):
+            _assert_title_reviews_complete(precheck, "needs_asr")
+        _assert_title_reviews_complete(precheck, "all")
 
     def test_asr_files_for_video_prefers_external_audio_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:

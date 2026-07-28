@@ -46,6 +46,7 @@ ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
 COMMENT_EVENT_OVERRIDES_FILE = "comment_event_overrides.json"
+COMMENT_TITLE_REVIEWS_FILE = "comment_title_reviews.json"
 IGNORED_EDL_EVENTS_FILE_NAMES = (
     "ignore_edl_events.txt",
     "ignored_edl_events.txt",
@@ -54,6 +55,9 @@ IGNORED_EDL_EVENTS_FILE_NAMES = (
 IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 
 SYNTH_ARTIST_COMPLETIONS = {
+    ("病名恋ワズライ", "HoneyWorks"): "HoneyWorks feat.GUMI",
+    ("みむかゥわナイストライ", "ぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬ"): "ぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬ feat.初音ミク",
+    ("千本桜", "黒うさP"): "黒うさP feat.初音ミク",
     ("シャルル", "バルーン"): "バルーン feat.flower",
     ("パメラ", "須田景凪"): "バルーン feat.flower",
     ("ダブルラリアット", "アゴアニキp"): "アゴアニキ feat.巡音ルカ",
@@ -214,6 +218,8 @@ SYNTH_ARTIST_COMPLETIONS = {
 }
 
 COMMENT_TITLE_NORMALIZATIONS = {
+    ("噓月", "ヨルシカ"): "嘘月",
+    ("ラフ•メイカー", "BUMP OF CHICKEN"): "ラフ・メイカー",
     ("rain stops,good-bye", "におp"): "rain stops, good-bye",
     ("さよなら花泥棒さん", "メル"): "さようなら、花泥棒さん",
     ("secret base~君がくれたもの~", "zone"): "secret base ～君がくれたもの～",
@@ -227,9 +233,20 @@ COMMENT_TITLE_NORMALIZATIONS = {
 
 COMMENT_ARTIST_NORMALIZATIONS = {
     "superfry": "Superfly",
+    "claris": "ClariS",
+    "honeywork": "HoneyWorks",
 }
 
 COMMENT_SONG_NORMALIZATIONS = {
+    (
+        "アイワナムチュー feat. asmi, すりぃ",
+        "MAISONdes",
+    ): ("アイワナムチュー", "MAISONdes feat.asmi・すりぃ"),
+    (
+        "いーあるふぁんくらぶ",
+        "みきとP feat.GUMI,鏡音リン",
+    ): ("いーあるふぁんくらぶ", "みきとP feat.GUMI・鏡音リン"),
+    ("シャルル", "バルーン feat.v flower"): ("シャルル", "バルーン feat.flower"),
     ("pon de beach", "我那覇響"): ("Pon De Beach", "我那覇響(CV:沼倉愛美)"),
     ("夏祭り", "whiteberry"): ("夏祭り", "JITTERIN'JINN"),
     ("ハッピー・ジャムジャム", "しまじろう"): ("ハッピー・ジャムジャム", "M・S・J"),
@@ -340,7 +357,7 @@ SYNTH_VOICE_KEYWORDS = (
     "VY1",
     "洛天依",
 )
-SONG_SOURCE_SUFFIX_RE = re.compile(r"「[^」]+」\s*$")
+SONG_SOURCE_SUFFIX_RE = re.compile(r"\s+「[^」]+」\s*$")
 
 
 @dataclass(frozen=True)
@@ -387,6 +404,15 @@ class CommentEventOverride:
 
 
 @dataclass(frozen=True)
+class CommentTitleReview:
+    ambiguous: bool
+    title: str = ""
+    artist: str = ""
+    evidence: str = ""
+    same_title_matches: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
 class SliceDecision:
     index: int
     source_in: str
@@ -398,6 +424,8 @@ class SliceDecision:
     decision: str
     reason: str
     event_number: int = 0
+    reason_code: str = ""
+    evidence: str = ""
 
 
 @dataclass(frozen=True)
@@ -503,6 +531,7 @@ def prepare_comment_timestamp_prompt(
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
     event_overrides = _load_comment_event_overrides(root)
+    title_reviews = _load_comment_title_reviews(root)
     comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
@@ -510,7 +539,19 @@ def prepare_comment_timestamp_prompt(
         comment_songs: list[CommentSong] = []
         fetch_error = ""
         comment_json_path: Path | None = None
-        if fetch_comments:
+        cached_comment_path = _comment_info_json_path(comment_json_root, video_id)
+        if cached_comment_path is not None:
+            try:
+                comment_json_path = cached_comment_path
+                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
+                comment_songs = _select_best_comment_songs(sources, grouped_events)
+                comment_songs = _apply_comment_artist_overrides(
+                    video_id, comment_songs, artist_overrides
+                )
+                comment_songs = _complete_known_synth_artists(comment_songs)
+            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
+                fetch_error = f"{type(exc).__name__}: {exc}"
+        elif fetch_comments:
             try:
                 sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
@@ -528,6 +569,7 @@ def prepare_comment_timestamp_prompt(
                 max_time_drift_seconds=max_time_drift_seconds,
                 comment_json_path=comment_json_path,
                 event_overrides=event_overrides.get(video_id),
+                title_reviews=title_reviews.get(video_id),
             )
         )
 
@@ -548,6 +590,8 @@ def prepare_comment_timestamp_prompt(
         if _has_precheck_prompt_payload(item, asr_prompt_files_by_video_id)
     ]
     asr_targets_path, asr_file_targets_path, asr_command = _write_asr_followup_files(root, checks, mode=asr_targets)
+    title_review_prompt = _write_comment_title_review_prompt(root, checks)
+    identity_review_prompt = _write_comment_identity_review_prompt(root, checks)
     comment_audit = (
         _write_comment_audit_bundle(root, timeline_pairs, checks, comment_audit_dir)
         if comment_audit_dir
@@ -569,6 +613,8 @@ def prepare_comment_timestamp_prompt(
         "asr_targets": str(asr_targets_path) if asr_targets_path else "",
         "asr_file_targets": str(asr_file_targets_path) if asr_file_targets_path else "",
         "asr_command": str(asr_command) if asr_command else "",
+        "title_review_prompt": str(title_review_prompt) if title_review_prompt else "",
+        "identity_review_prompt": str(identity_review_prompt) if identity_review_prompt else "",
         "comment_audit": comment_audit,
         "video_count": len(checks),
         "prompt_video_count": len(prompt_checks),
@@ -578,9 +624,13 @@ def prepare_comment_timestamp_prompt(
             1 for item in checks if item.decision == "comment_candidate_complete"
         ),
         "needs_asr_count": sum(1 for item in checks if item.decision == "needs_asr"),
+        "needs_title_review_count": sum(
+            1 for item in checks if item.decision == "needs_title_review"
+        ),
         "items": [
             {
                 "video_id": item.video_id,
+                "source_video_url": f"https://www.youtube.com/watch?v={item.video_id}",
                 "date": item.date,
                 "folder_name": item.folder_name,
                 "expected_count": item.expected_count,
@@ -593,6 +643,11 @@ def prepare_comment_timestamp_prompt(
                 "comment_json_path": str(item.comment_json_path) if item.comment_json_path else "",
                 "use_comment_count": sum(1 for decision in item.slice_decisions if decision.decision == "use_comment"),
                 "needs_asr_slice_count": sum(1 for decision in item.slice_decisions if decision.decision == "needs_asr"),
+                "needs_title_review_slice_count": sum(
+                    1
+                    for decision in item.slice_decisions
+                    if decision.decision == "needs_title_review"
+                ),
                 "extra_comment_count": len(item.extra_comments),
                 "slice_decisions": [_slice_decision_to_dict(decision) for decision in item.slice_decisions],
                 "extra_comments": [_extra_comment_to_dict(comment) for comment in item.extra_comments],
@@ -625,6 +680,7 @@ def prepare_comment_songlist_mini(
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
     event_overrides = _load_comment_event_overrides(root)
+    title_reviews = _load_comment_title_reviews(root)
     comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
         folder = folders.get(video_id)
@@ -632,7 +688,19 @@ def prepare_comment_songlist_mini(
         comment_songs: list[CommentSong] = []
         fetch_error = ""
         comment_json_path: Path | None = None
-        if fetch_comments:
+        cached_comment_path = _comment_info_json_path(comment_json_root, video_id)
+        if cached_comment_path is not None:
+            try:
+                comment_json_path = cached_comment_path
+                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
+                comment_songs = _select_best_comment_songs(sources, grouped_events)
+                comment_songs = _apply_comment_artist_overrides(
+                    video_id, comment_songs, artist_overrides
+                )
+                comment_songs = _complete_known_synth_artists(comment_songs)
+            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
+                fetch_error = f"{type(exc).__name__}: {exc}"
+        elif fetch_comments:
             try:
                 sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
@@ -650,6 +718,7 @@ def prepare_comment_songlist_mini(
                 max_time_drift_seconds=max_time_drift_seconds,
                 comment_json_path=comment_json_path,
                 event_overrides=event_overrides.get(video_id),
+                title_reviews=title_reviews.get(video_id),
             )
         )
 
@@ -660,10 +729,14 @@ def prepare_comment_songlist_mini(
         if comment_audit_dir
         else {}
     )
+    title_review_prompt = _write_comment_title_review_prompt(root, checks)
+    identity_review_prompt = _write_comment_identity_review_prompt(root, checks)
     return {
         "root_dir": str(root),
         "output": str(out),
         "comment_audit": comment_audit,
+        "title_review_prompt": str(title_review_prompt) if title_review_prompt else "",
+        "identity_review_prompt": str(identity_review_prompt) if identity_review_prompt else "",
         "ignored_edl_events": [
             {"timeline": timeline, "event": event_number}
             for timeline, event_number in sorted(ignored_edl_events)
@@ -680,6 +753,7 @@ def prepare_comment_songlist_mini(
         "items": [
             {
                 "video_id": item.video_id,
+                "source_video_url": f"https://www.youtube.com/watch?v={item.video_id}",
                 "date": item.date,
                 "folder_name": item.folder_name,
                 "expected_count": item.expected_count,
@@ -701,6 +775,7 @@ def prepare_comment_songlist_mini(
 
 
 def _slice_decision_to_dict(item: SliceDecision) -> dict[str, Any]:
+    evidence_url = independent_verification_url(item.evidence)
     return {
         "index": item.index,
         "event_number": item.event_number,
@@ -712,7 +787,151 @@ def _slice_decision_to_dict(item: SliceDecision) -> dict[str, Any]:
         "artist": item.artist,
         "decision": item.decision,
         "reason": item.reason,
+        "reason_code": item.reason_code,
+        "evidence": item.evidence,
+        "identity_evidence_url": evidence_url,
+        "identity_status": (
+            "verified"
+            if item.decision in {"verified_source", "verified_asr"} and evidence_url
+            else "needs_identity_verification"
+            if item.decision == "use_comment"
+            else item.decision
+        ),
     }
+
+
+def _write_comment_title_review_prompt(
+    root: Path,
+    checks: list[VideoPrecheck],
+) -> Path | None:
+    pending = [
+        (item, decision)
+        for item in checks
+        for decision in item.slice_decisions
+        if decision.decision == "needs_title_review"
+    ]
+    if not pending:
+        return None
+    audit_dir = root / "comment_audit"
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    prompt_path = root / "GPT歌单归属核对_无歌手同名歧义.md"
+    template_path = audit_dir / "comment_title_reviews_template.json"
+    template: dict[str, dict[str, dict[str, Any]]] = {}
+    lines = [
+        "# 评论歌名归属与同名歧义核对",
+        "",
+        "## 目标",
+        "",
+        "下面各事件的评论已有歌名，但缺歌手或术力口音源。逐条联网搜索正式曲名、原唱/P主/音源。",
+        "只有搜索到至少两个不同歌手的同名歌曲时，才标记 `ambiguous: true` 并进入 WAV/ASR；",
+        "若未发现不同歌手的同名歌曲，写 `ambiguous: false`，直接补全标准歌手和实际核验 URL，不切 WAV。",
+        "评论区、直播主、翻唱页面和裸 ASR 不能作为独立歌名归属证据。",
+        "",
+        "## 输出要求",
+        "",
+        f"只输出一个可保存为 `{COMMENT_TITLE_REVIEWS_FILE}` 的 JSON 对象。不得省略任何视频或事件。",
+        "`ambiguous: true` 时 `same_title_matches` 至少列出两个不同歌手及各自 URL；",
+        "`ambiguous: false` 时必须填写核验后的 `title`、完整 `artist` 与 `evidence` URL，"
+        "`same_title_matches` 留空数组；评论歌名有错字时必须在 `title` 中修正。",
+        "术力口歌手必须写成 `P主 feat.音源`，`feat.` 后不留空格。",
+        "",
+        "## 待核对事件",
+        "",
+        "| 视频ID | EDL事件 | source in/out | 评论歌名 | 当前歌手 |",
+        "| --- | ---: | --- | --- | --- |",
+    ]
+    for item, decision in pending:
+        lines.append(
+            f"| {item.video_id} | {decision.event_number} | "
+            f"{decision.source_in} ~ {decision.source_out} | "
+            f"{decision.song or '未記載'} | {decision.artist or '未記載'} |"
+        )
+        template.setdefault(item.video_id, {})[str(decision.event_number)] = {
+            "ambiguous": None,
+            "title": decision.song,
+            "artist": "",
+            "evidence": "",
+            "same_title_matches": [],
+        }
+    lines.extend(
+        [
+            "",
+            "## JSON 模板",
+            "",
+            "```json",
+            json.dumps(template, ensure_ascii=False, indent=2),
+            "```",
+            "",
+        ]
+    )
+    prompt_path.write_text("\n".join(lines), encoding="utf-8")
+    template_path.write_text(
+        json.dumps(template, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return prompt_path.resolve()
+
+
+def _write_comment_identity_review_prompt(
+    root: Path,
+    checks: list[VideoPrecheck],
+) -> Path | None:
+    pending = [
+        (item, decision)
+        for item in checks
+        for decision in item.slice_decisions
+        if decision.decision == "use_comment"
+    ]
+    prompt_path = root / "GPT评论候选歌名歌手联网核验.md"
+    audit_dir = root / "comment_audit"
+    template_path = audit_dir / "comment_identity_review_template.json"
+    if not pending:
+        prompt_path.unlink(missing_ok=True)
+        template_path.unlink(missing_ok=True)
+        return None
+
+    audit_dir.mkdir(parents=True, exist_ok=True)
+    template: dict[str, dict[str, dict[str, str]]] = {}
+    lines = [
+        "# 评论候选歌名与歌手联网核验",
+        "",
+        "## 强制规则",
+        "",
+        "1. 评论只提供候选，不能直接当最终结论；每条都必须联网核对歌名、正式艺人和时间对应。",
+        "2. 视频特征码 URL 只证明直播来源，不等于歌曲身份的独立证据 URL。",
+        "3. 必须给出能证明具体歌曲身份的 http(s) 页面。作者/歌手 YouTube 或 Niconico 投稿、音乐平台、发行页、歌词库、可信曲目或歌切档案均可；不强求官网，但只命中相似标题或单句歌词时写未确认。",
+        "4. 术力口/VOCALOID/UTAU/CeVIO 必须写成 `P主 feat.音源`，`feat.` 后无空格。",
+        "5. 禁止在歌名或歌手后追加动画、电影、游戏、角色、版本等歌曲来源尾注。",
+        "6. 输出按 `video_id -> event_number -> {title, artist, evidence}` 回填模板；无法唯一确认时不得伪造 evidence。",
+        "",
+        f"- 待核验：{len(pending)} 条",
+        f"- 回填模板：`{template_path}`",
+        "",
+    ]
+    for item, decision in pending:
+        video_url = f"https://www.youtube.com/watch?v={item.video_id}"
+        lines.extend(
+            [
+                f"## {item.video_id} / EDL 事件 #{decision.event_number}",
+                "",
+                f"- 来源视频：{video_url}",
+                f"- EDL source：`{decision.source_in} ~ {decision.source_out}`",
+                f"- 评论候选：`{decision.song} / {decision.artist}`",
+                f"- 原始匹配评论：`{decision.matched_comment}`",
+                "",
+            ]
+        )
+        template.setdefault(item.video_id, {})[str(decision.event_number)] = {
+            "title": decision.song,
+            "artist": decision.artist,
+            "evidence": "",
+        }
+    prompt_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    template_path.write_text(
+        json.dumps(template, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return prompt_path.resolve()
 
 
 def _extra_comment_to_dict(item: ExtraComment) -> dict[str, str]:
@@ -1271,6 +1490,7 @@ def _build_video_precheck(
     max_time_drift_seconds: int,
     comment_json_path: Path | None = None,
     event_overrides: dict[int, CommentEventOverride] | None = None,
+    title_reviews: dict[int, CommentTitleReview] | None = None,
 ) -> VideoPrecheck:
     expected_count = len(events)
     local_file_count = _count_video_files(folder) if folder else 0
@@ -1292,12 +1512,20 @@ def _build_video_precheck(
         slice_decisions,
         event_overrides,
     )
+    slice_decisions = _apply_comment_title_reviews(
+        video_id,
+        slice_decisions,
+        title_reviews,
+    )
     missing_artist_count = sum(
         1
         for item in slice_decisions
         if item.reason in {"评论候选缺歌手", "评论候选缺音源"}
     )
     needs_asr_count = sum(1 for item in slice_decisions if item.decision == "needs_asr")
+    needs_title_review_count = sum(
+        1 for item in slice_decisions if item.decision == "needs_title_review"
+    )
     use_comment_count = sum(1 for item in slice_decisions if item.decision == "use_comment")
     ignored_small_count = sum(1 for item in slice_decisions if item.decision == "ignored_small_slice")
     reasons: list[str] = []
@@ -1309,6 +1537,11 @@ def _build_video_precheck(
         reasons.append("对应视频文件夹内未找到视频切片文件；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
     if expected_count and needs_asr_count:
         reasons.append(f"切片级评论覆盖不足：{needs_asr_count} 段需要 ASR，{use_comment_count} 段可直接用评论")
+    if needs_title_review_count:
+        reasons.append(
+            f"评论有歌名但缺歌手/音源：{needs_title_review_count} 段须先联网核对同名歧义，"
+            "未核对前不进入 ASR"
+        )
     if ignored_small_count:
         reasons.append(f"已忽略 {ignored_small_count} 段本地小碎片/短切片")
     if extra_comments:
@@ -1341,6 +1574,8 @@ def _build_video_precheck(
         if verified_complete
         else "comment_candidate_complete"
         if complete_comment_candidates
+        else "needs_title_review"
+        if needs_title_review_count
         else "needs_asr"
     )
     if decision in {"verified_complete", "comment_candidate_complete"}:
@@ -1352,6 +1587,9 @@ def _build_video_precheck(
     if folder:
         folder_name = folder.name
         date = _extract_video_date(folder.name)
+    elif events:
+        folder_name = Path(events[0].source_name).stem
+        date = _extract_video_date(events[0].source_name)
     return VideoPrecheck(
         video_id=video_id,
         date=date,
@@ -1455,6 +1693,169 @@ def _load_comment_event_overrides(
     return overrides
 
 
+def _load_comment_title_reviews(
+    root: Path,
+) -> dict[str, dict[int, CommentTitleReview]]:
+    path = root / COMMENT_TITLE_REVIEWS_FILE
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{COMMENT_TITLE_REVIEWS_FILE} must be a JSON object")
+    reviews: dict[str, dict[int, CommentTitleReview]] = {}
+    for video_id, entries in data.items():
+        if not isinstance(video_id, str) or not video_id.strip() or not isinstance(entries, dict):
+            raise ValueError(
+                f"{COMMENT_TITLE_REVIEWS_FILE}: every video entry must be an object"
+            )
+        video_reviews: dict[int, CommentTitleReview] = {}
+        for event_key, payload in entries.items():
+            try:
+                event_number = int(event_key)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: invalid event number {event_key!r} "
+                    f"for {video_id}"
+                ) from exc
+            if event_number <= 0 or not isinstance(payload, dict):
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_key!r} for {video_id} "
+                    "must be a positive-numbered object"
+                )
+            if not isinstance(payload.get("ambiguous"), bool):
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                    "must contain boolean ambiguous"
+                )
+            ambiguous = bool(payload["ambiguous"])
+            title = _clean_song_or_artist_part(str(payload.get("title", "")))
+            artist = _clean_artist_part(str(payload.get("artist", "")))
+            evidence = str(payload.get("evidence", "")).strip()
+            raw_matches = payload.get("same_title_matches", [])
+            if not isinstance(raw_matches, list):
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                    "same_title_matches must be a list"
+                )
+            matches: list[tuple[str, str]] = []
+            for item in raw_matches:
+                if not isinstance(item, dict):
+                    continue
+                match_artist = _clean_artist_part(str(item.get("artist", "")))
+                match_url = independent_verification_url(str(item.get("url", "")))
+                if match_artist and match_url:
+                    matches.append((match_artist, match_url))
+            if ambiguous:
+                distinct_artists = {
+                    _normalize_override_key(match_artist)
+                    for match_artist, _url in matches
+                }
+                if len(matches) < 2 or len(distinct_artists) < 2:
+                    raise ValueError(
+                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                        "ambiguous=true requires at least two URL-backed same-title artists"
+                    )
+            else:
+                if not title:
+                    raise ValueError(
+                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                        "ambiguous=false requires the verified title"
+                    )
+                candidate = CommentSong("", "", artist, "")
+                if not _is_semantically_complete_artist(candidate):
+                    raise ValueError(
+                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                        "ambiguous=false requires a complete artist"
+                    )
+                if not has_independent_verification_evidence(evidence):
+                    raise ValueError(
+                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                        "ambiguous=false requires an independent http(s) evidence URL"
+                    )
+            video_reviews[event_number] = CommentTitleReview(
+                ambiguous=ambiguous,
+                title=title,
+                artist=artist,
+                evidence=evidence,
+                same_title_matches=tuple(matches),
+            )
+        if video_reviews:
+            reviews[video_id] = video_reviews
+    return reviews
+
+
+def _apply_comment_title_reviews(
+    video_id: str,
+    slice_decisions: list[SliceDecision],
+    reviews: dict[int, CommentTitleReview] | None,
+) -> list[SliceDecision]:
+    reviews = reviews or {}
+    updated: list[SliceDecision] = []
+    seen: set[int] = set()
+    for current in slice_decisions:
+        if current.reason_code != "missing_artist_review":
+            updated.append(current)
+            continue
+        review = reviews.get(current.event_number)
+        if review is None:
+            updated.append(
+                replace(
+                    current,
+                    decision="needs_title_review",
+                    reason=(
+                        "评论已有歌名但缺歌手/音源；须先联网核对是否存在同名歌曲，"
+                        "未核对前不切 WAV"
+                    ),
+                )
+            )
+            continue
+        seen.add(current.event_number)
+        if review.ambiguous:
+            evidence = "；".join(
+                f"{artist} {url}"
+                for artist, url in review.same_title_matches
+            )
+            updated.append(
+                replace(
+                    current,
+                    decision="needs_asr",
+                    reason="联网核对发现不同歌手的同名歌曲，须用歌词 ASR 判定归属",
+                    reason_code="missing_artist_same_title_ambiguous",
+                    evidence=evidence,
+                )
+            )
+            continue
+        verified_title = review.title or current.song
+        naming_error = final_song_identity_error(verified_title, review.artist)
+        if naming_error:
+            raise ValueError(
+                f"{COMMENT_TITLE_REVIEWS_FILE}: event {current.event_number} for "
+                f"{video_id}: {naming_error}"
+            )
+        updated.append(
+            replace(
+                current,
+                song=verified_title,
+                artist=review.artist,
+                decision="verified_source",
+                reason=f"联网核对未发现同名歧义并补全歌手：{review.evidence}",
+                reason_code="unique_title_artist_verified",
+                evidence=review.evidence,
+            )
+        )
+    known_events = {item.event_number for item in slice_decisions}
+    unknown = sorted(set(reviews) - known_events)
+    if unknown:
+        raise ValueError(
+            f"{COMMENT_TITLE_REVIEWS_FILE}: {video_id} contains reviews for "
+            f"unknown EDL events: {unknown}"
+        )
+    # Parser improvements (for example newly reading YouTube chapter labels)
+    # may fill an artist that was missing when the review file was created.
+    # Keeping that valid old review must not make a resumed batch fail.
+    return updated
+
+
 def _apply_comment_event_overrides(
     video_id: str,
     slice_decisions: list[SliceDecision],
@@ -1488,6 +1889,8 @@ def _apply_comment_event_overrides(
             artist=override.artist,
             decision="verified_source",
             reason=reason,
+            reason_code="verified_event_override",
+            evidence=override.evidence,
         )
     return updated
 
@@ -1712,6 +2115,7 @@ def _build_slice_decisions(
         alignment_field=alignment_field,
     )
     used_comment_indices = {idx for idx in matched_indices if idx is not None}
+    unused_comment_indices = set(range(len(comment_songs))) - used_comment_indices
     for event_idx, event in enumerate(events):
         local_file = local_files_by_event.get(event.index)
         if local_file is None and not local_files_by_event and event_idx < len(local_files):
@@ -1732,9 +2136,11 @@ def _build_slice_decisions(
                         decision="ignored_small_slice",
                         reason="本地小碎片/短切片已忽略",
                         event_number=event.index,
+                        reason_code="ignored_small_slice",
                     )
                 )
                 continue
+            timestamp_mismatch = bool(unused_comment_indices)
             decisions.append(
                 SliceDecision(
                     index=event_idx + 1,
@@ -1745,8 +2151,17 @@ def _build_slice_decisions(
                     song="",
                     artist="",
                     decision="needs_asr",
-                    reason="未匹配到时间接近的评论候选",
+                    reason=(
+                        "存在未对齐评论候选，疑似评论时间戳错误或切片边界冲突"
+                        if timestamp_mismatch
+                        else "评论歌单未覆盖该 EDL 事件"
+                    ),
                     event_number=event.index,
+                    reason_code=(
+                        "timestamp_mismatch"
+                        if timestamp_mismatch
+                        else "comment_uncovered"
+                    ),
                 )
             )
             continue
@@ -1754,15 +2169,19 @@ def _build_slice_decisions(
         if not song.has_artist:
             decision = "needs_asr"
             reason = "评论候选缺歌手"
+            reason_code = "missing_artist_review"
         elif not _is_semantically_complete_artist(song):
             decision = "needs_asr"
             reason = "评论候选缺音源"
+            reason_code = "missing_artist_review"
         elif not song.title:
             decision = "needs_asr"
             reason = "评论候选缺歌名"
+            reason_code = "comment_uncovered"
         else:
             decision = "use_comment"
             reason = "评论时间与 EDL source 对齐且歌名歌手齐全"
+            reason_code = "comment_candidate"
         decisions.append(
             SliceDecision(
                 index=event_idx + 1,
@@ -1775,6 +2194,7 @@ def _build_slice_decisions(
                 decision=decision,
                 reason=reason,
                 event_number=event.index,
+                reason_code=reason_code,
             )
         )
     extras: list[ExtraComment] = []
@@ -2149,7 +2569,37 @@ def _extract_info_json_comment_texts(data: Any) -> list[str]:
     description = data.get("description")
     if isinstance(description, str) and description.strip():
         texts.append(description)
+    texts.extend(_extract_info_json_chapter_texts(data))
     return list(dict.fromkeys(texts))
+
+
+def _extract_info_json_chapter_texts(data: Any) -> list[str]:
+    """Extract timestamped YouTube chapter labels from yt-dlp raw player JSON."""
+
+    rows: list[tuple[str, str]] = []
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            marker = value.get("macroMarkersListItemRenderer")
+            if isinstance(marker, dict):
+                timestamp = _extract_info_json_text_value(
+                    marker.get("timeDescription")
+                )
+                title = _extract_info_json_text_value(marker.get("title"))
+                if timestamp and title and TIMESTAMP_RE.fullmatch(timestamp.strip()):
+                    rows.append((timestamp.strip(), title.strip()))
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(data)
+    deduped = list(dict.fromkeys(rows))
+    if not deduped:
+        return []
+    deduped.sort(key=lambda row: _time_to_seconds(row[0]))
+    return ["\n".join(f"{timestamp} {title}" for timestamp, title in deduped)]
 
 
 def _extract_info_json_comment_text(item: Any) -> str:
@@ -2794,6 +3244,13 @@ def _clean_song_or_artist_part(text: str) -> str:
     value = unicodedata.normalize("NFKC", text or "")
     value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", value)
     value = _strip_trailing_latin_annotation(value)
+    # Timestamp comments sometimes carry display-only labels such as
+    # ``No01.`` or a bare hashtag before the actual song title.
+    value = re.sub(r"^\s*No\.?\s*\d{1,3}\s*[.．、:：\-—–−]?\s*", "", value, flags=re.I)
+    value = re.sub(r"^\s*[#＃]\s*(?=\S)", "", value)
+    # Some timestamp lists prefix titles with a visual track number, for
+    # example ``09≫ノンブレス・オブリージュ``.  It is not part of the title.
+    value = re.sub(r"^\s*\d{1,3}\s*[≫>]\s*", "", value)
     value = re.sub(r"^\s*[【\[(（]\s*(?:うろ覚え|曖昧|途中まで|ワンコーラス|short\s*ver\.?|short|アカペラ)\s*[】\])）]\s*", "", value, flags=re.I)
     duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value.strip())
     if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
@@ -2837,6 +3294,10 @@ def _clean_artist_part(text: str) -> str:
     value = re.sub(r"\s*(?:さん|様)\s*$", "", value).strip()
     value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
     value = re.sub(r"(?<=[ぁ-んァ-ヶ一-龯々])\s+(?=[ぁ-んァ-ヶ一-龯々])", "", value)
+    nunu = re.fullmatch(r"(?P<name>ぬ{8,})(?:\s+feat\.(?P<voice>.+))?", value, flags=re.I)
+    if nunu:
+        voice = _normalize_synth_voice_list(nunu.group("voice") or "")
+        value = "ぬ" * 16 + (f" feat.{voice}" if voice else "")
     value = _known_comment_artist_normalization(value)
     return value
 
@@ -3127,6 +3588,7 @@ def build_precheck_prompt(
         "5. 起止时间版索引固定写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，不追加任何来源。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
         "7. `use_comment` 只表示评论时间与 EDL 对齐、可跳过 ASR，不表示歌名歌手已经确认。评论候选必须逐首用独立的官方/发行/音乐平台/可信歌词来源核验后才能定稿；P主/术力口曲只写 P主、作曲者或投稿者但没有音源时必须补成 `P主 feat.音源`，查不到音源就写未确定。",
+        "7.1 `needs_title_review` 表示评论已有歌名但缺歌手/音源。必须先联网搜索同名歌曲：未发现不同歌手的同名歌曲时直接补全歌手和证据，不切 WAV；只有证明确有不同歌手的同名歌曲时，才转为 `missing_artist_same_title_ambiguous` 并用 ASR 歌词判定归属。",
         "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
         "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
         "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片可作为待联网核验候选，但在独立来源确认前禁止写入最终歌单。",
@@ -3253,6 +3715,8 @@ def _precheck_reason_summary(item: VideoPrecheck) -> str:
         return "评论候选数量完整；无需 ASR，但未经过独立来源复核，禁止直接作为最终歌单"
     if item.decision == "verified_complete":
         return "每一段歌名与歌手均有独立核验证据"
+    if item.decision == "needs_title_review":
+        return "评论已有歌名但缺歌手/音源；须先联网核对同名歧义，未核对前不切 WAV"
     return "评论候选不完整；需 ASR/人工补充"
 
 
@@ -3285,7 +3749,7 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
         f"- 视频ID：{item.video_id}",
         f"- 判定：{_display_precheck_decision(item.decision)}",
         f"- 原因：{reason_text}",
-        f"- 切片统计：EDL {item.expected_count}；use_comment {sum(1 for decision in item.slice_decisions if decision.decision == 'use_comment')}；needs_asr {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_asr')}；extra_comment {len(item.extra_comments)}",
+        f"- 切片统计：EDL {item.expected_count}；use_comment {sum(1 for decision in item.slice_decisions if decision.decision == 'use_comment')}；needs_title_review {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_title_review')}；needs_asr {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_asr')}；extra_comment {len(item.extra_comments)}",
         "",
         "### EDL source in/out 对齐（视频内时间）",
         "",
@@ -3311,7 +3775,8 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
             detail = decision.matched_comment if decision.matched_comment else "未匹配评论"
             lines.append(
                 f"{decision.index:02d}. {decision.source_in} ~ {decision.source_out} "
-                f"{decision.decision}；{decision.reason}；{detail}"
+                f"{decision.decision}；reason_code={decision.reason_code or '-'}；"
+                f"{decision.reason}；{detail}"
             )
         lines.extend(["```"])
     if item.extra_comments:

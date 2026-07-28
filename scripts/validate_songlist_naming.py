@@ -25,6 +25,7 @@ EVIDENCE_LINE_RE = re.compile(
     r"^- (?P<index>\d{2})\. (?P<title>.+) / (?P<artist>.+) "
     r"\| (?P<url>https?://\S+)$"
 )
+UNCONFIRMED_MARKER = "未确认"
 
 
 def _video_sections(text: str) -> list[tuple[str, str]]:
@@ -50,7 +51,7 @@ def _video_sections(text: str) -> list[tuple[str, str]]:
     ]
 
 
-def validate_markdown(path: Path) -> tuple[int, int]:
+def validate_markdown(path: Path, *, allow_unconfirmed: bool = False) -> tuple[int, int]:
     text = path.read_text(encoding="utf-8-sig")
     sections = _video_sections(text)
     song_total = 0
@@ -80,10 +81,24 @@ def validate_markdown(path: Path) -> tuple[int, int]:
         evidence = {match.group("index"): match for match in evidence_rows}
         if len(evidence_rows) != len(evidence):
             raise ValueError(f"{path.name}: {section_id}: duplicate evidence index")
+        unconfirmed_count = 0
         for row in main_rows:
             index = row.group("index")
             title = row.group("title")
             artist = row.group("artist")
+            if title == UNCONFIRMED_MARKER or artist == UNCONFIRMED_MARKER:
+                if title != artist:
+                    raise ValueError(
+                        f"{path.name}: {section_id} row {index}: "
+                        "partial unconfirmed identity is forbidden"
+                    )
+                if not allow_unconfirmed:
+                    raise ValueError(
+                        f"{path.name}: {section_id} row {index}: "
+                        "unconfirmed identity requires --allow-unconfirmed"
+                    )
+                unconfirmed_count += 1
+                continue
             naming_error = final_song_identity_error(title, artist)
             if naming_error:
                 raise ValueError(
@@ -98,10 +113,11 @@ def validate_markdown(path: Path) -> tuple[int, int]:
                 raise ValueError(
                     f"{path.name}: {section_id} row {index}: evidence identity differs"
                 )
-        if len(evidence) != len(main_rows):
+        expected_evidence = len(main_rows) - unconfirmed_count
+        if len(evidence) != expected_evidence:
             raise ValueError(
                 f"{path.name}: {section_id}: evidence/song counts "
-                f"{len(evidence)}/{len(main_rows)}"
+                f"{len(evidence)}/{expected_evidence}"
             )
         song_total += len(main_rows)
     return len(sections), song_total
@@ -110,8 +126,12 @@ def validate_markdown(path: Path) -> tuple[int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("songlist", type=Path)
+    parser.add_argument("--allow-unconfirmed", action="store_true")
     args = parser.parse_args()
-    sections, songs = validate_markdown(args.songlist.resolve())
+    sections, songs = validate_markdown(
+        args.songlist.resolve(),
+        allow_unconfirmed=args.allow_unconfirmed,
+    )
     print(
         f"NAMING_VALIDATION_OK sections={sections} songs={songs} "
         f"file={args.songlist.resolve()}"

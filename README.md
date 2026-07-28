@@ -134,7 +134,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 本项目现在只维护这 5 个 DOpus 用户命令：
 
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后以 `--asr-mode all` 跑所有匹配切片 ASR。需要“评论完整就跳过 ASR”的省算力模式时，用独立的 `评论优先识别` 按钮或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
-- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论缺口、缺歌手、缺歌名、错位或冲突切片。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片；启动后会输出 ASR 队列概览；如果本轮没有可跳过的视频，会明确提示实际等同全量 ASR。
+- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手切片。缺歌手但网络上没有其他同名歌时，用独立 URL 补全歌手，不切 WAV。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
@@ -185,7 +185,11 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 每个视频会在 `_lyrics_compare/screenshots/<视频名>/` 下保留约每 40 秒一张的截图，不做 OCR
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
-- 按钮只生成给网页模型使用的 prompt；网页提示词允许 `use_comment` 切片直接采用已对齐且歌名歌手齐全的评论候选，线上歌词页/官方页作为强核对来源，ASR 只用于评论缺失、缺歌手、缺歌名、错位或冲突切片
+- 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。最终必须用独立 URL 校正标题、歌手和术力口音源。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
+- 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会生成联网核验任务。作者的 YouTube/Niconico 投稿、音乐平台、发行页、歌词库和可信曲目档案均可作为证据，不能只凭评论定稿。
+- ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 重检语种，再按配置用 large-v3 自动语言重跑；因此韩语等非日语切片不会继续被强制按 `ja` 转写。
+- 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全，存在同名歧义时才进入 WAV/ASR。未完成此核对时 `needs_asr` 模式会明确停止。
+- 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数。预检 MD 会列出切片级 `use_comment/needs_asr` 判定和额外评论候选，额外评论只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；主歌单和两段时间戳索引全部不带作品/角色/版本来源；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)

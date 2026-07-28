@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
+import hashlib
 import json
 import os
 import re
@@ -23,6 +25,7 @@ DEFAULT_FFMPEG = Path(
 )
 MAX_DURATION_DRIFT_SECONDS = 0.1
 SUPPORTED_AUDIO_FORMATS = {"wav", "flac", "mkv"}
+TEMP_SLICE_SUFFIXES = {".wav", ".flac", ".mkv"}
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,19 @@ class SlicePlan:
 
 class MaterializeError(RuntimeError):
     pass
+
+
+class _SHFileOpStructW(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", ctypes.c_void_p),
+        ("wFunc", ctypes.c_uint),
+        ("pFrom", ctypes.c_wchar_p),
+        ("pTo", ctypes.c_wchar_p),
+        ("fFlags", ctypes.c_ushort),
+        ("fAnyOperationsAborted", ctypes.c_bool),
+        ("hNameMappings", ctypes.c_void_p),
+        ("lpszProgressTitle", ctypes.c_wchar_p),
+    ]
 
 
 def parse_ale_rows(path: Path) -> list[dict[str, str]]:
@@ -244,6 +260,235 @@ def _write_manifest(path: Path, payload: dict[str, Any]) -> None:
     )
 
 
+def _plan_identity(item: SlicePlan) -> dict[str, Any]:
+    source = Path(item.source).resolve()
+    try:
+        stat = source.stat()
+        source_size = stat.st_size
+        source_mtime_ns = stat.st_mtime_ns
+    except OSError:
+        source_size = -1
+        source_mtime_ns = -1
+    return {
+        "event_number": item.event_number,
+        "video_id": item.video_id,
+        "source": str(source),
+        "source_size": source_size,
+        "source_mtime_ns": source_mtime_ns,
+        "output": str(Path(item.output).resolve()),
+        "src_in_timecode": item.src_in_timecode,
+        "src_out_timecode": item.src_out_timecode,
+        "start_seconds": round(item.start_seconds, 6),
+        "duration_seconds": round(item.duration_seconds, 6),
+    }
+
+
+def _identity_fingerprint(identity: dict[str, Any]) -> str:
+    encoded = json.dumps(
+        identity,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def plan_item_fingerprint(item: SlicePlan) -> str:
+    return _identity_fingerprint(_plan_identity(item))
+
+
+def materialization_task_fingerprint(plan: list[SlicePlan]) -> str:
+    identities = sorted(
+        (_plan_identity(item) for item in plan),
+        key=lambda item: (
+            str(item["video_id"]),
+            int(item["event_number"]),
+            str(item["output"]),
+        ),
+    )
+    return _identity_fingerprint({"schema_version": 2, "events": identities})
+
+
+def _legacy_result_matches_plan(result: dict[str, Any], item: SlicePlan) -> bool:
+    try:
+        return (
+            int(result.get("event_number") or 0) == item.event_number
+            and str(result.get("video_id") or "") == item.video_id
+            and Path(str(result.get("source") or "")).resolve() == Path(item.source).resolve()
+            and Path(str(result.get("output") or "")).resolve() == Path(item.output).resolve()
+            and abs(float(result.get("start_seconds")) - item.start_seconds) <= 1e-6
+            and abs(float(result.get("duration_seconds")) - item.duration_seconds) <= 1e-6
+        )
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _send_to_recycle_bin(path: Path) -> None:
+    if os.name != "nt":
+        raise MaterializeError("回收站清理目前只支持 Windows")
+    resolved = path.resolve()
+    if not resolved.exists():
+        return
+    operation = _SHFileOpStructW()
+    operation.wFunc = 3  # FO_DELETE
+    operation.pFrom = str(resolved) + "\0\0"
+    operation.fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400
+    result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
+    if result != 0 or operation.fAnyOperationsAborted:
+        raise MaterializeError(
+            f"移入回收站失败: {resolved}: result={result} "
+            f"aborted={operation.fAnyOperationsAborted}"
+        )
+
+
+def prepare_materialization_workspace(
+    work_root: Path,
+    plan: list[SlicePlan],
+    manifest_path: Path,
+) -> dict[str, Any]:
+    """Recycle stale slice media while preserving exact, resumable outputs."""
+    root = work_root.resolve()
+    manifest = manifest_path.resolve()
+    if root == root.parent or len(root.parts) < 3:
+        raise MaterializeError(f"拒绝清理过宽的工作目录: {root}")
+    expected_by_output = {
+        Path(item.output).resolve(): item
+        for item in plan
+    }
+    for output in expected_by_output:
+        try:
+            output.relative_to(root)
+        except ValueError as exc:
+            raise MaterializeError(
+                f"计划输出不在工作目录内: {output} not under {root}"
+            ) from exc
+
+    previous_results: dict[Path, dict[str, Any]] = {}
+    if manifest.is_file():
+        try:
+            previous = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            previous = {}
+        for result in previous.get("results", []) if isinstance(previous, dict) else []:
+            if not isinstance(result, dict) or not result.get("output"):
+                continue
+            previous_results[Path(str(result["output"])).resolve()] = result
+
+    report: dict[str, Any] = {
+        "schema_version": 1,
+        "work_root": str(root),
+        "task_fingerprint": materialization_task_fingerprint(plan),
+        "expected_outputs": len(expected_by_output),
+        "resumable": [],
+        "recycled": [],
+    }
+    cleanup_report_path = root / "workspace_cleanup.json"
+    root.mkdir(parents=True, exist_ok=True)
+
+    recovery_dirs = sorted(
+        (
+            path
+            for path in root.iterdir()
+            if path.is_dir() and path.name.endswith("恢复切片")
+        ),
+        key=lambda path: path.name.casefold(),
+    )
+    for directory in recovery_dirs:
+        try:
+            directory.relative_to(root)
+        except ValueError as exc:
+            raise MaterializeError(f"清理目标越界: {directory}") from exc
+        expected_in_dir = {
+            output
+            for output in expected_by_output
+            if output.parent == directory.resolve()
+        }
+        if not expected_in_dir:
+            _send_to_recycle_bin(directory)
+            report["recycled"].append(
+                {"path": str(directory), "reason": "not_in_current_task"}
+            )
+            _write_manifest(cleanup_report_path, report)
+            continue
+        media_files = sorted(
+            (
+                path
+                for path in directory.iterdir()
+                if path.is_file() and path.suffix.lower() in TEMP_SLICE_SUFFIXES
+            ),
+            key=lambda path: path.name.casefold(),
+        )
+        for media in media_files:
+            resolved_media = media.resolve()
+            item = expected_by_output.get(resolved_media)
+            if item is None:
+                _send_to_recycle_bin(resolved_media)
+                report["recycled"].append(
+                    {"path": str(resolved_media), "reason": "not_in_current_task"}
+                )
+                _write_manifest(cleanup_report_path, report)
+                continue
+            previous = previous_results.get(resolved_media)
+            matches = bool(
+                previous
+                and (
+                    previous.get("item_fingerprint") == plan_item_fingerprint(item)
+                    or (
+                        not previous.get("item_fingerprint")
+                        and _legacy_result_matches_plan(previous, item)
+                    )
+                )
+            )
+            if matches:
+                report["resumable"].append(str(resolved_media))
+                continue
+            _send_to_recycle_bin(resolved_media)
+            report["recycled"].append(
+                {"path": str(resolved_media), "reason": "fingerprint_mismatch"}
+            )
+            _write_manifest(cleanup_report_path, report)
+    _write_manifest(cleanup_report_path, report)
+    return report
+
+
+def recycle_unrelated_recovery_directories(
+    work_root: Path,
+    current_video_ids: set[str],
+) -> dict[str, Any]:
+    """Recycle only recovery directories whose video ID is outside this batch."""
+    root = work_root.resolve()
+    if root == root.parent or len(root.parts) < 3:
+        raise MaterializeError(f"拒绝清理过宽的工作目录: {root}")
+    root.mkdir(parents=True, exist_ok=True)
+    report: dict[str, Any] = {
+        "schema_version": 1,
+        "work_root": str(root),
+        "current_video_ids": sorted(current_video_ids),
+        "recycled": [],
+        "kept": [],
+    }
+    report_path = root / "workspace_batch_prune.json"
+    for directory in sorted(root.iterdir(), key=lambda path: path.name.casefold()):
+        if not directory.is_dir() or not directory.name.endswith("恢复切片"):
+            continue
+        match = VIDEO_ID_RE.search(directory.name)
+        video_id = match.group("id") if match else ""
+        if video_id and video_id in current_video_ids:
+            report["kept"].append(str(directory.resolve()))
+            continue
+        _send_to_recycle_bin(directory)
+        report["recycled"].append(
+            {
+                "path": str(directory),
+                "video_id": video_id,
+                "reason": "video_not_in_current_batch",
+            }
+        )
+        _write_manifest(report_path, report)
+    _write_manifest(report_path, report)
+    return report
+
+
 def materialize(
     plan: list[SlicePlan],
     ffmpeg: Path,
@@ -257,10 +502,12 @@ def materialize(
 
     results: list[dict[str, Any]] = []
     report: dict[str, Any] = {
+        "schema_version": 2,
         "status": "running",
         "ffmpeg": str(ffmpeg),
         "ffprobe": str(ffprobe),
         "planned": len(plan),
+        "task_fingerprint": materialization_task_fingerprint(plan),
         "results": results,
     }
     _write_manifest(manifest_path, report)
@@ -274,7 +521,12 @@ def materialize(
 
         if output.exists() and not overwrite:
             probe = _probe_output(ffprobe, output, item.duration_seconds)
-            result = {**asdict(item), "status": "existing", **probe}
+            result = {
+                **asdict(item),
+                "item_fingerprint": plan_item_fingerprint(item),
+                "status": "existing",
+                **probe,
+            }
         else:
             command = [
                 str(ffmpeg),
@@ -282,10 +534,10 @@ def materialize(
                 "-loglevel",
                 "error",
                 "-y" if overwrite else "-n",
-                "-i",
-                str(source),
                 "-ss",
                 f"{item.start_seconds:.6f}",
+                "-i",
+                str(source),
                 "-t",
                 f"{item.duration_seconds:.6f}",
                 "-map",
@@ -312,7 +564,12 @@ def materialize(
                     f"{completed.stderr.decode('utf-8', errors='replace').strip()}"
                 )
             probe = _probe_output(ffprobe, output, item.duration_seconds)
-            result = {**asdict(item), "status": "created", **probe}
+            result = {
+                **asdict(item),
+                "item_fingerprint": plan_item_fingerprint(item),
+                "status": "created",
+                **probe,
+            }
 
         results.append(result)
         report["completed"] = position
@@ -384,6 +641,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"MATERIALIZE_DRY_RUN_OK planned={len(plan)}")
             return 0
         ffmpeg = _resolve_ffmpeg(args.ffmpeg)
+        cleanup = prepare_materialization_workspace(
+            work_root=output_dir,
+            plan=plan,
+            manifest_path=manifest.resolve(),
+        )
+        print(
+            "MATERIALIZE_WORKSPACE "
+            f"resumable={len(cleanup['resumable'])} "
+            f"recycled={len(cleanup['recycled'])} "
+            f"task_fingerprint={cleanup['task_fingerprint']}"
+        )
         report = materialize(
             plan=plan,
             ffmpeg=ffmpeg,

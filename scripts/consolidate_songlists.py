@@ -17,6 +17,7 @@ SONG_LINE_RE = re.compile(
     r"^(?:(?:\d+:\d{2}:\d{2})(?: ~ \d+:\d{2}:\d{2})? )?"
     r"\d{2}\. (?P<title>.+) (?:-|/) (?P<artist>.+)$"
 )
+UNCONFIRMED_MARKER = "未确认"
 
 
 def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple[int, int, int]:
@@ -38,9 +39,17 @@ def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple
             match_line = SONG_LINE_RE.fullmatch(line.strip())
             if not match_line:
                 continue
+            title = match_line.group("title")
+            artist = match_line.group("artist")
+            if title == UNCONFIRMED_MARKER or artist == UNCONFIRMED_MARKER:
+                if title == artist == UNCONFIRMED_MARKER:
+                    continue
+                raise ValueError(
+                    f"{path.name}: invalid partial unconfirmed identity at line {line_number}"
+                )
             naming_error = final_song_identity_error(
-                match_line.group("title"),
-                match_line.group("artist"),
+                title,
+                artist,
             )
             if naming_error:
                 raise ValueError(
@@ -61,9 +70,9 @@ def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple
 
     header = "\n".join(
         [
-            f"文件名：歌单_[{date}]_VTuber_第{group}组合并.md",
+            f"文件名：{output.name}",
             "",
-            f"# 第{group}组合并歌单",
+            "# 完整汇总歌单",
             "",
             f"本文件按 EDL source in/out 对齐，共收录 {len(files)} 个视频、{songs} 个切片。评论区或简介时间戳仅作为候选；最终曲名与原唱名义结合本地 ASR、原始 JSON、ALE/EDL 及可靠线上资料交叉核对。",
         ]

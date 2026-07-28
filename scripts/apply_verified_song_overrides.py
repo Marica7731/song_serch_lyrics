@@ -52,6 +52,15 @@ def apply_overrides(source: Path, overrides_path: Path, output: Path) -> tuple[i
             for row in item["slice_decisions"]
             if row.get("decision") != "ignored_small_slice"
         ]
+        item["use_comment_count"] = sum(
+            row.get("decision") == "use_comment" for row in active_rows
+        )
+        item["needs_asr_slice_count"] = sum(
+            row.get("decision") == "needs_asr" for row in active_rows
+        )
+        item["needs_title_review_slice_count"] = sum(
+            row.get("decision") == "needs_title_review" for row in active_rows
+        )
         item["decision"] = (
             "verified_complete"
             if active_rows
@@ -65,6 +74,19 @@ def apply_overrides(source: Path, overrides_path: Path, output: Path) -> tuple[i
             "已应用按 EDL 事件号记录的独立核验结果；未覆盖条目仍禁止进入最终歌单"
         ]
         videos += 1
+    payload["verified_complete_count"] = sum(
+        item.get("decision") == "verified_complete" for item in payload["items"]
+    )
+    payload["comment_candidate_complete_count"] = sum(
+        item.get("decision") == "comment_candidate_complete"
+        for item in payload["items"]
+    )
+    payload["needs_asr_count"] = sum(
+        item.get("decision") == "needs_asr" for item in payload["items"]
+    )
+    payload["needs_title_review_count"] = sum(
+        item.get("decision") == "needs_title_review" for item in payload["items"]
+    )
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return videos, applied
 

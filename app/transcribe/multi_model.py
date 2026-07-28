@@ -47,13 +47,20 @@ KNOWN_GARBAGE_PATTERNS = (
     "사운드호돌이",
     "hodori",
 )
+KNOWN_REPEATED_HALLUCINATION_PATTERNS = (
+    "お疲れ様でした",
+    "ご視聴ありがとうございました",
+    "ありがとうございました",
+)
 JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
+HANGUL_RE = re.compile(r"[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]")
 EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF]")
 HANGUL_ARABIC_CYRILLIC_RE = re.compile(r"[\u0400-\u04FF\u0600-\u06FF\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]")
 FOREIGN_WORD_RE = re.compile(r"[a-zA-ZÀ-ÿ]{4,}|[\u0400-\u04FF]{2,}")
 TIGER_EMOJI = "🐯"
 RESUME_BLOCKING_QUALITY_REASONS = {
     "known_garbage",
+    "known_repeated_hallucination",
     "tiger_emoji_noise",
     "emoji_noise",
     "low_japanese_ratio",
@@ -515,17 +522,29 @@ def _transcription_quality_score(transcription: dict) -> float:
     compact = _compact_for_quality(text)
     if not compact:
         return -1000.0
+    language = str(transcription.get("language") or "").lower()
     jp_chars = len(JP_CHAR_RE.findall(compact))
+    hangul_chars = len(HANGUL_RE.findall(compact))
+    target_chars = hangul_chars if language in {"ko", "korean"} else jp_chars
     emoji_chars = len(EMOJI_RE.findall(compact))
-    foreign_noise = len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
-    foreign_words = _mixed_foreign_noise_count(text)
+    foreign_noise = (
+        0
+        if language in {"ko", "korean"}
+        else len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
+    )
+    foreign_words = 0 if language in {"ko", "korean"} else _mixed_foreign_noise_count(text)
     garbage_hits = sum(compact.count(pattern) for pattern in KNOWN_GARBAGE_PATTERNS)
+    repeated_hallucination_hits = sum(
+        max(0, compact.count(pattern) - 1)
+        for pattern in KNOWN_REPEATED_HALLUCINATION_PATTERNS
+    )
     repeated_hits = 1 if re.search(r"(.{2,16})\1{4,}", compact) else 0
     repeated_clause_hits = max(0, _repeated_clause_count(text) - 2)
     repeated_char_hits = 1 if len(compact) >= 24 and (len(set(compact)) <= 3 or _most_common_char_ratio(compact) >= 0.72) else 0
     confidence = float(transcription.get("confidence") or 0.0)
-    score = jp_chars * 1.6 + min(len(compact), 500) * 0.1 + confidence * 20.0
+    score = target_chars * 1.6 + min(len(compact), 500) * 0.1 + confidence * 20.0
     score -= garbage_hits * 150.0
+    score -= repeated_hallucination_hits * 150.0
     score -= compact.count(TIGER_EMOJI) * 40.0
     score -= emoji_chars * 3.0
     score -= foreign_noise * 2.5
@@ -544,7 +563,14 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     garbage_hits = sum(compact.count(pattern) for pattern in KNOWN_GARBAGE_PATTERNS)
     if garbage_hits:
         return "known_garbage"
+    if any(
+        compact.count(pattern) >= 3
+        for pattern in KNOWN_REPEATED_HALLUCINATION_PATTERNS
+    ):
+        return "known_repeated_hallucination"
+    language = str(transcription.get("language") or "").lower()
     jp_chars = len(JP_CHAR_RE.findall(compact))
+    hangul_chars = len(HANGUL_RE.findall(compact))
     foreign_noise_chars = len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
     foreign_words = _mixed_foreign_noise_count(text)
     tiger_count = compact.count(TIGER_EMOJI)
@@ -553,9 +579,17 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     emoji_chars = len(EMOJI_RE.findall(compact))
     if emoji_chars >= 8 and emoji_chars >= max(2, jp_chars // 8):
         return "emoji_noise"
-    if len(compact) >= 40 and jp_chars < max(8, len(compact) * 0.25):
+    if (
+        language not in {"ko", "korean"}
+        and len(compact) >= 40
+        and jp_chars < max(8, len(compact) * 0.25)
+    ):
         return "low_japanese_ratio"
-    if jp_chars >= 30 and (foreign_noise_chars >= 2 or foreign_words >= 5):
+    if (
+        language not in {"ko", "korean"}
+        and jp_chars >= 30
+        and (foreign_noise_chars >= 2 or foreign_words >= 5)
+    ):
         return "mixed_foreign_noise"
     if _repeated_clause_count(text) >= 4:
         return "repeated_clause"
@@ -564,7 +598,8 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     if re.search(r"(.{2,16})\1{6,}", compact):
         return "repeated_phrase"
     confidence = float(transcription.get("confidence") or 0.0)
-    if confidence < 0.2 and jp_chars < 30:
+    target_chars = hangul_chars if language in {"ko", "korean"} else jp_chars
+    if confidence < 0.2 and target_chars < 30:
         return "low_confidence"
     return ""
 
@@ -591,6 +626,8 @@ def _transcribe_with_quality_retry(
         "rerun_reason": reason,
         "rerun_used": False,
         "rerun_input_path": "",
+        "rerun_model": "",
+        "rerun_language": "",
     }
     if not reason:
         return transcription, input_path, retry_info
@@ -624,14 +661,45 @@ def _transcribe_with_quality_retry(
     best_score = _transcription_quality_score(transcription)
     original_path = input_path if Path(input_path).suffix.lower() in AUDIO_INPUT_EXTS else str(video.resolve())
     current_language = str(config.get("asr", {}).get("language", "ja")).lower()
-    retry_variants: list[tuple[str, dict]] = []
-    retry_variants.append((original_path, config))
-    if current_language != "ja":
-        retry_variants.append((original_path, _config_with_language(config, "ja")))
+    retry_variants: list[tuple[str, dict, dict]] = []
+    retry_models_raw = str(
+        songfind_cfg.get("quality_retry_models", "faster_whisper:large-v3")
+        or ""
+    ).strip()
+    retry_model_specs = (
+        parse_model_specs(retry_models_raw)
+        if retry_models_raw
+        else []
+    )
+    auto_config = _config_with_language(config, "auto")
+    if current_language != "auto":
+        retry_variants.append((original_path, auto_config, spec))
+    model_retry_config = auto_config if current_language != "auto" else config
+    for retry_spec in retry_model_specs:
+        if (
+            retry_spec["engine"],
+            retry_spec["model_size"],
+        ) != (
+            spec["engine"],
+            spec["model_size"],
+        ):
+            retry_variants.append((original_path, model_retry_config, retry_spec))
+    if current_language == "auto":
+        retry_variants.append(
+            (original_path, _config_with_language(config, "ja"), spec)
+        )
 
-    tried: set[tuple[str, str]] = {(str(Path(input_path).resolve()), current_language)}
+    tried: set[tuple[str, str, str, str]] = {
+        (
+            str(Path(input_path).resolve()),
+            current_language,
+            spec["engine"],
+            spec["model_size"],
+        )
+    }
     retry_attempts = 0
-    for retry_path, retry_config in retry_variants:
+    best_spec = spec
+    for retry_path, retry_config, retry_spec in retry_variants:
         if retry_attempts >= max_retry_attempts:
             break
         if retry_time_budget_sec > 0 and time.monotonic() - retry_started_at >= retry_time_budget_sec:
@@ -644,32 +712,49 @@ def _transcribe_with_quality_retry(
             )
             break
         retry_language = str(retry_config.get("asr", {}).get("language", "ja")).lower()
-        key = (str(Path(retry_path).resolve()), retry_language)
+        key = (
+            str(Path(retry_path).resolve()),
+            retry_language,
+            retry_spec["engine"],
+            retry_spec["model_size"],
+        )
         if key in tried:
             continue
         tried.add(key)
         retry_attempts += 1
         logger.warning(
-            "low quality transcription for %s with %s.%s: %s; retrying input=%s language=%s",
+            "low quality transcription for %s with %s.%s: %s; retrying model=%s.%s input=%s language=%s",
             video.name,
             spec["engine"],
             spec["model_size"],
             reason,
+            retry_spec["engine"],
+            retry_spec["model_size"],
             retry_path,
             retry_language,
         )
-        retry = _transcribe_with_spec(retry_path, spec, config=retry_config, device=device)
+        retry = _transcribe_with_spec(
+            retry_path,
+            retry_spec,
+            config=retry_config,
+            device=device,
+        )
         retry_score = _transcription_quality_score(retry)
         if retry_score > best_score:
             best = retry
             best_input_path = retry_path
             best_score = retry_score
+            best_spec = retry_spec
 
     if best is not transcription:
         retry_info.update(
             {
                 "rerun_used": True,
                 "rerun_input_path": best_input_path,
+                "rerun_model": (
+                    f"{best_spec['engine']}.{best_spec['model_size']}"
+                ),
+                "rerun_language": str(best.get("language") or "").lower(),
             }
         )
     return best, best_input_path, retry_info
@@ -839,6 +924,8 @@ def _process_video_for_compare(
                 "rerun_reason": retry_info["rerun_reason"],
                 "rerun_used": retry_info["rerun_used"],
                 "rerun_input_path": retry_info["rerun_input_path"],
+                "rerun_model": retry_info["rerun_model"],
+                "rerun_language": retry_info["rerun_language"],
                 "error": "",
             }
             file_result["models"].append({**row, "text": norm["raw"], "kana": norm["kana"]})
@@ -861,6 +948,8 @@ def _process_video_for_compare(
                 "rerun_reason": "",
                 "rerun_used": False,
                 "rerun_input_path": "",
+                "rerun_model": "",
+                "rerun_language": "",
                 "error": str(exc),
             }
             file_result["models"].append({**row, "text": "", "kana": ""})
@@ -884,6 +973,8 @@ def _process_video_for_compare(
                 "rerun_reason": model["rerun_reason"],
                 "rerun_used": model["rerun_used"],
                 "rerun_input_path": model["rerun_input_path"],
+                "rerun_model": model["rerun_model"],
+                "rerun_language": model["rerun_language"],
                 "error": model["error"],
             }
             for model in file_result["models"]
@@ -1176,6 +1267,8 @@ def _write_compare_outputs(
                     "rerun_reason",
                     "rerun_used",
                     "rerun_input_path",
+                    "rerun_model",
+                    "rerun_language",
                     "error",
                 ],
             )

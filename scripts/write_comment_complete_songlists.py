@@ -295,7 +295,14 @@ def write_songlists(
                 "video_id": video_id,
                 "path": str(path),
                 "songs": item["expected_count"],
-                "unconfirmed": text.count("：未确认。"),
+                "unconfirmed": len(
+                    re.findall(
+                        rf"^\d{{2}}\. {re.escape(UNCONFIRMED_MARKER)} - "
+                        rf"{re.escape(UNCONFIRMED_MARKER)}$",
+                        text,
+                        flags=re.MULTILINE,
+                    )
+                ),
                 "written": not dry_run,
             }
         )

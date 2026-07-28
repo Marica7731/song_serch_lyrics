@@ -121,6 +121,27 @@ this line must not be ignored
             path.write_text(text, encoding="utf-8")
             self.assertEqual(validate_markdown(path), (2, 2))
 
+    def test_allows_only_exact_unconfirmed_pair_when_explicitly_enabled(self):
+        text = """## [2026-07-27][abc123DEF45] VTuber
+
+```text
+01. 未确认 - 未确认
+```
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "songlist.md"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "requires --allow-unconfirmed"):
+                validate_markdown(path)
+            self.assertEqual(
+                validate_markdown(path, allow_unconfirmed=True),
+                (1, 1),
+            )
+
+            path.write_text(text.replace("未确认 - 未确认", "未确认 - Artist"), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "partial unconfirmed"):
+                validate_markdown(path, allow_unconfirmed=True)
+
 
 if __name__ == "__main__":
     unittest.main()

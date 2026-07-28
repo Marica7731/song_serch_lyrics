@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.batch.result_writer import write_batch_outputs
@@ -17,6 +18,7 @@ from app.config import load_config, override_config
 from app.db.build_index import build_song_db
 from app.pipeline import identify_video, run_fallback_lyrics
 from app.transcribe.multi_model import (
+    AUDIO_INPUT_EXTS,
     PROMPT_PLACEHOLDER_MARKER,
     MD_CODEX_PROMPT_INDEX,
     MD_CODEX_PROMPT_MAIN,
@@ -467,7 +469,7 @@ def _read_targets_file(path: str | None) -> list[str]:
 
 
 def _validate_video_file_targets(file_paths: list[str], config: dict) -> list[str]:
-    exts = _video_exts(config)
+    exts = _video_exts(config) | AUDIO_INPUT_EXTS
     files: list[str] = []
     seen: set[str] = set()
     invalid: list[str] = []
@@ -482,9 +484,9 @@ def _validate_video_file_targets(file_paths: list[str], config: dict) -> list[st
             continue
         files.append(str(path))
     if invalid:
-        raise SystemExit("Invalid video file targets:\n" + "\n".join(f"  - {path}" for path in invalid))
+        raise SystemExit("Invalid media file targets:\n" + "\n".join(f"  - {path}" for path in invalid))
     if not files:
-        raise SystemExit("transcribe-files-compare requires at least one video file")
+        raise SystemExit("transcribe-files-compare requires at least one audio or video file")
     return files
 
 
@@ -930,6 +932,7 @@ def _materialize_audio_asr_files(
         _resolve_ffmpeg,
         build_slice_plan,
         materialize,
+        prepare_materialization_workspace,
     )
     from app.songfind.comment_precheck import _resolve_timeline_pairs
 
@@ -975,6 +978,18 @@ def _materialize_audio_asr_files(
     work_root.mkdir(parents=True, exist_ok=True)
     manifest_path = work_root / "materialized_audio_slices.json"
     try:
+        cleanup = prepare_materialization_workspace(
+            work_root=work_root,
+            plan=plans,
+            manifest_path=manifest_path,
+        )
+        print(
+            "音频工作区预检："
+            f"续跑={len(cleanup.get('resumable', []))}，"
+            f"移入回收站={len(cleanup.get('recycled', []))}，"
+            f"任务指纹={cleanup.get('task_fingerprint', '')}",
+            flush=True,
+        )
         report = materialize(
             plan=plans,
             ffmpeg=_resolve_ffmpeg(None),
@@ -1023,6 +1038,42 @@ def _select_full_folder_asr_target_ids(target_ids: list[str], precheck: dict, as
         if item.get("decision") == "needs_asr":
             needs_asr.add(video_id)
     return [video_id for video_id in target_ids if video_id in needs_asr]
+
+
+def _pending_title_review_rows(precheck: dict) -> list[tuple[str, int, str]]:
+    pending: list[tuple[str, int, str]] = []
+    for item in precheck.get("items", []):
+        video_id = str(item.get("video_id", ""))
+        for decision in item.get("slice_decisions", []) or []:
+            if decision.get("decision") != "needs_title_review":
+                continue
+            pending.append(
+                (
+                    video_id,
+                    int(decision.get("event_number") or 0),
+                    str(decision.get("song") or ""),
+                )
+            )
+    return pending
+
+
+def _assert_title_reviews_complete(precheck: dict, asr_mode: str) -> None:
+    if asr_mode != "needs_asr":
+        return
+    pending = _pending_title_review_rows(precheck)
+    if not pending:
+        return
+    prompt = str(precheck.get("title_review_prompt") or "")
+    sample = ", ".join(
+        f"{video_id}#{event_number} {title}"
+        for video_id, event_number, title in pending[:5]
+    )
+    raise SystemExit(
+        f"歌名归属核对尚未完成：{len(pending)} 段缺歌手/音源。"
+        f"请完成 {prompt or 'GPT歌单归属核对_无歌手同名歧义.md'}，"
+        "将结果保存为根目录 comment_title_reviews.json 后重跑；"
+        f"未核对前不会切 WAV。示例：{sample}"
+    )
 
 
 def _precheck_items_by_video_id(precheck: dict) -> dict[str, dict]:
@@ -1694,6 +1745,13 @@ def main() -> None:
         return
 
     if args.command == "full-folder-identify":
+        workflow_started_wall = time.time()
+        workflow_started_at = datetime.now(timezone.utc).isoformat()
+        print(
+            f"全文件夹流程开始（UTC）：{workflow_started_at}；"
+            "评论/章节核验完成后会自动进入音频物化与 ASR，不等待下一条用户命令。",
+            flush=True,
+        )
         from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
 
         runner_config_overrides = {}
@@ -1961,6 +2019,26 @@ def main() -> None:
                 f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
                 flush=True,
             )
+            if args.asr_source == "audio_first":
+                from scripts.materialize_edl_audio_slices import (
+                    recycle_unrelated_recovery_directories,
+                )
+
+                preliminary_work_root = _default_asr_work_root(
+                    root,
+                    args.asr_work_root,
+                )
+                prune = recycle_unrelated_recovery_directories(
+                    preliminary_work_root,
+                    set(target_ids),
+                )
+                print(
+                    "外部音频工作区批次清理："
+                    f"保留本批目录={len(prune.get('kept', []))}，"
+                    f"上一批目录已移入回收站={len(prune.get('recycled', []))}",
+                    flush=True,
+                )
+            _assert_title_reviews_complete(initial_precheck, args.asr_mode)
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             asr_target_ids = _select_full_folder_asr_target_ids(target_ids, initial_precheck, args.asr_mode)
             if args.asr_mode == "needs_asr":
@@ -2157,10 +2235,15 @@ def main() -> None:
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)
         archived_precheck = _archive_full_folder_precheck_outputs(root, latest_precheck or precheck)
+        workflow_finished_at = datetime.now(timezone.utc).isoformat()
+        workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
         print(
             json.dumps(
                 {
                     "root_dir": str(root),
+                    "workflow_started_at": workflow_started_at,
+                    "workflow_finished_at": workflow_finished_at,
+                    "workflow_elapsed_seconds": workflow_elapsed_seconds,
                     "precheck": precheck,
                     "merged_markdown_prompts": [],
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
