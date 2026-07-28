@@ -22,6 +22,20 @@ SPEC.loader.exec_module(MODULE)
 
 
 class MaterializeEdlAudioSlicesTests(unittest.TestCase):
+    def test_configure_stdio_uses_utf8_for_windows_console(self):
+        stdout = mock.Mock()
+        stderr = mock.Mock()
+        with mock.patch.object(MODULE.sys, "stdout", stdout), mock.patch.object(
+            MODULE.sys, "stderr", stderr
+        ):
+            MODULE._configure_stdio()
+        stdout.reconfigure.assert_called_once_with(
+            encoding="utf-8", errors="replace"
+        )
+        stderr.reconfigure.assert_called_once_with(
+            encoding="utf-8", errors="replace"
+        )
+
     def test_timecode_uses_frames(self):
         self.assertAlmostEqual(
             MODULE.timecode_to_seconds("00:05:13:44", 60.0),

@@ -412,6 +412,13 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             result = json.loads(stdout.getvalue())
             text = output.read_text(encoding="utf-8")
+            json_output = root / "comment-mini-latest.json"
+            self.assertTrue(json_output.is_file())
+            self.assertEqual(result["json_output"], str(json_output.resolve()))
+            self.assertEqual(
+                json.loads(json_output.read_text(encoding="utf-8"))["items"][0]["decision"],
+                "comment_candidate_complete",
+            )
             self.assertEqual(
                 result["items"][0]["decision"],
                 "comment_candidate_complete",

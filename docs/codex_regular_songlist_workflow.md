@@ -247,10 +247,10 @@ python -m app.cli comment-timestamp-precheck E:\clip\b --limit-videos 2 --output
 python -m app.cli comment-songlist-mini E:\clip\b --output "E:\clip\b\评论区时间戳歌单_mini.md"
 ```
 
-用紧凑清单查看所有真实缺口、EDL 事件号、源起止时间和本地文件；脚本会主动把 Windows 标准输出切到 UTF-8，默认代码页为 GBK/CP936 时也不会因日文路径崩溃：
+命令会同时把完整机器可读结果写入 `E:\clip\b\comment-mini-latest.json`；如需改路径可加 `--json-output`。用紧凑清单查看所有真实缺口、EDL 事件号、源起止时间和本地文件；脚本会主动把 Windows 标准输出切到 UTF-8，默认代码页为 GBK/CP936 时也不会因日文路径崩溃：
 
 ```powershell
-py -3.11 scripts\summarize_comment_gaps.py E:\clip\a\comment-mini-latest.json --events
+py -3.11 scripts\summarize_comment_gaps.py E:\clip\b\comment-mini-latest.json --events
 ```
 
 把当前预检结果拆成每视频、每批 8～12 个文件的可恢复 ASR 清单：

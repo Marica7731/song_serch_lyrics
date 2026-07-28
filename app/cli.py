@@ -140,6 +140,11 @@ def _base_parser() -> argparse.ArgumentParser:
     )
     comment_mini.add_argument("root_dir", help="Root folder containing video folders, optionally plus same-stem ALE/EDL pairs")
     comment_mini.add_argument("--output", default=None, help="Output Markdown path. Defaults under root_dir.")
+    comment_mini.add_argument(
+        "--json-output",
+        default=None,
+        help="Machine-readable result path. Defaults to <root_dir>\\comment-mini-latest.json.",
+    )
     comment_mini.add_argument("--video-id", action="append", default=None, help="Only fetch this YouTube video ID. Can be repeated.")
     comment_mini.add_argument("--limit-videos", type=int, default=None, help="Only fetch the first N videos after folder/ALE grouping.")
     comment_mini.add_argument("--max-time-drift-seconds", type=int, default=120, help="Mark needs_asr when comment time and EDL source in differ more than this.")
@@ -1741,6 +1746,9 @@ def main() -> None:
             max_time_drift_seconds=args.max_time_drift_seconds,
             comment_audit_dir=comment_audit_dir,
         )
+        json_output = Path(args.json_output).resolve() if args.json_output else root / "comment-mini-latest.json"
+        result["json_output"] = str(json_output)
+        write_json(json_output, result)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
 

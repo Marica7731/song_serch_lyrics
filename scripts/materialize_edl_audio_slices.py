@@ -28,6 +28,13 @@ SUPPORTED_AUDIO_FORMATS = {"wav", "flac", "mkv"}
 TEMP_SLICE_SUFFIXES = {".wav", ".flac", ".mkv"}
 
 
+def _configure_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 @dataclass(frozen=True)
 class SlicePlan:
     event_number: int
@@ -598,6 +605,7 @@ def materialize(
 
 
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio()
     parser = argparse.ArgumentParser(
         description="按 ALE Source File Path 与 EDL 源时间生成 ASR 音频切片。默认写入 root 外部的 WAV 工作区。"
     )
