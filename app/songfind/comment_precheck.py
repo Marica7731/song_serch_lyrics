@@ -54,6 +54,30 @@ IGNORED_EDL_EVENTS_FILE_NAMES = (
 )
 IGNORED_SMALL_SLICE_MAX_SECONDS = 8
 
+# Known overseas-store localizations and romaji aliases that must never enter a
+# Japanese-original final songlist. This is deliberately an exact table:
+# official Japanese titles such as "IRIS OUT" legitimately use Latin letters.
+NONCANONICAL_LOCALIZED_SONG_IDENTITIES = {
+    ("show", "ado"): ("唱", "Ado"),
+    ("the blessing", "yoasobi"): ("祝福", "YOASOBI"),
+    ("peace sign", "kenshi yonezu"): ("ピースサイン", "米津玄師"),
+    ("peace sign", "米津玄師"): ("ピースサイン", "米津玄師"),
+    ("scar", "tatsuya kitani"): ("スカー", "キタニタツヤ"),
+    ("scar", "キタニタツヤ"): ("スカー", "キタニタツヤ"),
+    ("where our blue is", "tatsuya kitani"): ("青のすみか", "キタニタツヤ"),
+    ("where our blue is", "キタニタツヤ"): ("青のすみか", "キタニタツヤ"),
+    ("always be with you xd", "tatsuya kitani"): ("ずうっといっしょ！", "キタニタツヤ"),
+    ("always be with you xd", "キタニタツヤ"): ("ずうっといっしょ！", "キタニタツヤ"),
+    ("kaikai kitan", "eve"): ("廻廻奇譚", "Eve"),
+    ("akuma no ko", "ai higuchi"): ("悪魔の子", "ヒグチアイ"),
+    ("akuma no ko", "ヒグチアイ"): ("悪魔の子", "ヒグチアイ"),
+    ("departures ~anata ni okuru ai no uta~", "egoist"): (
+        "Departures ～あなたにおくるアイの歌～",
+        "EGOIST",
+    ),
+    ("namae no nai kaibutsu", "egoist"): ("名前のない怪物", "EGOIST"),
+}
+
 SYNTH_ARTIST_COMPLETIONS = {
     ("病名恋ワズライ", "HoneyWorks"): "HoneyWorks feat.GUMI",
     ("みむかゥわナイストライ", "ぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬ"): "ぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬぬ feat.初音ミク",
@@ -902,7 +926,8 @@ def _write_comment_identity_review_prompt(
         "3. 必须给出能证明具体歌曲身份的 http(s) 页面。作者/歌手 YouTube 或 Niconico 投稿、音乐平台、发行页、歌词库、可信曲目或歌切档案均可；不强求官网，但只命中相似标题或单句歌词时写未确认。",
         "4. 术力口/VOCALOID/UTAU/CeVIO 必须写成 `P主 feat.音源`，`feat.` 后无空格。",
         "5. 禁止在歌名或歌手后追加动画、电影、游戏、角色、版本等歌曲来源尾注。",
-        "6. 输出按 `video_id -> event_number -> {title, artist, evidence}` 回填模板；无法唯一确认时不得伪造 evidence。",
+        "6. 日文原曲必须使用日本官方发行页的原标题和官方艺人写法；禁止采用评论中的 `[en]` 翻译段、罗马音标题或海外商店本地化标题。只有官方原标题本来就是拉丁字母，或切片可证明演唱的是独立发行的 English Version，才保留英文。",
+        "7. 输出按 `video_id -> event_number -> {title, artist, evidence}` 回填模板；无法唯一确认时不得伪造 evidence。",
         "",
         f"- 待核验：{len(pending)} 条",
         f"- 回填模板：`{template_path}`",
@@ -2048,6 +2073,17 @@ def final_song_identity_error(title: str, artist: str) -> str:
         return "时间戳和主歌单均禁止追加歌曲来源尾注"
     if not title or not artist:
         return "歌名或歌手为空"
+    normalized_identity = (
+        unicodedata.normalize("NFKC", title).casefold(),
+        unicodedata.normalize("NFKC", artist).casefold(),
+    )
+    canonical_identity = NONCANONICAL_LOCALIZED_SONG_IDENTITIES.get(normalized_identity)
+    if canonical_identity:
+        canonical_title, canonical_artist = canonical_identity
+        return (
+            "日文原曲禁止使用罗马音或海外商店本地化标题；"
+            f"应写成「{canonical_title} - {canonical_artist}」"
+        )
     spaced_feat = re.search(r"\bfeat\.(?P<space>\s+)(?P<voice>.+)$", artist, flags=re.IGNORECASE)
     if spaced_feat:
         producer = artist[: spaced_feat.start()].strip()
@@ -2982,6 +3018,7 @@ def _is_timestamp_candidate_text(text: str) -> bool:
 def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     songs: list[CommentSong] = []
     for comment in comments:
+        comment = _prefer_original_language_comment_section(comment)
         for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
             if len(list(TIMESTAMP_RE.finditer(line))) >= 3:
@@ -3013,6 +3050,21 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
                 continue
             songs.append(CommentSong(time=_normalize_comment_time(match.group(0)), title=title, artist=artist, raw=line))
     return songs
+
+
+def _prefer_original_language_comment_section(comment: str) -> str:
+    """Drop a trailing English translation when an original timestamp list exists."""
+    value = _normalize_comment_text(comment)
+    marker = re.search(
+        r"(?im)^\s*\[(?:en|english(?:\s+translation)?)\]\s*:?\s*$",
+        value,
+    )
+    if not marker:
+        return value
+    original_section = value[: marker.start()].rstrip()
+    if _is_timestamp_candidate_text(original_section):
+        return original_section
+    return value
 
 
 def _split_title_artist(text: str) -> tuple[str, str]:

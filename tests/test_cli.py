@@ -788,6 +788,7 @@ class BatchMergedPromptTests(unittest.TestCase):
             self.assertIn("# 本组未确定歌曲汇总", text)
             self.assertIn("#### EDL source in/out 对齐", text)
             self.assertIn("01. 0:04:55 ~ 0:07:52", text)
+            self.assertIn("禁止使用罗马音标题、评论 `[en]` 翻译段或海外商店本地化标题", text)
 
     def test_full_folder_wait_requires_matching_count_and_stability(self):
         with tempfile.TemporaryDirectory() as tmp:

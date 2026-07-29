@@ -171,6 +171,8 @@ class ParallelPromptIndexTests(unittest.TestCase):
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
         self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
+        self.assertIn("禁止采用评论 `[en]` 翻译段、罗马音标题或海外商店 localized title", text)
+        self.assertIn("官方原标题本来就是拉丁字母（如 `IRIS OUT`）时原样保留", text)
 
     def test_prompt_quality_warning_detects_polluted_text(self):
         warnings = build_transcription_quality_warnings(

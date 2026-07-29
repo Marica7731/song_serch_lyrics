@@ -132,6 +132,19 @@ class CommentSourceDriftTests(unittest.TestCase):
             final_song_identity_error("歌曲名 「动画作品名」", "歌手"),
         )
 
+    def test_final_identity_rejects_known_romaji_or_localized_alias(self):
+        self.assertIn(
+            "应写成「青のすみか - キタニタツヤ」",
+            final_song_identity_error("Where Our Blue Is", "Tatsuya Kitani"),
+        )
+        self.assertIn(
+            "应写成「名前のない怪物 - EGOIST」",
+            final_song_identity_error("Namae No Nai Kaibutsu", "EGOIST"),
+        )
+
+    def test_final_identity_allows_official_latin_title(self):
+        self.assertEqual(final_song_identity_error("IRIS OUT", "米津玄師"), "")
+
     def test_asr_prompt_section_includes_incomplete_status(self):
         lines = _format_asr_prompt_section([f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~34/35；将从 35 开始重跑。"])
         text = "\n".join(lines)
@@ -348,6 +361,36 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(
             [(song.time, song.title, song.artist) for song in songs],
             [("0:15:50", "アンコール", "YOASOBI")],
+        )
+
+    def test_prefers_original_timestamp_list_over_trailing_english_translation(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "0:10:00 01. 祝福 / YOASOBI",
+                        "0:20:00 02. ピースサイン / 米津玄師",
+                        "[en]",
+                        "0:10:00 01. The Blessing / YOASOBI",
+                        "0:20:00 02. Peace Sign / Kenshi Yonezu",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("祝福", "YOASOBI"), ("ピースサイン", "米津玄師")],
+        )
+
+    def test_keeps_english_only_timestamp_list_when_language_marker_is_first(self):
+        songs = _parse_timestamp_songs(
+            ["[en]\n0:10:00 01. The Everlasting Guilty Crown / EGOIST"]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("The Everlasting Guilty Crown", "EGOIST")],
         )
 
     def test_strips_visual_track_number_separator_from_title(self):
