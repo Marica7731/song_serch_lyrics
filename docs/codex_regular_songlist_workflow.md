@@ -56,7 +56,8 @@ python -m app.cli full-folder-identify E:\clip\a `
   --asr-mode all `
   --asr-source audio_first `
   --asr-audio-format wav `
-  --asr-work-root E:\clip\_asr_work\a
+  --asr-work-root E:\clip\_asr_work\a `
+  --device auto
 ```
 
 若不显式指定目录，评论 raw 默认写入 `<root>\youtube_comment_raw`，审计结果默认写入 `<root>\comment_audit`，WAV 默认写入 `<root parent>\_asr_work\<root name>`。

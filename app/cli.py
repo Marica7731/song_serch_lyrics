@@ -158,7 +158,12 @@ def _base_parser() -> argparse.ArgumentParser:
     )
     full_folder.add_argument("root_dir", help="Root folder containing video folders plus same-stem ALE/EDL pairs")
     full_folder.add_argument("--models", default=None, help="Comma list like openai_whisper:medium")
-    full_folder.add_argument("--device", default="cpu", choices=["cpu", "cuda", "auto"])
+    full_folder.add_argument(
+        "--device",
+        default="auto",
+        choices=["cpu", "cuda", "auto"],
+        help="ASR device; full-folder production runs prefer CUDA when available and fall back to CPU.",
+    )
     full_folder.add_argument("--language", default=None, choices=["ja", "en", "auto"])
     full_folder.add_argument("--num-workers", type=int, default=None)
     full_folder.add_argument("--parallel-transcribe-workers", type=int, default=None)
