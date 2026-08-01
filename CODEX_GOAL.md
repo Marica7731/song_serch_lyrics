@@ -1,13 +1,12 @@
-# 目标：按照标准流程处理 E:\clip\a（音频优先、审计与代码修复）
+# 目标：修正联网搜歌提示词与未确认门槛（2026-08-02）
 
 ## 目标与范围
 
-- 处理 `E:\clip\a` 当前批次：`Timeline 141/142` 两组同名 ALE/EDL，18 个视频归属，共 292 个有效事件。
-- 先核对 ALE/EDL 事件、原始评论 JSON 与代码解析结果，再确定需要切 WAV/跑 ASR 的真实缺口。
-- 外部音频工作区固定为 `E:\clip\_asr_work\a`；本轮指纹一致且音频完整时续跑，不一致的旧切片仅移入回收站。
-- 对每个最终歌名和歌手保留独立 URL 证据；日文原曲使用日本官方原标题，术力口统一 `P主 feat.音源`。
-- 输出所有单场正式歌单和一份完整汇总，完成数量、时间戳、命名和证据验证。
-- 若发现代码缺陷，先加入失败样本测试，再做最小修复并回归。
+- 基于 `D:\Download\vtuber_songlists_6groups` 的可识别结果，修正评论预检、合并 GPT、联网缺口搜歌三类提示词，避免把第一轮搜索失败误报成大范围未确认。
+- 统一要求三轮搜索、两类独立来源、ASR 连续歌词/曲目命中和结构化检索账本；只有确实无唯一候选或证据冲突无法消解才保留 `未确定`。
+- 保留既有生产约束：日文官方原标题、术力口 `P主 feat.音源`、时间戳不追加歌曲来源、评论和 GPT 答案只作候选。
+- 不修改用户的 DOpus 按钮配置，不改 `E:\clip\a` 原始评论 JSON、ALE/EDL、ASR 原文或最终歌单内容。
+- 先加入提示词回归测试，再运行目标测试、编译检查和 diff 审查；无 remote 时只提交本地，不伪称已推送。
 
 ## 禁止事项
 
@@ -23,17 +22,16 @@
 
 - ALE/EDL 配对、视频归属、有效事件数和 source in/out 均有机器可读核对结果。
 - `youtube_comment_raw` 与 `comment_audit` 完整生成，raw、parser、选中候选和逐事件判定可以复查。
-- 本轮按用户要求使用全量音频优先 ASR；外部 WAV 已按 ALE/EDL 生成，ASR 不等待 DaVinci。
-- 每个已确认条目均为 `verified_source`/`verified_asr` 且有独立 `http(s)` URL。
-- 单场歌单、两段时间戳索引和证据附录身份一致；完整汇总 section 数和歌曲总数正确。
-- `validate_final_songlists.py --require-all-videos`、`validate_songlist_naming.py`、相关测试和 `git diff --check` 通过。
-- 只提交本轮代码/文档修复；若无代码改动则不制造空提交。仓库无 remote 时明确报告未 push、未发布。
+- 三类提示词都包含三轮检索、来源回退、同名排除、`status`/查询账本和严格未确认门槛。
+- 缺口搜歌脚本能接收任意预检 JSON，并保留 ASR 头尾，不能只处理旧的三个特征码或截掉尾部副歌。
+- 日文原标题、术力口 `feat.音源` 和“provisional 不得静默定稿”规则有回归断言。
+- 目标单元测试、脚本测试、`compileall` 和 `git diff --check` 通过；用户 DOpus `.ouc` 修改仍未被 stage。
 
 ## 当前状态
 
 - 正式仓库：`C:\Users\终焉\Documents\Codex\song_serch_lyrics`
 - 分支：`song_serch_lyrics`
-- 起始提交：`0352264`
+- 起始提交：`aabada3`（音频优先与联网核验流程修复）
 - 已核对 `Timeline 141/142`：分别 223/69 个有效事件，共 292 个；18 个视频的 EDL event、source in/out、ALE 行均对齐。
 - 已生成 18 份原始评论 JSON、`comment_audit` 清单和 raw-vs-parser 逐视频证据；153 段 raw 文本与代码读取数一致，292 个逐段判定，292 个 ALE `Source File Path` 全部可读。
 - 外部工作区 manifest 为 `planned=completed=292`，最大音频时长误差 0.02325 秒；全量音频优先 ASR 已完成，最终退出码为 0，未等待 DaVinci。
@@ -44,11 +42,11 @@
 ## 当前结果
 
 - 音频优先全流程：18 个视频、292 个 EDL 事件，WAV/SRT 均已落在 `E:\clip\_asr_work\a`，不依赖 DaVinci。
-- 三个不重叠联网核验批次合并为 263 条独立 URL 证据；29 条未达到“标题/歌手/音源 + 独立 URL”门槛，最终歌单明确写为 `未确认`。
-- 已写出 18 份单视频歌单和 `E:\clip\a\歌单_[2026-08-02]_VTuber_完整汇总.md`；汇总为 18 个视频、292 个切片。
-- 解析修复样本：数字歌名 `441 ／ miwa` 不再被误拆为序号；术力口、UTAU 的 `feat.音源` 与日文原标题由最终校验器拦截。
+- 上一轮 `E:\clip\a` 已按用户删除脏数据后收敛为 18 个视频、291 个有效事件、0 个未确认；该结果作为流程回归基线，不在本轮重新生成。
+- 本轮已新增共享 `app/songfind/prompt_rules.py`，并接入评论预检、合并 GPT、合并网页 Markdown；缺口搜歌脚本已支持 `--precheck` 和更完整 ASR 片段。
+- 已完成提示词/脚本/文档修改；222 个单元测试、compileall 与 `git diff --check` 均通过，待提交本地 commit；仓库无 remote，不 push、不发布。
 
 ## 收尾
 
-1. 完成最终测试、`git diff --check`、范围审查和本地提交。
+1. 已完成目标测试、`git diff --check`、范围审查；提交本地 commit。
 2. 仓库没有 remote，因此不 push、不发布；DOpus GUI 黑盒验证由用户自行执行。

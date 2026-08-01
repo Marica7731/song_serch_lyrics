@@ -19,6 +19,18 @@
 - 全流程必须连续推进：评论/章节联网核验与存疑 ASR 可并行，单条失败只进入未确认队列，不能阻塞其余歌单；每阶段都要报告绝对开始时间、完成数/总数和剩余异常，不能等待用户再次发命令才进入下一阶段。
 - 歌单合并必须复用历史正确的“重复 `文件名：歌单_[日期][视频ID]_VTuber.md` + 完整逐视频正文”格式，并以 biliup 实际导入解析器验证 section 数和命名行总数。
 
+### 联网核验硬门槛（2026-08-02）
+
+“未确认”只能表示证据经过穷尽检索仍不足，不能表示第一轮搜索没有直接命中。评论候选、ASR 和其他 GPT 答案都只是候选输入，最终身份仍要逐段核验。每条候选在进入未确认前必须完成三轮检索：
+
+1. 精确歌名（含候选歌手/P主）+ 视频特征码、频道或投稿者；
+2. 从 ASR 取 6-12 个连续且不常见的歌词词组，用引号搜索并加候选/语言；
+3. 日文原题、假名、常见罗马字/英文变体 + 音乐平台、作者 YouTube/Niconico、歌词库或 VocaDB。
+
+至少使用两类独立来源。作者/歌手投稿、明确曲目与艺人的发行/平台页、歌词库和可信曲目/歌切档案都可作为证据；空搜索页、相似标题、评论或视频特征码本身不能作为证据。短歌名、缺歌手、韩/中/英混合、ASR 只有一行时必须先换语言变体和歌词片段检索；无同名歧义且有明确曲目页时直接补全歌手，不得批量标未确认。
+
+每个网页智能体或人工核验结果必须回传 `status=confirmed|provisional|unresolved`、至少三组实际查询、命中 URL、歌词/曲目原文、排除的同名候选和原因。只有三轮均无唯一候选，或证据冲突无法消解时才写 `未确定`；`provisional` 不得无备注进入最终歌单。最终格式继续执行日文官方原标题、术力口 `P主 feat.音源`（无空格）和时间戳不附歌曲来源尾注。
+
 ## 功能说明
 
 这个流程用于把直播切片目录整理成每个视频一份完整歌单文件。目标是优先利用 YouTube 评论区、简介或已存在时间戳歌单，只有缺歌单或缺片段时才跑本地 ASR 和搜歌。
@@ -102,7 +114,7 @@ EDL:
 10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的事件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。评论优先按钮会直接用 ALE `Source File Path` 与 EDL `src_in/src_out` 在外部 ASR 工作区生成 16kHz 单声道 WAV，然后立即跑 ASR，不等待达芬奇渲染视频切片。只有显式选择 `--asr-source rendered_video` 时才回到视频等待路径。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
 12. 评论区条目无论是否时间对齐，都只是候选。每一段经 ASR、官方页、发行页、音乐平台或可信歌词来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。核验结果允许纠正“看起来完整但实际错误”的评论；`evidence` 必须包含可审计的 `http(s)` 来源 URL，单写“ASR”“已确认”不能通过。不要直接手改最终 Markdown 来绕过核验。
-   歌名搜索阶段可以把不重叠的事件批次交给多个网页智能体并行；每个智能体只写工作区外的 `identity_verification/agent_group_*.json`，字段为 `video_id -> EDL event_number -> title/artist/status/evidence_url`。主流程用 `scripts\merge_identity_verification.py` 合并，只有 `confirmed` 或带独立 URL 的 `confirmed_comment_candidate` 才进入 `comment_event_overrides.json`，冲突直接失败，剩余项保留为 `未确认`，不能因为智能体没回包而阻塞其他视频。
+   歌名搜索阶段可以把不重叠的事件批次交给多个网页智能体并行；每个智能体只写工作区外的 `identity_verification/agent_group_*.json`，字段为 `video_id -> EDL event_number -> title/artist/status/evidence_url`，并追加 `queries_tried/lyric_match/rejected_candidates`。主流程用 `scripts\merge_identity_verification.py` 合并，只有 `confirmed` 或带独立 URL 的 `confirmed_comment_candidate` 才进入 `comment_event_overrides.json`；冲突直接失败。未回包的智能体不能阻塞其他视频，但主流程必须把该条重新放入三轮缺口搜索队列，不能静默变成未确认。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 14. 最终歌单与两段时间戳索引都不写作品、动画、电影、游戏、角色或版本“歌曲来源”尾注。术力口/UTAU/CeVIO 原曲的歌手栏必须统一为 `P主 feat.音源`，`feat.` 后不留空格；翻唱者不能替代原曲作者和原始音源。
 

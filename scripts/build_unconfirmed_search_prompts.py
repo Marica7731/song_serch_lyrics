@@ -15,7 +15,7 @@ TARGETS = {
 }
 
 
-def _read_srt(path: Path) -> str:
+def _read_srt(path: Path, max_chars: int = 4200) -> str:
     if not path.exists():
         return "未提供"
     text = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -25,7 +25,17 @@ def _read_srt(path: Path) -> str:
         if not line or line.isdigit() or "-->" in line:
             continue
         chunks.append(line)
-    return " ".join(chunks)[:1800] or "未提供"
+    joined = " ".join(chunks)
+    if not joined:
+        return "未提供"
+    if len(joined) <= max_chars:
+        return joined
+    # Keep both the opening and closing lyrics. A short hook at the end of a
+    # slice is often the only searchable part, so a head-only truncation is
+    # particularly harmful for the unresolved queue.
+    head_chars = max_chars // 2
+    tail_chars = max_chars - head_chars
+    return f"{joined[:head_chars]}\n...[ASR 中间省略，仍需按连续歌词检索]...\n{joined[-tail_chars:]}"
 
 
 def _srt_for(root: Path, video_id: str, event_number: int) -> Path | None:
@@ -36,15 +46,44 @@ def _srt_for(root: Path, video_id: str, event_number: int) -> Path | None:
     return None
 
 
-def build(work_root: Path, output: Path, date: str) -> tuple[int, int]:
+def _row_is_unresolved(row: dict) -> bool:
+    unknown = {"", "未确认", "未确定", "unknown", "unresolved", "不确定"}
+    song = str(row.get("song") or row.get("title") or "").strip().lower()
+    artist = str(row.get("artist") or row.get("singer") or "").strip().lower()
+    return song in unknown or artist in unknown or "未确认" in song or "未确定" in song
+
+
+def _load_payload_items(work_root: Path, precheck: Path | None) -> list[tuple[dict, dict, Path]]:
+    """Return ``(payload, video_item, source_root)`` for the requested inputs."""
+    payloads: list[dict] = []
+    if precheck is not None:
+        payloads.append(json.loads(precheck.read_text(encoding="utf-8-sig")))
+    else:
+        for filename in TARGETS.values():
+            path = work_root / filename
+            if path.exists():
+                payloads.append(json.loads(path.read_text(encoding="utf-8-sig")))
+
+    result: list[tuple[dict, dict, Path]] = []
+    for payload in payloads:
+        source_root = Path(str(payload.get("root_dir") or (work_root.parent.parent / "a")))
+        for item in payload.get("items", []):
+            result.append((payload, item, source_root))
+    return result
+
+
+def build(work_root: Path, output: Path, date: str, precheck: Path | None = None) -> tuple[int, int]:
     entries: list[tuple[str, dict, str]] = []
-    for video_id, filename in TARGETS.items():
-        payload = json.loads((work_root / filename).read_text(encoding="utf-8-sig"))
-        item = next(i for i in payload["items"] if i["video_id"] == video_id)
-        for row in item["slice_decisions"]:
-            if row.get("song") not in {"未确认", "未确定", ""}:
+    for _payload, item, source_root in _load_payload_items(work_root, precheck):
+        video_id = str(item.get("video_id") or "未知视频")
+        for row in item.get("slice_decisions", []):
+            if not _row_is_unresolved(row):
                 continue
-            srt = _srt_for(work_root.parent.parent / "a", video_id, int(row["event_number"]))
+            try:
+                event_number = int(row["event_number"])
+            except (KeyError, TypeError, ValueError):
+                event_number = 0
+            srt = _srt_for(source_root, video_id, event_number) if event_number else None
             asr = _read_srt(srt) if srt else "未提供"
             entries.append((video_id, row, asr))
     lines = [
@@ -52,8 +91,10 @@ def build(work_root: Path, output: Path, date: str) -> tuple[int, int]:
         "",
         f"# 未确定歌曲搜歌提示词（{len(entries)} 条）",
         "",
-        "请逐条联网搜索并核对。优先使用 ASR 中连续日文歌词、官方歌词页、官方发行页或可信音乐平台；不要只凭评论候选猜测。",
-        "每条请返回：编号、标准歌名、标准原唱/作者，并说明命中的歌词证据和来源链接。无法确认时保留 `未确定 - 未确定`。",
+        "请逐条联网搜索并核对；未确认不是第一轮无结果的同义词。每条在定为未确定前必须完成至少三轮检索、至少两类独立来源：",
+        "1) 精确候选歌名 + 候选歌手/P主 + 视频特征码或频道；2) 从 ASR 抽取 6-12 个连续且不常见的歌词词组，用引号搜索并加候选/语言；3) 日文原题、假名、常见罗马字/英文变体 + 音乐平台、作者 YouTube/Niconico、歌词库或 VocaDB。",
+        "无独立歌词页不等于无结果：作者/歌手投稿、明确显示曲目与艺人的平台页、可信曲目/歌切档案都可以作为独立来源；空搜索页、相似标题或评论本身不能算证据。",
+        "每条请返回：`status=confirmed|provisional|unresolved`、标准歌名、标准原唱/作者、至少 3 组实际查询、命中 URL、歌词/曲目原文命中、排除的同名候选。只有三轮均无唯一候选或证据冲突无法消解时才保留 `未确定 - 未确定`。",
         "",
     ]
     for number, (video_id, row, asr) in enumerate(entries, 1):
@@ -68,10 +109,11 @@ def build(work_root: Path, output: Path, date: str) -> tuple[int, int]:
                 "```text",
                 asr,
                 "```",
-                "请搜索并输出：`歌名 - 歌手`；附 1 个可靠来源链接和一句歌词命中说明。",
+                "请搜索并输出：`歌名 - 歌手`；附至少 1 个可靠来源链接、命中歌词/曲目原文、三轮查询记录和未决原因（如仍 unresolved）。",
                 "",
             ]
         )
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines), encoding="utf-8")
     return len(entries), len(set(video_id for video_id, _, _ in entries))
 
@@ -81,8 +123,14 @@ def main() -> int:
     parser.add_argument("work_root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--date", default="2026-07-27")
+    parser.add_argument(
+        "--precheck",
+        type=Path,
+        default=None,
+        help="Use one arbitrary precheck JSON instead of the three legacy hard-coded files.",
+    )
     args = parser.parse_args()
-    entries, videos = build(args.work_root, args.output, args.date)
+    entries, videos = build(args.work_root, args.output, args.date, args.precheck)
     print(f"SEARCH_PROMPT_OK entries={entries} videos={videos} output={args.output}")
     return 0
 
