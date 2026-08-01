@@ -541,6 +541,7 @@ def prepare_comment_timestamp_prompt(
     asr_targets: str = "needs_asr",
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
     comment_audit_dir: str | Path | None = None,
+    local_folders_by_video_id: dict[str, str | Path] | None = None,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -550,15 +551,28 @@ def prepare_comment_timestamp_prompt(
     ignored_edl_events = _load_ignored_edl_events(root)
 
     folders = _discover_video_folders(root)
+    # Audio-first runs materialize a complete, independently auditable slice
+    # set outside E:\clip\a.  Prefer those folders for local-count and file
+    # mapping checks; a partially rendered DaVinci folder must not make a
+    # complete audio run fail strict precheck (for example 22 MP4 vs 23 WAV).
+    local_folders = dict(folders)
+    if local_folders_by_video_id:
+        local_folders.update(
+            {
+                video_id: Path(folder).resolve()
+                for video_id, folder in local_folders_by_video_id.items()
+                if folder
+            }
+        )
     events = _group_all_timeline_pairs(timeline_pairs, ignored_edl_events=ignored_edl_events)
-    selected_ids = _select_video_ids(folders, events, video_ids, limit_videos)
+    selected_ids = _select_video_ids(local_folders, events, video_ids, limit_videos)
     checks: list[VideoPrecheck] = []
     artist_overrides = _load_comment_artist_overrides(root)
     event_overrides = _load_comment_event_overrides(root)
     title_reviews = _load_comment_title_reviews(root)
     comment_json_root = Path(comment_json_dir).resolve() if comment_json_dir else None
     for video_id in selected_ids:
-        folder = folders.get(video_id)
+        folder = local_folders.get(video_id)
         grouped_events = events.get(video_id, [])
         comment_songs: list[CommentSong] = []
         fetch_error = ""
@@ -594,6 +608,7 @@ def prepare_comment_timestamp_prompt(
                 comment_json_path=comment_json_path,
                 event_overrides=event_overrides.get(video_id),
                 title_reviews=title_reviews.get(video_id),
+                include_audio_files=video_id in (local_folders_by_video_id or {}),
             )
         )
 
@@ -1005,6 +1020,22 @@ def _write_comment_audit_bundle(
     audit_root.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(timezone.utc).isoformat()
     manifest_items: list[dict[str, Any]] = []
+    ale_source_paths: dict[tuple[str, int], str] = {}
+    for pair in timeline_pairs:
+        try:
+            source_paths = _parse_ale_source_file_paths(pair.ale)
+            edl_rows = parse_edl_events(pair.edl)
+            for row, source_path in zip(edl_rows, source_paths, strict=False):
+                try:
+                    event_number = int(row["index"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                ale_source_paths[(pair.stem, event_number)] = source_path
+        except (OSError, ValueError):
+            # The regular precheck validates the pair first. Keep the audit
+            # writer best-effort so an optional path column cannot hide the
+            # raw/parser comparison itself.
+            continue
     markdown_lines = [
         "# 评论区 raw 与代码解析结果对照",
         "",
@@ -1059,7 +1090,13 @@ def _write_comment_audit_bundle(
             "code_selected_comment_songs": [
                 _comment_song_to_dict(song) for song in check.comment_songs
             ],
-            "edl_ale_events": [_timeline_event_to_dict(event) for event in check.events],
+            "edl_ale_events": [
+                {
+                    **_timeline_event_to_dict(event),
+                    "source_file_path": ale_source_paths.get((event.timeline, event.index), ""),
+                }
+                for event in check.events
+            ],
             "code_slice_decisions": [
                 _slice_decision_to_dict(decision) for decision in check.slice_decisions
             ],
@@ -1156,16 +1193,19 @@ def _write_comment_audit_bundle(
                     None,
                 )
             if decision:
+                source_path = ale_source_paths.get((event.timeline, event.index), "")
                 markdown_lines.append(
                     f"{index:02d}. [{event.timeline} #{event.index:03d}] "
                     f"{event.src_in} ~ {event.src_out} | {decision.decision} | "
                     f"{decision.song or '未确定'} / {decision.artist or '未記載'} | "
-                    f"{decision.reason}"
+                    f"{decision.reason} | ALE Source File Path={source_path or '未读取'}"
                 )
             else:
+                source_path = ale_source_paths.get((event.timeline, event.index), "")
                 markdown_lines.append(
                     f"{index:02d}. [{event.timeline} #{event.index:03d}] "
-                    f"{event.src_in} ~ {event.src_out} | 未生成逐段判定"
+                    f"{event.src_in} ~ {event.src_out} | 未生成逐段判定 | "
+                    f"ALE Source File Path={source_path or '未读取'}"
                 )
         markdown_lines.append("```")
 
@@ -1396,11 +1436,11 @@ def parse_edl_events(path: Path) -> list[dict[str, str]]:
     return events
 
 
-def parse_ale_sources(path: Path) -> list[str]:
+def _parse_ale_rows(path: Path) -> list[dict[str, str]]:
     text = path.read_text(encoding="utf-8-sig", errors="ignore")
     lines = text.splitlines()
     header: list[str] | None = None
-    sources: list[str] = []
+    rows: list[dict[str, str]] = []
     in_data = False
     for line in lines:
         if line.strip() == "Column":
@@ -1415,11 +1455,23 @@ def parse_ale_sources(path: Path) -> list[str]:
         if not in_data or not header or not line.strip():
             continue
         cells = line.split("\t")
-        row = {name: cells[idx] if idx < len(cells) else "" for idx, name in enumerate(header)}
-        sources.append(row.get("Name") or row.get("Display Name") or "")
-    if not sources:
+        rows.append({name: cells[idx] if idx < len(cells) else "" for idx, name in enumerate(header)})
+    if not rows:
         raise ValueError(f"No ALE data rows found in {path}")
+    return rows
+
+
+def parse_ale_sources(path: Path) -> list[str]:
+    rows = _parse_ale_rows(path)
+    sources = [row.get("Name") or row.get("Display Name") or "" for row in rows]
+    if not any(sources):
+        raise ValueError(f"No ALE source names found in {path}")
     return sources
+
+
+def _parse_ale_source_file_paths(path: Path) -> list[str]:
+    """Return ALE source paths in row order for audit evidence."""
+    return [row.get("Source File Path") or row.get("UNC") or "" for row in _parse_ale_rows(path)]
 
 
 def parse_ale_frame_rate(path: Path) -> float:
@@ -1516,9 +1568,10 @@ def _build_video_precheck(
     comment_json_path: Path | None = None,
     event_overrides: dict[int, CommentEventOverride] | None = None,
     title_reviews: dict[int, CommentTitleReview] | None = None,
+    include_audio_files: bool = False,
 ) -> VideoPrecheck:
     expected_count = len(events)
-    local_file_count = _count_video_files(folder) if folder else 0
+    local_file_count = _count_video_files(folder, include_audio=include_audio_files) if folder else 0
     comment_songs = _complete_known_synth_artists(comment_songs)
     comment_songs = _prefer_complete_artist_candidates(
         comment_songs,
@@ -1531,6 +1584,7 @@ def _build_video_precheck(
         comment_songs,
         folder,
         max_time_drift_seconds=max_time_drift_seconds,
+        include_audio_files=include_audio_files,
     )
     slice_decisions = _apply_comment_event_overrides(
         video_id,
@@ -2139,8 +2193,9 @@ def _build_slice_decisions(
     comment_songs: list[CommentSong],
     folder: Path | None,
     max_time_drift_seconds: int,
+    include_audio_files: bool = False,
 ) -> tuple[list[SliceDecision], list[ExtraComment]]:
-    local_files = _direct_video_files_for_precheck(folder)
+    local_files = _direct_video_files_for_precheck(folder, include_audio=include_audio_files)
     local_files_by_event = _direct_video_files_by_event_index(local_files)
     decisions: list[SliceDecision] = []
     alignment_field = _choose_comment_alignment_field(events, comment_songs, max_time_drift_seconds)
@@ -2362,10 +2417,16 @@ def _ordered_alignment_score(
     return matches, total
 
 
-def _direct_video_files_for_precheck(folder: Path | None) -> list[Path]:
+def _direct_video_files_for_precheck(
+    folder: Path | None,
+    *,
+    include_audio: bool = False,
+) -> list[Path]:
     if not folder:
         return []
     exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+    if include_audio:
+        exts.update({".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus"})
     try:
         return sorted(
             [item for item in folder.iterdir() if item.is_file() and item.suffix.lower() in exts],
@@ -2509,10 +2570,12 @@ def _timecode_to_precise_seconds(value: str, frame_rate: float = 0.0) -> float:
     return float(_time_to_seconds(value))
 
 
-def _count_video_files(folder: Path | None) -> int:
+def _count_video_files(folder: Path | None, *, include_audio: bool = False) -> int:
     if not folder:
         return 0
     exts = {".mp4", ".mkv", ".mov", ".webm", ".m4v"}
+    if include_audio:
+        exts.update({".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus"})
     return sum(1 for item in folder.iterdir() if item.is_file() and item.suffix.lower() in exts)
 
 
@@ -3032,10 +3095,14 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
                 line[match.end() :],
             )
             tail = _strip_leading_timeline_decorations(tail)
-            tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
+            tail = _strip_leading_timeline_decorations(
+                _strip_comment_index_prefix(tail)
+            ).strip()
             if not tail:
                 tail = _strip_trailing_timeline_decorations(line[: match.start()])
-                tail = _strip_leading_timeline_decorations(INDEX_RE.sub("", tail, count=1)).strip()
+                tail = _strip_leading_timeline_decorations(
+                    _strip_comment_index_prefix(tail)
+                ).strip()
             if not tail or _is_obviously_non_song_text(tail):
                 continue
             title, artist = _split_title_artist(tail)
@@ -3072,6 +3139,20 @@ def _split_title_artist(text: str) -> tuple[str, str]:
     if parsed:
         return parsed
     return _clean_song_or_artist_part(text), "未記載"
+
+
+def _strip_comment_index_prefix(text: str) -> str:
+    """Remove a display index without deleting a numeric song title.
+
+    A line such as ``001 銀河鉄道999`` has a plain numeric index, while
+    ``441 ／ miwa`` uses the number as the actual title.  The generic index
+    regex cannot distinguish these by digits alone, so a number immediately
+    followed by a song/artist separator is preserved.
+    """
+    value = text or ""
+    if re.match(r"^\s*\d{1,3}\s+[/／|｜￤∣丨]", value):
+        return value
+    return INDEX_RE.sub("", value, count=1)
 
 
 def _normalize_comment_text(text: str) -> str:
@@ -3505,9 +3586,41 @@ def _is_non_song_section_pair(title: str, artist: str) -> bool:
     return bool(title and artist and _is_non_song_section_marker(title) and _is_non_song_section_marker(artist))
 
 
+def _is_obviously_non_song_schedule_text(text: str) -> bool:
+    """Reject schedule/live metadata that the timestamp parser can split as a song."""
+    value = (text or "").strip()
+    if not value:
+        return False
+    date_pattern = r"(?<!\d)(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})(?!\d)"
+    if re.fullmatch(date_pattern, value):
+        return True
+    return bool(
+        re.search(date_pattern, value)
+        and re.search(
+            r"\b(?:live|ao\s+vivo|schedule|stream|sexta-feira|saturday|sunday|friday)\b",
+            value,
+            flags=re.I,
+        )
+    )
+
+
+def _is_obviously_non_song_activity_label(text: str) -> bool:
+    """Reject recurring stream/activity labels that are not song titles."""
+    value = (text or "").strip()
+    return bool(
+        re.fullmatch(
+            r"(?:[^\r\n]{0,80}販売開始\)?|イラストお披露目|あくび(?:\s*\d+)?(?:[（(].*)?|待機|わこチョま|おっチョまでした[!！]?|はじまり|おわり|talk\s*part\s*\d+)",
+            value,
+            flags=re.I,
+        )
+    )
+
+
 def _is_obviously_non_song_text(text: str) -> bool:
     value = _strip_weird_leading_chars(text)
     if not value:
+        return True
+    if _is_obviously_non_song_schedule_text(value) or _is_obviously_non_song_activity_label(value):
         return True
     if re.fullmatch(r"(開始|结束|終了|end|start|talk|talk[_-]?\d+|mc|雑談|聊天|感想|告知|返场|休息|声入り|ご挨拶|挨拶|アナウンス|自己紹介|幕開け|スパチャ読み|スパチャ|superchat|エンドカード|endcard)", value, flags=re.I):
         return True
@@ -3533,6 +3646,8 @@ def _is_obviously_non_song_text(text: str) -> bool:
 def _is_obviously_non_song_title_candidate(text: str) -> bool:
     value = _normalize_section_marker(text)
     if not value:
+        return True
+    if _is_obviously_non_song_schedule_text(text) or _is_obviously_non_song_activity_label(text):
         return True
     if value.startswith("おつ"):
         return True
@@ -3625,6 +3740,7 @@ def build_precheck_prompt(
         title_suffix = f"{title_suffix}【{group_asr_status}】"
     lines: list[str] = [
         f"# 网页版 GPT 评论区预检大搜歌提示词{title_suffix}",
+        "25. 日文原曲必须使用日本官方发行页、官方 MV 或日本地区正式发行页显示的原文标题和官方艺人写法；禁止把罗马音、评论区 `[en]` 翻译或海外 localized title 当作最终歌名。官方原题本来就是拉丁字母时保持原样；每首歌仍必须用独立 URL 核对歌名与歌手。",
         "",
         "## 任务",
         "",

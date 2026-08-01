@@ -5,6 +5,7 @@
 - `全文件夹识别` 固定使用 `--asr-mode all --asr-source audio_first --asr-audio-format wav`：先核对原始评论 JSON 与 ALE/EDL，再从 ALE `Source File Path` 按全部有效 EDL 事件一次性批量生成外部 WAV，随后逐视频自动完成全量 ASR。
 - `评论优先识别` 固定使用 `--asr-mode needs_asr --asr-source audio_first`：采用同一批量恢复链路，但只生成并识别评论未覆盖、评论时间戳错误/冲突，以及“缺歌手且联网确认存在同名歧义”的事件。缺歌手但同名无歧义时只联网补全歌手和证据，不切 WAV。
 - 两个入口都不等待 DaVinci 视频切片，不在 `E:\clip\a` 生成 MKV/MP4 中间产物；默认工作区为 `E:\clip\_asr_work\a`。
+- 音频优先入口把 ALE/EDL 已切好的 WAV 视为最终 ASR 输入，默认关闭 Demucs/htdemucs 人声分离，并将 GPU 队列默认限制为 2 个 worker；对同一批短切片再次分离没有收益，反而会把首轮 ASR 拖慢。若确实需要分离，应在代码中显式增加 opt-in，而不是让全量按钮隐式执行。
 - `全文件评论获取` 仍是只获取评论/简介的轻量入口，不隐式启动 ASR。
 - 两个入口都会保留 `youtube_comment_raw\<VIDEO_ID>.info.json`，并生成 `comment_audit\manifest.json`、`comment_audit\comment_raw_vs_parser.md` 与逐视频 `*.raw_vs_parser.json`，把原文、代码解析候选、选中候选、ALE/EDL 事件和逐段判定并排保存。
 - 原始 JSON 中的 YouTube `macroMarkersListItemRenderer` 章节与普通评论、简介并列解析；章节里已有完整时间戳歌单时不得漏掉后再白跑 ASR。
@@ -12,7 +13,9 @@
 - 评论缺歌手/术力口音源时会先生成 `GPT歌单归属核对_无歌手同名歧义.md` 和 `comment_audit\comment_title_reviews_template.json`。人工或联网智能体把结果保存为根目录 `comment_title_reviews.json` 后续跑；`ambiguous=false` 必须带补全后的歌手和独立 URL，`ambiguous=true` 必须列出至少两个不同歌手的同名歌曲及各自 URL。`needs_asr` 模式在这一步没有完成前会停止，绝不假装已经生成可搜提示词或直接把全部缺歌手项目投入 ASR。
 - `py -3.11 scripts\query_itunes_title_matches.py "歌名1" "歌名2"` 可列出 Apple Music 中标题完全匹配的候选和直达 URL，供同名核对使用；它只提供候选，不会把翻唱自动误判成另一首作品，也不会自动写 `comment_title_reviews.json`。
 - 外部 WAV 工作区以本轮事件、源路径、源文件大小/mtime、时间码和输出格式生成任务指纹。指纹一致且 WAV 完整时续跑；不属于本轮或指纹不一致的旧切片目录只移入 Windows 回收站，不永久删除。评论 raw、审计 JSON 和日志不作为临时切片清理。
-- ASR 默认日语首跑；若出现 `Sound Hodori`、重复“お疲れ様でした/ありがとうございました”、重复短句、低信息量或低置信结果，自动改用 `language=auto` 检测语种，再用 large-v3 自动语言重跑。正确韩语不再按“日语字符比例不足”判坏。
+- ASR 默认日语首跑；若出现 `Sound Hodori`、重复“お疲れ様でした/ありがとうございました”、重复短句、低信息量或低置信结果，会进入语言复核和定向重跑队列。普通视频路径可按配置使用 large-v3；音频优先批量规则见下一条，正确韩语不再按“日语字符比例不足”判坏。
+- `openai_whisper` 首轮批量切片使用贪心解码（`temperature=0`、`beam_size=1`、`best_of=1`、不沿用上一段文本）；音频优先默认只做一次有时间上限的 `language=auto` 复核，不隐式加载 large-v3。低质量切片仍保留标记并进入定向重跑/联网核验队列，不能把速度优化当成最终歌名确认。
+- SRT 续跑门禁只把已知垃圾、异语噪声、低日文比例、重复字符和明确的重复致幻标为必须重跑；普通副歌反复（长句/短语重复）只保留质量警告，不因“看起来重复”把已有 SRT 全量重跑。这样既保留模型幻觉复核，又避免把正常歌曲副歌误判成卡点。
 - 全流程必须连续推进：评论/章节联网核验与存疑 ASR 可并行，单条失败只进入未确认队列，不能阻塞其余歌单；每阶段都要报告绝对开始时间、完成数/总数和剩余异常，不能等待用户再次发命令才进入下一阶段。
 - 歌单合并必须复用历史正确的“重复 `文件名：歌单_[日期][视频ID]_VTuber.md` + 完整逐视频正文”格式，并以 biliup 实际导入解析器验证 section 数和命名行总数。
 
@@ -37,7 +40,7 @@ comment_audit\<VIDEO_ID>.raw_vs_parser.json
 每次 `全文件夹识别` 或 `全文件评论获取` 都会刷新以下稳定路径：
 
 - `youtube_comment_raw\<VIDEO_ID>.info.json`：抓取到的完整原始缓存，包含顶层评论、楼中楼响应、简介和原始 YouTube 数据。
-- `comment_audit\<VIDEO_ID>.raw_vs_parser.json`：该视频的训练样本。字段包括 raw JSON 路径、SHA-256、解析器实际读取的每段原文、每段原文的全部 parser 输出、最终选中候选、ALE/EDL 事件、逐段 `use_comment/needs_title_review/needs_asr` 判定、`reason_code`、独立证据和额外候选。
+- `comment_audit\<VIDEO_ID>.raw_vs_parser.json`：该视频的训练样本。字段包括 raw JSON 路径、SHA-256、解析器实际读取的每段原文、每段原文的全部 parser 输出、最终选中候选、ALE/EDL 事件、ALE `Source File Path`、逐段 `use_comment/needs_title_review/needs_asr` 判定、`reason_code`、独立证据和额外候选。
 - `comment_audit\manifest.json`：本轮全部视频的机器可读索引，带 `schema_version=1`、Timeline ALE/EDL 路径和逐视频产物路径。
 - `comment_audit\comment_raw_vs_parser.md`：人工查看版；每段 raw 原文下面紧跟代码解析结果，再列最终选择及 ALE/EDL 逐段对齐。
 
@@ -57,8 +60,13 @@ python -m app.cli full-folder-identify E:\clip\a `
   --asr-source audio_first `
   --asr-audio-format wav `
   --asr-work-root E:\clip\_asr_work\a `
-  --device auto
+  --device auto `
+  --models openai_whisper:small `
+  --primary-model openai_whisper.small `
+  --parallel-transcribe-workers 2
 ```
+
+`small` 是无显式模型参数时建议的快速首轮；需要对低置信片段复核时再单独指定 `medium` 或其他可用模型，不要为了等待高规格模型阻塞整批歌单。`--parallel-transcribe-workers` 可以显式覆盖默认并发；16GB 显卡默认 2，若显存或驱动不稳定可显式改为 1。
 
 若不显式指定目录，评论 raw 默认写入 `<root>\youtube_comment_raw`，审计结果默认写入 `<root>\comment_audit`，WAV 默认写入 `<root parent>\_asr_work\<root name>`。
 
@@ -94,6 +102,7 @@ EDL:
 10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的事件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。评论优先按钮会直接用 ALE `Source File Path` 与 EDL `src_in/src_out` 在外部 ASR 工作区生成 16kHz 单声道 WAV，然后立即跑 ASR，不等待达芬奇渲染视频切片。只有显式选择 `--asr-source rendered_video` 时才回到视频等待路径。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
 12. 评论区条目无论是否时间对齐，都只是候选。每一段经 ASR、官方页、发行页、音乐平台或可信歌词来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。核验结果允许纠正“看起来完整但实际错误”的评论；`evidence` 必须包含可审计的 `http(s)` 来源 URL，单写“ASR”“已确认”不能通过。不要直接手改最终 Markdown 来绕过核验。
+   歌名搜索阶段可以把不重叠的事件批次交给多个网页智能体并行；每个智能体只写工作区外的 `identity_verification/agent_group_*.json`，字段为 `video_id -> EDL event_number -> title/artist/status/evidence_url`。主流程用 `scripts\merge_identity_verification.py` 合并，只有 `confirmed` 或带独立 URL 的 `confirmed_comment_candidate` 才进入 `comment_event_overrides.json`，冲突直接失败，剩余项保留为 `未确认`，不能因为智能体没回包而阻塞其他视频。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 14. 最终歌单与两段时间戳索引都不写作品、动画、电影、游戏、角色或版本“歌曲来源”尾注。术力口/UTAU/CeVIO 原曲的歌手栏必须统一为 `P主 feat.音源`，`feat.` 后不留空格；翻唱者不能替代原曲作者和原始音源。
 

@@ -724,6 +724,23 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertTrue(_is_obviously_non_song_title_candidate("スパチャ読み"))
         self.assertTrue(_is_obviously_non_song_title_candidate("エンドカード"))
 
+    def test_filters_schedule_and_stream_activity_labels(self):
+        samples = [
+            "Santo Rosário | Sexta-feira | 04:00 | 17/07/2026 | Live Ao vivo",
+            "21:00販売開始)",
+            "9月下旬ごろ販売開始",
+            "3:24:28 イラストお披露目",
+            "1:01:48 あくび1",
+            "1:09:12 おわり",
+            "0:00 待機",
+            "4:13 わこチョま",
+            "2:26:35 おっチョまでした!",
+            "2:04 はじまり",
+            "2:37 CFラストゴール達成",
+        ]
+
+        self.assertEqual(_parse_timestamp_songs(samples), [])
+
     def test_does_not_filter_song_title_containing_matane(self):
         songs = _parse_timestamp_songs(["0:30:17 03. またねがあれば // Sori Sawada feat. 初音ミク/Sori Sawada"])
 
@@ -949,6 +966,13 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(len(songs), 1)
         self.assertEqual(songs[0].title, "銀河鉄道999")
 
+    def test_preserves_numeric_title_before_song_artist_separator(self):
+        songs = _parse_timestamp_songs(["0:41:41 441 ／miwa"])
+
+        self.assertEqual(len(songs), 1)
+        self.assertEqual(songs[0].title, "441")
+        self.assertEqual(songs[0].artist, "miwa")
+
     def test_strips_emoji_and_decorated_indices(self):
         songs = _parse_timestamp_songs(
             [
@@ -1172,6 +1196,9 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
         self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
+
+        self.assertIn("日文原曲必须使用日本官方发行页", text)
+        self.assertIn("禁止把罗马音", text)
 
     def test_slice_decisions_all_comments_cover_edl(self):
         events = [
@@ -2280,7 +2307,7 @@ class CommentSourceDriftTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (root / "Timeline 1.ale").write_text(
-                "Column\nName\tTracks\nData\n[2026-06-29][abc123DEF45]source.mp4\tV1\n",
+                "Column\nName\tSource File Path\tTracks\nData\n[2026-06-29][abc123DEF45]source.mp4\tG:\\VTUBER\\source.mp4\tV1\n",
                 encoding="utf-8",
             )
             folder = root / "[2026-06-29][abc123DEF45] folder"
@@ -2328,6 +2355,7 @@ class CommentSourceDriftTests(unittest.TestCase):
                 "Audit Song",
             )
             self.assertEqual(item["edl_ale_events"][0]["event_number"], 1)
+            self.assertEqual(item["edl_ale_events"][0]["source_file_path"], r"G:\VTUBER\source.mp4")
             self.assertEqual(item["code_slice_decisions"][0]["decision"], "use_comment")
             markdown = markdown_path.read_text(encoding="utf-8")
             self.assertIn(raw_comment, markdown)
@@ -2651,6 +2679,36 @@ class CommentSourceDriftTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "本地视频切片为 0"):
                 prepare_comment_timestamp_prompt(root, fetch_comments=False, strict=True)
+
+    def test_audio_folder_override_counts_external_wav_for_strict_precheck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tTracks\nData\n[2026-06-29][abc123DEF45]source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            # The rendered folder is empty/partial, while audio-first has a
+            # complete external WAV folder that must be used for the gate.
+            (root / "[2026-06-29][abc123DEF45] folder").mkdir()
+            audio_folder = root / "_asr_work" / "[2026-06-29][abc123DEF45] audio"
+            audio_folder.mkdir(parents=True)
+            (audio_folder / "V1-0001_abc123DEF45.wav").write_bytes(b"wav")
+
+            result = prepare_comment_timestamp_prompt(
+                root,
+                fetch_comments=False,
+                strict=True,
+                local_folders_by_video_id={"abc123DEF45": audio_folder},
+            )
+
+        item = result["items"][0]
+        self.assertEqual(item["local_file_count"], 1)
+        self.assertEqual(item["folder_name"], audio_folder.name)
+        self.assertTrue(item["slice_decisions"][0]["local_file_path"].endswith(".wav"))
 
 
 if __name__ == "__main__":

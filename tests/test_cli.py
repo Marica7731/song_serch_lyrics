@@ -26,6 +26,7 @@ from app.cli import (
     _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
     _full_folder_queue_overview_lines,
+    _full_folder_runner_config_overrides,
     _resolve_full_folder_wait_targets,
     _select_full_folder_asr_target_ids,
     _select_full_folder_srt_prefill_target_ids,
@@ -92,6 +93,41 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(args.device, "auto")
         self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
+
+    def test_audio_first_full_folder_disables_redundant_separation(self):
+        args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a"])
+
+        self.assertEqual(
+            _full_folder_runner_config_overrides(args),
+            {
+                "separation": {"enabled": False},
+                "songfind": {
+                    "parallel_transcribe_workers": 2,
+                    "quality_retry_max_attempts": 1,
+                    "quality_retry_time_budget_sec": 60,
+                    "quality_retry_models": "openai_whisper:small",
+                },
+            },
+        )
+
+    def test_audio_first_full_folder_preserves_explicit_worker_count(self):
+        args = _base_parser().parse_args(
+            ["full-folder-identify", r"E:\clip\a", "--parallel-transcribe-workers", "2", "--language", "ja"]
+        )
+
+        self.assertEqual(
+            _full_folder_runner_config_overrides(args),
+            {
+                "asr": {"language": "ja"},
+                "songfind": {
+                    "parallel_transcribe_workers": 2,
+                    "quality_retry_max_attempts": 1,
+                    "quality_retry_time_budget_sec": 60,
+                    "quality_retry_models": "openai_whisper:small",
+                },
+                "separation": {"enabled": False},
+            },
+        )
 
     def test_comment_first_blocks_before_wav_when_title_review_is_pending(self):
         precheck = {

@@ -65,9 +65,7 @@ RESUME_BLOCKING_QUALITY_REASONS = {
     "emoji_noise",
     "low_japanese_ratio",
     "mixed_foreign_noise",
-    "repeated_clause",
     "repeated_character",
-    "repeated_phrase",
 }
 AUDIO_INPUT_EXTS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"}
 
@@ -517,6 +515,10 @@ def _mixed_foreign_noise_count(text: str) -> int:
     return len(FOREIGN_WORD_RE.findall(text or ""))
 
 
+def _mixed_foreign_noise_chars(text: str) -> int:
+    return sum(len(match.group(0)) for match in FOREIGN_WORD_RE.finditer(text or ""))
+
+
 def _transcription_quality_score(transcription: dict) -> float:
     text = transcription.get("text", "") or ""
     compact = _compact_for_quality(text)
@@ -571,8 +573,11 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     language = str(transcription.get("language") or "").lower()
     jp_chars = len(JP_CHAR_RE.findall(compact))
     hangul_chars = len(HANGUL_RE.findall(compact))
-    foreign_noise_chars = len(HANGUL_ARABIC_CYRILLIC_RE.findall(compact))
+    foreign_noise_chars = sum(
+        len(match) for match in HANGUL_ARABIC_CYRILLIC_RE.findall(compact)
+    )
     foreign_words = _mixed_foreign_noise_count(text)
+    foreign_word_chars = _mixed_foreign_noise_chars(text)
     tiger_count = compact.count(TIGER_EMOJI)
     if tiger_count >= 2:
         return "tiger_emoji_noise"
@@ -588,7 +593,17 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     if (
         language not in {"ko", "korean"}
         and jp_chars >= 30
-        and (foreign_noise_chars >= 2 or foreign_words >= 5)
+        and (
+            (
+                foreign_noise_chars >= 2
+                and foreign_words >= 5
+            )
+            or (
+                len(compact) >= 120
+                and foreign_words >= 5
+                and foreign_word_chars >= max(24, int(jp_chars * 0.25))
+            )
+        )
     ):
         return "mixed_foreign_noise"
     if _repeated_clause_count(text) >= 4:
@@ -1847,6 +1862,8 @@ def batch_transcribe_compare_parallel_windows(
     primary_model: str | None = None,
     num_workers: int | None = None,
     files_override: list[str] | None = None,
+    output_root_override: str | Path | None = None,
+    artifact_root_override: str | Path | None = None,
     prompt_publish_root: str | Path | None = None,
     prompt_publish_label: str | None = None,
     prompt_publish_force_label: bool = False,
@@ -1858,7 +1875,12 @@ def batch_transcribe_compare_parallel_windows(
     config = override_config(load_config(config_path), config_overrides)
     files = list(files_override) if files_override is not None else scan_videos(root_dir, recursive=recursive, exts=config["batch"]["exts"])
     specs = model_specs or parse_model_specs(None)
-    output_root = ensure_dir(Path(root_dir) / "_lyrics_compare")
+    artifact_base = output_root_override or artifact_root_override
+    # Overrides use the same contract as batch_transcribe_compare: callers pass
+    # the actual `_lyrics_compare` directory, not its parent folder.
+    output_root = ensure_dir(
+        Path(artifact_base) if artifact_base else Path(root_dir) / "_lyrics_compare"
+    )
     srt_root = ensure_dir(output_root / "srt")
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     original_file_count = len(files)
@@ -1896,6 +1918,8 @@ def batch_transcribe_compare_parallel_windows(
             primary_model=primary_model,
             num_workers=num_workers,
             files_override=files,
+            output_root_override=output_root_override,
+            artifact_root_override=artifact_root_override,
             prompt_numbered_output=prompt_numbered_output,
             write_codex_prompts=write_codex_prompts,
             progress_callback=progress_callback,

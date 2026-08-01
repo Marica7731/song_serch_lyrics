@@ -220,6 +220,40 @@ def _apply_cli_overrides(config: dict, args: argparse.Namespace) -> dict:
     return override_config(config, overrides)
 
 
+def _full_folder_runner_config_overrides(args: argparse.Namespace) -> dict | None:
+    """Build runner overrides for the full-folder workflow.
+
+    ALE/EDL audio-first inputs are already materialized, source-aligned audio
+    slices. Running Demucs separation on every slice repeats expensive work and
+    can make the workflow appear blocked before the first prompt is produced.
+    Keep separation available for the regular video workflows, but disable it
+    for this path unless a future explicit opt-in is added. A bounded two-job
+    GPU queue is the safe default; callers can still opt into a different
+    worker count with ``--parallel-transcribe-workers``.
+    """
+    overrides: dict = {}
+    language = getattr(args, "language", None)
+    if language:
+        overrides.setdefault("asr", {})["language"] = language
+    parallel_workers = getattr(args, "parallel_transcribe_workers", None)
+    if parallel_workers is not None:
+        overrides.setdefault("songfind", {})["parallel_transcribe_workers"] = parallel_workers
+    if getattr(args, "asr_source", "") == "audio_first":
+        overrides.setdefault("separation", {})["enabled"] = False
+        songfind_overrides = overrides.setdefault("songfind", {})
+        if parallel_workers is None:
+            songfind_overrides["parallel_transcribe_workers"] = 2
+        # Do one bounded auto-language retry for a low-quality first pass.
+        # The default config's large-v3 retry is not a safe bulk default here:
+        # it can load a missing/incomplete model and serialise the whole queue.
+        # Low-quality items remain marked for targeted follow-up and web
+        # identity verification instead of silently being treated as final.
+        songfind_overrides["quality_retry_max_attempts"] = 1
+        songfind_overrides["quality_retry_time_budget_sec"] = 60
+        songfind_overrides["quality_retry_models"] = "openai_whisper:small"
+    return overrides or None
+
+
 def _resolve_output_dir(config: dict) -> Path:
     return ensure_dir(Path(config["paths"]["output_root"]))
 
@@ -1244,6 +1278,38 @@ def _folder_by_video_id(root: Path) -> dict[str, Path]:
     return _discover_video_folders(root)
 
 
+def _audio_first_artifact_root(
+    video_id: str,
+    audio_folder: Path,
+    files: list[str] | None,
+    rendered_folders: dict[str, Path],
+) -> Path:
+    """Choose the existing SRT cache without letting partial video shadow it."""
+    candidates = [audio_folder]
+    rendered_folder = rendered_folders.get(video_id)
+    if rendered_folder and rendered_folder.resolve() != audio_folder.resolve():
+        candidates.append(rendered_folder)
+    if not files:
+        return audio_folder / "_lyrics_compare"
+
+    def existing_srt_score(folder: Path) -> int:
+        srt_root = folder / "_lyrics_compare" / "srt"
+        if not srt_root.is_dir():
+            return 0
+        score = 0
+        for file_path in files:
+            if any(srt_root.glob(f"{Path(file_path).stem}.*.srt")):
+                score += 1
+        return score
+
+    scored = [(existing_srt_score(folder), index, folder) for index, folder in enumerate(candidates)]
+    # Prefer the audio workroot on ties; it is the canonical temporary ASR
+    # location and avoids writing video-shaped intermediates into E:\clip\a.
+    # Return the actual artifact directory so serial and parallel runners use
+    # the same `*_lyrics_compare` path contract.
+    return max(scored, key=lambda item: (item[0], -item[1]))[2] / "_lyrics_compare"
+
+
 def _video_file_snapshot(files: list[Path]) -> tuple[tuple[str, int, int], ...]:
     snapshot: list[tuple[str, int, int]] = []
     for file_path in files:
@@ -1767,13 +1833,7 @@ def main() -> None:
         )
         from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
 
-        runner_config_overrides = {}
-        if args.language:
-            runner_config_overrides.setdefault("asr", {})["language"] = args.language
-        if args.parallel_transcribe_workers is not None:
-            runner_config_overrides.setdefault("songfind", {})["parallel_transcribe_workers"] = args.parallel_transcribe_workers
-        if not runner_config_overrides:
-            runner_config_overrides = None
+        runner_config_overrides = _full_folder_runner_config_overrides(args)
         root = Path(args.root_dir).resolve()
         comment_json_dir = str(Path(args.comment_json_dir).resolve()) if args.comment_json_dir else str(root / "youtube_comment_raw")
         comment_audit_dir = str(Path(args.comment_audit_dir).resolve()) if args.comment_audit_dir else str(root / "comment_audit")
@@ -1892,6 +1952,14 @@ def main() -> None:
                     completed_slices_before,
                     Path(root_dir).name,
                 )
+            artifact_root_override = None
+            if args.asr_source == "audio_first" and video_id and requested_files:
+                artifact_root_override = _audio_first_artifact_root(
+                    video_id,
+                    Path(root_dir),
+                    requested_files,
+                    _folder_by_video_id(root),
+                )
             summary = runner(
                 root_dir=root_dir,
                 recursive=False,
@@ -1902,6 +1970,8 @@ def main() -> None:
                 primary_model=args.primary_model,
                 num_workers=args.num_workers,
                 files_override=requested_files,
+                output_root_override=artifact_root_override,
+                artifact_root_override=artifact_root_override,
                 write_codex_prompts=False,
                 progress_callback=sync_partial_asr,
                 progress_context=progress_context,
@@ -2139,8 +2209,13 @@ def main() -> None:
                 )
                 for processed_index, video_id in enumerate(asr_target_ids, 1):
                     # A DaVinci folder may not exist yet. In audio-first mode
-                    # the materialized external folder is a valid ASR root.
-                    folder = folder_by_video_id.get(video_id) or audio_folder_by_video_id.get(video_id)
+                    # the materialized external folder is always the ASR root.
+                    # Do not let a partial rendered folder shadow its SRT cache.
+                    folder = (
+                        audio_folder_by_video_id.get(video_id)
+                        if audio_first
+                        else folder_by_video_id.get(video_id)
+                    ) or folder_by_video_id.get(video_id)
                     files_for_video = asr_files_by_video_id.get(video_id, [])
                     if not folder or not files_for_video:
                         continue
@@ -2244,10 +2319,20 @@ def main() -> None:
                 asr_targets=args.asr_mode,
                 asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
                 comment_audit_dir=comment_audit_dir,
+                local_folders_by_video_id=audio_folder_by_video_id if audio_first else None,
             )
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)
         archived_precheck = _archive_full_folder_precheck_outputs(root, latest_precheck or precheck)
+        # Keep the complete, machine-readable final precheck beside the raw-vs-
+        # parser audit.  The terminal JSON is intentionally human-readable, but
+        # downstream verified-songlist generation needs a stable input file.
+        precheck_snapshot_path = Path(comment_audit_dir) / "precheck_latest.json"
+        precheck_snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+        precheck_snapshot_path.write_text(
+            json.dumps(precheck, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         workflow_finished_at = datetime.now(timezone.utc).isoformat()
         workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
         print(
@@ -2258,6 +2343,7 @@ def main() -> None:
                     "workflow_finished_at": workflow_finished_at,
                     "workflow_elapsed_seconds": workflow_elapsed_seconds,
                     "precheck": precheck,
+                    "precheck_snapshot": str(precheck_snapshot_path),
                     "merged_markdown_prompts": [],
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,

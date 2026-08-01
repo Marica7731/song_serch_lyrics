@@ -36,6 +36,14 @@ def transcribe_ja_openai_whisper(
         task="transcribe",
         verbose=False,
         fp16=(run_device == "cuda"),
+        # Songlist slices are several minutes long and are processed in bulk.
+        # Greedy decoding is both much faster and more predictable for this
+        # first-pass ASR; low-quality items remain eligible for the explicit
+        # retry/identity-verification stages in the workflow.
+        temperature=0,
+        beam_size=1,
+        best_of=1,
+        condition_on_previous_text=False,
     )
     segments = result.get("segments", [])
     collected: list[dict[str, Any]] = []

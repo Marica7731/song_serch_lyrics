@@ -64,7 +64,11 @@ def consolidate(root: Path, output: Path, date: str, group: str = "01") -> tuple
         manual = text.split("### 需人工核对：未识别到的未确定歌曲", 1)
         if len(manual) == 2:
             for line in manual[1].splitlines():
-                if line.startswith("- ") and ("未确认" in line or "未确定" in line):
+                # Every bullet in this section is an unresolved row.  The reason
+                # may be “评论候选缺少独立核验证据” and therefore not contain
+                # the literal 未确认 marker; filtering by marker used to lose
+                # those rows from the merged footer.
+                if line.startswith("- ") and line[2:].strip() not in {"无", "无。"}:
                     unresolved.append(f"- {video_id}：{line[2:]}")
         documents.append(text)
 

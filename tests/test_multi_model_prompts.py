@@ -272,6 +272,17 @@ class ParallelPromptIndexTests(unittest.TestCase):
             "mixed_foreign_noise",
         )
 
+    def test_low_quality_allows_normal_english_words_in_japanese_song(self):
+        text = (
+            "これは日本語の歌詞として自然に続いている文章です。"
+            "君と歩いた道を思い出して、明日もまた歌いたいと思う。"
+        ) * 5 + " baby love dream forever tonight"
+
+        self.assertNotEqual(
+            multi_model._low_quality_transcription_reason({"text": text}),
+            "mixed_foreign_noise",
+        )
+
     def test_low_quality_detects_repeated_clause(self):
         text = (
             "10ヶ月前にタイムマシンを使いたい気持ちです。"
@@ -314,6 +325,26 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
+                1,
+            )
+
+    def test_resume_keeps_normal_repeated_chorus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "srt"
+            srt_root.mkdir()
+            video = root / "V1-0001_sample.mp4"
+            video.write_bytes(b"dummy")
+            repeated = "歌い続けるよ 明日もまた会おうね。" * 8
+            write_srt(
+                _primary_srt_path(srt_root, str(video), "openai_whisper.medium"),
+                [{"start": 0.0, "end": 1.0, "text": repeated}],
+            )
+
+            self.assertEqual(
+                _resume_start_index_from_existing_srts(
+                    [str(video)], srt_root, "openai_whisper.medium"
+                ),
                 1,
             )
 
