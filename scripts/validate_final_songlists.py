@@ -32,6 +32,7 @@ EVIDENCE_LINE_RE = re.compile(
     r"\| (?P<url>https?://\S+)$"
 )
 UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", "未确认")
+PENDING_MARKERS = ("待核验", "待处理", "待搜索", "待回传")
 
 
 def _parse_block(block: str, pattern: re.Pattern[str], path: Path, label: str) -> list[re.Match[str]]:
@@ -51,7 +52,8 @@ def validate_songlists_report(
     allow_unconfirmed: bool = False,
     require_all_videos: bool = False,
     require_verified_evidence: bool = True,
-) -> tuple[int, int, int]:
+    include_pending: bool = False,
+) -> tuple[int, int, int] | tuple[int, int, int, int]:
     events_by_video = _group_all_timeline_pairs(
         _resolve_timeline_pairs(root, None, None),
         ignored_edl_events=_load_ignored_edl_events(root),
@@ -68,6 +70,7 @@ def validate_songlists_report(
     seen: set[str] = set()
     song_total = 0
     unconfirmed_total = 0
+    pending_total = 0
     for path in files:
         video_id = _extract_video_id(path.name)
         if not video_id:
@@ -137,13 +140,22 @@ def validate_songlists_report(
                 for marker in UNRESOLVED_MARKERS
                 for value in (title, artist)
             )
-            naming_error = "" if is_unconfirmed else final_song_identity_error(title, artist)
+            is_pending = any(
+                marker in value
+                for marker in PENDING_MARKERS
+                for value in (title, artist)
+            )
+            naming_error = (
+                ""
+                if is_unconfirmed or is_pending
+                else final_song_identity_error(title, artist)
+            )
             if naming_error:
                 raise ValueError(
                     f"{path.name}: invalid song identity at row {position}: "
                     f"{title} / {artist}: {naming_error}"
                 )
-            if require_verified_evidence and not is_unconfirmed:
+            if require_verified_evidence and not is_unconfirmed and not is_pending:
                 inline = inline_evidence.get(expected_index)
                 verified = verified_by_video.get(video_id, {}).get(event.index)
                 if inline is not None:
@@ -166,7 +178,10 @@ def validate_songlists_report(
                     )
             if is_unconfirmed and not allow_unconfirmed:
                 raise ValueError(f"{path.name}: unresolved song at row {position}")
+            if is_pending and not allow_unconfirmed:
+                raise ValueError(f"{path.name}: pending song at row {position}")
             unconfirmed_total += int(is_unconfirmed)
+            pending_total += int(is_pending)
         song_total += expected_count
 
     if require_all_videos:
@@ -177,6 +192,8 @@ def validate_songlists_report(
                 f"songlist coverage differs from ALE/EDL videos: missing={missing} extra={extra}"
             )
 
+    if include_pending:
+        return len(files), song_total, unconfirmed_total, pending_total
     return len(files), song_total, unconfirmed_total
 
 
@@ -192,14 +209,16 @@ def main() -> int:
     parser.add_argument("--require-all-videos", action="store_true")
     args = parser.parse_args()
     root = args.root_dir.resolve()
-    file_count, song_total, unconfirmed_total = validate_songlists_report(
+    file_count, song_total, unconfirmed_total, pending_total = validate_songlists_report(
         root,
         allow_unconfirmed=args.allow_unconfirmed,
         require_all_videos=args.require_all_videos,
+        include_pending=True,
     )
     print(
         f"VALIDATION_OK files={file_count} songs={song_total} "
         f"unconfirmed={unconfirmed_total} "
+        f"pending={pending_total} "
         f"ignored_edl_events={len(_load_ignored_edl_events(root))} root={root}"
     )
     return 0

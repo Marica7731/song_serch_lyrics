@@ -1,8 +1,11 @@
 """Merge parallel web/ASR song identity evidence into event overrides.
 
-Each evidence file is a JSON object keyed by ``video_id`` and then EDL
-``event_number``.  Rows that are not confirmed with an independent URL remain
-out of the override file and are rendered as ``未确认`` by the final writer.
+Evidence files may be keyed by ``video_id`` and then EDL ``event_number`` or
+use the structured 分控 result shape
+``{"items": [{"video_id": ..., "event_number": ...}]}``.
+Rows that are not confirmed with an independent URL remain out of the
+override file; the final writer distinguishes those still pending from rows
+that were searched and remain unresolved.
 """
 
 from __future__ import annotations
@@ -39,6 +42,28 @@ def _valid_events(precheck: dict[str, Any]) -> dict[str, set[str]]:
 
 def _iter_rows(payload: Any) -> Iterable[tuple[str, str, dict[str, Any]]]:
     if not isinstance(payload, dict):
+        return
+    # LUNA MAX 分控返回的是带 items 包装的逐事件结果；保留原有 keyed
+    # 格式，同时在这里统一 evidence_urls，避免中间转换文件引入竞态。
+    items = payload.get("items")
+    if isinstance(items, list):
+        for value in items:
+            if not isinstance(value, dict):
+                continue
+            video_id = str(value.get("video_id") or "").strip()
+            event_number = str(value.get("event_number") or "").strip()
+            if not video_id or not event_number:
+                continue
+            normalized = dict(value)
+            if not normalized.get("evidence") and isinstance(
+                normalized.get("evidence_urls"), list
+            ):
+                normalized["evidence"] = " ".join(
+                    str(url).strip()
+                    for url in normalized["evidence_urls"]
+                    if str(url).strip()
+                )
+            yield video_id, event_number, normalized
         return
     for video_id, event_map in payload.items():
         if video_id in METADATA_KEYS or not isinstance(event_map, dict):

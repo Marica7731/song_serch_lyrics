@@ -1,7 +1,10 @@
 import importlib.util
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -15,6 +18,7 @@ SPEC.loader.exec_module(MODULE)
 _format_date = MODULE._format_date
 _display_name = MODULE._display_name
 render_songlist = MODULE.render_songlist
+write_songlists = MODULE.write_songlists
 
 
 class WriteCommentCompleteSonglistsTests(unittest.TestCase):
@@ -145,7 +149,7 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rows 0 != expected 1"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
-    def test_rejects_unresolved_artist(self):
+    def test_blocks_unverified_artist_as_pending(self):
         item = {
             "video_id": "abc123DEF45",
             "expected_count": 1,
@@ -161,10 +165,10 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             ],
         }
 
-        with self.assertRaisesRegex(ValueError, "歌名或歌手未确认"):
+        with self.assertRaisesRegex(ValueError, "尚未完成 ASR/联网核验"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
-    def test_renders_explicit_unconfirmed_row_when_allowed(self):
+    def test_refuses_pending_row_even_when_legacy_flag_is_allowed(self):
         item = {
             "video_id": "abc123DEF45",
             "folder_name": "",
@@ -194,20 +198,54 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             )
         ]
 
-        _filename, text = render_songlist(
-            item,
-            events,
-            date="2026-07-25",
-            channel="Example Channel",
-            allow_unconfirmed=True,
-        )
+        with self.assertRaisesRegex(ValueError, "不会生成不完整歌单"):
+            render_songlist(
+                item,
+                events,
+                date="2026-07-25",
+                channel="Example Channel",
+                allow_unconfirmed=True,
+            )
 
-        self.assertIn("01. 未确认 - 未确认", text)
-        self.assertIn(
-            "EDL 事件 #7，`0:12:34 ~ 0:16:40`：歌名或歌手未确认。",
-            text,
-        )
-        self.assertIn("无法唯一确认的字段明确写为 `未确认`", text)
+    def test_renders_explicit_unconfirmed_row_when_allowed(self):
+        item = {
+            "video_id": "abc123DEF45",
+            "folder_name": "",
+            "expected_count": 1,
+            "decision": "needs_title_review",
+            "slice_decisions": [
+                {
+                    "event_number": 7,
+                    "source_in": "0:12:34",
+                    "source_out": "0:16:40",
+                    "song": "",
+                    "artist": "",
+                    "decision": "unresolved",
+                    "status": "unresolved",
+                }
+            ],
+        }
+        events = [
+            TimelineEvent(
+                7,
+                "Timeline 1",
+                "abc123DEF45",
+                "source.mp4",
+                "0:00:00",
+                "0:04:06",
+                "0:12:34",
+                "0:16:40",
+            )
+        ]
+
+        with self.assertRaisesRegex(ValueError, "不会生成不完整歌单"):
+            render_songlist(
+                item,
+                events,
+                date="2026-07-25",
+                channel="Example Channel",
+                allow_unconfirmed=True,
+            )
 
     def test_renders_verified_asr_completion(self):
         item = {
@@ -251,6 +289,91 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         self.assertIn("01. DAYBREAK FRONTLINE - Orangestar feat.IA", text)
         self.assertIn("独立来源证据核验", text)
 
+    def test_batch_write_isolates_pending_video_without_blocking_complete_video(self):
+        first_id = "abc123DEF45"
+        second_id = "xyz987LMN01"
+        first_event = TimelineEvent(
+            1,
+            "Timeline 1",
+            first_id,
+            "source.mp4",
+            "0:00:00",
+            "0:04:06",
+            "0:12:34",
+            "0:16:40",
+        )
+        second_event = TimelineEvent(
+            2,
+            "Timeline 1",
+            second_id,
+            "source.mp4",
+            "0:04:06",
+            "0:08:12",
+            "0:20:00",
+            "0:24:06",
+        )
+        payload = {
+            "root_dir": ".",
+            "items": [
+                {
+                    "video_id": first_id,
+                    "date": "2026-07-25",
+                    "expected_count": 1,
+                    "slice_decisions": [
+                        {
+                            "event_number": 1,
+                            "source_in": "0:12:34",
+                            "source_out": "0:16:40",
+                            "song": "Song",
+                            "artist": "Artist",
+                            "decision": "verified_source",
+                            "evidence": "https://example.com/song",
+                        }
+                    ],
+                },
+                {
+                    "video_id": second_id,
+                    "date": "2026-07-25",
+                    "expected_count": 1,
+                    "slice_decisions": [
+                        {
+                            "event_number": 2,
+                            "source_in": "0:20:00",
+                            "source_out": "0:24:06",
+                            "song": "",
+                            "artist": "",
+                            "decision": "needs_asr",
+                        }
+                    ],
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            precheck = root / "precheck.json"
+            precheck.write_text(json.dumps(payload), encoding="utf-8")
+            first_path = root / f"歌单_[2026-07-25][{first_id}]_VTuber.md"
+            with (
+                patch.object(MODULE, "_resolve_timeline_pairs", return_value=[]),
+                patch.object(
+                    MODULE,
+                    "_group_all_timeline_pairs",
+                    return_value={first_id: [first_event], second_id: [second_event]},
+                ),
+            ):
+                results = write_songlists(
+                    precheck,
+                    [first_id, second_id],
+                    root_dir=root,
+                    output_dir=root,
+                    info_dir=root,
+                    allow_unconfirmed=True,
+                )
+            self.assertTrue(first_path.exists())
+            self.assertEqual([result["blocked"] for result in results], [False, True])
+            self.assertIn("不会生成不完整歌单", results[1]["reason"])
+
     def test_rejects_complete_comment_candidate_without_independent_evidence(self):
         item = {
             "video_id": "abc123DEF45",
@@ -267,7 +390,7 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             ],
         }
 
-        with self.assertRaisesRegex(ValueError, "缺少独立核验证据"):
+        with self.assertRaisesRegex(ValueError, "尚未完成 ASR/联网核验"):
             render_songlist(item, [], date="2026-07-25", channel="")
 
     def test_rejects_verified_synth_song_without_voice(self):

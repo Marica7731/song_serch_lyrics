@@ -25,6 +25,21 @@ from app.songfind.comment_precheck import (  # noqa: E402
 UNCONFIRMED_MARKER = "未确认"
 UNRESOLVED_MARKERS = ("未确定", "待核对", "未記載", UNCONFIRMED_MARKER)
 VERIFIED_ROW_DECISIONS = {"verified_source", "verified_asr"}
+PENDING_DECISIONS = {
+    "needs_asr",
+    "pending_asr",
+    "needs_web",
+    "pending_web",
+    "pending_verification",
+    "use_comment",
+    "needs_title_review",
+    "comment_candidate_complete",
+}
+EXPLICIT_UNRESOLVED_STATES = {
+    "unresolved",
+    "unconfirmed",
+    "confirmed_unresolved",
+}
 
 
 def _load_json(path: Path) -> Any:
@@ -114,22 +129,37 @@ def _validated_rows(
             and has_independent_verification_evidence(evidence)
         )
         if unresolved or naming_error or not verified:
+            state = str(
+                row.get("identity_status")
+                or row.get("status")
+                or row.get("verification_status")
+                or ""
+            ).strip().casefold()
+            decision = str(row.get("decision") or "").strip().casefold()
+            item_decision = str(item.get("decision") or "").strip().casefold()
+            explicitly_unresolved = (
+                state in EXPLICIT_UNRESOLVED_STATES
+                or decision in EXPLICIT_UNRESOLVED_STATES
+            )
             reason = (
-                "歌名或歌手未确认"
-                if unresolved
+                "已完成检索但歌名或歌手仍无法唯一确认"
+                if explicitly_unresolved
+                else "尚未完成 ASR/联网核验"
+                if (
+                    decision in PENDING_DECISIONS
+                    or item_decision in PENDING_DECISIONS
+                    or not verified
+                )
                 else naming_error
                 if naming_error
-                else "评论候选缺少独立核验证据"
+                else "歌名或歌手未确认"
             )
-            if not allow_unconfirmed:
-                raise ValueError(
-                    f"{item.get('video_id', '?')}: row {index} blocked: "
-                    f"{title} / {artist}: {reason}"
-                )
-            row["song"] = UNCONFIRMED_MARKER
-            row["artist"] = UNCONFIRMED_MARKER
-            row["_unconfirmed"] = True
-            row["_unconfirmed_reason"] = reason
+            state_label = "未确认" if explicitly_unresolved else "待核验"
+            raise ValueError(
+                f"{item.get('video_id', '?')}: final songlist blocked at row {index}: "
+                f"{title} / {artist}: {state_label}，{reason}；"
+                "不会生成不完整歌单"
+            )
     return rows
 
 
@@ -161,13 +191,11 @@ def render_songlist(
         for position, (row, event) in enumerate(zip(rows, events, strict=True), 1)
         if row.get("_unconfirmed")
     ]
-    source_note = (
-        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 的评论区时间戳歌单、"
-        "人工确认覆盖与本地切片 ASR；无法唯一确认的字段明确写为 `未确认`。"
-        if unconfirmed
-        else f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 仅作为候选；"
-        "每一条最终歌名和歌手均已通过按 EDL 事件记录的独立来源证据核验。"
-    )
+    source_notes = [
+        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 仅作为候选；"
+        "已确认条目按 EDL 事件记录完成独立来源证据核验。"
+    ]
+    source_note = "\n".join(source_notes)
     lines = [
         f"文件名：{filename}",
         "",
@@ -212,15 +240,10 @@ def render_songlist(
             "",
             "### 规范化备注",
             "",
-            (
-                "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
-                "时间戳保持 EDL 原始 source 范围。"
-                if unconfirmed
-                else "- 歌名、歌手与合成音声音源已通过独立来源核验并完成规范化；"
-                "时间戳保持 EDL 原始 source 范围。"
-            ),
+            "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
+            "时间戳保持 EDL 原始 source 范围。",
             "",
-            "### 需人工核对：未识别到的未确定歌曲",
+            "### 需人工核对：已核验仍无法确认的歌曲",
             "",
         ]
     )
@@ -277,15 +300,33 @@ def write_songlists(
         date = item.get("date") or info_date or source_date
         if not date:
             raise ValueError(f"{video_id}: no date in folder or info JSON")
-        filename, text = render_songlist(
-            item,
-            events,
-            date=date,
-            channel=channel,
-            allow_unconfirmed=allow_unconfirmed,
-            allow_needs_asr=allow_needs_asr,
-        )
-        path = output_root / filename
+        expected_filename = f"歌单_[{date}][{video_id}]_VTuber.md"
+        path = output_root / expected_filename
+        try:
+            filename, text = render_songlist(
+                item,
+                events,
+                date=date,
+                channel=channel,
+                allow_unconfirmed=allow_unconfirmed,
+                allow_needs_asr=allow_needs_asr,
+            )
+        except ValueError as exc:
+            # 缺口只隔离当前视频；已完成的视频仍可交付，但不为当前视频
+            # 写入带占位身份的正式歌单。
+            if "不会生成不完整歌单" not in str(exc):
+                raise
+            results.append(
+                {
+                    "video_id": video_id,
+                    "path": str(path),
+                    "songs": item["expected_count"],
+                    "blocked": True,
+                    "reason": str(exc),
+                    "written": False,
+                }
+            )
+            continue
         if path.exists() and not overwrite:
             raise FileExistsError(f"{path} already exists; pass --overwrite to replace it")
         if not dry_run:
@@ -295,6 +336,7 @@ def write_songlists(
                 "video_id": video_id,
                 "path": str(path),
                 "songs": item["expected_count"],
+                "blocked": False,
                 "unconfirmed": len(
                     re.findall(
                         rf"^\d{{2}}\. {re.escape(UNCONFIRMED_MARKER)} - "
@@ -321,7 +363,7 @@ def main() -> int:
     parser.add_argument(
         "--allow-unconfirmed",
         action="store_true",
-        help="Write unresolved rows as 未确认 and list their exact EDL ranges.",
+        help="Deprecated compatibility flag; incomplete final songlists are always blocked.",
     )
     parser.add_argument(
         "--allow-needs-asr",

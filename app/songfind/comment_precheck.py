@@ -3195,6 +3195,11 @@ def _split_collapsed_timeline_line(line: str) -> list[str]:
                 positions.append(match.start())
             previous_match = match
     positions = sorted(set(positions))
+    if len(positions) == 1:
+        timestamp_start = positions[0]
+        prefix = source[:timestamp_start].strip()
+        if prefix and _is_song_ordinal_placeholder(prefix):
+            return [prefix, source[timestamp_start:].strip()]
     if len(positions) <= 1:
         return [source]
     result: list[str] = []
@@ -3274,6 +3279,17 @@ def _strip_weird_leading_chars(text: str) -> str:
 def _is_index_only_line(text: str) -> bool:
     value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
     return bool(re.fullmatch(r"#?\d{1,3}[.)、:：]?", value))
+
+
+def _is_song_ordinal_placeholder(text: str) -> bool:
+    value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
+    return bool(
+        re.fullmatch(
+            r"(?:第\s*)?(?:\d{1,3}|[一二三四五六七八九十百千]+)\s*曲目",
+            value,
+            flags=re.I,
+        )
+    )
 
 
 def _is_start_timestamp_marker_line(text: str) -> bool:
@@ -3611,9 +3627,21 @@ def _is_obviously_non_song_schedule_text(text: str) -> bool:
 def _is_obviously_non_song_activity_label(text: str) -> bool:
     """Reject recurring stream/activity labels that are not song titles."""
     value = (text or "").strip()
+    if _is_song_ordinal_placeholder(value):
+        return True
+    if value.count("スタンプ") >= 2:
+        return True
     return bool(
         re.fullmatch(
-            r"(?:[^\r\n]{0,80}販売開始\)?|イラストお披露目|あくび(?:\s*\d+)?(?:[（(].*)?|待機|わこチョま|おっチョまでした[!！]?|はじまり|おわり|talk\s*part\s*\d+)",
+            r"(?:"
+            r"[^\r\n]{0,80}販売開始\)?|イラストお披露目|あくび(?:\s*\d+)?(?:[（(].*)?|"
+            r"待機|わこチョま|おっチョまでした[!！]?|はじまり|おわり|talk\s*part\s*\d+|"
+            r"感想(?:パート)?|じゃんけん|ジャンケン|"
+            r"MC\s*\d+|OP|ED|本編開始|"
+            r"\d{1,8}\s*人(?:達成|登録)?[🎉!！👏✨]*|"
+            r"(?:歌ってみた動画|来週の予定|[^\r\n]{0,60}(?:縛り|ノンストップ))[^\r\n]{0,60}(?:の話|について|やりたい)?|"
+            r"[^\r\n]{0,60}[:：]\s*(?:START|END|開始|終了)"
+            r")",
             value,
             flags=re.I,
         )
@@ -3682,6 +3710,8 @@ def _is_obviously_non_song_title_candidate(text: str) -> bool:
 
 
 def _is_obviously_non_song_activity_title(text: str) -> bool:
+    if _is_obviously_non_song_activity_label(text):
+        return True
     if re.fullmatch(r"\s*またね[ー〜～!！]*\s*", text or "", flags=re.I):
         return True
     if re.fullmatch(r"\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*[→⇒]\s*[A-Za-zぁ-んァ-ヶ一-龯々ー・\s]{2,}\s*", text or ""):

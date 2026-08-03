@@ -741,6 +741,62 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertEqual(_parse_timestamp_songs(samples), [])
 
+    def test_merges_ordinal_timestamp_with_following_song_line(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "1曲目         5:28",
+                        "└ Blue Jeans / HANA",
+                        "2曲目         10:04",
+                        "└ 花火 / ちゃんみな",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.time, song.title, song.artist) for song in songs],
+            [
+                ("0:05:28", "Blue Jeans", "HANA"),
+                ("0:10:04", "花火", "ちゃんみな"),
+            ],
+        )
+
+    def test_filters_activity_and_ordinal_placeholder_candidates(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:38:13 感想パート",
+                "0:48:37 じゃんけん",
+                "1:32:44 7600人🎉",
+                "1:44:22 ヨルシカ縛りノンストップやりたい",
+                "2:17:21 来週の予定について",
+                "2:17:00 歌ってみた動画「あいしていたのに」の話",
+                "2:20 _akariぺんら:START",
+                "2:25 _こんスタンプ::_なるスタンプ",
+                "2:30 1曲目",
+            ]
+        )
+
+        self.assertEqual(songs, [])
+
+    def test_filters_mc_op_ed_activity_labels(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:10 Blue Jeans / HANA",
+                "0:20 MC1(Blue Jeans終曲)",
+                "0:30 MC 2",
+                "0:40 OP",
+                "0:50 ED",
+                "1:00 本編開始",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("Blue Jeans", "HANA")],
+        )
+
     def test_does_not_filter_song_title_containing_matane(self):
         songs = _parse_timestamp_songs(["0:30:17 03. またねがあれば // Sori Sawada feat. 初音ミク/Sori Sawada"])
 
