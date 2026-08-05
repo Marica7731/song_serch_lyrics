@@ -205,6 +205,7 @@ py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
 
 每个完整歌单 Markdown 至少包含：
 
+- 网页 GPT 输出载荷：附件优先使用短 ASCII 英文文件名（例如 `songlist_vtuber_group01_merged.md`）；界面不能创建附件时，只允许用一个四反引号外层 `markdown` 代码块传递完整文件，代码块外不得有聊天说明。四反引号只是容器，正文内部的三个 `text` 代码块必须原样保留；英文文件名不代表把日文歌名翻译成英文。
 - 标题：`[YYYY-MM-DD][VIDEO_ID] VTuber`
 - YouTube 链接
 - 来源：评论作者、简介、ASR + Codex 搜索等

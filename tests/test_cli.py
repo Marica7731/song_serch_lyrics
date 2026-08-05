@@ -21,6 +21,7 @@ from app.cli import (
     _assert_comment_complete_not_queued,
     _assert_title_reviews_complete,
     _balanced_prompt_entry_groups,
+    _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
     _deleted_event_indices_by_video_id,
     _filter_deleted_small_asr_targets,
@@ -41,6 +42,19 @@ from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_merged_gpt_prompt_requires_single_ascii_markdown_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
+            prompt.write_text("ASR prompt\n", encoding="utf-8")
+            text = _build_merged_gpt_prompt([prompt])
+
+        self.assertIn("ASCII 英文文件名", text)
+        self.assertIn("songlist_vtuber_group01_merged.md", text)
+        self.assertIn("唯一一个四反引号外层", text)
+        self.assertIn("正文内部仍按标准保留三个", text)
+        self.assertIn("不得输出不可复制的富文本", text)
+        self.assertIn("英文文件名不等于英文翻译", text)
+
     def test_selected_file_transcription_accepts_external_wav_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
             audio = Path(tmp) / "V1-0001_example.wav"
@@ -679,6 +693,9 @@ class BatchMergedPromptTests(unittest.TestCase):
             second = Path(outputs[1]).read_text(encoding="utf-8")
             self.assertIn("第 1/2 组", first)
             self.assertIn("只输出一个合并 Markdown 文件", first)
+            self.assertIn("唯一一个四反引号外层", first)
+            self.assertIn("正文内部仍按标准保留三个", first)
+            self.assertIn("英文文件名不等于英文翻译", first)
             self.assertIn("歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md", first)
             self.assertIn("songlist_vtuber_group01_merged.md", first)
             self.assertIn("附件的实际文件名必须使用短 ASCII 英文名", first)
