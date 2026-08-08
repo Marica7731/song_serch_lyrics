@@ -1,5 +1,8 @@
+import contextlib
 import importlib.util
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +25,90 @@ write_songlists = MODULE.write_songlists
 
 
 class WriteCommentCompleteSonglistsTests(unittest.TestCase):
+    def test_main_returns_nonzero_when_any_result_is_blocked(self):
+        stdout = io.StringIO()
+        with (
+            patch.object(
+                MODULE,
+                "write_songlists",
+                return_value=[
+                    {"video_id": "complete", "blocked": False, "written": True},
+                    {"video_id": "pending", "blocked": True, "written": False},
+                ],
+            ),
+            patch.object(MODULE.sys, "argv", [str(SCRIPT_PATH), "precheck.json", "--video-id", "pending"]),
+            contextlib.redirect_stdout(stdout),
+        ):
+            code = MODULE.main()
+
+        self.assertEqual(code, 2)
+        self.assertTrue(json.loads(stdout.getvalue())["written"][1]["blocked"])
+
+    def test_cli_subprocess_returns_nonzero_for_blocked_video(self):
+        video_id = "abc123DEF45"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Heading\nFPS\t60\n\nColumn\nName\tSource File Path\tDisplay Name\n\nData\n"
+                f"[2026-07-25][{video_id}]source.mp4\t\t[{video_id}]source.mp4\n",
+                encoding="utf-8",
+            )
+            precheck = root / "precheck.json"
+            precheck.write_text(
+                json.dumps(
+                    {
+                        "root_dir": str(root),
+                        "items": [
+                            {
+                                "video_id": video_id,
+                                "date": "2026-07-25",
+                                "expected_count": 1,
+                                "slice_decisions": [
+                                    {
+                                        "event_number": 1,
+                                        "source_in": "0:00:00",
+                                        "source_out": "0:01:00",
+                                        "song": "",
+                                        "artist": "",
+                                        "decision": "needs_asr",
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT_PATH),
+                    str(precheck),
+                    "--video-id",
+                    video_id,
+                    "--root-dir",
+                    str(root),
+                    "--output-dir",
+                    str(root),
+                    "--info-dir",
+                    str(root),
+                    "--overwrite",
+                ],
+                cwd=SCRIPT_PATH.parents[1],
+                capture_output=True,
+                text=False,
+                timeout=20,
+                check=False,
+            )
+
+        stderr = completed.stderr.decode("utf-8", errors="replace")
+        stdout = completed.stdout.decode("utf-8", errors="replace")
+        self.assertEqual(completed.returncode, 2, stderr)
+        self.assertTrue(json.loads(stdout)["written"][0]["blocked"])
     def test_formats_compact_upload_date(self):
         self.assertEqual(_format_date("20260725"), "2026-07-25")
         self.assertEqual(_format_date("2026-07-25"), "2026-07-25")
@@ -220,8 +307,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
                     "source_out": "0:16:40",
                     "song": "",
                     "artist": "",
-                    "decision": "unresolved",
-                    "status": "unresolved",
+                    "decision": "final_unconfirmed",
+                    "status": "final_unconfirmed",
                 }
             ],
         }
@@ -238,14 +325,15 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             )
         ]
 
-        with self.assertRaisesRegex(ValueError, "不会生成不完整歌单"):
-            render_songlist(
-                item,
-                events,
-                date="2026-07-25",
-                channel="Example Channel",
-                allow_unconfirmed=True,
-            )
+        _filename, text = render_songlist(
+            item,
+            events,
+            date="2026-07-25",
+            channel="Example Channel",
+            allow_unconfirmed=True,
+        )
+        self.assertIn("01. 未确认 - 未确认", text)
+        self.assertIn("候选 未填写 / 未填写", text)
 
     def test_renders_verified_asr_completion(self):
         item = {

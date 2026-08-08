@@ -1,62 +1,72 @@
-# 目标：强制 GPT 输出可保存的 ASCII 英文 Markdown 歌单（2026-08-06）
+# 本轮目标：恢复评论优先可续跑链路并生成 E:\clip\a 完整歌单
 
-## 目标与范围
+## 目标
 
-- 本轮目标：修正 GPT 歌单生成提示词与生成入口，使网页 GPT 最终产物优先成为可下载的短 ASCII 英文 `.md` 文件；无法创建附件时，使用唯一一个四反引号 Markdown 代码块承载完整文件，禁止把正文拆散到聊天叙述中。
-- 不改歌名、歌手、时间戳、评论 JSON、ALE/EDL 或 ASR 结果；本轮不重跑 ASR、评论抓取或 DaVinci。
-- 由分控对话按既有内容先生成 `E:\clip\a` 的 5 个单视频歌单和 1 个 ASCII 英文名合并歌单；只核对文件结构、section 拼接和三段代码块数量，不做歌名歌手正确性复核。
+在正式仓库 `C:\Users\终焉\Documents\Codex\song_serch_lyrics` 内，定位并修复
+“全文件夹识别”和“评论区优先识别”从 DOpus `.ouc` 到 BAT、Python CLI
+的闪退/无法续跑问题；基于当前 `E:\clip\a` 的真实 ALE/EDL、视频文件、原始
+评论和必要的定向 ASR，生成完整、可复核、可导入的歌单。
 
-- 基于 `D:\Download\vtuber_songlists_6groups` 的可识别结果，修正评论预检、合并 GPT、联网缺口搜歌三类提示词，避免把第一轮搜索失败误报成大范围未确认。
-- 统一要求三轮搜索、两类独立来源、ASR 连续歌词/曲目命中和结构化检索账本；只有确实无唯一候选或证据冲突无法消解才保留 `未确定`。
-- 保留既有生产约束：日文官方原标题、术力口 `P主 feat.音源`、时间戳不追加歌曲来源、评论和 GPT 答案只作候选。
-- 不修改用户的 DOpus 按钮配置，不改 `E:\clip\a` 原始评论 JSON、ALE/EDL、ASR 原文或最终歌单内容。
-- 先加入提示词回归测试，再运行目标测试、编译检查和 diff 审查；无 remote 时只提交本地，不伪称已推送。
+## 本轮范围
 
-### 本轮提示词验收
-
-- `_build_merged_gpt_prompt`、`_build_merged_web_prompt_markdown` 和 `build_precheck_prompt` 都必须明确：附件名使用短 ASCII 英文名、聊天回退使用单一四反引号容器、正文内部保留标准 `text` 代码块、正文外不得出现解释性聊天文字。
-- 回归断言必须覆盖“英文文件名不等于英文翻译”，避免把日文原标题/艺人名错误翻译成英文。
-- 目标测试、`compileall`、`git diff --check` 通过后再提交；仓库无 remote 时不声称 push。
+- 只读审计 `.ouc`、BAT、Python CLI 的参数、cwd、日志、manifest、lock、残留
+  进程和退出码，并用可保留输出的命令行复现问题。
+- 重新枚举当前 `E:\clip\a` 的 ALE/EDL、视频归属、有效/忽略事件、source
+  in/out、重复和断开片段；禁止沿用旧批次计数。
+- 评论优先：从 ALE `Source File Path` 与 EDL source in/out 在
+  `E:\clip\_asr_work\a`（或同级明确外部临时目录）物化/校验切片，严格按
+  输入指纹、事件、时长和 ffprobe 结果续跑。
+- 保存并审计原始评论 JSON（顶层、回复、简介）、parser 输出、候选、选中结果
+  与 EDL 对齐，输出机器可读 raw/parser/selection/event 审计。
+- 仅对非歌单覆盖、同名歧义、时间戳冲突、评论/歌词冲突等真实缺口定向 ASR，
+  记录重跑原因与次数；不得把评论或时间对齐单独当作身份确认。
+- 生成日文官方原标题、`P主 feat.音源`、EDL source in/out 时间、裸 URL、
+  三段 `text` 代码块一致的单视频歌单及 ASCII 英文文件名合并歌单；未确定项
+  必须逐条说明原因。
 
 ## 禁止事项
 
-- 不把评论、简介、ASR 或视频 URL 当作歌曲身份的独立证据。
-- 不等待 DaVinci，也不在 `E:\clip\a` 生成 MKV/MP4 中间切片。
-- 不全量重跑已有完整且指纹一致的 WAV/ASR。
-- 不猜测未确认项，不使用罗马音或海外 localized title 替代日文官方原标题。
-- 不在主歌单或时间戳后追加动画、电影、游戏、角色、版本等来源尾注。
-- 不修改 ALE/EDL、原始评论 JSON、ASR 原文或与本轮无关的用户工作树修改。
-- 不执行 DOpus GUI 黑盒验证；本轮按用户要求直接制作歌单。
+- 不创建 worktree、不复制到 G 盘、不把临时 WAV/MKV/MP4/切片写回 `E:\clip\a`。
+- 仓库路径冲突和仓库级 `AGENTS.md` 暂不处理；本轮不创建或修改仓库级 `AGENTS.md`。
+- 不覆盖、回滚、清理或擅自提交用户已有改动；不删除数据，不修改敏感配置。
+- 不创建子智能体或其他分控；本分控不 commit、push、发布、重启生产或执行
+  DOpus GUI 黑盒点击。
+- 不将旧批次 68/291/292 等计数当作当前事实，不以 HTTP 200、静态缓存或本地
+  产物代替当前输入与审计证据。
 
 ## 验收条件
 
-- ALE/EDL 配对、视频归属、有效事件数和 source in/out 均有机器可读核对结果。
-- `youtube_comment_raw` 与 `comment_audit` 完整生成，raw、parser、选中候选和逐事件判定可以复查。
-- 三类提示词都包含三轮检索、来源回退、同名排除、`status`/查询账本和严格未确认门槛。
-- 缺口搜歌脚本能接收任意预检 JSON，并保留 ASR 头尾，不能只处理旧的三个特征码或截掉尾部副歌。
-- 日文原标题、术力口 `feat.音源` 和“provisional 不得静默定稿”规则有回归断言。
-- 目标单元测试、脚本测试、`compileall` 和 `git diff --check` 通过；用户 DOpus `.ouc` 修改仍未被 stage。
+- 有可复现的按钮/命令链根因、修复范围、回归测试和完整错误/退出码证据；命令
+  行链路稳定后再交给用户自行黑盒点击。
+- 有当前 ALE/EDL 与视频枚举、source in/out、重复/忽略项、评论 raw/parser/
+  候选/选中/缺口/冲突/多余候选的机器可读审计。
+- 有切片 manifest、输入指纹、事件和 ffprobe 一致性证据；ASR 数量、原因与
+  输出可追溯。
+- 有最终单视频与 ASCII 合并歌单，且相关验证器、unittest、compileall、
+  `git diff --check` 和范围检查结果明确。
+- 最终报告区分候选、已确认、未确认、输出、未上线/未提交/未验证事项；本分控
+  将 diff、测试与证据交总控验收，不标记生产上线。
 
-## 当前状态
+## 当前状态与下一步
 
-- 正式仓库：`C:\Users\终焉\Documents\Codex\song_serch_lyrics`
-- 分支：`song_serch_lyrics`
-- 起始提交：`aabada3`（音频优先与联网核验流程修复）
-- 已核对 `Timeline 141/142`：分别 223/69 个有效事件，共 292 个；18 个视频的 EDL event、source in/out、ALE 行均对齐。
-- 已生成 18 份原始评论 JSON、`comment_audit` 清单和 raw-vs-parser 逐视频证据；153 段 raw 文本与代码读取数一致，292 个逐段判定，292 个 ALE `Source File Path` 全部可读。
-- 外部工作区 manifest 为 `planned=completed=292`，最大音频时长误差 0.02325 秒；全量音频优先 ASR 已完成，最终退出码为 0，未等待 DaVinci。
-- 发现并修复一处数字歌名解析偏差（`441 ／ miwa`）；未发现 ALE/EDL 错配。音频优先性能修复包括跳过重复 Demucs/人声分离、OpenAI Whisper 首轮贪心解码，以及质量重跑限为一次 auto 复核并避开不可用 large-v3。
-- 已补充 `Source File Path` 审计字段、并行联网核验证据合并器和回归测试；全量单元测试 221/221 通过。
-- 工作树已有 5 处与本轮无关的用户修改，必须保留且不纳入提交。
-
-## 当前结果
-
-- 音频优先全流程：18 个视频、292 个 EDL 事件，WAV/SRT 均已落在 `E:\clip\_asr_work\a`，不依赖 DaVinci。
-- 上一轮 `E:\clip\a` 已按用户删除脏数据后收敛为 18 个视频、291 个有效事件、0 个未确认；该结果作为流程回归基线，不在本轮重新生成。
-- 本轮已新增共享 `app/songfind/prompt_rules.py`，并接入评论预检、合并 GPT、合并网页 Markdown；缺口搜歌脚本已支持 `--precheck` 和更完整 ASR 片段。
-- 已完成提示词/脚本/文档修改；222 个单元测试、compileall 与 `git diff --check` 均通过，待提交本地 commit；仓库无 remote，不 push、不发布。
-
-## 收尾
-
-1. 已完成目标测试、`git diff --check`、范围审查；提交本地 commit。
-2. 仓库没有 remote，因此不 push、不发布；DOpus GUI 黑盒验证由用户自行执行。
+- 状态：本轮交付物已由总控独立复验：24 个视频、386 个 EDL 事件、24/24
+  `verified_complete`，最终歌单 24 单场/386 首/0 未确认/0 pending；ASCII 汇总为
+  `E:\clip\a\songlist_vtuber_20260809_complete.md`，命名验证为
+  `NAMING_VALIDATION_OK sections=24 songs=386`。
+- 87 段 ASR 不再重跑；既有外部工作区严格核验为 manifest 87、非空 WAV 87、非空可用
+  SRT 87、提示词全部存在、precheck 与 manifest 路径一致。原始持久日志保留
+  `-1073740791` teardown 证据；BAT 对该类 teardown 码先严格验证，完整时生成独立
+  `exit_code=0` 规范化副本并返回 0；显式验证模式也只读取该日志，真实黑盒返回 0。
+- 已修复：title-review 不再在音频物化前让整批 `SystemExit`；普通
+  `needs_asr/use_comment` 不能被 `--allow-unconfirmed` 静默降级；blocked 歌单结果使
+  writer CLI 返回 2；评论换行、装饰时间戳和双语括号解析均有回归覆盖；BAT 持久化
+  日志并保留非零错误。
+- 总控回归为 243/243 unittest 通过，compileall 与 `git diff --check` 通过；显式
+  `--validate-completed-log` 黑盒仅复用既有日志、不启动 ASR，返回 0 并留下独立
+  规范化日志。当前 `E:\clip\a` 另有 1 个无同名 ALE/EDL 的孤立媒体目录
+  `xkt2jVteZPo`（32 个文件），未纳入 24 个时间线视频且未删除；manifest 的 87
+  条来源均存在，87 条输出均在 `E:\clip\_asr_work\a`。
+- 仓库无配置远端；按用户要求本轮不 stage、commit、push，不发布、不重启生产。
+  已安装 UserCommand 与仓库模板存在文案/参数漂移，但“全文件夹识别（评论优先）”
+  逐字一致且目标按钮均调用同一正式 BAT；本轮不覆盖已安装按钮。剩余仅是用户自行
+  决定是否同步安装态并做 GUI 黑盒验证。

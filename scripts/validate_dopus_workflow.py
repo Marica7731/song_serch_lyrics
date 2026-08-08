@@ -183,6 +183,23 @@ def validate_static(
             raise ValidationError(f"BAT 未透传 Python 退出码: {bat_path}")
         if "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
+        if expected.bat_name == "run_comment_timestamp_precheck.bat":
+            if not re.search(r'set\s+"LOG_FILE=', bat_text, re.IGNORECASE):
+                raise ValidationError(f"comment precheck BAT missing persistent log path: {bat_path}")
+            if (
+                "--validate-completed-log" not in bat_text
+                or "validate_asr_completion.py" not in bat_text
+                or "--normalize-log" not in bat_text
+                or "-1073740791" not in bat_text
+                or "3221226505" not in bat_text
+            ):
+                raise ValidationError(f"comment precheck BAT missing no-ASR completion validation mode: {bat_path}")
+            if not re.search(r'type\s+"%LOG_FILE%"', bat_text, re.IGNORECASE):
+                raise ValidationError(f"comment precheck BAT does not replay persistent log: {bat_path}")
+            if not re.search(r'if\s+not\s+"%ERR%"\s*==\s*"0"', bat_text, re.IGNORECASE):
+                raise ValidationError(f"comment precheck BAT does not check nonzero exit code: {bat_path}")
+            if not re.search(r'\bpause\b', bat_text, re.IGNORECASE):
+                raise ValidationError(f"comment precheck BAT does not pause on failure: {bat_path}")
         _assert_no_quota_dependency(bat_text, bat_path)
 
         checks.append(

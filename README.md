@@ -188,11 +188,11 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。最终必须用独立 URL 校正标题、歌手和术力口音源。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
 - 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会生成联网核验任务。作者的 YouTube/Niconico 投稿、音乐平台、发行页、歌词库和可信曲目档案均可作为证据，不能只凭评论定稿。
 - ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 重检语种，再按配置用 large-v3 自动语言重跑；因此韩语等非日语切片不会继续被强制按 `ja` 转写。
-- 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全，存在同名歧义时才进入 WAV/ASR。未完成此核对时 `needs_asr` 模式会明确停止。
+- 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全；存在同名歧义，或独立来源仍不足而明确写入 `needs_asr: true` 时，仅把该事件加入 WAV/ASR。尚未核对的缺歌手事件会单独跳过，不再阻塞其他已有 `needs_asr` 决定的切片继续物化和转写。
 - 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数。预检 MD 会列出切片级 `use_comment/needs_asr` 判定和额外评论候选，额外评论只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；主歌单和两段时间戳索引全部不带作品/角色/版本来源；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
-- Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和子智能体核验；DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
+- Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和独立分控对话核验；用户要求并行时才在本仓库创建用户可见的 Luna Max 分控，不使用隐藏子智能体。DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
 
 单曲文件入口的输出约定是：
@@ -231,7 +231,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 
 ### 并行分组提示词模式
 
-默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个 Codex 子智能体独立搜索并返回校验证据。
+默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个用户可见的 Luna Max 独立分控对话搜索并返回校验证据。
 
 行为规则：
 

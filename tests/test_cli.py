@@ -19,7 +19,6 @@ from app.cli import (
     _base_parser,
     _default_asr_work_root,
     _assert_comment_complete_not_queued,
-    _assert_title_reviews_complete,
     _balanced_prompt_entry_groups,
     _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
@@ -31,6 +30,7 @@ from app.cli import (
     _resolve_full_folder_wait_targets,
     _select_full_folder_asr_target_ids,
     _select_full_folder_srt_prefill_target_ids,
+    _title_review_notice,
     _asr_slice_count_for_video,
     _select_embeddable_web_prompt_files,
     _validate_video_file_targets,
@@ -143,7 +143,7 @@ class BatchMergedPromptTests(unittest.TestCase):
             },
         )
 
-    def test_comment_first_blocks_before_wav_when_title_review_is_pending(self):
+    def test_comment_first_reports_title_review_without_blocking_unrelated_asr(self):
         precheck = {
             "title_review_prompt": r"E:\clip\a\GPT歌单归属核对_无歌手同名歧义.md",
             "items": [
@@ -154,14 +154,24 @@ class BatchMergedPromptTests(unittest.TestCase):
                             "event_number": 7,
                             "song": "Same Name",
                             "decision": "needs_title_review",
-                        }
+                        },
+                        {
+                            "event_number": 8,
+                            "song": "Unknown from comment timing",
+                            "decision": "needs_asr",
+                        },
                     ],
                 }
             ],
         }
-        with self.assertRaisesRegex(SystemExit, "未核对前不会切 WAV"):
-            _assert_title_reviews_complete(precheck, "needs_asr")
-        _assert_title_reviews_complete(precheck, "all")
+        notice = _title_review_notice(precheck, "needs_asr")
+        self.assertIn("1 段", notice)
+        self.assertIn("title-review", notice)
+        self.assertEqual(
+            _select_full_folder_asr_target_ids(["aaa11111111"], precheck, "needs_asr"),
+            ["aaa11111111"],
+        )
+        self.assertEqual(_title_review_notice(precheck, "all"), "")
 
     def test_asr_files_for_video_prefers_external_audio_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:

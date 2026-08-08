@@ -36,9 +36,10 @@ PENDING_DECISIONS = {
     "comment_candidate_complete",
 }
 EXPLICIT_UNRESOLVED_STATES = {
-    "unresolved",
-    "unconfirmed",
-    "confirmed_unresolved",
+    # This is deliberately a single, explicit terminal state.  Ordinary
+    # needs_asr/use_comment/pending rows must remain blocked even when the
+    # legacy --allow-unconfirmed compatibility flag is supplied.
+    "final_unconfirmed",
 }
 
 
@@ -154,6 +155,17 @@ def _validated_rows(
                 if naming_error
                 else "歌名或歌手未确认"
             )
+            # ``--allow-unconfirmed`` is reserved for rows that an upstream
+            # ASR/web review explicitly marked unresolved.  It must not turn
+            # ordinary ``needs_asr`` or ``use_comment`` candidates into a
+            # bulk placeholder just because a catalog query missed them.
+            if allow_unconfirmed and explicitly_unresolved:
+                candidate = f"{title or '未填写'} / {artist or '未填写'}"
+                row["song"] = UNCONFIRMED_MARKER
+                row["artist"] = UNCONFIRMED_MARKER
+                row["_unconfirmed"] = True
+                row["_unconfirmed_reason"] = f"候选 {candidate}；{reason}"
+                continue
             state_label = "未确认" if explicitly_unresolved else "待核验"
             raise ValueError(
                 f"{item.get('video_id', '?')}: final songlist blocked at row {index}: "
@@ -384,7 +396,11 @@ def main() -> int:
         allow_needs_asr=args.allow_needs_asr,
     )
     print(json.dumps({"written": results}, ensure_ascii=False, indent=2))
-    return 0
+    # A blocked video is a real workflow failure even when other videos were
+    # written successfully. Keep the per-video results on stdout, but fail
+    # closed so BAT/subprocess callers cannot mistake a partial batch for
+    # success.
+    return 2 if any(result.get("blocked") is True for result in results) else 0
 
 
 if __name__ == "__main__":

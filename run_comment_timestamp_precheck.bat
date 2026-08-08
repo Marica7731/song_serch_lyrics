@@ -4,15 +4,50 @@ setlocal
 set "ROOT=%~1"
 if "%ROOT%"=="" (
   echo Usage: run_comment_timestamp_precheck.bat ROOT_DIR [extra full-folder-identify args]
+  echo        run_comment_timestamp_precheck.bat ROOT_DIR --validate-completed-log PERSISTENT_LOG [NORMALIZED_LOG]
   exit /b 2
 )
 shift /1
+if /I "%~1"=="--validate-completed-log" goto validate_completed_log
 set "EXTRA_ARGS="
 :collect_extra_args
 if "%~1"=="" goto after_collect_extra_args
 set "EXTRA_ARGS=%EXTRA_ARGS% %1"
 shift /1
 goto collect_extra_args
+
+:validate_completed_log
+set "VALIDATE_LOG=%~2"
+if "%VALIDATE_LOG%"=="" (
+  echo --validate-completed-log requires the original persistent log path.
+  exit /b 2
+)
+set "NORMALIZED_LOG=%~3"
+if "%NORMALIZED_LOG%"=="" set "NORMALIZED_LOG=%VALIDATE_LOG%.normalized.log"
+
+pushd "%~dp0" || exit /b 1
+set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+echo Strictly validating the existing completed run; no ASR or full-folder command will run.
+echo Original persistent log: "%VALIDATE_LOG%"
+echo Normalized persistent log: "%NORMALIZED_LOG%"
+>"%VALIDATION_OUTPUT%" echo [wrapper] validate_source=%VALIDATE_LOG%
+>>"%VALIDATION_OUTPUT%" echo [wrapper] normalized_log=%NORMALIZED_LOG%
+py -3.11 -X utf8 scripts\validate_asr_completion.py --log-file "%VALIDATE_LOG%" --normalize-log "%NORMALIZED_LOG%" >>"%VALIDATION_OUTPUT%" 2>&1
+set "ERR=%ERRORLEVEL%"
+>>"%VALIDATION_OUTPUT%" echo [wrapper] exit_code=%ERR%
+echo.
+type "%VALIDATION_OUTPUT%"
+echo.
+if not "%ERR%"=="0" (
+  echo Existing run is incomplete or invalid; original log was preserved.
+  echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+  popd
+  exit /b %ERR%
+)
+echo Existing run passed strict validation; normalized log is "%NORMALIZED_LOG%".
+echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+popd
+exit /b 0
 
 :after_collect_extra_args
 pushd "%~dp0" || exit /b 1
@@ -23,8 +58,57 @@ echo Raw comments: "%ROOT%\youtube_comment_raw"
 echo Raw-vs-parser audit: "%ROOT%\comment_audit"
 echo.
 
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 %EXTRA_ARGS%
+set "LOG_FILE=%TEMP%\song_serch_lyrics_comment_timestamp_%RANDOM%_%RANDOM%.log"
+echo Persistent log: "%LOG_FILE%"
+>"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
+>>"%LOG_FILE%" echo [wrapper] root=%ROOT%
+>>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 %EXTRA_ARGS%
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
 
 set "ERR=%ERRORLEVEL%"
+set "ORIGINAL_ERR=%ERR%"
+>>"%LOG_FILE%" echo [wrapper] exit_code=%ERR%
+echo.
+type "%LOG_FILE%"
+echo.
+if "%ERR%"=="-1073740791" goto normalize_teardown
+if "%ERR%"=="3221226505" goto normalize_teardown
+if not "%ERR%"=="0" (
+  echo Full-folder identify failed with exit code %ERR%.
+  echo The complete output is preserved at "%LOG_FILE%".
+  echo Fix the reported prerequisite and rerun the same button/command to resume.
+  pause
+  popd
+  exit /b %ERR%
+)
+echo Full-folder identify completed with exit code 0.
+echo The complete output is preserved at "%LOG_FILE%".
 popd
-exit /b %ERR%
+exit /b 0
+
+:normalize_teardown
+set "NORMALIZED_LOG=%LOG_FILE%.normalized.log"
+set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+echo.
+echo Full-folder identify returned CUDA teardown code %ORIGINAL_ERR%; running strict completion validation without rerunning ASR.
+echo Original persistent log: "%LOG_FILE%"
+echo Normalized persistent log: "%NORMALIZED_LOG%"
+>"%VALIDATION_OUTPUT%" echo [wrapper] validate_source=%LOG_FILE%
+>>"%VALIDATION_OUTPUT%" echo [wrapper] normalized_log=%NORMALIZED_LOG%
+py -3.11 -X utf8 scripts\validate_asr_completion.py --log-file "%LOG_FILE%" --normalize-log "%NORMALIZED_LOG%" >>"%VALIDATION_OUTPUT%" 2>&1
+set "VALIDATION_ERR=%ERRORLEVEL%"
+>>"%VALIDATION_OUTPUT%" echo [wrapper] exit_code=%VALIDATION_ERR%
+echo.
+type "%VALIDATION_OUTPUT%"
+echo.
+if not "%VALIDATION_ERR%"=="0" (
+  echo Strict completion validation failed; keeping original teardown failure nonzero.
+  echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+  pause
+  popd
+  exit /b %ORIGINAL_ERR%
+)
+echo Strict completion validation passed; normalized persistent log is "%NORMALIZED_LOG%".
+echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+popd
+exit /b 0

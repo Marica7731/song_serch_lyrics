@@ -261,6 +261,7 @@ COMMENT_ARTIST_NORMALIZATIONS = {
     "superfry": "Superfly",
     "claris": "ClariS",
     "honeywork": "HoneyWorks",
+    "はるこたつぶとん倶楽部": "はる こたつぶとん倶楽部♧",
 }
 
 COMMENT_SONG_NORMALIZATIONS = {
@@ -432,6 +433,7 @@ class CommentEventOverride:
 @dataclass(frozen=True)
 class CommentTitleReview:
     ambiguous: bool
+    needs_asr: bool = False
     title: str = ""
     artist: str = ""
     evidence: str = ""
@@ -845,11 +847,16 @@ def _write_comment_title_review_prompt(
     root: Path,
     checks: list[VideoPrecheck],
 ) -> Path | None:
+    asr_identity_review_codes = {
+        "missing_artist_review_needs_asr",
+        "missing_artist_same_title_ambiguous",
+    }
     pending = [
         (item, decision)
         for item in checks
         for decision in item.slice_decisions
         if decision.decision == "needs_title_review"
+        or decision.reason_code in asr_identity_review_codes
     ]
     if not pending:
         return None
@@ -859,6 +866,7 @@ def _write_comment_title_review_prompt(
     template_path = audit_dir / "comment_title_reviews_template.json"
     template: dict[str, dict[str, dict[str, Any]]] = {}
     lines = [
+        "If independent sources are insufficient, use `ambiguous: false, needs_asr: true`; do not invent an artist or evidence URL. Reconcile ASR with lyrics and official sources afterward.",
         "# 评论歌名归属与同名歧义核对",
         "",
         "## 目标",
@@ -887,13 +895,32 @@ def _write_comment_title_review_prompt(
             f"{decision.source_in} ~ {decision.source_out} | "
             f"{decision.song or '未記載'} | {decision.artist or '未記載'} |"
         )
-        template.setdefault(item.video_id, {})[str(decision.event_number)] = {
-            "ambiguous": None,
-            "title": decision.song,
-            "artist": "",
-            "evidence": "",
-            "same_title_matches": [],
-        }
+        if decision.reason_code == "missing_artist_review_needs_asr":
+            template_payload = {
+                "ambiguous": False,
+                "needs_asr": True,
+                "title": decision.song,
+                "artist": "",
+                "evidence": decision.evidence,
+                "same_title_matches": [],
+            }
+        elif decision.reason_code == "missing_artist_same_title_ambiguous":
+            template_payload = {
+                "ambiguous": True,
+                "title": decision.song,
+                "artist": "",
+                "evidence": decision.evidence,
+                "same_title_matches": [],
+            }
+        else:
+            template_payload = {
+                "ambiguous": None,
+                "title": decision.song,
+                "artist": "",
+                "evidence": "",
+                "same_title_matches": [],
+            }
+        template.setdefault(item.video_id, {})[str(decision.event_number)] = template_payload
     lines.extend(
         [
             "",
@@ -1811,6 +1838,18 @@ def _load_comment_title_reviews(
                     "must contain boolean ambiguous"
                 )
             ambiguous = bool(payload["ambiguous"])
+            raw_needs_asr = payload.get("needs_asr", False)
+            if not isinstance(raw_needs_asr, bool):
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                    "needs_asr must be boolean"
+                )
+            needs_asr = bool(raw_needs_asr)
+            if ambiguous and needs_asr:
+                raise ValueError(
+                    f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                    "cannot set both ambiguous and needs_asr"
+                )
             title = _clean_song_or_artist_part(str(payload.get("title", "")))
             artist = _clean_artist_part(str(payload.get("artist", "")))
             evidence = str(payload.get("evidence", "")).strip()
@@ -1828,7 +1867,13 @@ def _load_comment_title_reviews(
                 match_url = independent_verification_url(str(item.get("url", "")))
                 if match_artist and match_url:
                     matches.append((match_artist, match_url))
-            if ambiguous:
+            if needs_asr:
+                if not title:
+                    raise ValueError(
+                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
+                        "needs_asr requires the unresolved title"
+                    )
+            elif ambiguous:
                 distinct_artists = {
                     _normalize_override_key(match_artist)
                     for match_artist, _url in matches
@@ -1857,6 +1902,7 @@ def _load_comment_title_reviews(
                     )
             video_reviews[event_number] = CommentTitleReview(
                 ambiguous=ambiguous,
+                needs_asr=needs_asr,
                 title=title,
                 artist=artist,
                 evidence=evidence,
@@ -1893,6 +1939,19 @@ def _apply_comment_title_reviews(
             )
             continue
         seen.add(current.event_number)
+        if review.needs_asr:
+            updated.append(
+                replace(
+                    current,
+                    decision="needs_asr",
+                    reason=(
+                        "评论有歌名但独立来源仍不足，先定向 ASR，再与歌词/官方来源联合核对归属"
+                    ),
+                    reason_code="missing_artist_review_needs_asr",
+                    evidence=review.evidence,
+                )
+            )
+            continue
         if review.ambiguous:
             evidence = "；".join(
                 f"{artist} {url}"
@@ -2174,12 +2233,12 @@ def independent_verification_url(evidence: str) -> str:
 
 
 def _is_artist_metadata_only(artist: str) -> bool:
-    value = _normalize_section_marker(_clean_artist_part(artist))
+    value = _normalize_section_marker(_clean_song_or_artist_part(artist))
     if not value:
         return True
     return bool(
         re.fullmatch(
-            r"(?:原キー|原key|key|キー|男性キー|女性キー|うろ覚え|曖昧|途中まで|ワンコーラス|shortver|short|acappella|アカペラ)",
+            r"(?:原キー|原key|key|キー|男性キー|女性キー|うろ覚え|曖昧|途中まで|ワンコーラス|ショートver\.?|shortver\.?|short|はなうたワンフレーズver\.?|acappella|アカペラ)",
             value,
             flags=re.I,
         )
@@ -3236,6 +3295,24 @@ def _merge_split_timeline_lines(text: str) -> list[str]:
         next_line = raw_lines[idx + 1] if idx + 1 < len(raw_lines) else ""
         next2_line = raw_lines[idx + 2] if idx + 2 < len(raw_lines) else ""
         next3_line = raw_lines[idx + 3] if idx + 3 < len(raw_lines) else ""
+        # Some YouTube comments put the artist on a new line beginning with
+        # ``/``. Keep that artist attached to the timestamped title; otherwise
+        # the title is treated as artist-less and a neighboring song can be
+        # assigned to the next EDL event.
+        line_tail = _strip_leading_timeline_decorations(line)
+        continuation = _strip_leading_timeline_decorations(next_line)
+        line_parsed = _extract_song_artist_core(line_tail) if line_tail else None
+        if (
+            TIMESTAMP_RE.search(line)
+            and line_tail
+            and (not line_parsed or line_parsed[1] == "未記載")
+            and re.match(r"^[/／]\s*\S", continuation)
+        ):
+            timestamp = _extract_primary_timestamp(line)
+            if timestamp:
+                merged.append(f"{timestamp} {line_tail} {continuation}")
+                idx += 2
+                continue
         if (
             _is_index_only_line(line)
             and _is_start_timestamp_marker_line(next_line)
@@ -3255,8 +3332,28 @@ def _merge_split_timeline_lines(text: str) -> list[str]:
                 merged.append(f"{timestamp} {line}")
                 idx += 2
                 continue
-        if _is_timestamp_only_line(line) and _is_timestamp_only_line(next_line):
+        if (
+            _is_timestamp_only_line(line)
+            and next_line
+            and not _is_timestamp_only_line(next_line)
+            and not _is_obviously_non_song_text(next_line)
+            and re.match(r"^[/／]\s*\S", _strip_leading_timeline_decorations(next2_line))
+        ):
             timestamp = _extract_primary_timestamp(line)
+            if timestamp:
+                title = _strip_leading_timeline_decorations(next_line)
+                artist = _strip_leading_timeline_decorations(next2_line)
+                merged.append(f"{timestamp} {title} {artist}")
+                idx += 3
+                continue
+        if _is_timestamp_only_line(line) and _is_timestamp_only_line(next_line):
+            # A comment may contain a decorative note timestamp immediately
+            # before the real song timestamp, for example
+            # ``3:09:18 🥱`` followed by ``🐈‍⬛3:09:29`` and the title.  The
+            # note is not an event; attach the title to the nearest real
+            # timestamp instead of shifting it backward.
+            timestamp_source = next_line if _is_decorative_timestamp_note(line) else line
+            timestamp = _extract_primary_timestamp(timestamp_source)
             if timestamp and next2_line and not _is_timestamp_only_line(next2_line) and not _is_obviously_non_song_text(next2_line):
                 merged.append(f"{timestamp} {next2_line}")
                 idx += 3
@@ -3294,16 +3391,30 @@ def _is_song_ordinal_placeholder(text: str) -> bool:
 
 def _is_start_timestamp_marker_line(text: str) -> bool:
     value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
-    value = re.sub(r"^[♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+    value = re.sub(r"^[\u200d\u2b1b♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
     return bool(re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?\s*[~～]", value))
 
 
 def _is_timestamp_only_line(text: str) -> bool:
     value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
-    value = re.sub(r"^[♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+    value = re.sub(r"^[\u200d\u2b1b♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
     if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)*", value):
         return True
     return bool(TIMESTAMP_RE.search(value) and not _strip_leading_timeline_decorations(value))
+
+
+def _is_decorative_timestamp_note(text: str) -> bool:
+    value = _normalize_timeline_marker_chars(text or "")
+    match = TIMESTAMP_RE.search(value)
+    if not match:
+        return False
+    prefix = value[: match.start()]
+    suffix = value[match.end() :]
+    if re.search(r"[📌📍📝]", prefix):
+        return True
+    # A non-empty suffix made solely of emoji/formatting is a note marker,
+    # not a song title.  Keep ordinary timestamp-only lines unchanged.
+    return bool(suffix.strip()) and not re.search(r"[A-Za-zぁ-んァ-ヶ一-龯々]", suffix)
 
 
 def _extract_primary_timestamp(text: str) -> str:
@@ -3326,7 +3437,7 @@ def _strip_leading_timeline_decorations(text: str) -> str:
         value = re.sub(r"^(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[\]】)）])?(?:[\s\u3000]*[;；,，、~～\-—–−:：]+\s*)?", "", value).strip()
         value = re.sub(r"^(?:Re\s*[:：]\s*|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
         value = re.sub(r"^\d{1,3}\s*(?:曲\s*[\/／]|[,，\-—–−:：]\s*|[.)．。、]\s+)", "", value).strip()
-        value = re.sub(r"^[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
+        value = re.sub(r"^[\u200d\u2b1b\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
         if value == original:
             break
     return value.strip(" \t-–—:：.、")
@@ -3388,7 +3499,12 @@ def _strip_trailing_latin_annotation(text: str) -> str:
         return value
     before = value[: match.start()].strip()
     content = match.group(2).strip()
-    if before and _contains_japanese(before) and _looks_like_latin_annotation(content):
+    separator = match.group(1)
+    # Parenthesized Latin text is a bilingual annotation when it follows a
+    # Japanese field directly (``さユり(Mikazuki)``) or is separated from the
+    # field by whitespace.  Preserve canonical Latin artist names whose
+    # parentheses are part of the credit, such as ``ryo(supercell)``.
+    if before and _looks_like_latin_annotation(content) and (separator or _contains_japanese(before)):
         return before
     return value
 
@@ -3397,6 +3513,18 @@ def _clean_song_or_artist_part(text: str) -> str:
     value = unicodedata.normalize("NFKC", text or "")
     value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", value)
     value = _strip_trailing_latin_annotation(value)
+    value = re.sub(
+        r"\s*[（(]\s*(?:ショート\s*ver\.?|short\s*ver\.?|short|ワンコーラス|はなうたワンフレーズ\s*ver\.?)\s*[）)]\s*$",
+        "",
+        value,
+        flags=re.IGNORECASE,
+    ).strip()
+    # A bilingual timestamp list often wraps only the Japanese title in one
+    # display quote pair. Remove that wrapper while preserving nested or
+    # multi-part quoted official titles.
+    value = re.sub(r"^「([^「」]+)」$", r"\1", value).strip()
+    value = re.sub(r"^『([^『』]+)』$", r"\1", value).strip()
+    value = re.sub(r"^【([^【】]+)】$", r"\1", value).strip()
     # Timestamp comments sometimes carry display-only labels such as
     # ``No01.`` or a bare hashtag before the actual song title.
     value = re.sub(r"^\s*No\.?\s*\d{1,3}\s*[.．、:：\-—–−]?\s*", "", value, flags=re.I)
@@ -3452,6 +3580,8 @@ def _clean_artist_part(text: str) -> str:
         voice = _normalize_synth_voice_list(nunu.group("voice") or "")
         value = "ぬ" * 16 + (f" feat.{voice}" if voice else "")
     value = _known_comment_artist_normalization(value)
+    if _is_artist_metadata_only(value):
+        return "未記載"
     return value
 
 
@@ -3493,6 +3623,16 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
         if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
             return parsed
     delimiter_match = _find_spaced_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
+    if delimiter_match:
+        idx, length = delimiter_match
+        parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + length :]))
+        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+            return parsed
+    # Prefer the first hyphen outside title/annotation brackets. Bilingual
+    # comments commonly use ``「日文标题」 - 日文歌手 (Romanized - Artist)``;
+    # a greedy ``.+ - .+`` match otherwise consumes the second hyphen inside
+    # the Latin annotation and contaminates both fields.
+    delimiter_match = _find_spaced_delimiter_outside_brackets(raw, "-—–−")
     if delimiter_match:
         idx, length = delimiter_match
         parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + length :]))
@@ -3651,6 +3791,16 @@ def _is_obviously_non_song_activity_label(text: str) -> bool:
 def _is_obviously_non_song_text(text: str) -> bool:
     value = _strip_weird_leading_chars(text)
     if not value:
+        return True
+    # Standalone viewer translations/comments can carry a timestamp but are
+    # not part of the Japanese setlist.  In this dataset the Korean lines use
+    # viewer-language words such as "cover/song/audio" and contain no Japanese
+    # script; filter those without rejecting ordinary bilingual song rows.
+    if (
+        re.search(r"[가-힣]", value)
+        and not re.search(r"[ぁ-んァ-ヶ一-龯々]", value)
+        and re.search(r"(?:커버|노래|음원|좋|어디)", value)
+    ):
         return True
     if _is_obviously_non_song_schedule_text(value) or _is_obviously_non_song_activity_label(value):
         return True

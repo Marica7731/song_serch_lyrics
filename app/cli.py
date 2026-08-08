@@ -1107,22 +1107,29 @@ def _pending_title_review_rows(precheck: dict) -> list[tuple[str, int, str]]:
     return pending
 
 
-def _assert_title_reviews_complete(precheck: dict, asr_mode: str) -> None:
+def _title_review_notice(precheck: dict, asr_mode: str) -> str:
+    """Describe pending title reviews without blocking unrelated ASR work.
+
+    A title review is an identity gate for its own event.  It must not prevent
+    materializing or transcribing separate events that already have a genuine
+    ``needs_asr`` decision.  Final playlist generation still has to reject
+    unresolved title reviews; this helper only reports the resumable queue.
+    """
     if asr_mode != "needs_asr":
-        return
+        return ""
     pending = _pending_title_review_rows(precheck)
     if not pending:
-        return
+        return ""
     prompt = str(precheck.get("title_review_prompt") or "")
     sample = ", ".join(
         f"{video_id}#{event_number} {title}"
         for video_id, event_number, title in pending[:5]
     )
-    raise SystemExit(
-        f"歌名归属核对尚未完成：{len(pending)} 段缺歌手/音源。"
-        f"请完成 {prompt or 'GPT歌单归属核对_无歌手同名歧义.md'}，"
-        "将结果保存为根目录 comment_title_reviews.json 后重跑；"
-        f"未核对前不会切 WAV。示例：{sample}"
+    return (
+        f"歌名归属核对尚未完成：{len(pending)} 段缺歌手/音源；"
+        f"待核对清单：{prompt or 'GPT歌单归属核对_无歌手同名歧义.md'}。"
+        "本轮仅跳过这些 title-review 事件；已有独立 needs_asr 决定的事件继续物化与 ASR。"
+        f"示例：{sample}"
     )
 
 
@@ -1245,14 +1252,16 @@ def _full_folder_queue_overview_lines(
         edl_count = int(item.get("expected_count") or expected_counts.get(video_id, 0) or 0)
         use_comment = int(item.get("use_comment_count") or 0)
         needs_asr = int(item.get("needs_asr_slice_count") or 0)
+        needs_title_review = int(item.get("needs_title_review_slice_count") or 0)
         extra = int(item.get("extra_comment_count") or 0)
         asr_count = asr_counts.get(video_id, 0) if video_id in asr_target_set else 0
         state = "ASR" if video_id in asr_target_set else "SKIP"
         folder_name = str(item.get("folder_name") or video_id)
         lines.append(
             f"  - [{index}/{len(target_ids)}] {state} {video_id} | "
-            f"EDL={edl_count} use_comment={use_comment} needs_asr={needs_asr} extra={extra} "
-            f"ASR={asr_count} global={global_ranges.get(video_id, '-')} | {folder_name}"
+            f"EDL={edl_count} use_comment={use_comment} needs_asr={needs_asr} "
+            f"extra={extra} ASR={asr_count} global={global_ranges.get(video_id, '-')} "
+            f"needs_title_review={needs_title_review} | {folder_name}"
         )
     return lines
 
@@ -2132,7 +2141,9 @@ def main() -> None:
                     f"上一批目录已移入回收站={len(prune.get('recycled', []))}",
                     flush=True,
                 )
-            _assert_title_reviews_complete(initial_precheck, args.asr_mode)
+            title_review_notice = _title_review_notice(initial_precheck, args.asr_mode)
+            if title_review_notice:
+                print(title_review_notice, flush=True)
             min_size_bytes = int(max(args.delete_small_direct_videos_mb or 0.0, 0.0) * 1024 * 1024)
             asr_target_ids = _select_full_folder_asr_target_ids(target_ids, initial_precheck, args.asr_mode)
             if args.asr_mode == "needs_asr":

@@ -10,7 +10,7 @@
 - 两个入口都会保留 `youtube_comment_raw\<VIDEO_ID>.info.json`，并生成 `comment_audit\manifest.json`、`comment_audit\comment_raw_vs_parser.md` 与逐视频 `*.raw_vs_parser.json`，把原文、代码解析候选、选中候选、ALE/EDL 事件和逐段判定并排保存。
 - 原始 JSON 中的 YouTube `macroMarkersListItemRenderer` 章节与普通评论、简介并列解析；章节里已有完整时间戳歌单时不得漏掉后再白跑 ASR。
 - 每一条 `use_comment` 都必须写入 `GPT评论候选歌名歌手联网核验.md` 和 `comment_audit\comment_identity_review_template.json`。核验可使用作者/歌手的 YouTube 或 Niconico 投稿、音乐平台、歌词库、发行页及可信曲目/歌切档案，不强求官网；但必须提供能对应歌名与歌手的 URL，不能只复述原评论。
-- 评论缺歌手/术力口音源时会先生成 `GPT歌单归属核对_无歌手同名歧义.md` 和 `comment_audit\comment_title_reviews_template.json`。人工或联网智能体把结果保存为根目录 `comment_title_reviews.json` 后续跑；`ambiguous=false` 必须带补全后的歌手和独立 URL，`ambiguous=true` 必须列出至少两个不同歌手的同名歌曲及各自 URL。`needs_asr` 模式在这一步没有完成前会停止，绝不假装已经生成可搜提示词或直接把全部缺歌手项目投入 ASR。
+- 评论缺歌手/术力口音源时会先生成 `GPT歌单归属核对_无歌手同名歧义.md` 和 `comment_audit\comment_title_reviews_template.json`。人工或联网分控把结果保存为根目录 `comment_title_reviews.json` 后续跑；`ambiguous=false` 必须带补全后的歌手和独立 URL，`ambiguous=true` 必须列出至少两个不同歌手的同名歌曲及各自 URL。若来源仍不足，可显式写 `ambiguous=false, needs_asr=true`，只把该事件投入定向 ASR。尚未核对的 title-review 事件会单独跳过并继续留在提示词中，不再让其他已有 `needs_asr` 决定的事件停在 WAV 物化之前，也绝不把全部缺歌手项目无条件投入 ASR。
 - `py -3.11 scripts\query_itunes_title_matches.py "歌名1" "歌名2"` 可列出 Apple Music 中标题完全匹配的候选和直达 URL，供同名核对使用；它只提供候选，不会把翻唱自动误判成另一首作品，也不会自动写 `comment_title_reviews.json`。
 - 外部 WAV 工作区以本轮事件、源路径、源文件大小/mtime、时间码和输出格式生成任务指纹。指纹一致且 WAV 完整时续跑；不属于本轮或指纹不一致的旧切片目录只移入 Windows 回收站，不永久删除。评论 raw、审计 JSON 和日志不作为临时切片清理。
 - ASR 默认日语首跑；若出现 `Sound Hodori`、重复“お疲れ様でした/ありがとうございました”、重复短句、低信息量或低置信结果，会进入语言复核和定向重跑队列。普通视频路径可按配置使用 large-v3；音频优先批量规则见下一条，正确韩语不再按“日语字符比例不足”判坏。
@@ -29,7 +29,7 @@
 
 至少使用两类独立来源。作者/歌手投稿、明确曲目与艺人的发行/平台页、歌词库和可信曲目/歌切档案都可作为证据；空搜索页、相似标题、评论或视频特征码本身不能作为证据。短歌名、缺歌手、韩/中/英混合、ASR 只有一行时必须先换语言变体和歌词片段检索；无同名歧义且有明确曲目页时直接补全歌手，不得批量标未确认。
 
-每个网页智能体或人工核验结果必须回传 `status=confirmed|provisional|unresolved`、至少三组实际查询、命中 URL、歌词/曲目原文、排除的同名候选和原因。只有三轮均无唯一候选，或证据冲突无法消解时才写 `未确定`；`provisional` 不得无备注进入最终歌单。最终格式继续执行日文官方原标题、术力口 `P主 feat.音源`（无空格）和时间戳不附歌曲来源尾注。
+每个网页模型、独立分控或人工核验结果必须回传 `status=confirmed|provisional|unresolved`、至少三组实际查询、命中 URL、歌词/曲目原文、排除的同名候选和原因。只有三轮均无唯一候选，或证据冲突无法消解时才写 `未确定`；`provisional` 不得无备注进入最终歌单。最终格式继续执行日文官方原标题、术力口 `P主 feat.音源`（无空格）和时间戳不附歌曲来源尾注。
 
 ## 功能说明
 
@@ -110,15 +110,15 @@ EDL:
 6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再逐条对照原始 JSON 与 EDL `src_in/src_out`。`use_comment` 只代表时间对齐且字段看起来完整，可用于跳过 ASR；它不代表歌名歌手正确，也不能直接进入最终歌单。
 7. 评论完整覆盖且歌手/音源字段齐全时，右键/评论优先链路可以不跑 ASR；左键全量复核才跑全部 ASR。但两条链路最终都必须逐首用独立来源核验歌名、歌手和术力口音源。评论未覆盖或时间对不上时只把对应事件加入 ASR 队列；缺歌手/缺术力口音源时先进入联网同名核对，只有证实存在同名歧义才加入 ASR。网络上没有其他同名歌曲时不标存疑，直接用独立来源补全歌手。
 8. 评论解析会清理低风险艺名噪声，例如尾部 `さん/様`、歌名前的 `【うろ覚え】`、`09≫` 这类曲序号、artist 字段里的 `原キー` 或前置作品名。`原キー`、`うろ覚え`、`途中まで` 这类元信息不能当作歌手齐全；先进入同名核对，不能靠可信来源唯一确定时才把对应切片加入 ASR。
-9. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词，再按组交给网页 GPT/子智能体并行搜索。
+9. 没有候选歌单或候选明显是推荐视频/章节/脏数据时，对相关视频文件夹跑本地转写提示词；用户要求并行时，再按组交给网页 GPT 或本仓库内用户可见的 Luna Max 独立分控对话搜索。
 10. 候选歌单只是缺少少量 EDL 片段时，只对缺口事件对应的事件做识别，不跑整个文件夹；对齐结果要保留缺口事件号、时间段和文件名。评论优先按钮会直接用 ALE `Source File Path` 与 EDL `src_in/src_out` 在外部 ASR 工作区生成 16kHz 单声道 WAV，然后立即跑 ASR，不等待达芬奇渲染视频切片。只有显式选择 `--asr-source rendered_video` 时才回到视频等待路径。
 11. ASR 子任务失败或超时后即使写了 fallback prompt，也不能把该切片当作完成；根目录预检 MD 必须保留 `未完成-` 前缀和标题里的 `ASR未完成`，直到该切片产生可用 SRT 或被人工确认忽略。
 12. 评论区条目无论是否时间对齐，都只是候选。每一段经 ASR、官方页、发行页、音乐平台或可信歌词来源交叉确认后，写入根目录 `comment_event_overrides.json`，按 `video_id -> EDL event_number` 记录 `title`、`artist`、`evidence`。核验结果允许纠正“看起来完整但实际错误”的评论；`evidence` 必须包含可审计的 `http(s)` 来源 URL，单写“ASR”“已确认”不能通过。不要直接手改最终 Markdown 来绕过核验。
-   歌名搜索阶段可以把不重叠的事件批次交给多个网页智能体并行；每个智能体只写工作区外的 `identity_verification/agent_group_*.json`，字段为 `video_id -> EDL event_number -> title/artist/status/evidence_url`，并追加 `queries_tried/lyric_match/rejected_candidates`。主流程用 `scripts\merge_identity_verification.py` 合并，只有 `confirmed` 或带独立 URL 的 `confirmed_comment_candidate` 才进入 `comment_event_overrides.json`；冲突直接失败。未回包的智能体不能阻塞其他视频，但主流程必须把该条重新放入三轮缺口搜索队列，不能静默变成未确认。
+   歌名搜索阶段可以把不重叠的事件批次交给多个用户可见的 Luna Max 独立分控对话并行；每个分控只写工作区外的 `identity_verification/agent_group_*.json`，字段为 `video_id -> EDL event_number -> title/artist/status/evidence_url`，并追加 `queries_tried/lyric_match/rejected_candidates`。主流程用 `scripts\merge_identity_verification.py` 合并，只有 `confirmed` 或带独立 URL 的 `confirmed_comment_candidate` 才进入 `comment_event_overrides.json`；冲突直接失败。未回包的分控不能阻塞其他视频，但主流程必须把该条重新放入三轮缺口搜索队列，不能静默变成未确认。分控不得直接修改仓库、提交或发布。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 14. 最终歌单与两段时间戳索引都不写作品、动画、电影、游戏、角色或版本“歌曲来源”尾注。术力口/UTAU/CeVIO 原曲的歌手栏必须统一为 `P主 feat.音源`，`feat.` 后不留空格；翻唱者不能替代原曲作者和原始音源。
 
-ASR + 子智能体识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
+ASR + 独立分控对话识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 
 ## DOpus 手动链路
 
@@ -155,7 +155,7 @@ Applications.dop 工具栏按钮
 1. `Applications.dop` 中按钮调用的是 UserCommand 名称，不是过期的内嵌脚本。
 2. 仓库 `dopus_user_commands/*.ouc` 与 `%APPDATA%` 已安装版本一致且 XML 可解析。
 3. 全量 `.ouc` 固定传入 `--asr-mode all --asr-source audio_first --asr-audio-format wav`；评论优先 `.ouc` 固定传入 `--asr-mode needs_asr --asr-source audio_first`；评论获取 `.ouc` 明确显示 `comment_audit` 证据目录。
-4. `.bat` 能从任意当前目录 `pushd "%~dp0"` 回仓库并把 Python 退出码原样返回。
+4. `.bat` 能从任意当前目录 `pushd "%~dp0"` 回仓库并把 Python 退出码原样返回。唯一例外是已知 CUDA teardown 码 `-1073740791` / `3221226505`：只有独立校验器确认同一批 manifest、全部非空 WAV/SRT、网页提示词与 precheck 一致且完整后，才写出保留原日志的独立 `exit_code=0` 规范化副本并返回 0；任何缺项仍保持失败。
 5. `tests/test_cli.py` 的 DOpus 模式测试通过；评论按钮的批处理入口至少对一个真实根目录跑出 `comment-songlist-mini` 成功结果。
 
 以后无需 Codex 参与即可用下面的本地验收命令复查完整调用链。它会解析当前活动 `Applications.dop`、核对已安装 `.ouc` 与仓库模板字节一致、确认 `.ouc` 内的绝对 BAT 路径就是当前仓库、检查模式参数和退出码透传、拒绝显式 Codex/ChatGPT/OpenAI API 调用，并执行从已安装 `.ouc` 实际解析出的 BAT 路径，对真实目录运行 mini 黑盒：
@@ -323,7 +323,7 @@ Windows 上 faster-whisper 子进程偶尔会返回 `3221226505`，但已经写�
 2026-06-22 处理 `E:\clip\a` 的 8 个视频：
 
 - 评论区找到且 EDL 数量一致：323、からくりんね、松永依織、Figaro、來-Ray-
-- 评论区未找到可用歌单，走 ASR + 子智能体联网识别：明日夢かなえ、緋那ちび
+- 评论区未找到可用歌单，走 ASR + 独立分控对话联网识别：明日夢かなえ、緋那ちび
 - 评论区找到 8 首但 EDL 有 10 段：Neonoah；按 `Timeline 38.edl` 只对 event 005/006 两个缺口片段做单曲识别
 - 根目录最终保留 8 个 `歌单_*.md`
 - 根目录过程 prompt 已删除，证据保留在对应 `_lyrics_compare/`

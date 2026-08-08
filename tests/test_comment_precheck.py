@@ -839,6 +839,80 @@ class CommentSourceDriftTests(unittest.TestCase):
             ],
         )
 
+    def test_keeps_newline_slash_artist_and_drops_version_metadata(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "2:06:40 死にたい夜には",
+                        "/はる こたつぶとん倶楽部♧さん",
+                        "3:06:19 ちっぽけな愛のうた(ショートver.)",
+                        "/大原 櫻子さん",
+                        "3:11:14 酒と泪と男と女🎵(はなうたワンフレーズver.)",
+                        "3:12:02 上を向いて歩こう/坂本 九さん",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.time, song.title, song.artist) for song in songs],
+            [
+                ("2:06:40", "死にたい夜には", "はる こたつぶとん倶楽部♧"),
+                ("3:06:19", "ちっぽけな愛のうた", "大原櫻子"),
+                ("3:11:14", "酒と泪と男と女🎵", "未記載"),
+                ("3:12:02", "上を向いて歩こう", "坂本九"),
+            ],
+        )
+
+    def test_keeps_timestamp_only_then_title_then_slash_artist(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "🎤2:06:40 ☘️",
+                        "死にたい夜には",
+                        "/はる こたつぶとん倶楽部♧さん",
+                        "🎤3:06:19",
+                        "ちっぽけな愛のうた(ショートver.)",
+                        "/大原 櫻子さん",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.time, song.title, song.artist) for song in songs],
+            [
+                ("2:06:40", "死にたい夜には", "はる こたつぶとん倶楽部♧"),
+                ("3:06:19", "ちっぽけな愛のうた", "大原櫻子"),
+            ],
+        )
+
+    def test_decorated_timestamp_before_song_does_not_shift_adjacent_entries(self):
+        songs = _parse_timestamp_songs(
+            [
+                "\n".join(
+                    [
+                        "3:09:18 🥱",
+                        "🐈‍⬛3:09:29",
+                        "小さな恋のうた🎵(はなうたワンフレーズver.)",
+                        "3:11:14 酒と泪と男と女🎵(はなうたワンフレーズver.)",
+                        "3:12:02 上を向いて歩こう/坂本 九さん",
+                    ]
+                )
+            ]
+        )
+
+        self.assertEqual(
+            [(song.time, song.title) for song in songs],
+            [
+                ("3:09:29", "小さな恋のうた🎵"),
+                ("3:11:14", "酒と泪と男と女🎵"),
+                ("3:12:02", "上を向いて歩こう"),
+            ],
+        )
+
     def test_title_artist_completion_applies_before_slice_decision(self):
         events = [
             TimelineEvent(1, "Timeline 118", "WeWoipamuu8", "source.mp4", "0:35:25", "0:37:49", "0:35:25", "0:37:49")
@@ -1068,6 +1142,31 @@ class CommentSourceDriftTests(unittest.TestCase):
 
         self.assertEqual([song.title for song in songs], ["フレア", "シニカルナイトプラン", "にじいろ"])
         self.assertEqual([song.artist for song in songs], ["sumika", "Ayase", "絢香"])
+
+    def test_parses_bilingual_hyphen_schedule_without_latin_pollution(self):
+        songs = _parse_timestamp_songs(
+            [
+                '1. 16:08 「火々」 - ヒグチアイ ("Hibi" - Higuchi Ai)',
+                '2. 1:00:55 「恋人失格 」 - コレサワ ("Koibito Shikkaku" - Koresawa)',
+                '3. 1:32:43 「ミカヅキ」 - さユり("Mikazuki" - sayuri)',
+                '4. 2:16:25 「らしさ」 - Official髭男dism ("RASHISA" - Official HIGE DANdism)',
+                '5. 2:41:47 「よるのあと」 - adieu ("Yoru no Ato")',
+                '6. 2:54:50 여기 커버 엄청 좋네요',
+                '7. 3:00:00 「ODDS&ENDS」 - ryo(supercell)',
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [
+                ("火々", "ヒグチアイ"),
+                ("恋人失格", "コレサワ"),
+                ("ミカヅキ", "さユり"),
+                ("らしさ", "Official髭男dism"),
+                ("よるのあと", "adieu"),
+                ("ODDS&ENDS", "ryo(supercell)"),
+            ],
+        )
 
     def test_filters_common_non_song_timestamp_sections(self):
         songs = _parse_timestamp_songs(
@@ -2627,6 +2726,59 @@ class CommentSourceDriftTests(unittest.TestCase):
             updated[0].reason_code,
             "missing_artist_same_title_ambiguous",
         )
+
+    def test_title_review_without_independent_source_can_queue_targeted_asr(self):
+        pending = SliceDecision(
+            1,
+            "0:10:00",
+            "0:14:00",
+            "",
+            "0:10:00 Unknown Song / 未記載",
+            "Unknown Song",
+            "未記載",
+            "needs_title_review",
+            "评论缺歌手",
+            event_number=7,
+            reason_code="missing_artist_review",
+        )
+        review = CommentTitleReview(
+            ambiguous=False,
+            needs_asr=True,
+            title="Unknown Song",
+            evidence="未找到足够的独立来源",
+        )
+
+        updated = _apply_comment_title_reviews("abc123DEF45", [pending], {7: review})
+
+        self.assertEqual(updated[0].decision, "needs_asr")
+        self.assertEqual(updated[0].reason_code, "missing_artist_review_needs_asr")
+        self.assertIn("独立来源仍不足", updated[0].reason)
+
+    def test_title_review_loader_accepts_unresolved_targeted_asr_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "comment_title_reviews.json").write_text(
+                json.dumps(
+                    {
+                        "abc123DEF45": {
+                            "7": {
+                                "ambiguous": False,
+                                "needs_asr": True,
+                                "title": "Unknown Song",
+                                "artist": "",
+                                "evidence": "未找到足够的独立来源",
+                                "same_title_matches": [],
+                            }
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            loaded = _load_comment_title_reviews(root)
+
+        self.assertTrue(loaded["abc123DEF45"][7].needs_asr)
 
     def test_stale_title_review_is_ignored_after_parser_fills_artist(self):
         complete = SliceDecision(

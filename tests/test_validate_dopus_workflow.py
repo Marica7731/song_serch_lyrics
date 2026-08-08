@@ -82,9 +82,25 @@ class DopusWorkflowValidationTests(unittest.TestCase):
 
         for bat_name in bat_modes:
             (repo_root / bat_name).write_text(
-                '@echo off\npushd "%~dp0"\n'
-                "python -m app.cli sample\n"
-                'set "ERR=%ERRORLEVEL%"\npopd\nexit /b %ERR%\n',
+                '@echo off\n'
+                'set "LOG_FILE=%TEMP%\\fixture.log"\n'
+                'pushd "%~dp0"\n'
+                'if /I "%~1"=="--validate-completed-log" goto validate_completed_log\n'
+                'if "%ERRORLEVEL%"=="-1073740791" goto normalize_teardown\n'
+                'if "%ERRORLEVEL%"=="3221226505" goto normalize_teardown\n'
+                'python -m app.cli sample >>"%LOG_FILE%" 2>&1\n'
+                'set "ERR=%ERRORLEVEL%"\n'
+                'type "%LOG_FILE%"\n'
+                'if not "%ERR%"=="0" (\n'
+                'pause\n'
+                ')\n'
+                'popd\nexit /b %ERR%\n'
+                ':validate_completed_log\n'
+                'py -3.11 -X utf8 scripts\\validate_asr_completion.py '
+                '--normalize-log fixture.normalized.log --validate-completed-log\n'
+                ':normalize_teardown\n'
+                'py -3.11 -X utf8 scripts\\validate_asr_completion.py '
+                '--normalize-log fixture.normalized.log\n',
                 encoding="utf-8",
             )
         return repo_root, appdata_root
@@ -102,6 +118,23 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             self.assertEqual(report["status"], "ok")
             self.assertEqual(len(report["checks"]), 3)
             self.assertTrue(all(item["quota_independent"] for item in report["checks"]))
+
+    def test_rejects_comment_precheck_without_persistent_error_log(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            (repo_root / "run_comment_timestamp_precheck.bat").write_text(
+                '@echo off\npushd "%~dp0"\n'
+                "python -m app.cli sample\n"
+                'set "ERR=%ERRORLEVEL%"\npopd\nexit /b %ERR%\n',
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "persistent log"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
 
     def test_rejects_installed_command_drift(self):
         with tempfile.TemporaryDirectory() as temp_dir:
