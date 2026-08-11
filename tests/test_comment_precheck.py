@@ -33,6 +33,7 @@ from app.songfind.comment_precheck import (
     final_song_identity_error,
     _format_video_section,
     _format_asr_prompt_section,
+    _asr_group_title_status,
     _asr_prompt_title_status,
     _balanced_precheck_groups,
     _build_video_precheck,
@@ -77,6 +78,60 @@ class InfoJsonChapterTests(unittest.TestCase):
 
 
 class CommentSourceDriftTests(unittest.TestCase):
+    def test_full_mode_required_targets_keep_group_denominator_stable(self):
+        def make_check(video_id: str) -> VideoPrecheck:
+            return VideoPrecheck(
+                video_id=video_id,
+                date="2026-08-12",
+                folder_name=video_id,
+                folder_path=None,
+                events=[],
+                comment_songs=[],
+                expected_count=1,
+                local_file_count=0,
+                comment_song_count=1,
+                missing_artist_count=0,
+                decision="comment_candidate_complete",
+                reasons=[],
+                fetch_error="",
+                slice_decisions=[],
+                extra_comments=[],
+            )
+
+        video_ids = ["aaa11111111", "bbb22222222", "ccc33333333"]
+        checks = [make_check(video_id) for video_id in video_ids]
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt_paths = []
+            for index in range(3):
+                path = Path(tmp) / f"prompt_{index + 1}.txt"
+                path.write_text(
+                    f"文件: V1-{index + 1:04d}_{video_ids[index]}.wav\n转写文本:\n歌词\n",
+                    encoding="utf-8",
+                )
+                prompt_paths.append(str(path))
+            first_two = {
+                video_ids[0]: [prompt_paths[0]],
+                video_ids[1]: [prompt_paths[1]],
+            }
+            all_three = {**first_two, video_ids[2]: [prompt_paths[2]]}
+
+            self.assertEqual(
+                _asr_group_title_status(
+                    checks,
+                    first_two,
+                    required_asr_video_ids=video_ids,
+                ),
+                "ASR未完成 2/3",
+            )
+            self.assertEqual(
+                _asr_group_title_status(
+                    checks,
+                    all_three,
+                    required_asr_video_ids=video_ids,
+                ),
+                "ASR完成 3/3",
+            )
+
     def test_writes_identity_review_prompt_for_every_comment_candidate(self):
         decision = SliceDecision(
             1,
@@ -119,8 +174,9 @@ class CommentSourceDriftTests(unittest.TestCase):
             )
 
         self.assertIn("https://www.youtube.com/watch?v=abc123DEF45", text)
-        self.assertIn("每条都必须联网核对歌名、正式艺人和时间对应", text)
-        self.assertEqual(template["abc123DEF45"]["7"]["evidence"], "")
+        self.assertIn("每条都要联网核对歌名、正式艺人和时间对应", text)
+        self.assertNotIn("evidence", template["abc123DEF45"]["7"])
+        self.assertIn("不要返回来源、URL、查询记录或证据说明", text)
 
     def test_final_identity_allows_quoted_title_but_rejects_appended_source(self):
         self.assertEqual(
@@ -1337,32 +1393,26 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("合并文件第一行写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`", text)
         self.assertIn("每个视频 section 仍必须从行首重复写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`", text)
         self.assertIn("前面禁止加 `#`、`##`、列表符号、引用符或代码块标记", text)
-        self.assertIn("评论时间与 EDL 对齐只表示可以跳过 ASR", text)
         self.assertIn("`use_comment` 只表示评论时间与 EDL 对齐", text)
         self.assertIn("可跳过 ASR", text)
-        self.assertIn("线上歌词页、官方 MV/发行页、音乐平台或可信数据库独立核对", text)
-        self.assertIn("至少完成三轮检索、至少两类独立来源", text)
-        self.assertIn("第一轮用精确歌名", text)
-        self.assertIn("已有 GPT、评论或其他智能体答案只能作候选", text)
-        self.assertIn("至少 3 组实际查询", text)
-        self.assertIn("`provisional` 不能直接写进无备注的最终歌单", text)
-        self.assertIn("需人工核对：未识别到的未确定歌曲", text)
-        self.assertIn("只有主歌单、开始时间索引、起止时间索引都没有 `未确定`", text)
-        self.assertIn("本组未确定歌曲汇总", text)
-        self.assertIn("禁止把这类条目写成已确定后又在汇总里写 `无`", text)
-        self.assertIn("只有当最终歌单、时间戳索引、人工核对节或本组汇总里实际存在未确定项", text)
-        self.assertIn("unknown_song_search_group01.md", text)
-        self.assertIn("禁止生成这个文件，禁止输出空壳", text)
+        self.assertIn("可使用具有合理置信度的网站", text)
+        self.assertIn("不要求官网或附带来源", text)
+        self.assertIn("不要因为没有官方链接而扩大未确定范围", text)
+        self.assertNotIn("需人工核对：未识别到的未确定歌曲", text)
+        self.assertNotIn("本组未确定歌曲汇总", text)
+        self.assertIn("不要另生成人工核对节、未确定汇总", text)
         self.assertIn("前前前世", text)
         self.assertIn("スパークル", text)
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
-        self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
+        self.assertIn("有合理且无冲突的候选即可定稿", text)
         self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
         self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
 
-        self.assertIn("日文原曲必须使用日本官方发行页", text)
+        self.assertIn("日文原曲必须使用日文原标题", text)
         self.assertIn("禁止把罗马音", text)
+        self.assertNotIn("独立核验证据", text)
+        self.assertNotIn("unknown_song_search_group01.md", text)
 
     def test_slice_decisions_all_comments_cover_edl(self):
         events = [
@@ -2647,7 +2697,7 @@ class CommentSourceDriftTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "complete title and artist"):
                 _load_comment_event_overrides(root)
 
-    def test_event_override_loader_requires_independent_evidence(self):
+    def test_event_override_loader_allows_identity_without_source_url(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "comment_event_overrides.json").write_text(
@@ -2666,8 +2716,11 @@ class CommentSourceDriftTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(ValueError, "independent http\\(s\\) evidence URL"):
-                _load_comment_event_overrides(root)
+            loaded = _load_comment_event_overrides(root)
+
+        self.assertEqual(loaded["videoid"][18].title, "rain stops, good-bye")
+        self.assertEqual(loaded["videoid"][18].artist, "におP feat.初音ミク")
+        self.assertEqual(loaded["videoid"][18].evidence, "")
 
     def test_title_review_unique_result_skips_asr_and_adds_verified_artist(self):
         pending = SliceDecision(
@@ -2857,7 +2910,7 @@ class CommentSourceDriftTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "at least two URL-backed"):
+            with self.assertRaisesRegex(ValueError, "at least two distinct"):
                 _load_comment_title_reviews(root)
 
     def test_title_review_loader_requires_verified_title_for_unique_result(self):

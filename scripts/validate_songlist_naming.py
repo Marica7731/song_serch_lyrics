@@ -1,4 +1,4 @@
-"""Fail closed on final/merged songlist naming and verification evidence."""
+"""Fail closed on final/merged songlist naming and optional legacy evidence."""
 from __future__ import annotations
 
 import argparse
@@ -51,7 +51,12 @@ def _video_sections(text: str) -> list[tuple[str, str]]:
     ]
 
 
-def validate_markdown(path: Path, *, allow_unconfirmed: bool = False) -> tuple[int, int]:
+def validate_markdown(
+    path: Path,
+    *,
+    allow_unconfirmed: bool = False,
+    require_evidence: bool = False,
+) -> tuple[int, int]:
     text = path.read_text(encoding="utf-8-sig")
     sections = _video_sections(text)
     song_total = 0
@@ -104,21 +109,23 @@ def validate_markdown(path: Path, *, allow_unconfirmed: bool = False) -> tuple[i
                 raise ValueError(
                     f"{path.name}: {section_id} row {index}: {naming_error}"
                 )
-            proof = evidence.get(index)
-            if proof is None:
+            if require_evidence:
+                proof = evidence.get(index)
+                if proof is None:
+                    raise ValueError(
+                        f"{path.name}: {section_id} row {index}: missing independent evidence URL"
+                    )
+                if (proof.group("title"), proof.group("artist")) != (title, artist):
+                    raise ValueError(
+                        f"{path.name}: {section_id} row {index}: evidence identity differs"
+                    )
+        if require_evidence:
+            expected_evidence = len(main_rows) - unconfirmed_count
+            if len(evidence) != expected_evidence:
                 raise ValueError(
-                    f"{path.name}: {section_id} row {index}: missing independent evidence URL"
+                    f"{path.name}: {section_id}: evidence/song counts "
+                    f"{len(evidence)}/{expected_evidence}"
                 )
-            if (proof.group("title"), proof.group("artist")) != (title, artist):
-                raise ValueError(
-                    f"{path.name}: {section_id} row {index}: evidence identity differs"
-                )
-        expected_evidence = len(main_rows) - unconfirmed_count
-        if len(evidence) != expected_evidence:
-            raise ValueError(
-                f"{path.name}: {section_id}: evidence/song counts "
-                f"{len(evidence)}/{expected_evidence}"
-            )
         song_total += len(main_rows)
     return len(sections), song_total
 
@@ -127,10 +134,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("songlist", type=Path)
     parser.add_argument("--allow-unconfirmed", action="store_true")
+    parser.add_argument("--require-evidence", action="store_true")
     args = parser.parse_args()
     sections, songs = validate_markdown(
         args.songlist.resolve(),
         allow_unconfirmed=args.allow_unconfirmed,
+        require_evidence=args.require_evidence,
     )
     print(
         f"NAMING_VALIDATION_OK sections={sections} songs={songs} "

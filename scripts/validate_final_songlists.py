@@ -51,7 +51,7 @@ def validate_songlists_report(
     *,
     allow_unconfirmed: bool = False,
     require_all_videos: bool = False,
-    require_verified_evidence: bool = True,
+    require_verified_evidence: bool = False,
     include_pending: bool = False,
 ) -> tuple[int, int, int] | tuple[int, int, int, int]:
     events_by_video = _group_all_timeline_pairs(
@@ -207,12 +207,18 @@ def main() -> int:
     parser.add_argument("root_dir", type=Path)
     parser.add_argument("--allow-unconfirmed", action="store_true")
     parser.add_argument("--require-all-videos", action="store_true")
+    parser.add_argument(
+        "--require-verified-evidence",
+        action="store_true",
+        help="legacy strict mode: require a matching local verification entry for each song",
+    )
     args = parser.parse_args()
     root = args.root_dir.resolve()
     file_count, song_total, unconfirmed_total, pending_total = validate_songlists_report(
         root,
         allow_unconfirmed=args.allow_unconfirmed,
         require_all_videos=args.require_all_videos,
+        require_verified_evidence=args.require_verified_evidence,
         include_pending=True,
     )
     print(

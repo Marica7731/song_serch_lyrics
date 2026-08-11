@@ -23,10 +23,10 @@ class ValidateSonglistNamingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "songlist.md"
             path.write_text(valid, encoding="utf-8")
-            self.assertEqual(validate_markdown(path), (1, 1))
+            self.assertEqual(validate_markdown(path, require_evidence=True), (1, 1))
             path.write_text(invalid, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "P主 feat.音源"):
-                validate_markdown(path)
+                validate_markdown(path, require_evidence=True)
 
     def test_rejects_space_after_feat_for_synth_voice(self):
         text = """## [2026-07-27][abc123DEF45] VTuber
@@ -43,7 +43,7 @@ class ValidateSonglistNamingTests(unittest.TestCase):
             path = Path(tmp) / "songlist.md"
             path.write_text(text, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "feat\\. 后禁止空格"):
-                validate_markdown(path)
+                validate_markdown(path, require_evidence=True)
 
     def test_rejects_missing_or_mismatched_evidence(self):
         text = """## [2026-07-27][abc123DEF45] VTuber
@@ -56,7 +56,7 @@ class ValidateSonglistNamingTests(unittest.TestCase):
             path = Path(tmp) / "songlist.md"
             path.write_text(text, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "missing independent evidence URL"):
-                validate_markdown(path)
+                validate_markdown(path, require_evidence=True)
 
             path.write_text(
                 text
@@ -65,7 +65,7 @@ class ValidateSonglistNamingTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaisesRegex(ValueError, "evidence identity differs"):
-                validate_markdown(path)
+                validate_markdown(path, require_evidence=True)
 
     def test_rejects_unparseable_main_line_instead_of_ignoring_it(self):
         text = """## [2026-07-27][abc123DEF45] VTuber
@@ -119,7 +119,7 @@ this line must not be ignored
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "merged.md"
             path.write_text(text, encoding="utf-8")
-            self.assertEqual(validate_markdown(path), (2, 2))
+            self.assertEqual(validate_markdown(path, require_evidence=True), (2, 2))
 
     def test_allows_only_exact_unconfirmed_pair_when_explicitly_enabled(self):
         text = """## [2026-07-27][abc123DEF45] VTuber

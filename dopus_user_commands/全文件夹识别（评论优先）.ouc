@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>评论优先识别</label>
-	<tip>评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手从 ALE/EDL 先切外部 WAV 再跑 ASR</tip>
+	<tip>评论覆盖优先；剩余缺口由 Windows 与 Mac 默认协同 ASR，中断后只续跑未完成切片</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -66,9 +66,9 @@
 		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
 		<instruction>    asrModeArg = &quot; --asr-mode needs_asr --asr-source audio_first&quot;</instruction>
 		<instruction>    DOpus.Output &quot;评论优先模式：评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手从 ALE/EDL 先切外部 WAV 再跑 ASR。&quot;</instruction>
+		<instruction>    DOpus.Output &quot;双机续跑：仅把剩余 WAV 按时长分给 Windows 与 Mac；回传 SRT/提示词后清理本次 Mac 任务目录。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>
-
 

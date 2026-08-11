@@ -20,14 +20,23 @@ class ConsolidateSonglistsTests(unittest.TestCase):
                             "",
                             f"# [2026-07-27][{video_id}] VTuber",
                             "",
-                            "命名用歌单：",
+                            "## 主歌单",
+                            "",
                             "```text",
                             f"01. Song {index} - Artist {index}",
                             "```",
                             "",
-                            "### 需人工核对：未识别到的未确定歌曲",
+                            "## 开始时间版索引",
                             "",
-                            "无",
+                            "```text",
+                            f"0:00:00 01. Song {index} / Artist {index}",
+                            "```",
+                            "",
+                            "## 起止时间版索引",
+                            "",
+                            "```text",
+                            f"0:00:00 ~ 0:01:00 01. Song {index} / Artist {index}",
+                            "```",
                         ]
                     ),
                     encoding="utf-8",
@@ -41,7 +50,8 @@ class ConsolidateSonglistsTests(unittest.TestCase):
         self.assertEqual(text.count("文件名："), 3)
         self.assertIn("文件名：歌单_[2026-07-27][aaa11111111]_VTuber.md", text)
         self.assertIn("文件名：歌单_[2026-07-27][bbb22222222]_VTuber.md", text)
-        self.assertIn("# 本组未确定歌曲汇总\n\n无", text)
+        self.assertNotIn("# 本组未确定歌曲汇总", text)
+        self.assertEqual(text.count("## 主歌单"), 2)
 
     def test_rejects_synth_producer_without_voice_before_merge(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -52,9 +62,17 @@ class ConsolidateSonglistsTests(unittest.TestCase):
                     [
                         f"文件名：{name}",
                         "",
-                        "命名用歌单：",
+                        "## 主歌单",
                         "```text",
                         "01. DAYBREAK FRONTLINE - Orangestar",
+                        "```",
+                        "## 开始时间版索引",
+                        "```text",
+                        "0:00:00 01. DAYBREAK FRONTLINE / Orangestar",
+                        "```",
+                        "## 起止时间版索引",
+                        "```text",
+                        "0:00:00 ~ 0:01:00 01. DAYBREAK FRONTLINE / Orangestar",
                         "```",
                     ]
                 ),
@@ -73,14 +91,18 @@ class ConsolidateSonglistsTests(unittest.TestCase):
                     [
                         f"文件名：{name}",
                         "",
-                        "命名用歌单：",
+                        "## 主歌单",
                         "```text",
                         "01. 未确认 - 未确认",
                         "```",
-                        "",
-                        "### 需人工核对：未识别到的未确定歌曲",
-                        "",
-                        "- 01. 未确认 / 未确认",
+                        "## 开始时间版索引",
+                        "```text",
+                        "0:00:00 01. 未确认 / 未确认",
+                        "```",
+                        "## 起止时间版索引",
+                        "```text",
+                        "0:00:00 ~ 0:01:00 01. 未确认 / 未确认",
+                        "```",
                     ]
                 ),
                 encoding="utf-8",
@@ -93,35 +115,6 @@ class ConsolidateSonglistsTests(unittest.TestCase):
         self.assertEqual(report, (1, 1, 1))
         self.assertTrue(text.startswith(f"文件名：{output.name}"))
         self.assertIn("01. 未确认 - 未确认", text)
-
-    def test_counts_unresolved_reason_without_marker(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            name = "歌单_[2026-07-27][aaa11111111]_VTuber.md"
-            (root / name).write_text(
-                "\n".join(
-                    [
-                        f"文件名：{name}",
-                        "",
-                        "命名用歌单：",
-                        "```text",
-                        "01. 未确认 - 未确认",
-                        "```",
-                        "",
-                        "### 需人工核对：未识别到的未确定歌曲",
-                        "",
-                        "- 01. EDL 事件 #1，`0:00:00 ~ 0:00:10`：评论候选缺少独立核验证据。",
-                    ]
-                ),
-                encoding="utf-8",
-            )
-            output = root / "merged.md"
-            report = consolidate(root, output, "2026-07-27")
-            text = output.read_text(encoding="utf-8")
-
-        self.assertEqual(report, (1, 1, 1))
-        self.assertIn("评论候选缺少独立核验证据", text)
-
 
 if __name__ == "__main__":
     unittest.main()

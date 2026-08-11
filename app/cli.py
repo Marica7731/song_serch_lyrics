@@ -200,6 +200,20 @@ def _base_parser() -> argparse.ArgumentParser:
         default="wav",
         help="Audio format for audio-first ASR materialization (default: wav).",
     )
+    full_folder.add_argument(
+        "--remote-asr",
+        choices=["auto", "off", "required"],
+        default="auto",
+        help="Use the configured Apple Silicon Mac together with Windows for audio-first ASR; auto falls back to Windows.",
+    )
+    full_folder.add_argument("--remote-asr-host", default="daily-song-list-mac")
+    full_folder.add_argument("--remote-asr-share", type=float, default=0.5, help="Target share of pending audio duration assigned to Mac.")
+    full_folder.add_argument("--remote-asr-model", default="mlx-community/whisper-small-mlx")
+    full_folder.add_argument(
+        "--remote-asr-task-root",
+        default="/Users/be/codex-temp/song-serch-lyrics-tasks",
+    )
+    full_folder.add_argument("--remote-asr-connect-timeout-seconds", type=int, default=8)
     full_folder.add_argument("--no-wait-for-stable-files", action="store_true", help="Disable render-wait mode and fail immediately when folders/slices are missing.")
     full_folder.add_argument("--wait-poll-seconds", type=float, default=2.0, help="Render-wait polling interval for full-folder-identify.")
     full_folder.add_argument("--wait-stable-seconds", type=float, default=8.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
@@ -596,22 +610,21 @@ def _build_merged_gpt_prompt(files: list[Path]) -> str:
         "1.1 四反引号外层只是聊天传输容器，文件正文内部仍按标准保留三个 ` ```text ` 歌单代码块；不要用三反引号包住整个文件，否则正文会被截断。",
         "1.2 英文文件名不等于英文翻译：正文中的日文原标题、艺人名和 `文件名：` 行全部保持项目标准。",
         "2. 文件载荷第一行写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`；同一载荷内仍按来源视频顺序保留每个视频的完整 section，并在每个 section 开头重复 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
-        "3. 不得输出不可复制的富文本、表格、引用脚注、`[1]` 参考文献定义、拆散的文件正文或仅在聊天气泡里显示的结果；证据行直接写裸 `https://...` URL。",
-        "4. 每个 section 内容使用固定 Markdown 结构：标题、来源核对、一段主歌单 `text` 代码块、一段开始时间版索引 `text` 代码块、一段起止时间版索引 `text` 代码块。",
+        "3. 不得输出不可复制的富文本、表格、引用脚注、`[1]` 参考文献定义、拆散的文件正文或仅在聊天气泡里显示的结果；也不要输出来源、链接、查询记录或证据表。",
+        "4. 每个 section 内容使用固定 Markdown 结构：标准文件名行、标题、一段主歌单 `text` 代码块、一段开始时间版索引 `text` 代码块、一段起止时间版索引 `text` 代码块。",
         "5. 主歌单只允许写 `NN. 歌名 - 歌手`，不要写来源、链接、证据、评论作者、网页名或引用编号。日文原曲必须使用日本官方原标题和官方艺人写法，禁止使用罗马音标题、评论 `[en]` 翻译段或海外商店本地化标题；官方原标题本来就是拉丁字母时原样保留。",
         "6. 开始时间版索引格式固定为 `开始时间 NN. 歌名 / 歌手`；禁止追加作品、动画、电影、游戏、角色、版本等歌曲来源。",
         "7. 起止时间版索引格式固定为 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`；禁止追加任何歌曲来源尾注。",
         "8. 主歌单和两段时间戳索引必须使用完全相同的歌名、歌手；所有位置都不再输出歌曲来源。",
         "9. Timeline 的 EDL/ALE 只作为时间对齐依据。若评论区时间和 EDL 明显偏移，以 EDL 对齐后的切片时间为准。",
-        "10. 评论区、简介或转写内容只是最低置信候选，不能直接定稿。每一首都必须用独立的官方页、发行页、音乐平台或可信歌词资料核对歌名与歌手；术力口必须写成 `P主 feat.音源`，缺音源时写未确定，禁止把翻唱者、直播主或频道名写成歌手。",
+        "10. 评论区、简介或转写内容是搜索候选；请自行用具有合理置信度的网页核对歌名与歌手，不要求官网或固定来源数量，也不要在结果中附链接。术力口必须写成 `P主 feat.音源`，禁止把翻唱者、直播主或频道名写成歌手。",
         "11. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "12. RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`、`美しくもがくよ`、`互いの砂時計`。",
         "13. 易混曲必须二次判定：凡是同一歌手、同一作品、同一系列、同一动画/电影、同一歌枠高频曲之间可能混淆的条目，必须先从 ASR 中抽取 2 到 4 句较独特的连续歌词片段逐项命中；如果 ASR 命中的歌词明显属于 A 曲，而评论候选、模型直觉或常见歌单倾向 B 曲，以歌词命中为准。",
         *ONLINE_SEARCH_LADDER_RULES,
-        "14. 输出前必须逐项自检：每一首主歌单结果都至少满足一项强证据：A. ASR 独特歌词片段与线上歌词页/官方歌词一致；B. ASR 中歌手本人报幕明确说出歌名和歌手且歌词不冲突；C. 官方 MV、发行页、音乐平台、作品官网或可信数据库能与 ASR 歌词共同确认。不满足时写未确定。",
+        "14. 输出前逐项自检评论候选、ASR 歌词和网页结果是否明显冲突；有合理且无冲突的候选即可定稿，不要因为没有官方链接而扩大未确定范围。",
         *ONLINE_SEARCH_RESULT_RULES,
-        "15. 如果某段仍无法确定，主歌单写 `NN. 未确定 - 未确定`，并在该视频内容后用简短备注列出对应编号和原因。",
-        "16. 每份歌单在三个代码块之后必须写 `### 独立核验证据`，每个已确认条目一行：`- NN. 歌名 / 歌手 | https://...`。URL 必须是实际用于核对歌名和歌手的独立页面；评论链接、空泛说明或裸 ASR 不能代替。",
+        "15. 如果某段仍无法确定，主歌单和两段时间戳索引都在原编号位置统一写 `未确定 - 未确定` / `未确定 / 未确定`；不要追加说明、来源或人工核对章节。",
         "",
         "## 输出模板",
         "",
@@ -620,23 +633,23 @@ def _build_merged_gpt_prompt(files: list[Path]) -> str:
         "",
         "# [YYYY-MM-DD][VIDEO_ID] VTuber",
         "",
-        "来源核对：评论区/简介/ASR/Timeline 对齐说明。",
+        "## 主歌单",
         "",
         "```text",
         "01. 歌名 - 歌手",
         "```",
         "",
+        "## 开始时间版索引",
+        "",
         "```text",
         "0:30:06 01. 歌名 / 歌手",
         "```",
         "",
+        "## 起止时间版索引",
+        "",
         "```text",
         "0:30:06 ~ 0:32:30 01. 歌名 / 歌手",
         "```",
-        "",
-        "### 独立核验证据",
-        "",
-        "- 01. 歌名 / 歌手 | https://example.com/official-song-page",
         "~~~",
         "",
         "## 输入文件",
@@ -1409,7 +1422,7 @@ def _build_merged_web_prompt_markdown(
         "## 任务",
         "",
         "下面按视频文件夹汇总了本地 ASR 生成的网页搜歌 prompt。请逐个文件夹处理，保持每个内嵌 prompt 自己的编号范围和输出格式；不要把不同文件夹的编号混在一起。",
-        "证据优先级：ASR 连续歌词用于定位本地唱段；线上歌词页、官方 MV/发行页、音乐平台和可信数据库是强核对来源；评论区/简介只作最低置信候选，不能压过 ASR 或线上核对结果。",
+        "请结合评论候选和 ASR 自行联网搜索；可使用具有合理置信度的网站，不要求官网或固定来源数量，最终只输出歌单。",
         "",
         "## 输出要求",
         "",
@@ -1418,10 +1431,10 @@ def _build_merged_web_prompt_markdown(
         "0.2 四反引号外层只是聊天传输容器，文件正文内部仍按标准保留三个 ` ```text ` 代码块；不要用三反引号包住整个文件，否则正文会被截断。",
         "0.3 英文文件名不等于英文翻译：正文中的日文原标题、艺人名、`文件名：` 行和歌单格式全部保持项目标准。",
         "1. 最终只输出一个合并 Markdown 文件，不要拆成多个文件，不要输出 zip，不要要求我再复制多份。",
-        "2. 文件开头写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`，再写一个总标题；不要写多个 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
+        "2. 文件开头写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`，再写一个总标题；每个视频 section 开头必须重复标准行 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
         "3. 如果你生成可下载附件，附件的实际文件名必须使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`；不要把中文、日文、空格、括号或 `歌单_...` 用作附件文件名，避免下载链接失败。Markdown 正文里的 `文件名：歌单_...` 仍按上一条保留。",
-        "4. 每个视频文件夹在合并 Markdown 里写成一个二级标题 section：`## [YYYY-MM-DD][VIDEO_ID] VTuber`。二级标题必须包含对应 11 位 YouTube ID，方便导入工具按 section 匹配。",
-        "5. 每个 section 必须包含 YouTube 链接、核对说明、对齐、主歌单 `text` 代码块、开始时间索引 `text` 代码块、起止时间索引 `text` 代码块。",
+        "4. 每个视频在合并 Markdown 里使用标题 `# [YYYY-MM-DD][VIDEO_ID] VTuber`；标题必须包含对应 11 位 YouTube ID，方便导入工具匹配。",
+        "5. 每个 section 只保留标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和对应三个 `text` 代码块；不要写 YouTube 链接、来源核对、证据或查询过程。",
         "6. 主歌单代码块必须是该 section 的第一个 `text` 代码块，格式沿用内嵌 prompt 的编号范围和 `NN. 歌名 - 歌手` 要求；不要写链接、证据编号、网页名、作品来源、角色/声优、版本名义或非官方括号说明。日文原曲必须使用日本官方原标题和官方艺人写法，禁止使用罗马音标题、评论 `[en]` 翻译段或海外商店本地化标题；官方原标题本来就是拉丁字母时原样保留。主歌单歌手字段只保留正式原唱/作者/P主/音源。",
         "7. 主歌单和两段时间戳索引全部禁止歌曲来源尾注；三段必须使用完全相同的歌名与歌手。术力口/VOCALOID/UTAU/CeVIO 必须写成 `P主 feat.音源`；只写 P 主或作者、未写音源时必须写未确定。",
         "8. 开始时间索引格式为 `开始时间 NN. 歌名 / 歌手`；起止时间索引格式为 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`。必须使用本输入区的 `EDL source in/out 对齐`，不要使用 EDL record in/out。",
@@ -1431,15 +1444,9 @@ def _build_merged_web_prompt_markdown(
         "12. RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`、`美しくもがくよ`、`互いの砂時計`。",
         "13. 易混曲必须二次判定：凡是同一歌手、同一作品、同一系列、同一动画/电影、同一歌枠高频曲之间可能混淆的条目，必须先从 ASR 中抽取 2 到 4 句较独特的连续歌词片段逐项命中；如果 ASR 命中的歌词明显属于 A 曲，而评论候选、模型直觉或常见歌单倾向 B 曲，以歌词命中为准。只有歌手、作品、曲风或标题候选对得上，但歌词没有命中时，不能定稿，必须写未确定。",
         *ONLINE_SEARCH_LADDER_RULES,
-        "14. 输出前必须逐项自检：每一首主歌单结果都至少满足一项强证据：A. ASR 独特歌词片段与线上歌词页/官方歌词一致；B. ASR 中歌手本人报幕明确说出歌名和歌手且歌词不冲突；C. 官方 MV、发行页、音乐平台、作品官网或可信数据库能与 ASR 歌词共同确认。不满足时写未确定。",
+        "14. 输出前逐项自检评论候选、ASR 歌词和网页结果是否明显冲突；有合理且无冲突的候选即可定稿，不要因为缺少官方链接而写未确定。",
         *ONLINE_SEARCH_RESULT_RULES,
-        "15. 每个 section 末尾必须追加 `## 需人工核对：未识别到的未确定歌曲`。只有主歌单、开始时间索引、起止时间索引都没有 `未确定`，且每一首都有足够 ASR/线上强来源证据时，才允许写 `无`。",
-        "16. 合并 Markdown 末尾必须追加 `# 本组未确定歌曲汇总`。如果任一 section 的主歌单、时间戳索引或人工核对节存在 `未确定`，这里必须逐条汇总 `视频ID / 编号 / 时间段 / 为什么未确定`；全组没有未确定时写 `无`。",
-        "17. 生成前必须自检：凡是歌名、歌手、编号对应关系、评论候选和 ASR/线上强来源冲突、或只能靠评论区猜测的条目，都算未确定；禁止把这类条目写成已确定后又在汇总里写 `无`。",
-        "18. 只有当最终主歌单、时间戳索引、人工核对节或本组汇总里实际存在未确定项时，才额外生成一份“未确定歌曲搜歌 Markdown”。如果没有未确定项，禁止生成这个文件，禁止输出空壳。",
-        "19. 未确定歌曲搜歌 Markdown 不是歌单正文；它只用于后续二次搜索。可下载附件实际文件名必须使用短 ASCII 英文名，例如 `unknown_song_search_group01.md`。正文第一行写 `文件名：未确定歌曲搜歌_[YYYY-MM-DD]_VTuber_第XX组.md`。",
-        "20. 未确定歌曲搜歌 Markdown 必须逐条列出：原 section、编号、文件名或切片名、EDL source in/out、ASR 可疑歌词片段、评论区候选、已排除/冲突证据、需要下一轮搜索的问题。没有这些信息的字段写 `未提供`，但不要省略编号。",
-        "21. 每个 section 的三个歌单代码块之后必须写 `### 独立核验证据`；每个已确认条目一行 `- NN. 歌名 / 歌手 | https://...`。URL 必须是实际用于核对歌名歌手的独立页面，编号和身份必须与三段歌单完全一致。评论链接、空泛“已确认”或裸 ASR 不能代替。",
+        "15. 生成前必须自检歌名、歌手、编号对应关系、评论候选和 ASR 是否存在无法消解的冲突；只有这类条目才在三个代码块的原编号位置统一写未确定。不要另生成人工核对节、未确定汇总、搜歌文件、来源附录或证据表。",
         "",
         "## 合并 Markdown 输出模板",
         "",
@@ -1447,13 +1454,11 @@ def _build_merged_web_prompt_markdown(
         "",
         "# [YYYY-MM-DD] VTuber 歌单 第XX组",
         "",
-        "## [YYYY-MM-DD][VIDEO_ID] VTuber",
+        "文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md",
         "",
-        "YouTube：https://www.youtube.com/watch?v=VIDEO_ID",
+        "# [YYYY-MM-DD][VIDEO_ID] VTuber",
         "",
-        "核对说明：ASR 连续歌词与线上歌词页、官方/音乐平台曲名信息交叉核对；评论区/简介仅作最低置信候选。",
-        "",
-        "对齐：使用 EDL source in/out；数量一致。",
+        "## 主歌单",
         "",
         "```text",
         "01. 歌名 - 歌手",
@@ -1461,28 +1466,19 @@ def _build_merged_web_prompt_markdown(
         "",
         "```",
         "",
+        "## 开始时间版索引",
+        "",
         "```text",
         "0:30:06 01. 歌名 / 歌手",
         "0:33:10 02. 歌名 / 歌手",
         "```",
         "",
+        "## 起止时间版索引",
+        "",
         "```text",
         "0:30:06 ~ 0:32:30 01. 歌名 / 歌手",
         "0:33:10 ~ 0:37:20 02. 歌名 / 歌手",
         "```",
-        "",
-        "### 独立核验证据",
-        "",
-        "- 01. 歌名 / 歌手 | https://example.com/official-song-page",
-        "- 02. 歌名 / 歌手 | https://example.com/official-song-page-2",
-        "",
-        "## 需人工核对：未识别到的未确定歌曲",
-        "",
-        "无",
-        "",
-        "# 本组未确定歌曲汇总",
-        "",
-        "无",
         "",
         "## 输入文件夹",
         "",
@@ -1864,6 +1860,9 @@ def main() -> None:
         summary_by_root: dict[str, dict] = {}
         deleted_small_videos: list[str] = []
         latest_precheck: dict = {}
+        distributed_asr_summary: dict = {}
+        required_asr_video_ids: list[str] = []
+        precheck_local_folders_by_video_id: dict[str, Path] = {}
         print(f"[full-folder-identify] asr_mode={args.asr_mode}", flush=True)
 
         def current_summaries() -> list[dict]:
@@ -1894,7 +1893,9 @@ def main() -> None:
                 strict=strict,
                 asr_targets=asr_targets,
                 asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
+                required_asr_video_ids=required_asr_video_ids,
                 comment_audit_dir=comment_audit_dir,
+                local_folders_by_video_id=precheck_local_folders_by_video_id or None,
             )
             outputs = latest_precheck.get("outputs") or [latest_precheck.get("output", "")]
             print(f"评论预检已同步 ASR：{', '.join(str(item) for item in outputs if item)}", flush=True)
@@ -1905,15 +1906,19 @@ def main() -> None:
             precheck: dict,
             asr_mode: str,
             audio_files_by_video_id: dict[str, list[str]] | None = None,
-        ) -> None:
+            *,
+            refresh: bool = True,
+        ) -> bool:
             folders = _folder_by_video_id(root)
             changed = False
             for video_id in video_ids:
                 folder = folders.get(video_id)
-                if not folder:
+                external_files = (audio_files_by_video_id or {}).get(video_id, [])
+                summary_folder = Path(external_files[0]).parent if external_files else folder
+                if not summary_folder:
                     continue
                 files_for_video = _asr_files_for_video(
-                    folder,
+                    folder or summary_folder,
                     precheck,
                     video_id,
                     asr_mode,
@@ -1922,9 +1927,9 @@ def main() -> None:
                 )
                 if asr_mode == "needs_asr" and not files_for_video:
                     continue
-                resolved_root = str(folder.resolve())
+                resolved_root = str(summary_folder.resolve())
                 summary = build_existing_srt_prompt_summary(
-                    str(folder),
+                    str(summary_folder),
                     recursive=False,
                     config_path=args.config,
                     config_overrides=runner_config_overrides,
@@ -1934,8 +1939,9 @@ def main() -> None:
                 if summary.get("web_search_prompt_files") or summary.get("asr_prompt_status"):
                     summary_by_root[resolved_root] = summary
                     changed = True
-            if changed:
+            if changed and refresh:
                 refresh_precheck_with_asr(strict=False, asr_targets="none")
+            return changed
 
         def run_ready_folder(
             root_dir: str,
@@ -2022,6 +2028,7 @@ def main() -> None:
                 strict=target_mode == "all",
                 asr_targets=target_mode,
                 comment_audit_dir=comment_audit_dir,
+                publish_prompts=False,
             )
             latest_precheck = precheck
             targets = _read_targets_file(precheck.get("asr_targets", ""))
@@ -2037,10 +2044,19 @@ def main() -> None:
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
             if not targets:
                 print("评论覆盖优先模式：没有需要 ASR 的文件夹，只保留评论预检 MD。", flush=True)
+            required_asr_video_ids = [
+                _extract_video_id_from_text(Path(target).name)
+                for target in targets
+            ]
             prefill_existing_srt_prompts(
-                [_extract_video_id_from_text(Path(target).name) for target in targets],
+                required_asr_video_ids,
                 precheck,
                 target_mode,
+                refresh=False,
+            )
+            precheck = refresh_precheck_with_asr(
+                strict=target_mode == "all",
+                asr_targets=target_mode,
             )
             target_ids_for_progress = [_extract_video_id_from_text(Path(target).name) for target in targets]
             expected_counts_for_progress = {
@@ -2112,26 +2128,25 @@ def main() -> None:
                 asr_targets="none",
                 asr_prompt_files_by_video_id={},
                 comment_audit_dir=comment_audit_dir,
+                required_asr_video_ids=(target_ids if args.asr_mode == "all" else None),
+                publish_prompts=False,
             )
             latest_precheck = initial_precheck
             active_event_numbers_by_video_id = {
                 video_id: _active_event_numbers(initial_precheck, video_id)
                 for video_id in target_ids
             }
-            print(
-                f"评论预检已生成：{', '.join(initial_precheck.get('outputs', []) or [initial_precheck.get('output', '')])}",
-                flush=True,
-            )
+            print("评论预检结构与审计已生成；根提示词将在续跑 SRT 回填后一次发布，避免完成状态倒退。", flush=True)
             if args.asr_source == "audio_first":
                 from scripts.materialize_edl_audio_slices import (
-                    recycle_unrelated_recovery_directories,
+                    recycle_unrelated_audio_slice_directories,
                 )
 
                 preliminary_work_root = _default_asr_work_root(
                     root,
                     args.asr_work_root,
                 )
-                prune = recycle_unrelated_recovery_directories(
+                prune = recycle_unrelated_audio_slice_directories(
                     preliminary_work_root,
                     set(target_ids),
                 )
@@ -2155,10 +2170,12 @@ def main() -> None:
                     deleted_event_indices,
                 )
             _assert_comment_complete_not_queued(initial_precheck, asr_target_ids, args.asr_mode)
+            required_asr_video_ids = list(asr_target_ids)
             prefill_existing_srt_prompts(
                 _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode),
                 initial_precheck,
                 args.asr_mode,
+                refresh=False,
             )
             folder_by_video_id = _folder_by_video_id(root)
             asr_files_by_video_id = {
@@ -2181,12 +2198,18 @@ def main() -> None:
                     for video_id, files in asr_files_by_video_id.items()
                     if files
                 }
+                precheck_local_folders_by_video_id = dict(audio_folder_by_video_id)
                 prefill_existing_srt_prompts(
                     _select_full_folder_srt_prefill_target_ids(target_ids, initial_precheck, args.asr_mode),
                     initial_precheck,
                     args.asr_mode,
                     audio_files_by_video_id=asr_files_by_video_id,
+                    refresh=False,
                 )
+            initial_precheck = refresh_precheck_with_asr(
+                strict=False,
+                asr_targets="none",
+            )
             asr_progress_counts = {
                 video_id: (
                     len(asr_files_by_video_id.get(video_id, []))
@@ -2231,28 +2254,64 @@ def main() -> None:
                     f"音频优先 ASR：跳过达芬奇渲染等待，立即处理 {len(asr_target_ids)} 个视频文件夹，{total_asr_files} 个外部音频切片。",
                     flush=True,
                 )
-                for processed_index, video_id in enumerate(asr_target_ids, 1):
-                    # A DaVinci folder may not exist yet. In audio-first mode
-                    # the materialized external folder is always the ASR root.
-                    # Do not let a partial rendered folder shadow its SRT cache.
-                    folder = (
-                        audio_folder_by_video_id.get(video_id)
-                        if audio_first
-                        else folder_by_video_id.get(video_id)
-                    ) or folder_by_video_id.get(video_id)
-                    files_for_video = asr_files_by_video_id.get(video_id, [])
-                    if not folder or not files_for_video:
-                        continue
-                    completed_slices += run_ready_folder(
-                        str(folder),
-                        processed_index,
-                        len(asr_target_ids),
-                        video_id=video_id,
-                        files_override=files_for_video,
-                        active_target_ids=asr_target_ids,
-                        active_expected_counts=asr_progress_counts,
-                        completed_slices_before=completed_slices,
+                from app.transcribe.distributed import (
+                    DistributedAsrError,
+                    run_distributed_audio_asr,
+                )
+
+                def distributed_progress(payload: dict) -> None:
+                    print(
+                        "双机 ASR 进度："
+                        f"host={payload.get('host', '-')} "
+                        f"completed={payload.get('completed', 0)}/{payload.get('planned', 0)} "
+                        f"failed={payload.get('failed', 0)}",
+                        flush=True,
                     )
+
+                model_specs = parse_model_specs(args.models)
+                primary_label = args.primary_model or f"{model_specs[0]['engine']}.{model_specs[0]['model_size']}"
+                try:
+                    distributed_asr_summary = run_distributed_audio_asr(
+                        asr_files_by_video_id,
+                        work_root=asr_work_root,
+                        repo_root=Path(__file__).resolve().parents[1],
+                        model_specs=model_specs,
+                        device=args.device,
+                        config_path=args.config,
+                        config_overrides=runner_config_overrides,
+                        primary_label=primary_label,
+                        windows_workers=max(1, int(args.parallel_transcribe_workers or 2)),
+                        remote_mode=args.remote_asr,
+                        remote_host=args.remote_asr_host,
+                        remote_share=args.remote_asr_share,
+                        remote_model=args.remote_asr_model,
+                        language=args.language or str(config.get("asr", {}).get("language") or "auto"),
+                        remote_task_root=args.remote_asr_task_root,
+                        connect_timeout_seconds=args.remote_asr_connect_timeout_seconds,
+                        progress_callback=distributed_progress,
+                    )
+                except DistributedAsrError as exc:
+                    raise SystemExit(str(exc)) from exc
+                completed_slices = int(distributed_asr_summary.get("required") or 0)
+                print(
+                    "双机 ASR 分配完成："
+                    f"Windows={distributed_asr_summary.get('assignment_seconds', {}).get('windows', 0)}s，"
+                    f"Mac={distributed_asr_summary.get('assignment_seconds', {}).get('mac', 0)}s，"
+                    f"续跑复用={distributed_asr_summary.get('resumed', 0)}，"
+                    f"Mac残留清理={distributed_asr_summary.get('remote_cleanup_verified', False)}",
+                    flush=True,
+                )
+                prefill_existing_srt_prompts(
+                    asr_target_ids,
+                    initial_precheck,
+                    args.asr_mode,
+                    audio_files_by_video_id=asr_files_by_video_id,
+                    refresh=False,
+                )
+                initial_precheck = refresh_precheck_with_asr(
+                    strict=False,
+                    asr_targets="none",
+                )
             print(
                 (
                     f"等待渲染完成：{len(pending)} 个 ASR 视频文件夹，{total_asr_files} 个 ASR 切片；当前进度 0/{total_asr_files}。条件：本地切片数等于 EDL，文件大小/mtime 稳定 {args.wait_stable_seconds:.0f}s。"
@@ -2333,17 +2392,9 @@ def main() -> None:
                             flush=True,
                         )
                 time.sleep(max(args.wait_poll_seconds, 1.0))
-            precheck = prepare_comment_timestamp_prompt(
-                root_dir=args.root_dir,
-                fetch_comments=not args.no_fetch_comments,
-                max_time_drift_seconds=args.max_time_drift_seconds,
-                comment_json_dir=comment_json_dir,
-                videos_per_prompt=args.videos_per_prompt,
+            precheck = refresh_precheck_with_asr(
                 strict=args.asr_mode == "all",
                 asr_targets=args.asr_mode,
-                asr_prompt_files_by_video_id=_asr_prompt_files_by_video_id(current_summaries()),
-                comment_audit_dir=comment_audit_dir,
-                local_folders_by_video_id=audio_folder_by_video_id if audio_first else None,
             )
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)
@@ -2359,6 +2410,7 @@ def main() -> None:
         )
         workflow_finished_at = datetime.now(timezone.utc).isoformat()
         workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
+        final_summaries = current_summaries()
         print(
             json.dumps(
                 {
@@ -2372,8 +2424,9 @@ def main() -> None:
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,
                     "deleted_small_videos": deleted_small_videos,
-                    "folders": len(summaries),
-                    "results": summaries,
+                    "folders": len(final_summaries),
+                    "results": final_summaries,
+                    "distributed_asr": distributed_asr_summary,
                 },
                 ensure_ascii=False,
                 indent=2,

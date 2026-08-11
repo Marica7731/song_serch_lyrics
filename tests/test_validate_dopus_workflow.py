@@ -51,7 +51,7 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             ),
             (
                 "评论优先识别",
-                "全文件夹识别（评论优先）",
+                "评论优先识别",
                 "全文件夹识别（评论优先）.ouc",
                 "run_comment_timestamp_precheck.bat",
                 "--asr-mode needs_asr --asr-source audio_first",
@@ -88,7 +88,8 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 'if /I "%~1"=="--validate-completed-log" goto validate_completed_log\n'
                 'if "%ERRORLEVEL%"=="-1073740791" goto normalize_teardown\n'
                 'if "%ERRORLEVEL%"=="3221226505" goto normalize_teardown\n'
-                'python -m app.cli sample >>"%LOG_FILE%" 2>&1\n'
+                'python -m app.cli sample --remote-asr auto '
+                '--remote-asr-host daily-song-list-mac >>"%LOG_FILE%" 2>&1\n'
                 'set "ERR=%ERRORLEVEL%"\n'
                 'type "%LOG_FILE%"\n'
                 'if not "%ERR%"=="0" (\n'
@@ -156,6 +157,49 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     appdata_root / "Buttons" / "Applications.dop",
                     appdata_root / "UserCommands",
                 )
+
+    def test_allows_cosmetic_template_drift_without_rewriting_installed_command(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            installed = appdata_root / "UserCommands" / "全文件评论获取.ouc"
+            installed.write_text(
+                installed.read_text(encoding="utf-8").replace(
+                    "<usercommand>",
+                    '<usercommand tip="user-customized">',
+                ),
+                encoding="utf-8",
+            )
+
+            report = validate_static(
+                repo_root,
+                appdata_root / "Buttons" / "Applications.dop",
+                appdata_root / "UserCommands",
+                require_repo_installed_identical=False,
+            )
+
+            comment_check = next(
+                item for item in report["checks"] if item["user_command"] == "全文件评论获取"
+            )
+            self.assertFalse(comment_check["repo_installed_identical"])
+
+    def test_can_validate_only_selected_commands(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            selected = tuple(
+                item for item in MODULE.EXPECTATIONS if item.user_command != "全文件评论获取"
+            )
+
+            report = validate_static(
+                repo_root,
+                appdata_root / "Buttons" / "Applications.dop",
+                appdata_root / "UserCommands",
+                expectations=selected,
+            )
+
+            self.assertEqual(
+                [item["user_command"] for item in report["checks"]],
+                ["全文件夹识别", "评论优先识别"],
+            )
 
     def test_rejects_same_bat_filename_in_stale_directory(self):
         with tempfile.TemporaryDirectory() as temp_dir:

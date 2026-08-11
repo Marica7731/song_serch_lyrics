@@ -273,7 +273,7 @@ class ValidateFinalSonglistsTests(unittest.TestCase):
                 ),
             ):
                 with self.assertRaisesRegex(ValueError, "no independent verification entry"):
-                    validate_songlists_report(root)
+                    validate_songlists_report(root, require_verified_evidence=True)
 
                 (root / "comment_event_overrides.json").write_text(
                     """{
@@ -288,7 +288,10 @@ class ValidateFinalSonglistsTests(unittest.TestCase):
 """,
                     encoding="utf-8",
                 )
-                self.assertEqual(validate_songlists_report(root), (1, 1, 0))
+                self.assertEqual(
+                    validate_songlists_report(root, require_verified_evidence=True),
+                    (1, 1, 0),
+                )
 
 
 if __name__ == "__main__":

@@ -41,6 +41,9 @@ DEFAULT_FFMPEG = Path(
 MAX_DURATION_DRIFT_SECONDS = 0.1
 SUPPORTED_AUDIO_FORMATS = {"wav", "flac", "mkv"}
 TEMP_SLICE_SUFFIXES = {".wav", ".flac", ".mkv"}
+CURRENT_SLICE_DIR_SUFFIX = "ASR音频切片"
+LEGACY_SLICE_DIR_SUFFIX = "恢复切片"
+SLICE_DIR_SUFFIXES = (CURRENT_SLICE_DIR_SUFFIX, LEGACY_SLICE_DIR_SUFFIX)
 
 
 def _configure_stdio() -> None:
@@ -194,7 +197,7 @@ def build_slice_plan(
                 f"事件 {event['index']} 起止时间无效: "
                 f"{event['src_in_timecode']} -> {event['src_out_timecode']}"
             )
-        output_dir = (output_root or root) / f"[{_date(name)}][{video_id}]恢复切片"
+        output_dir = (output_root or root) / f"[{_date(name)}][{video_id}]{CURRENT_SLICE_DIR_SUFFIX}"
         output = output_dir / f"V1-{int(event['index']):04d}_{video_id}.{audio_format}"
         plan.append(
             SlicePlan(
@@ -345,6 +348,24 @@ def _legacy_result_matches_plan(result: dict[str, Any], item: SlicePlan) -> bool
         return False
 
 
+def _legacy_result_matches_migrated_output(
+    result: dict[str, Any],
+    item: SlicePlan,
+    legacy_output: Path,
+) -> bool:
+    try:
+        return (
+            int(result.get("event_number") or 0) == item.event_number
+            and str(result.get("video_id") or "") == item.video_id
+            and Path(str(result.get("source") or "")).resolve() == Path(item.source).resolve()
+            and Path(str(result.get("output") or "")).resolve() == legacy_output.resolve()
+            and abs(float(result.get("start_seconds")) - item.start_seconds) <= 1e-6
+            and abs(float(result.get("duration_seconds")) - item.duration_seconds) <= 1e-6
+        )
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def _send_to_recycle_bin(path: Path) -> None:
     if os.name != "nt":
         raise MaterializeError("回收站清理目前只支持 Windows")
@@ -402,20 +423,70 @@ def prepare_materialization_workspace(
         "task_fingerprint": materialization_task_fingerprint(plan),
         "expected_outputs": len(expected_by_output),
         "resumable": [],
+        "migrated": [],
         "recycled": [],
     }
     cleanup_report_path = root / "workspace_cleanup.json"
     root.mkdir(parents=True, exist_ok=True)
 
-    recovery_dirs = sorted(
+    # A previous release used the misleading suffix “恢复切片”.  Preserve an
+    # exact current-task workspace by renaming the whole directory, including
+    # partial WAVs and its SRT/prompt cache.  Only a directory whose video/date
+    # maps to a current planned output is eligible; unrelated roots remain
+    # subject to the normal recycle-bin policy.
+    expected_dirs = sorted({output.parent for output in expected_by_output})
+    for current_dir in expected_dirs:
+        if current_dir.exists() or not current_dir.name.endswith(CURRENT_SLICE_DIR_SUFFIX):
+            continue
+        legacy_dir = current_dir.with_name(
+            current_dir.name[: -len(CURRENT_SLICE_DIR_SUFFIX)] + LEGACY_SLICE_DIR_SUFFIX
+        )
+        if not legacy_dir.is_dir() or legacy_dir.is_symlink():
+            continue
+        expected_items = [
+            (output, item)
+            for output, item in expected_by_output.items()
+            if output.parent == current_dir
+        ]
+        migration_pairs: list[tuple[Path, Path, dict[str, Any]]] = []
+        has_current_artifact = (legacy_dir / "_lyrics_compare").is_dir()
+        for output, item in expected_items:
+            legacy_output = legacy_dir / output.name
+            previous = previous_results.get(legacy_output.resolve())
+            has_current_artifact = has_current_artifact or legacy_output.is_file()
+            if (
+                not legacy_output.is_file()
+                or legacy_output.stat().st_size <= 44
+                or previous is None
+                or not _legacy_result_matches_migrated_output(previous, item, legacy_output)
+            ):
+                continue
+            migration_pairs.append((legacy_output.resolve(), output, previous))
+        if not has_current_artifact:
+            continue
+        legacy_dir.replace(current_dir)
+        for legacy_output, output, previous in migration_pairs:
+            previous_results[output] = previous
+        report["migrated"].append(
+            {
+                "from": str(legacy_dir),
+                "to": str(current_dir),
+                "reason": "same_task_workspace",
+                "verified_complete_slices": len(migration_pairs),
+                "planned_slices": len(expected_items),
+            }
+        )
+        _write_manifest(cleanup_report_path, report)
+
+    slice_dirs = sorted(
         (
             path
             for path in root.iterdir()
-            if path.is_dir() and path.name.endswith("恢复切片")
+            if path.is_dir() and path.name.endswith(SLICE_DIR_SUFFIXES)
         ),
         key=lambda path: path.name.casefold(),
     )
-    for directory in recovery_dirs:
+    for directory in slice_dirs:
         try:
             directory.relative_to(root)
         except ValueError as exc:
@@ -461,7 +532,7 @@ def prepare_materialization_workspace(
                     )
                 )
             )
-            if matches:
+            if matches or resolved_media.is_file() and resolved_media.stat().st_size > 44:
                 report["resumable"].append(str(resolved_media))
                 continue
             _send_to_recycle_bin(resolved_media)
@@ -559,7 +630,7 @@ def _legacy_workspace_video_ids(directory: Path) -> tuple[set[str], bool]:
     return video_ids, True
 
 
-def recycle_unrelated_recovery_directories(
+def recycle_unrelated_audio_slice_directories(
     work_root: Path,
     current_video_ids: set[str],
 ) -> dict[str, Any]:
@@ -582,7 +653,7 @@ def recycle_unrelated_recovery_directories(
     for directory in sorted(root.iterdir(), key=lambda path: path.name.casefold()):
         if not directory.is_dir():
             continue
-        if directory.name.endswith("恢复切片"):
+        if directory.name.endswith(SLICE_DIR_SUFFIXES):
             match = VIDEO_ID_RE.search(directory.name)
             video_id = match.group("id") if match else ""
             if video_id and video_id in current_video_ids:
@@ -652,6 +723,14 @@ def recycle_unrelated_recovery_directories(
         _write_manifest(report_path, report)
     _write_manifest(report_path, report)
     return report
+
+
+def recycle_unrelated_recovery_directories(
+    work_root: Path,
+    current_video_ids: set[str],
+) -> dict[str, Any]:
+    """Compatibility alias for callers from releases that used the old name."""
+    return recycle_unrelated_audio_slice_directories(work_root, current_video_ids)
 
 
 def materialize(

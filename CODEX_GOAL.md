@@ -1,72 +1,49 @@
-# 本轮目标：恢复评论优先可续跑链路并生成 E:\clip\a 完整歌单
+# 本轮目标：优先交付完整歌单，并修复可续跑双机 ASR 与临时文件生命周期
 
-## 目标
+## 当前交付优先级
 
-在正式仓库 `C:\Users\终焉\Documents\Codex\song_serch_lyrics` 内，定位并修复
-“全文件夹识别”和“评论区优先识别”从 DOpus `.ouc` 到 BAT、Python CLI
-的闪退/无法续跑问题；基于当前 `E:\clip\a` 的真实 ALE/EDL、视频文件、原始
-评论和必要的定向 ASR，生成完整、可复核、可导入的歌单。
-
-## 本轮范围
-
-- 只读审计 `.ouc`、BAT、Python CLI 的参数、cwd、日志、manifest、lock、残留
-  进程和退出码，并用可保留输出的命令行复现问题。
-- 重新枚举当前 `E:\clip\a` 的 ALE/EDL、视频归属、有效/忽略事件、source
-  in/out、重复和断开片段；禁止沿用旧批次计数。
-- 评论优先：从 ALE `Source File Path` 与 EDL source in/out 在
-  `E:\clip\_asr_work\a`（或同级明确外部临时目录）物化/校验切片，严格按
-  输入指纹、事件、时长和 ffprobe 结果续跑。
-- 保存并审计原始评论 JSON（顶层、回复、简介）、parser 输出、候选、选中结果
-  与 EDL 对齐，输出机器可读 raw/parser/selection/event 审计。
-- 仅对非歌单覆盖、同名歧义、时间戳冲突、评论/歌词冲突等真实缺口定向 ASR，
-  记录重跑原因与次数；不得把评论或时间对齐单独当作身份确认。
-- 生成日文官方原标题、`P主 feat.音源`、EDL source in/out 时间、裸 URL、
-  三段 `text` 代码块一致的单视频歌单及 ASCII 英文文件名合并歌单；未确定项
-  必须逐条说明原因。
+1. 不再联网搜歌、不重跑 ASR；把用户提供的 5 份 GPT Markdown 统一为既定格式，先在
+   `E:\clip\a` 写出全部单场歌单和一份完整汇总，并用 ALE/EDL 校验视频覆盖、条数、
+   source in/out 与三段歌单身份一致性。
+2. 简化后续 GPT 提示词：删除“建议搜索片段”、独立核验证据、官方/可靠链接和来源 URL
+   输出要求；保留日文原标题、原唱名义、术力口 `P主 feat.音源`、EDL 数量与三代码块一致性。
+3. 修复“恢复切片”命名和残留清理；新目录使用准确的 ASR 临时切片名称，兼容识别旧目录，
+   同任务完整产物才可续跑，其他已核实的工具旧目录移入 Windows 回收站。
+4. 修复全量模式完成分母、闪退续跑和 Windows + Mac 协同 ASR。只有 Windows 允许保留
+   SRT、提示词、manifest 等任务产物；Mac/WDC 的运行环境、模型缓存、WAV、SRT、提示词、
+   manifest、日志和任务目录必须全部位于单次临时根并在回传或失败后清空。
 
 ## 禁止事项
 
-- 不创建 worktree、不复制到 G 盘、不把临时 WAV/MKV/MP4/切片写回 `E:\clip\a`。
-- 仓库路径冲突和仓库级 `AGENTS.md` 暂不处理；本轮不创建或修改仓库级 `AGENTS.md`。
-- 不覆盖、回滚、清理或擅自提交用户已有改动；不删除数据，不修改敏感配置。
-- 不创建子智能体或其他分控；本分控不 commit、push、发布、重启生产或执行
-  DOpus GUI 黑盒点击。
-- 不将旧批次 68/291/292 等计数当作当前事实，不以 HTTP 200、静态缓存或本地
-  产物代替当前输入与审计证据。
+- 本批不再搜索歌曲、不重跑已有 ASR、不根据提示词缺失反向重建已完成的第 01/02/05 组。
+- 不覆盖、回滚或顺带提交用户已有的 DOpus `.ouc` 改动及其他无关改动。
+- 不把任务切片写入 `E:\clip\a`；不打印 SSH 密钥、token、Cookie 或凭据。
+- 不在 Mac/WDC 持久化模型、venv、包、缓存或任何任务文件；远端公共缓存不能作为隐式兜底。
+- 不把本地单元测试当作真实 Mac 回传/清理验证，也不把格式化成功当作歌名联网核验。
 
 ## 验收条件
 
-- 有可复现的按钮/命令链根因、修复范围、回归测试和完整错误/退出码证据；命令
-  行链路稳定后再交给用户自行黑盒点击。
-- 有当前 ALE/EDL 与视频枚举、source in/out、重复/忽略项、评论 raw/parser/
-  候选/选中/缺口/冲突/多余候选的机器可读审计。
-- 有切片 manifest、输入指纹、事件和 ffprobe 一致性证据；ASR 数量、原因与
-  输出可追溯。
-- 有最终单视频与 ASCII 合并歌单，且相关验证器、unittest、compileall、
-  `git diff --check` 和范围检查结果明确。
-- 最终报告区分候选、已确认、未确认、输出、未上线/未提交/未验证事项；本分控
-  将 diff、测试与证据交总控验收，不标记生产上线。
+- `E:\clip\a` 中每个 ALE/EDL 视频恰有一份规范单场歌单；主歌单、开始索引、起止索引
+  条目数严格等于对应 EDL 事件数，时间与身份逐项一致；完整汇总覆盖全部单场且可被导入。
+- 全量模式固定必跑集合，禁止 `2/2 -> 2/3`；中断后只补缺失 SRT/提示词，不改写或降级
+  已完成提示词。
+- 生成提示词不再出现建议搜索片段、证据 URL、来源链接或官方链接清单要求，输出格式固定。
+- 旧“恢复切片”目录可识别和安全迁移/回收；成功、失败、取消三条路径都没有无主临时垃圾。
+- 真实 Mac 完成一次单次临时环境的上传、ASR、回传与零残留验证；WDC 只有连通且实测净加速
+  时才纳入默认分配。
+- 相关 unittest、`compileall`、`git diff --check` 与 DOpus 静态入口验证通过。
 
 ## 当前状态与下一步
 
-- 状态：本轮交付物已由总控独立复验：24 个视频、386 个 EDL 事件、24/24
-  `verified_complete`，最终歌单 24 单场/386 首/0 未确认/0 pending；ASCII 汇总为
-  `E:\clip\a\songlist_vtuber_20260809_complete.md`，命名验证为
-  `NAMING_VALIDATION_OK sections=24 songs=386`。
-- 87 段 ASR 不再重跑；既有外部工作区严格核验为 manifest 87、非空 WAV 87、非空可用
-  SRT 87、提示词全部存在、precheck 与 manifest 路径一致。原始持久日志保留
-  `-1073740791` teardown 证据；BAT 对该类 teardown 码先严格验证，完整时生成独立
-  `exit_code=0` 规范化副本并返回 0；显式验证模式也只读取该日志，真实黑盒返回 0。
-- 已修复：title-review 不再在音频物化前让整批 `SystemExit`；普通
-  `needs_asr/use_comment` 不能被 `--allow-unconfirmed` 静默降级；blocked 歌单结果使
-  writer CLI 返回 2；评论换行、装饰时间戳和双语括号解析均有回归覆盖；BAT 持久化
-  日志并保留非零错误。
-- 总控回归为 243/243 unittest 通过，compileall 与 `git diff --check` 通过；显式
-  `--validate-completed-log` 黑盒仅复用既有日志、不启动 ASR，返回 0 并留下独立
-  规范化日志。当前 `E:\clip\a` 另有 1 个无同名 ALE/EDL 的孤立媒体目录
-  `xkt2jVteZPo`（32 个文件），未纳入 24 个时间线视频且未删除；manifest 的 87
-  条来源均存在，87 条输出均在 `E:\clip\_asr_work\a`。
-- 仓库无配置远端；按用户要求本轮不 stage、commit、push，不发布、不重启生产。
-  已安装 UserCommand 与仓库模板存在文案/参数漂移，但“全文件夹识别（评论优先）”
-  逐字一致且目标按钮均调用同一正式 BAT；本轮不覆盖已安装按钮。剩余仅是用户自行
-  决定是否同步安装态并做 GUI 黑盒验证。
+- 已把 5 份 GPT 结果规范化为 `E:\clip\a` 下 14 份单场歌单和 1 份完整汇总；
+  ALE/EDL 覆盖 14 场、309 首，`VALIDATION_OK` 与 `NAMING_VALIDATION_OK`，0 未确认、0 pending。
+- 已修复固定必跑集合、正式提示词防降级、逐 SRT 续跑、Windows + Mac 按时长分配；提示词
+  统一为三段歌单，不再输出建议搜索片段、来源、URL、查询记录或人工核对附录。
+- 当前 14 个旧名目录已原地迁移为 `ASR音频切片`，309 WAV/309 SRT 均可续跑；5 个经
+  工具结构和视频 ID 核验的历史工作根已移入 Windows 回收站，评论审计和归属不明目录保留。
+- Mac 真实烟测完成 1 个 WAV：SRT/prompt 回传成功，远端 venv、模型、缓存、WAV、SRT、
+  prompt、日志、manifest 和任务根复查为零残留；Windows 烟测目录也已移入回收站。
+- WDC 只读探针仍为 `Permission denied (publickey,password)`，未纳入默认分配；默认保持
+  Windows + Mac 50/50 目标时长，Mac 不可用时 Windows 精确补跑缺口。
+- 全仓库 `255 passed`，`compileall`、`git diff --check`、歌单验证和 DOpus 两枚识别按钮
+  静态调用链均通过。仓库未配置 Git remote，因此只能本地提交，不能 push 或发布。

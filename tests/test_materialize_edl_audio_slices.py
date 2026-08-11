@@ -74,6 +74,8 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             self.assertAlmostEqual(plan[0].start_seconds, 313.7333333333)
             self.assertAlmostEqual(plan[0].duration_seconds, 175.2166666667)
             self.assertTrue(plan[0].output.endswith("V1-0318_h3mL2ea00KI.wav"))
+            self.assertIn("ASR音频切片", plan[0].output)
+            self.assertNotIn("恢复切片", plan[0].output)
 
             external_root = root / "_asr_work"
             external_plan = MODULE.build_slice_plan(
@@ -374,6 +376,53 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
 
             recycle.assert_not_called()
             self.assertEqual(report["resumable"], [str(output.resolve())])
+
+    def test_complete_legacy_workspace_is_renamed_without_losing_srt_cache(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "work"
+            source = Path(temp_dir) / "source.mp4"
+            source.write_bytes(b"source")
+            legacy_dir = root / "[2026-08-10][aaa11111111]恢复切片"
+            current_dir = root / "[2026-08-10][aaa11111111]ASR音频切片"
+            legacy_output = legacy_dir / "V1-0007_aaa11111111.wav"
+            legacy_output.parent.mkdir(parents=True)
+            legacy_output.write_bytes(b"R" * 128)
+            (legacy_dir / "_lyrics_compare" / "srt").mkdir(parents=True)
+            (legacy_dir / "_lyrics_compare" / "srt" / "keep.srt").write_text(
+                "keep",
+                encoding="utf-8",
+            )
+            current_item = MODULE.SlicePlan(
+                event_number=7,
+                video_id="aaa11111111",
+                source=str(source),
+                output=str(current_dir / legacy_output.name),
+                src_in_timecode="00:00:10:00",
+                src_out_timecode="00:00:20:00",
+                start_seconds=10.0,
+                duration_seconds=10.0,
+            )
+            legacy_item = MODULE.SlicePlan(
+                **{**MODULE.asdict(current_item), "output": str(legacy_output)}
+            )
+            manifest = root / "materialized_audio_slices.json"
+            manifest.write_text(
+                json.dumps({"results": [{**MODULE.asdict(legacy_item)}]}),
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(MODULE, "_send_to_recycle_bin") as recycle:
+                report = MODULE.prepare_materialization_workspace(
+                    root,
+                    [current_item],
+                    manifest,
+                )
+
+            recycle.assert_not_called()
+            self.assertFalse(legacy_dir.exists())
+            self.assertTrue((current_dir / legacy_output.name).is_file())
+            self.assertTrue((current_dir / "_lyrics_compare" / "srt" / "keep.srt").is_file())
+            self.assertEqual(len(report["migrated"]), 1)
 
 
 if __name__ == "__main__":

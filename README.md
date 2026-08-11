@@ -134,7 +134,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 本项目现在只维护这 5 个 DOpus 用户命令：
 
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对，然后进入等待模式。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后以 `--asr-mode all` 跑所有匹配切片 ASR。需要“评论完整就跳过 ASR”的省算力模式时，用独立的 `评论优先识别` 按钮或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
-- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手切片。缺歌手但网络上没有其他同名歌时，用独立 URL 补全歌手，不切 WAV。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片。
+- [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手切片。缺歌手但网络上没有其他同名歌时，直接补全规范歌手，不切 WAV。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
@@ -185,12 +185,12 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 每个视频会在 `_lyrics_compare/screenshots/<视频名>/` 下保留约每 40 秒一张的截图，不做 OCR
 - 文件夹内 1 个 `_lyrics_compare/合并歌词.txt`
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
-- 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。最终必须用独立 URL 校正标题、歌手和术力口音源。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
-- 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会生成联网核验任务。作者的 YouTube/Niconico 投稿、音乐平台、发行页、歌词库和可信曲目档案均可作为证据，不能只凭评论定稿。
+- 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。网页模型应自行用具有合理置信度的网站校正标题、歌手和术力口音源，但最终歌单不附 URL、来源、查询记录或证据表。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
+- 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会进入联网核验输入。音乐平台、视频投稿、歌词库和可信曲目档案等均可用于内部判断，不要求官网或固定来源数量，也不能只凭评论定稿。
 - ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 重检语种，再按配置用 large-v3 自动语言重跑；因此韩语等非日语切片不会继续被强制按 `ja` 转写。
-- 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全；存在同名歧义，或独立来源仍不足而明确写入 `needs_asr: true` 时，仅把该事件加入 WAV/ASR。尚未核对的缺歌手事件会单独跳过，不再阻塞其他已有 `needs_asr` 决定的切片继续物化和转写。
+- 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全；存在同名歧义，或搜索后仍无法区分而明确写入 `needs_asr: true` 时，仅把该事件加入 WAV/ASR。尚未核对的缺歌手事件会单独跳过，不再阻塞其他已有 `needs_asr` 决定的切片继续物化和转写。
 - 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。批次启动还会识别本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD` 与 `retry_*_YYYYMMDD` 工作根：只有严格命名、生成结构完整、扫描完成且不含本轮视频 ID 时才整目录移入回收站；未知目录、结构不完整目录和当前批次产物一律保留，并在 `workspace_batch_prune.json` 记录。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
-- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频文件夹是一个 `## [YYYY-MM-DD][VIDEO_ID] VTuber` section，且每个 section 都包含主歌单、开始时间索引和起止时间索引；三段歌单的条目数必须严格等于该视频 EDL source in/out 对齐条数。预检 MD 会列出切片级 `use_comment/needs_asr` 判定和额外评论候选，额外评论只写备注/人工核对，不得擅自增加分 P 或自动合并歌名；主歌单和两段时间戳索引全部不带作品/角色/版本来源；同一场不会被拆到两个大 MD；如果网页模型生成可下载附件，附件物理文件名要求使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，Markdown 正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
+- `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词会要求网页模型输出一个可直接保存的合并 Markdown，文件内每个视频是一个 `# [YYYY-MM-DD][VIDEO_ID] VTuber` section。每个 section 只能包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和三个 `text` 代码块；不得追加来源、修正备注、人工核对节或未确定汇总。三段条目数必须严格等于 EDL source in/out 对齐条数，额外评论不得擅自增加分 P；同一场不会被拆到两个大 MD。可下载附件使用短 ASCII 英文名，例如 `songlist_vtuber_group01_merged.md`，正文里的 `文件名：歌单_...` 仍保留标准中文格式。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和独立分控对话核验；用户要求并行时才在本仓库创建用户可见的 Luna Max 分控，不使用隐藏子智能体。DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
@@ -210,7 +210,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 评论候选解析吸收了线上 YouTube 评论清洗脚本的低风险规则：全角时间戳、折叠时间轴、两行时间轴、多分隔符、开闭幕章节过滤、数字/小数歌名保护和正式斜杠保护
 - EDL 输出给歌单/提示词的时间戳取每条事件前两个时间码 `src_in/src_out`，也就是原视频内部时间；后两个 `rec_in/rec_out` 只作为 Timeline 全局定位参考
 - 人工确认的误切片可以在根目录写入 `ignore_edl_events.txt`、`ignored_edl_events.txt` 或 `忽略EDL事件.txt`，每行一个事件，例如 `Timeline 118 #289`。这些事件会从 ALE/EDL 分组源头排除，不计入等待切片数、不进入 ASR 队列、不回填已有 SRT，也不会出现在评论 mini 歌单或预检正文里
-- 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。提示词也要求网页模型在每个视频末尾写 `需人工核对：未识别到的未确定歌曲`，明确列出无法确定的编号/时间段/原因
+- 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。确实无法判断的条目只在三段歌单的原编号位置统一写 `未确定`，不另加人工核对节或未确定汇总
 - `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；普通 `全文件夹识别` 按 `--asr-mode all` 全量跑 ASR，程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹队列。`评论优先识别` 按 `--asr-mode needs_asr --asr-source audio_first` 运行，先按 ALE/EDL 的视频 ID 抓取评论/简介并写入 `<root>\youtube_comment_raw\<VIDEO_ID>.info.json`，再用原始 JSON 候选逐条对照 EDL `source in/source out`；评论完整覆盖且歌名歌手/术力口音源齐全的切片不进入 ASR 队列，缺口则从 ALE `Source File Path` 直接生成外部 `E:\clip\_asr_work\a` 下的 WAV 后立即转写，不等待达芬奇。评论缺失、缺歌手、缺歌名、缺音源、原始 JSON 与预检摘要冲突或时间对不上的切片，只加入对应事件的外部音频队列，不因为局部错位把整场误投递。只有显式 `--asr-source rendered_video` 才恢复视频切片等待/稳定检查；ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套评论预检 MD。评论优先模式启动后会先输出 ASR 队列概览，显示每个视频的 `EDL/use_comment/needs_asr/extra/ASR/global`；如果没有可跳过的视频，会明确提示本轮实际等同全量 ASR。ASR 控制台进度会在 `prompt ready`、`started transcription job` 和 `progress` 行显示 `video=...`、`folder=当前文件夹/总文件夹`、`folder_progress=当前文件夹 ASR 切片进度` 和 `total_progress=整批 ASR 切片队列总进度`。
 - 批量/全文件夹 ASR 中途闪退后再次点击按钮会逐切片扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，可用 SRT 会直接转换成 prompt item 回填到原顺序位置，只对缺失或不可用的切片重新跑 ASR；不会再因为第 2 首缺失就把第 3 首以后的已有 SRT 全部重跑。明显污染的 SRT，例如日文段落混入多段外语/西里尔字母或同一长句循环，会被视为不可用并只重跑该切片，避免脏结果继续回填进 MD。`全文件夹识别` 在初始评论预检后会把本轮 ASR 队列内目标的可用 SRT 同步进预检 MD，并写明 `ASR 未完成：已回填可用 SRT NN/MM；仍缺 MM 个切片`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
@@ -231,7 +231,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 
 ### 并行分组提示词模式
 
-默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个用户可见的 Luna Max 独立分控对话搜索并返回校验证据。
+默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个用户可见的分控对话搜索并只返回歌单结果。
 
 行为规则：
 
@@ -243,18 +243,18 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 - 每个 prompt 分组启动时会先在发布根目录写出 TXT 占位文件，内容显示“正在生成”和本组进度；分组完成后自动覆盖成正式提示词
 - 分组会避免很小的尾巴和单独落单的最后一组，同时把每个提示词文件控制在约 7 首；例如 27 首会拆成 7+7+7+6
 - 分组编号全局连续，例如第一组到 `10`，第二组就从 `11` 继续
-- 每组 TXT prompt 都要求网页模型先用一个 `text` 代码块输出主结果，并在代码块末尾多留一个空行；如果有 `未确定 - 未确定`，会要求它再输出第二个 `text` 代码块列出对应编号和文件名，方便定位问题视频
+- 每组 TXT prompt 只要求网页模型用一个 `text` 代码块输出完整主结果，并在代码块末尾多留一个空行；未确定项保留在原编号位置，不再输出第二个文件清单代码块
 - DOpus 按钮默认不输出 Markdown 任务文件；需要人工拆给其他工具时，使用网页 TXT prompt 或显式 CLI 参数另行生成
-- 如果你在后续对话补充某个未确定编号的 `歌名 - 歌手`，prompt 会要求网页模型先尝试校验官方写法；查不到可靠来源但你给了明确结果时，直接采用你的补充，并重新输出本组完整歌单，禁止只回复单个补充项
+- 如果你在后续对话补充某个未确定编号的 `歌名 - 歌手`，prompt 会按标准写法采用你的补充，并重新输出本组完整歌单，禁止只回复单个补充项
 - 术力口/VOCALOID 曲会提示网页模型优先找原创曲，不把翻唱当原唱；歌手栏写 `P主或作者 feat.原始音源歌姬/声库`
 - 普通组合、双人组、多人歌手或联合艺人不会强制使用 `feat.`，按官方写法用 `、`、`/`、`&` 等连接
 - 数字、小数或符号开头的歌名会被提示为合法标题并要求原样保留，例如 `8.32 - *Luna`，避免网页模型把 `8.32` 当编号或噪声洗掉
 - 官方歌名或歌手名自带的圆括号会要求保留；注音、罗马字、英文对照、翻译、演唱说明这类非官方补充会要求删除
 - 歌名、艺名、大小写或原曲名义明显不标准时，会要求网页模型按官方/原曲标准写法修正，并优先使用原唱、原曲作者或原创发表名义
-- 日本个人歌手、声优、演员、艺人有常用日文官方艺名、汉字名或假名名义时，歌手栏会优先使用日文标准写法，例如 `GLAMOROUS SKY - 中島美嘉 [映画 NANA]`；但 `Aimer`、`LiSA`、`YOASOBI`、`RADWIMPS`、`Vaundy` 这类官方主名本来就是拉丁字母的艺名或团体名会按官方大小写保留
-- VOCALOID/UTAU/CeVIO 多音源会要求用 `・` 连接，例如 `鏡音リン・鏡音レン`；如果动画、电影、游戏、企划、角色/声优或版本演唱名义能帮助确认歌曲，可以在歌手后追加规范方括号，例如 `[TVアニメ XXX]`、`[角色名、声优名]`，但不会把 `[1]`、`[歌ネット]`、链接或搜索证据写进主结果
+- 日本个人歌手、声优、演员、艺人有常用日文艺名、汉字名或假名名义时，歌手栏会优先使用日文标准写法，例如 `GLAMOROUS SKY - 中島美嘉`；但 `Aimer`、`LiSA`、`YOASOBI`、`RADWIMPS`、`Vaundy` 这类正式主名本来就是拉丁字母的艺名或团体名会按其大小写保留
+- VOCALOID/UTAU/CeVIO 多音源用 `・` 连接，例如 `鏡音リン・鏡音レン`；动画、电影、游戏、企划、角色/声优或版本信息只能用于内部识别，不追加到最终歌名或歌手后
 - `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ`、`My Hero Academia` 相关歌曲会作为例外处理，即使能确认动画来源，也不追加 `[TVアニメ ...]` 或作品名备注，只输出 `歌名 - 歌手`
-- 角色歌会先区分基础歌名和演唱名义补充：如果官方页面把角色名、声优名或版本说明放在歌名括号里，prompt 会要求把这段移到歌手后的方括号，例如 `空の箱（井芹仁菜、河原木桃香） - トゲナシトゲアリ` 输出为 `空の箱 - トゲナシトゲアリ [井芹仁菜、河原木桃香]`；只有官方发行名义本身就是角色名时，才写成 `歌名 - 角色名(CV:声优) [作品名]`
+- 角色歌会先区分基础歌名与正式演唱名义；只有正式发行名义本身就是角色名/声优名时才写进歌手字段，作品、角色说明和版本来源不另加尾注
 - 每个隐藏任务只负责 1 个视频；某个 prompt 分组内的所有视频都完成后，会立刻把可复制给网页 AI 的 `网页搜歌提示词_频道识别名_第XX组.txt` 写到发布根目录，父进程最后只汇总内部 `合并歌词.txt` 和 `截图清单.txt`
 - 重新运行前，旧的根目录 prompt 不会直接删除，而会移动到 `_旧搜歌提示词备份/<时间戳>/`；内部 `_lyrics_compare` 的旧 prompt 会复制到 `_lyrics_compare/_旧输出备份/<时间戳>/`
 - 正式 prompt 已经存在时，运行中的占位文件不会覆盖它；只有新的正式 prompt 生成后才会替换，并且替换前会保留备份
@@ -350,20 +350,20 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - 拆分模式下根目录只放真正要复制给 AI 的 prompt 文件，不再额外生成索引 txt/md；内部索引仍保留在 `_lyrics_compare/网页搜歌提示词.txt`
 - 编号会全局连续，不会每个分组从 01 重新开始
 - prompt 示例：7 首生成 1 个 prompt，14 首拆成 7+7，21 首拆成 7+7+7，28 首拆成 7+7+7+7，40 首拆成 7+7+7+7+6+6
-- 普通 TXT prompt 会要求网页模型最终先输出主结果 `text` 代码块；若存在未确定项，再追加一个 `text` 代码块列出未确定文件。全文件夹分组大 MD 会进一步要求网页模型把每个视频文件夹包装成完整 `歌单_*.md` 内容。网页模型必须把线上歌词页/官方页作为强核对来源，评论区只作最低置信候选
+- 普通 TXT prompt 会要求网页模型最终先输出主结果 `text` 代码块；全文件夹分组大 MD 会进一步要求网页模型把每个视频包装成完整 `歌单_*.md` 内容。网页模型自行搜索具有合理置信度的网站，评论区只作候选；最终只返回歌单，不返回建议搜索片段、URL、来源或查询过程
 - 用户补充未确定项后，prompt 会要求网页模型重新输出完整编号范围，保留已确认行并替换补充行，不能只输出补充的单项
 - 术力口/VOCALOID 曲会优先要求原创曲和原始音源歌姬，例如 `秘蜜〜黒の誓い〜 - ひとしずくP feat.鏡音リン・鏡音レン`
 - prompt 会要求标准化官方歌名和歌手名：保留官方括号，删除非官方注音/罗马字/英文对照，按原唱或原曲作者优先，不把翻唱者或直播主误写成歌手
 - 日本个人艺人有日文标准名时会优先使用日文名，例如 `MIKA NAKASHIMA` 规范为 `中島美嘉`；日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不加空格，例如 `秦基博`、`大塚愛`、`澤田空海理`；官方拉丁字母艺名或团体名则保留原大小写和英文单词空格，例如 `ONE OK ROCK`
 - 在最终标准歌单里，主歌单、开始时间索引和起止时间索引都不再输出作品、角色/声优或版本来源；三段只保留一致的歌名与歌手
-- 评论区/简介只提供候选，不能直接成为最终歌名。三个代码块之后必须用 `### 独立核验证据` 按编号记录实际核对歌名歌手的 `http(s)` URL；术力口缺少 `feat.音源`、证据缺失或证据身份与歌单不一致时最终验证失败
+- 评论区/简介只提供候选，不能直接成为最终歌名。网页搜索只用于内部判断；最终三个代码块之后不再追加独立证据。术力口缺少 `feat.音源`、三段身份不一致、编号/时间戳与 ALE/EDL 不一致时最终验证失败；如需兼容旧证据门禁可显式给验证器加 `--require-verified-evidence`
 - `僕のヒーローアカデミア`、`我的英雄学院`、`ヒロアカ`、`My Hero Academia` 相关歌曲不追加作品来源尾注，例如输出 `空に歌えば - amazarashi`，不输出 `[TVアニメ 僕のヒーローアカデミア]`
 - `screenshots/...` 和 `截图清单.txt` 只提供辅助截图，不参与 OCR 和自动判断
 
 ## 本次相关文件清单
 
 - [app/transcribe/multi_model.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/transcribe/multi_model.py)：批量转写主流程、单视频隐藏 worker 队列、主窗口进度回报、Windows Job Object 关闭联动、提示词按 `prompt_target_items` 拆分、分组 prompt 完成即发布、低质转写检测与有时间预算的自动重跑、单视频子进程超时/失败重试一次后占位兜底、SRT/prompt 覆盖前备份、可关闭 Codex Markdown prompt，以及阻止占位 prompt 覆盖已有正式 prompt；普通和并行入口都支持 `files_override`，会逐切片跳过已有可用 SRT、只重跑缺失/污染切片；已有 SRT 回填也支持 `files_override`，全文件夹入口会只回填当前有效 ASR 文件清单，避免被人工忽略事件的旧 SRT 污染预检 MD；音频输入会直接交给 ASR，启用人声分离时也不会先把 WAV 再抽取一遍；全文件夹入口会传入切片级 ASR 文件清单和整批 ASR 进度上下文，所以日志同时显示当前文件夹进度和 `total_progress`；会识别 `🐯` 噪声、混入外语/西里尔字母、短句循环和单字重复崩坏；与 `app.cli` 连接。
-- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、主结果 `text` 代码块、未确定文件定位 `text` 代码块、用户补充后完整歌单重输、末尾空行、ASR 定位本地唱段、线上歌词/官方页强核对、评论候选最低置信、术力口原创曲、官方歌名/歌手标准化、官方括号保留、非官方补充删除、标准歌单主结果不写来源、时间戳索引单独承载来源、`我的英雄学院` 相关歌曲不加作品尾注、角色歌格式，以及 `转写疑似崩坏` / `转写疑似污染` / `转写疑似循环` / `英文占比异常` 的质量提示。
+- [app/songfind/prompt_builder.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/prompt_builder.py)：生成给网页模型使用的搜歌 prompt；负责连续编号、单一主结果 `text` 代码块、用户补充后完整歌单重输、末尾空行、完整 ASR 转写、合理置信度网页核对、术力口原始音源、日文原标题/歌手标准化、非官方注音与来源尾注删除，以及 `转写疑似崩坏` / `转写疑似污染` / `转写疑似循环` / `英文占比异常` 的质量提示。
 - [app/songfind/comment_precheck.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/songfind/comment_precheck.py)：评论区时间戳预检；扫描根目录同名 ALE/EDL 对、按 ALE 视频 ID 分组、抓 YouTube 评论区/简介时间戳，兼容全角/折叠/两行时间轴和多分隔符候选，支持根目录 `ignore_edl_events.txt` 人工忽略误切事件、严格数量校验、按首数平铺预检 MD 分组、过滤明显非歌曲时间戳、按 EDL source in/out 双向时间核对并做切片级 `use_comment/needs_asr` 判定、额外评论候选记录、文件夹 targets 和切片 targets，并把评论区/简介标成需线上规范化的候选；也支持 `评论区时间戳歌单_mini.md` 这种只含主歌单和开始时间索引的评论获取测试输出。
 - [app/cli.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/app/cli.py)：CLI 参数入口；支持父目录展开、多个文件夹串行处理、根目录 prompt 归档清理/命名/发布、`full-folder-identify`、`comment-songlist-mini`、`--targets-file`、`--language` 语言覆盖、`--parallel-prompt-groups`、`--no-codex-prompts`、`--delete-small-direct-videos-mb`、`--merged-md-folders-per-file`、默认 `--asr-mode needs_asr` 的切片级音频优先 ASR 兜底、`--asr-source`/`--asr-work-root`/`--asr-audio-format`、显式 `--asr-mode all` 全量复核、评论优先队列概览、`--direct-only`、`--require-direct-videos` 和内部子进程命令。
 - [config.yaml](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/config.yaml)：默认启用并行 prompt 模式，并配置 prompt 每组目标数量、最多同时运行隐藏 worker 数、每个隐藏 worker 内部线程数、低质重跑次数/时间预算和单视频子进程超时阈值。

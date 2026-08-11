@@ -166,19 +166,16 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
 
         self.assertEqual(filename, "歌单_[2026-07-25][abc123DEF45]_VTuber.md")
         self.assertEqual(text.count("```text"), 3)
-        self.assertEqual(text.count("\n## "), 1)
-        self.assertIn("命名用歌单：\n\n```text", text)
-        self.assertIn("### 开始时间索引", text)
-        self.assertIn("### 起止时间索引", text)
+        self.assertEqual(text.count("\n## "), 3)
+        self.assertIn("## 主歌单\n\n```text", text)
+        self.assertIn("## 开始时间版索引", text)
+        self.assertIn("## 起止时间版索引", text)
         self.assertIn("01. Song - Artist", text)
         self.assertIn("0:12:34 01. Song / Artist", text)
         self.assertIn("0:12:34 ~ 0:16:40 01. Song / Artist", text)
-        self.assertIn("### 独立核验证据", text)
-        self.assertIn(
-            "- 01. Song / Artist | https://example.com/song",
-            text,
-        )
-        self.assertIn("`Timeline 1.ale` + `Timeline 1.edl`，事件 #7", text)
+        self.assertNotIn("独立核验证据", text)
+        self.assertNotIn("https://example.com/song", text)
+        self.assertNotIn("Timeline 1.ale", text)
 
     def test_avoids_biliup_false_multi_section_video_id(self):
         item = {
@@ -220,8 +217,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
 
         self.assertEqual(
             text.count("\n## "),
-            1,
-            "仅保留一个二级标题，避免 11 字符歌名被 biliup 误判为多视频 section ID",
+            3,
+            "只保留三个固定歌单二级标题；视频 section 身份由一级标题中的方括号 ID 判定",
         )
         self.assertIn("01. Kilimanjaro - Artist", text)
 
@@ -333,7 +330,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
             allow_unconfirmed=True,
         )
         self.assertIn("01. 未确认 - 未确认", text)
-        self.assertIn("候选 未填写 / 未填写", text)
+        self.assertIn("0:12:34 01. 未确认 / 未确认", text)
+        self.assertNotIn("候选 未填写 / 未填写", text)
 
     def test_renders_verified_asr_completion(self):
         item = {
@@ -375,7 +373,8 @@ class WriteCommentCompleteSonglistsTests(unittest.TestCase):
         )
 
         self.assertIn("01. DAYBREAK FRONTLINE - Orangestar feat.IA", text)
-        self.assertIn("独立来源证据核验", text)
+        self.assertNotIn("独立来源证据核验", text)
+        self.assertNotIn("https://www.youtube.com/watch?v=example", text)
 
     def test_batch_write_isolates_pending_video_without_blocking_complete_video(self):
         first_id = "abc123DEF45"

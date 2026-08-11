@@ -50,11 +50,11 @@ class UnconfirmedSearchPromptTests(unittest.TestCase):
 
             text = output.read_text(encoding="utf-8")
             self.assertEqual((entries, videos), (1, 1))
-            self.assertIn("至少三轮检索、至少两类独立来源", text)
-            self.assertIn("至少 3 组实际查询", text)
+            self.assertIn("可使用具有合理置信度的网站", text)
+            self.assertIn("不要输出查询词、建议搜索片段、URL", text)
             self.assertIn("頭の歌詞", text)
             self.assertIn("結尾の歌詞", text)
-            self.assertIn("status=confirmed|provisional|unresolved", text)
+            self.assertNotIn("status=confirmed|provisional|unresolved", text)
 
 
 if __name__ == "__main__":

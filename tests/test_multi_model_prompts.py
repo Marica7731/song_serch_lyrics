@@ -164,15 +164,18 @@ class ParallelPromptIndexTests(unittest.TestCase):
             ]
         )
 
-        self.assertIn("不要写 `紋白蝶 feat. 石原慎也 (Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
-        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat. 石原慎也(Saucy Dog)`", text)
+        self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
+        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
+        self.assertNotIn("未确定文件", text)
         self.assertIn("前前前世", text)
         self.assertIn("スパークル", text)
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
-        self.assertIn("ASR 独特歌词片段与线上歌词页/官方歌词一致", text)
+        self.assertIn("有合理且无冲突的候选即可定稿", text)
         self.assertIn("禁止采用评论 `[en]` 翻译段、罗马音标题或海外商店 localized title", text)
         self.assertIn("官方原标题本来就是拉丁字母（如 `IRIS OUT`）时原样保留", text)
+        self.assertNotIn("建议搜索片段", text)
+        self.assertNotIn("## Verification", text)
 
     def test_prompt_quality_warning_detects_polluted_text(self):
         warnings = build_transcription_quality_warnings(
@@ -470,6 +473,44 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertIn("V1-0005_sample.mp4", prompt_text)
             self.assertIn("existing_srt.openai_whisper.medium", prompt_text)
             self.assertNotIn("前面第 1 到", prompt_text)
+
+    def test_existing_srt_prefill_preserves_exact_complete_prompt_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_root = root / "_lyrics_compare"
+            srt_root = output_root / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 3):
+                audio = root / f"V1-{idx:04d}_sample.wav"
+                audio.write_bytes(b"wav")
+                files.append(str(audio))
+                write_srt(
+                    _primary_srt_path(srt_root, audio, "openai_whisper.medium"),
+                    [{"start": 0.0, "end": 1.0, "text": f"正常な歌詞 {idx}"}],
+                )
+            prompt = output_root / TXT_PROMPT_MAIN
+            prompt.write_text(
+                "\n\n".join(
+                    f"文件: {Path(file_path).name}\n转写文本:\n[existing_srt] 正常な歌詞"
+                    for file_path in files
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            before_bytes = prompt.read_bytes()
+            before_mtime = prompt.stat().st_mtime_ns
+
+            summary = multi_model.build_existing_srt_prompt_summary(
+                str(root),
+                recursive=False,
+                primary_model="openai_whisper.medium",
+                files_override=files,
+            )
+
+            self.assertTrue(summary["existing_prompt_reused"])
+            self.assertEqual(prompt.read_bytes(), before_bytes)
+            self.assertEqual(prompt.stat().st_mtime_ns, before_mtime)
 
     def test_batch_transcribe_compare_skips_non_contiguous_existing_srts(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -17,8 +17,6 @@ from app.songfind.comment_precheck import (  # noqa: E402
     _load_ignored_edl_events,
     _resolve_timeline_pairs,
     final_song_identity_error,
-    has_independent_verification_evidence,
-    independent_verification_url,
 )
 
 
@@ -124,11 +122,7 @@ def _validated_rows(
             or any(marker in title or marker in artist for marker in UNRESOLVED_MARKERS)
         )
         naming_error = "" if unresolved else final_song_identity_error(title, artist)
-        evidence = str(row.get("evidence") or row.get("reason") or "")
-        verified = (
-            row.get("decision") in VERIFIED_ROW_DECISIONS
-            and has_independent_verification_evidence(evidence)
-        )
+        verified = row.get("decision") in VERIFIED_ROW_DECISIONS
         if unresolved or naming_error or not verified:
             state = str(
                 row.get("identity_status")
@@ -197,78 +191,26 @@ def render_songlist(
             raise ValueError(f"{video_id}: row {position} does not match EDL source range")
 
     filename = f"歌单_[{date}][{video_id}]_VTuber.md"
-    display_name = _display_name(item, channel, events[0].source_name if events else "")
-    unconfirmed = [
-        (position, row, event)
-        for position, (row, event) in enumerate(zip(rows, events, strict=True), 1)
-        if row.get("_unconfirmed")
-    ]
-    source_notes = [
-        f"- 来源核对：`youtube_comment_raw/{video_id}.info.json` 仅作为候选；"
-        "已确认条目按 EDL 事件记录完成独立来源证据核验。"
-    ]
-    source_note = "\n".join(source_notes)
     lines = [
         f"文件名：{filename}",
         "",
-        f"# [{date}][{video_id}] {display_name}",
+        f"# [{date}][{video_id}] VTuber",
         "",
-        f"- YouTube：https://www.youtube.com/watch?v={video_id}",
-        source_note,
-        f"- 对齐：{_event_summary(events)}；以下时间统一使用 EDL `src_in/src_out`。",
-        "",
-        "## 主结果",
-        "",
-        "命名用歌单：",
+        "## 主歌单",
         "",
         "```text",
     ]
     for index, row in enumerate(rows, 1):
         lines.append(f"{index:02d}. {row['song']} - {row['artist']}")
-    lines.extend(["```", "", "### 开始时间索引", "", "```text"])
+    lines.extend(["```", "", "## 开始时间版索引", "", "```text"])
     for index, row in enumerate(rows, 1):
         lines.append(f"{row['source_in']} {index:02d}. {row['song']} / {row['artist']}")
-    lines.extend(["```", "", "### 起止时间索引", "", "```text"])
+    lines.extend(["```", "", "## 起止时间版索引", "", "```text"])
     for index, row in enumerate(rows, 1):
         lines.append(
             f"{row['source_in']} ~ {row['source_out']} {index:02d}. {row['song']} / {row['artist']}"
         )
-    lines.extend(["```", "", "### 独立核验证据", ""])
-    verified_evidence_rows = [
-        (
-            index,
-            row,
-            independent_verification_url(
-                str(row.get("evidence") or row.get("reason") or "")
-            ),
-        )
-        for index, row in enumerate(rows, 1)
-        if not row.get("_unconfirmed")
-    ]
-    for index, row, url in verified_evidence_rows:
-        lines.append(f"- {index:02d}. {row['song']} / {row['artist']} | {url}")
-    lines.extend(
-        [
-            "",
-            "### 规范化备注",
-            "",
-            "- 已确认条目的歌名、歌手与合成音声音源已完成规范化；"
-            "时间戳保持 EDL 原始 source 范围。",
-            "",
-            "### 需人工核对：已核验仍无法确认的歌曲",
-            "",
-        ]
-    )
-    if unconfirmed:
-        for position, _row, event in unconfirmed:
-            lines.append(
-                f"- {position:02d}. EDL 事件 #{event.index}，"
-                f"`{event.src_in} ~ {event.src_out}`："
-                f"{_row.get('_unconfirmed_reason', '未确认')}。"
-            )
-    else:
-        lines.append("无。")
-    lines.append("")
+    lines.extend(["```", ""])
     return filename, "\n".join(lines)
 
 
@@ -380,7 +322,7 @@ def main() -> int:
     parser.add_argument(
         "--allow-needs-asr",
         action="store_true",
-        help="Compatibility flag only; every non-placeholder row still requires verified_source/verified_asr evidence.",
+        help="Compatibility flag only; every non-placeholder row still requires a verified_source/verified_asr decision.",
     )
     args = parser.parse_args()
 

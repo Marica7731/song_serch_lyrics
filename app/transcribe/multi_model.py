@@ -273,6 +273,61 @@ def _existing_srt_indices(files: list[str], srt_root: Path, primary_label: str) 
     return existing
 
 
+def _reusable_existing_web_prompt_files(
+    output_root: Path,
+    files: list[str],
+    usable_indices: set[int],
+) -> list[str]:
+    """Return existing prompt parts only when they exactly cover usable SRTs.
+
+    Resume discovery runs before any new ASR work.  Rewriting a complete prompt
+    at that point changes its mtime and, when the caller only knows a partial
+    target set, can also drop already-finished entries.  Exact filename
+    coverage lets us preserve the existing bytes until a genuinely new SRT is
+    imported.
+    """
+    expected = {Path(files[index]).name for index in usable_indices}
+    if not expected:
+        return []
+    candidates: list[Path] = []
+    for path in sorted(output_root.glob("网页搜歌提示词*.txt")):
+        if path.name.endswith("_索引.txt") or not path.is_file() or path.stat().st_size <= 0:
+            continue
+        text = _read_text_if_exists(path)
+        if _is_prompt_placeholder_text(text):
+            continue
+        if any(marker in text for marker in ("转写失败", "转写超时", "单独重跑该文件")):
+            return []
+        candidates.append(path)
+    if not candidates:
+        return []
+    observed: set[str] = set()
+    for path in candidates:
+        for value in re.findall(r"(?m)^文件:\s*([^\r\n]+?)\s*$", _read_text_if_exists(path)):
+            name = Path(value.strip()).name
+            if name in expected:
+                observed.add(name)
+    if observed != expected:
+        return []
+    return [str(path.resolve()) for path in candidates]
+
+
+def _reused_compare_output_paths(output_root: Path, prompt_files: list[str]) -> dict:
+    return {
+        "merged_txt": str((output_root / TXT_MERGED_LYRICS).resolve())
+        if (output_root / TXT_MERGED_LYRICS).is_file()
+        else "",
+        "summary_csv": "",
+        "summary_json": "",
+        "screenshot_manifest_json": "",
+        "screenshot_manifest_txt": "",
+        "web_search_prompt": prompt_files[0] if prompt_files else "",
+        "web_search_prompt_files": prompt_files,
+        "codex_prompt": "",
+        "codex_prompt_files": [],
+    }
+
+
 def _resume_start_text(resume_start_index: int, total_files: int) -> str:
     if total_files <= 0:
         return "none"
@@ -1387,17 +1442,25 @@ def build_existing_srt_prompt_summary(
         }
     outputs_by_index = _existing_srt_outputs_for_indices(files, srt_root, primary_label, existing_srt_indices)
     outputs = [output for _idx, output in sorted(outputs_by_index.items())]
-    paths = _write_compare_outputs(
+    reusable_prompt_files = _reusable_existing_web_prompt_files(
         output_root,
-        outputs,
-        primary_label,
-        split_threshold=prompt_split_threshold,
-        target_items_per_group=prompt_target_items,
-        export_transcription_summary=False,
-        export_screenshot_manifest_json=False,
-        prompt_numbered_output=prompt_numbered_output,
-        write_codex_prompts=False,
+        files,
+        existing_srt_indices,
     )
+    if reusable_prompt_files:
+        paths = _reused_compare_output_paths(output_root, reusable_prompt_files)
+    else:
+        paths = _write_compare_outputs(
+            output_root,
+            outputs,
+            primary_label,
+            split_threshold=prompt_split_threshold,
+            target_items_per_group=prompt_target_items,
+            export_transcription_summary=False,
+            export_screenshot_manifest_json=False,
+            prompt_numbered_output=prompt_numbered_output,
+            write_codex_prompts=False,
+        )
     summary = {
         "root_dir": str(Path(root_dir).resolve()),
         "files": len(files),
@@ -1406,6 +1469,7 @@ def build_existing_srt_prompt_summary(
             next((idx for idx in range(len(files)) if idx not in existing_srt_indices), len(files)) + 1,
             len(files),
         ),
+        "existing_prompt_reused": bool(reusable_prompt_files),
         **paths,
     }
     if len(existing_srt_indices) < len(files):

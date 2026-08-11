@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Collection
 
 from app.songfind.prompt_rules import ONLINE_SEARCH_LADDER_RULES, ONLINE_SEARCH_RESULT_RULES
 
@@ -544,8 +544,10 @@ def prepare_comment_timestamp_prompt(
     strict: bool = False,
     asr_targets: str = "needs_asr",
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
+    required_asr_video_ids: Collection[str] | None = None,
     comment_audit_dir: str | Path | None = None,
     local_folders_by_video_id: dict[str, str | Path] | None = None,
+    publish_prompts: bool = True,
 ) -> dict[str, Any]:
     root = Path(root_dir).resolve()
     if not root.is_dir():
@@ -619,13 +621,18 @@ def prepare_comment_timestamp_prompt(
     if strict:
         _raise_strict_precheck_errors(root, timeline_pairs, selected_ids, checks)
 
-    output_paths = _write_precheck_prompts(
-        root,
-        timeline_pairs,
-        checks,
-        out,
-        videos_per_prompt=videos_per_prompt,
-        asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
+    output_paths = (
+        _write_precheck_prompts(
+            root,
+            timeline_pairs,
+            checks,
+            out,
+            videos_per_prompt=videos_per_prompt,
+            asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
+            required_asr_video_ids=required_asr_video_ids,
+        )
+        if publish_prompts
+        else []
     )
     prompt_checks = [
         item
@@ -835,7 +842,7 @@ def _slice_decision_to_dict(item: SliceDecision) -> dict[str, Any]:
         "identity_evidence_url": evidence_url,
         "identity_status": (
             "verified"
-            if item.decision in {"verified_source", "verified_asr"} and evidence_url
+            if item.decision in {"verified_source", "verified_asr"}
             else "needs_identity_verification"
             if item.decision == "use_comment"
             else item.decision
@@ -866,21 +873,20 @@ def _write_comment_title_review_prompt(
     template_path = audit_dir / "comment_title_reviews_template.json"
     template: dict[str, dict[str, dict[str, Any]]] = {}
     lines = [
-        "If independent sources are insufficient, use `ambiguous: false, needs_asr: true`; do not invent an artist or evidence URL. Reconcile ASR with lyrics and official sources afterward.",
         "# 评论歌名归属与同名歧义核对",
         "",
         "## 目标",
         "",
         "下面各事件的评论已有歌名，但缺歌手或术力口音源。逐条联网搜索正式曲名、原唱/P主/音源。",
         "只有搜索到至少两个不同歌手的同名歌曲时，才标记 `ambiguous: true` 并进入 WAV/ASR；",
-        "若未发现不同歌手的同名歌曲，写 `ambiguous: false`，直接补全标准歌手和实际核验 URL，不切 WAV。",
-        "评论区、直播主、翻唱页面和裸 ASR 不能作为独立歌名归属证据。",
+        "若未发现不同歌手的同名歌曲，写 `ambiguous: false`，直接补全标准歌手，不切 WAV。",
+        "可使用具有合理置信度的网站，不要求官网、独立来源数量或返回 URL。",
         "",
         "## 输出要求",
         "",
         f"只输出一个可保存为 `{COMMENT_TITLE_REVIEWS_FILE}` 的 JSON 对象。不得省略任何视频或事件。",
-        "`ambiguous: true` 时 `same_title_matches` 至少列出两个不同歌手及各自 URL；",
-        "`ambiguous: false` 时必须填写核验后的 `title`、完整 `artist` 与 `evidence` URL，"
+        "`ambiguous: true` 时 `same_title_matches` 至少列出两个不同歌手，URL 可留空；",
+        "`ambiguous: false` 时必须填写核验后的 `title` 与完整 `artist`，"
         "`same_title_matches` 留空数组；评论歌名有错字时必须在 `title` 中修正。",
         "术力口歌手必须写成 `P主 feat.音源`，`feat.` 后不留空格。",
         "",
@@ -963,17 +969,16 @@ def _write_comment_identity_review_prompt(
     lines = [
         "# 评论候选歌名与歌手联网核验",
         "",
-        "## 强制规则",
+        "## 规则",
         "",
-        "1. 评论只提供候选，不能直接当最终结论；每条都必须联网核对歌名、正式艺人和时间对应。",
-        "2. 视频特征码 URL 只证明直播来源，不等于歌曲身份的独立证据 URL。",
-        "3. 必须给出能证明具体歌曲身份的 http(s) 页面。作者/歌手 YouTube 或 Niconico 投稿、音乐平台、发行页、歌词库、可信曲目或歌切档案均可；不强求官网，但只命中相似标题或单句歌词时写未确认。",
-        *ONLINE_SEARCH_LADDER_RULES,
-        *ONLINE_SEARCH_RESULT_RULES,
+        "1. 评论只提供候选；每条都要联网核对歌名、正式艺人和时间对应。",
+        "2. 可使用歌词站、音乐平台、视频投稿、曲目数据库、歌切档案或其他具有合理置信度的网站；不要求官网或固定来源数量。",
+        "3. 最终 JSON 只需返回规范歌名和歌手，不要返回来源、URL、查询记录或证据说明。",
+        *ONLINE_SEARCH_LADDER_RULES[:-1],
         "4. 术力口/VOCALOID/UTAU/CeVIO 必须写成 `P主 feat.音源`，`feat.` 后无空格。",
         "5. 禁止在歌名或歌手后追加动画、电影、游戏、角色、版本等歌曲来源尾注。",
         "6. 日文原曲必须使用日本官方发行页的原标题和官方艺人写法；禁止采用评论中的 `[en]` 翻译段、罗马音标题或海外商店本地化标题。只有官方原标题本来就是拉丁字母，或切片可证明演唱的是独立发行的 English Version，才保留英文。",
-        "7. 输出按 `video_id -> event_number -> {title, artist, evidence}` 回填模板；无法唯一确认时不得伪造 evidence。",
+        "7. 输出按 `video_id -> event_number -> {title, artist}` 回填模板；无法合理确认时保留空值并交给 ASR。",
         "",
         f"- 待核验：{len(pending)} 条",
         f"- 回填模板：`{template_path}`",
@@ -995,7 +1000,6 @@ def _write_comment_identity_review_prompt(
         template.setdefault(item.video_id, {})[str(decision.event_number)] = {
             "title": decision.song,
             "artist": decision.artist,
-            "evidence": "",
         }
     prompt_path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     template_path.write_text(
@@ -1275,6 +1279,7 @@ def _write_precheck_prompts(
     output_path: Path,
     videos_per_prompt: int | None = None,
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
+    required_asr_video_ids: Collection[str] | None = None,
 ) -> list[Path]:
     output_path = _normal_precheck_output_path(output_path)
     embeddable_checks = [
@@ -1292,8 +1297,17 @@ def _write_precheck_prompts(
             embeddable_checks,
             full_video_count=len(checks),
             asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
+            required_asr_video_ids=required_asr_video_ids,
         )
-        return [_write_status_precheck_prompt(output_path, prompt, embeddable_checks, asr_prompt_files_by_video_id)]
+        return [
+            _write_status_precheck_prompt(
+                output_path,
+                prompt,
+                embeddable_checks,
+                asr_prompt_files_by_video_id,
+                required_asr_video_ids=required_asr_video_ids,
+            )
+        ]
 
     outputs: list[Path] = []
     groups = _balanced_precheck_groups(embeddable_checks, videos_per_prompt)
@@ -1308,8 +1322,17 @@ def _write_precheck_prompts(
             total_parts=total_parts,
             full_video_count=len(checks),
             asr_prompt_files_by_video_id=asr_prompt_files_by_video_id,
+            required_asr_video_ids=required_asr_video_ids,
         )
-        outputs.append(_write_status_precheck_prompt(chunk_path, prompt, chunk, asr_prompt_files_by_video_id))
+        outputs.append(
+            _write_status_precheck_prompt(
+                chunk_path,
+                prompt,
+                chunk,
+                asr_prompt_files_by_video_id,
+                required_asr_video_ids=required_asr_video_ids,
+            )
+        )
     return outputs
 
 
@@ -1327,8 +1350,13 @@ def _incomplete_precheck_output_path(path: Path) -> Path:
 def _is_precheck_group_incomplete(
     checks: list[VideoPrecheck],
     asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+    required_asr_video_ids: Collection[str] | None = None,
 ) -> bool:
-    return _asr_group_title_status(checks, asr_prompt_files_by_video_id).startswith("ASR未完成")
+    return _asr_group_title_status(
+        checks,
+        asr_prompt_files_by_video_id,
+        required_asr_video_ids=required_asr_video_ids,
+    ).startswith("ASR未完成")
 
 
 def _write_status_precheck_prompt(
@@ -1336,10 +1364,16 @@ def _write_status_precheck_prompt(
     prompt: str,
     checks: list[VideoPrecheck],
     asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+    *,
+    required_asr_video_ids: Collection[str] | None = None,
 ) -> Path:
     normal_path = _normal_precheck_output_path(normal_path)
     incomplete_path = _incomplete_precheck_output_path(normal_path)
-    if _is_precheck_group_incomplete(checks, asr_prompt_files_by_video_id):
+    if _is_precheck_group_incomplete(
+        checks,
+        asr_prompt_files_by_video_id,
+        required_asr_video_ids=required_asr_video_ids,
+    ):
         target_path = incomplete_path
         stale_path = normal_path
     else:
@@ -1691,7 +1725,7 @@ def _build_video_precheck(
     if decision in {"verified_complete", "comment_candidate_complete"}:
         reasons = [reason for reason in reasons if not reason.startswith("发现 ")]
     if decision == "comment_candidate_complete":
-        reasons.append("评论候选仅完成时间对齐，歌名和歌手尚未经过独立来源核验")
+        reasons.append("评论候选仅完成时间对齐，歌名和歌手尚未完成联网规范化")
     date = ""
     folder_name = ""
     if folder:
@@ -1788,11 +1822,6 @@ def _load_comment_event_overrides(
                     f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id}: "
                     f"{naming_error}"
                 )
-            if not has_independent_verification_evidence(evidence):
-                raise ValueError(
-                    f"{COMMENT_EVENT_OVERRIDES_FILE}: event {event_number} for {video_id} "
-                    "must contain an independent http(s) evidence URL"
-                )
             video_overrides[event_number] = CommentEventOverride(
                 title=title,
                 artist=artist,
@@ -1865,7 +1894,7 @@ def _load_comment_title_reviews(
                     continue
                 match_artist = _clean_artist_part(str(item.get("artist", "")))
                 match_url = independent_verification_url(str(item.get("url", "")))
-                if match_artist and match_url:
+                if match_artist:
                     matches.append((match_artist, match_url))
             if needs_asr:
                 if not title:
@@ -1881,7 +1910,7 @@ def _load_comment_title_reviews(
                 if len(matches) < 2 or len(distinct_artists) < 2:
                     raise ValueError(
                         f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
-                        "ambiguous=true requires at least two URL-backed same-title artists"
+                        "ambiguous=true requires at least two distinct same-title artists"
                     )
             else:
                 if not title:
@@ -1894,11 +1923,6 @@ def _load_comment_title_reviews(
                     raise ValueError(
                         f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
                         "ambiguous=false requires a complete artist"
-                    )
-                if not has_independent_verification_evidence(evidence):
-                    raise ValueError(
-                        f"{COMMENT_TITLE_REVIEWS_FILE}: event {event_number} for {video_id} "
-                        "ambiguous=false requires an independent http(s) evidence URL"
                     )
             video_reviews[event_number] = CommentTitleReview(
                 ambiguous=ambiguous,
@@ -3917,18 +3941,23 @@ def build_precheck_prompt(
     total_parts: int = 1,
     full_video_count: int | None = None,
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
+    required_asr_video_ids: Collection[str] | None = None,
 ) -> str:
     title_suffix = f" 第 {part_number}/{total_parts} 组" if total_parts > 1 else ""
-    group_asr_status = _asr_group_title_status(checks, asr_prompt_files_by_video_id)
+    group_asr_status = _asr_group_title_status(
+        checks,
+        asr_prompt_files_by_video_id,
+        required_asr_video_ids=required_asr_video_ids,
+    )
     if group_asr_status:
         title_suffix = f"{title_suffix}【{group_asr_status}】"
     lines: list[str] = [
         f"# 网页版 GPT 评论区预检大搜歌提示词{title_suffix}",
-        "25. 日文原曲必须使用日本官方发行页、官方 MV 或日本地区正式发行页显示的原文标题和官方艺人写法；禁止把罗马音、评论区 `[en]` 翻译或海外 localized title 当作最终歌名。官方原题本来就是拉丁字母时保持原样；每首歌仍必须用独立 URL 核对歌名与歌手。",
+        "25. 日文原曲必须使用日文原标题和标准艺人写法；禁止把罗马音、评论区 `[en]` 翻译或海外 localized title 当作最终歌名。官方原题本来就是拉丁字母时保持原样。",
         "",
         "## 任务",
         "",
-        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，输出最终歌单 Markdown。评论时间与 EDL 对齐只表示可以跳过 ASR，绝不表示歌名歌手正确；每一首都必须再用线上歌词页、官方 MV/发行页、音乐平台或可信数据库独立核对。无法独立确认的条目必须写未确定。",
+        "请根据下面的 YouTube 评论区/简介时间戳候选、Timeline 对齐结果和本地 ASR 提示，自行联网搜索并输出最终歌单 Markdown。可使用具有合理置信度的网站，不要求官网或附带来源；只有存在无法消解的冲突时才写未确定。",
         "",
         "## 固定输出格式",
         "",
@@ -3937,32 +3966,26 @@ def build_precheck_prompt(
         "0.2 四反引号外层只是聊天传输容器，文件正文内部仍按标准保留每个视频自己的三个 ` ```text ` 代码块；不要用三反引号包住整个文件，否则正文会被截断。",
         "0.3 英文文件名不等于英文翻译：正文中的日文原标题、艺人名和 `文件名：` 行全部保持项目标准。",
         "1. 合并文件第一行写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`；每个视频 section 仍必须从行首重复写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`，前面禁止加 `#`、`##`、列表符号、引用符或代码块标记。",
-        "2. 每个视频 section 必须包含标题、来源核对、主歌单 `text` 代码块、开始时间版索引 `text` 代码块、起止时间版索引 `text` 代码块；不能把多个视频的编号混成一个歌单。",
+        "2. 每个视频 section 必须包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 与对应三个 `text` 代码块；不要写来源核对、链接、证据表或查询过程，也不能把多个视频的编号混成一个歌单。",
         "3. 主歌单只写 `NN. 歌名 - 歌手`；两段时间戳索引只写时间、编号、歌名和歌手。三个代码块全部禁止作品、动画、电影、游戏、角色、版本等歌曲来源尾注，并必须使用完全相同的歌名和歌手。",
         "4. 开始时间版索引固定写 `开始时间 NN. 歌名 / 歌手`，不追加任何来源。",
         "5. 起止时间版索引固定写 `开始时间 ~ 结束时间 NN. 歌名 / 歌手`，不追加任何来源。",
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
-        "7. `use_comment` 只表示评论时间与 EDL 对齐、可跳过 ASR，不表示歌名歌手已经确认。评论候选必须逐首用独立的官方/发行/音乐平台/可信歌词来源核验后才能定稿；P主/术力口曲只写 P主、作曲者或投稿者但没有音源时必须补成 `P主 feat.音源`，查不到音源就写未确定。",
-        "7.1 `needs_title_review` 表示评论已有歌名但缺歌手/音源。必须先联网搜索同名歌曲：未发现不同歌手的同名歌曲时直接补全歌手和证据，不切 WAV；只有证明确有不同歌手的同名歌曲时，才转为 `missing_artist_same_title_ambiguous` 并用 ASR 歌词判定归属。",
-        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选只写进备注/人工核对，不进入主歌单和时间戳索引。",
-        "9. 线上歌词页是强核对来源之一：用歌词命中、官方曲名/歌手、发行页、MV、作品官网、音乐平台或多个可信来源交叉确认；若歌词站与官方/发行信息冲突，以官方/原始发表信息为准。",
-        "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片可作为待联网核验候选，但在独立来源确认前禁止写入最终歌单。",
+        "7. `use_comment` 只表示评论时间与 EDL 对齐、可跳过 ASR，不表示歌名歌手已经确认。请逐首联网核对；P主/术力口曲只写 P主、作曲者或投稿者但没有音源时必须补成 `P主 feat.音源`，禁止把翻唱者写成歌手。",
+        "7.1 `needs_title_review` 表示评论已有歌名但缺歌手/音源。先联网搜索同名歌曲：未发现不同歌手的同名歌曲时直接补全歌手，不切 WAV；只有确有不同歌手同名歧义时才用 ASR 歌词判定归属。",
+        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选不进入最终输出。",
+        "9. 可使用歌词站、音乐平台、视频投稿、曲目数据库或歌切档案核对；不要求官网或固定来源数量，网页结果不写进歌单。",
+        "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片联网找到合理且无冲突的结果后可直接定稿。",
         "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat.音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
         "12. 日本/中国/韩国等 CJK 艺名、汉字名、假名名义内部不要插入空格，例如必须写 `秦基博`、`大塚愛`、`澤田空海理`，禁止写成 `秦 基博`、`大塚 愛`、`澤田 空海理`；英文艺名按官方单词空格保留，例如 `ONE OK ROCK`。",
         "13. 如果官方写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主歌单和时间戳索引里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`。",
         "14. RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`。",
         "15. 易混曲必须二次判定：凡是同一歌手、同一作品、同一系列、同一动画/电影、同一歌枠高频曲之间可能混淆的条目，必须先从 ASR 中抽取 2 到 4 句较独特的连续歌词片段逐项命中；如果 ASR 命中的歌词明显属于 A 曲，而评论候选、模型直觉或常见歌单倾向 B 曲，以歌词命中为准。只有歌手、作品、曲风或标题候选对得上，但歌词没有命中时，不能定稿，必须写未确定。",
         *ONLINE_SEARCH_LADDER_RULES,
-        "16. 输出前必须逐项自检：每一首主歌单结果都至少满足一项强证据：A. ASR 独特歌词片段与线上歌词页/官方歌词一致；B. ASR 中歌手本人报幕明确说出歌名和歌手且歌词不冲突；C. 官方 MV、发行页、音乐平台、作品官网或可信数据库能与 ASR 歌词共同确认。不满足时写未确定。",
+        "16. 输出前逐项自检评论候选、ASR 歌词和网页结果是否明显冲突；有合理且无冲突的候选即可定稿，不要因为没有官方链接而扩大未确定范围。",
         *ONLINE_SEARCH_RESULT_RULES,
-        "17. 可参考官方 MV、发行页、音乐平台、歌词站、作品官网或可信数据库做核对；主歌单和时间戳索引不要写链接、证据编号、网页名或评论作者。若修正了评论区候选，只在该视频末尾用简短备注说明修正点。",
-        "18. 每个视频末尾必须追加 `## 需人工核对：未识别到的未确定歌曲`。列出无法确定歌名/歌手/对应切片的编号、时间段和原因；只有主歌单、开始时间索引、起止时间索引都没有 `未确定`，且每一首都有足够 ASR/线上强来源证据时，才允许写 `无`，不要省略该节。",
-        "19. 合并歌单末尾必须追加 `# 本组未确定歌曲汇总`。如果任一视频的主歌单、时间戳索引或人工核对节存在 `未确定`，这里必须逐条汇总 `视频ID / 编号 / 时间段 / 为什么未确定`；全组没有未确定时写 `无`。",
-        "20. 生成前必须自检：凡是歌名、歌手、编号对应关系、评论候选和 ASR/线上强来源冲突、或只能靠评论区猜测的条目，都算未确定；禁止把这类条目写成已确定后又在汇总里写 `无`。",
-        "21. 只有当最终歌单、时间戳索引、人工核对节或本组汇总里实际存在未确定项时，才额外生成一份“未确定歌曲搜歌 Markdown”；如果没有未确定项，禁止生成这个文件，禁止输出空壳。",
-        "22. 未确定歌曲搜歌 Markdown 不是歌单正文，只用于后续二次搜索。可下载附件实际文件名必须使用短 ASCII 英文名，例如 `unknown_song_search_group01.md`；正文第一行写 `文件名：未确定歌曲搜歌_[YYYY-MM-DD]_VTuber_第XX组.md`。",
-        "23. 未确定歌曲搜歌 Markdown 必须逐条列出：视频 section、编号、文件名或切片名、EDL source in/out、ASR 可疑歌词片段、评论区候选、已排除/冲突证据、需要下一轮搜索的问题。没有这些信息的字段写 `未提供`，但不要省略编号。",
-        "24. 每个视频的三个歌单代码块之后必须写 `### 独立核验证据`；每个已确认条目一行 `- NN. 歌名 / 歌手 | https://...`。URL 必须是实际用于核对歌名歌手的独立页面，编号和身份必须与歌单一致；评论链接、空泛“已确认”或裸 ASR 不能代替。",
+        "17. 主歌单和时间戳索引不要写链接、证据编号、网页名、评论作者或修正备注。即使修正了评论候选，最终仍只输出固定三段歌单。",
+        "18. 生成前必须自检歌名、歌手、编号对应关系、评论候选和 ASR 是否存在无法消解的冲突；只有这种条目才在三个代码块的原编号位置统一写未确定。不要另生成人工核对节、未确定汇总、搜歌文件、来源附录或证据表。",
         "",
         "## 输入文件",
         "",
@@ -3994,24 +4017,42 @@ def build_precheck_prompt(
             if asr_prompt_files_by_video_id is None
             else asr_prompt_files_by_video_id.get(item.video_id, [])
         )
-        lines.extend(_format_video_section(item, asr_prompt_files=asr_prompt_files))
+        lines.extend(
+            _format_video_section(
+                item,
+                asr_prompt_files=asr_prompt_files,
+                asr_required=(
+                    item.video_id in set(required_asr_video_ids)
+                    if required_asr_video_ids is not None
+                    else None
+                ),
+            )
+        )
     return "\n".join(lines)
 
 
 def _asr_group_title_status(
     checks: list[VideoPrecheck],
     asr_prompt_files_by_video_id: dict[str, list[str]] | None,
+    *,
+    required_asr_video_ids: Collection[str] | None = None,
 ) -> str:
     if not checks:
         return ""
     asr_prompt_files_by_video_id = asr_prompt_files_by_video_id or {}
+    required_ids = (
+        {str(video_id) for video_id in required_asr_video_ids if str(video_id)}
+        if required_asr_video_ids is not None
+        else None
+    )
     complete_count = 0
     incomplete_count = 0
     for item in checks:
         asr_prompt_files = asr_prompt_files_by_video_id.get(item.video_id, [])
         prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
         asr_title_status = _asr_prompt_title_status(asr_prompt_files, expected_count=item.expected_count)
-        if item.decision != "needs_asr" and not prompt_files and not asr_title_status:
+        is_required = item.video_id in required_ids if required_ids is not None else item.decision == "needs_asr"
+        if not is_required and not prompt_files and not asr_title_status:
             continue
         if asr_title_status:
             incomplete_count += 1
@@ -4069,9 +4110,9 @@ def _precheck_reason_summary(item: VideoPrecheck) -> str:
     if item.reasons:
         return "；".join(item.reasons)
     if item.decision in {"comment_ok", "comment_candidate_complete"}:
-        return "评论候选数量完整；无需 ASR，但未经过独立来源复核，禁止直接作为最终歌单"
+        return "评论候选数量完整；无需 ASR，仍需网页核对标准歌名与歌手"
     if item.decision == "verified_complete":
-        return "每一段歌名与歌手均有独立核验证据"
+        return "每一段歌名与歌手均已完成联网核对"
     if item.decision == "needs_title_review":
         return "评论已有歌名但缺歌手/音源；须先联网核对同名歧义，未核对前不切 WAV"
     return "评论候选不完整；需 ASR/人工补充"
@@ -4093,12 +4134,19 @@ def _comment_songlist_mini_rows(item: VideoPrecheck) -> list[tuple[int, str, str
     ]
 
 
-def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | None = None) -> list[str]:
+def _format_video_section(
+    item: VideoPrecheck,
+    asr_prompt_files: list[str] | None = None,
+    *,
+    asr_required: bool | None = None,
+) -> list[str]:
     title = item.folder_name or item.video_id
     asr_title_status = _asr_prompt_title_status(asr_prompt_files or [], expected_count=item.expected_count)
+    if asr_required and not asr_title_status and not _select_embeddable_asr_prompt_files(asr_prompt_files or []):
+        asr_title_status = "ASR未完成"
     if asr_title_status:
         title = f"{title}【{asr_title_status}】"
-    reason_text = "；".join(item.reasons) if item.reasons else "评论候选已覆盖全部 EDL 段且歌名、歌手齐全；跳过 ASR，仅进行线上正式名义与来源规范化核对"
+    reason_text = "；".join(item.reasons) if item.reasons else "评论候选已覆盖全部 EDL 段且歌名、歌手齐全；跳过 ASR，仅进行线上标准名义核对"
     lines = [
         "",
         f"## {title}",
@@ -4145,7 +4193,11 @@ def _format_video_section(item: VideoPrecheck, asr_prompt_files: list[str] | Non
     queue_lines = _format_asr_queue_suggestions(item)
     if queue_lines:
         lines.extend(["", "### ASR 队列建议", "", "```text", *queue_lines, "```"])
-    if asr_prompt_files is not None and (item.decision == "needs_asr" or _select_embeddable_asr_prompt_files(asr_prompt_files)):
+    if asr_prompt_files is not None and (
+        bool(asr_required)
+        or (asr_required is None and item.decision == "needs_asr")
+        or _select_embeddable_asr_prompt_files(asr_prompt_files)
+    ):
         lines.extend(_format_asr_prompt_section(asr_prompt_files, expected_count=item.expected_count))
     return lines
 

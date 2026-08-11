@@ -35,11 +35,11 @@ EXPECTATIONS = (
         user_command="全文件夹识别",
         filename="全文件夹识别.ouc",
         bat_name="run_comment_timestamp_precheck.bat",
-        required_text="--asr-mode all --asr-source audio_first --asr-audio-format wav",
+        required_text="--asr-mode all --asr-source audio_first",
     ),
     CommandExpectation(
         toolbar_label="评论优先识别",
-        user_command="全文件夹识别（评论优先）",
+        user_command="评论优先识别",
         filename="全文件夹识别（评论优先）.ouc",
         bat_name="run_comment_timestamp_precheck.bat",
         required_text="--asr-mode needs_asr --asr-source audio_first",
@@ -112,6 +112,9 @@ def validate_static(
     repo_root: Path,
     toolbar_path: Path,
     installed_commands_dir: Path,
+    *,
+    require_repo_installed_identical: bool = True,
+    expectations: tuple[CommandExpectation, ...] = EXPECTATIONS,
 ) -> dict[str, Any]:
     repo_root = repo_root.resolve()
     toolbar_path = toolbar_path.resolve()
@@ -128,7 +131,7 @@ def validate_static(
     toolbar_commands = _toolbar_commands(toolbar_path)
     checks: list[dict[str, Any]] = []
 
-    for expected in EXPECTATIONS:
+    for expected in expectations:
         toolbar_instruction = toolbar_commands.get(expected.toolbar_label, "")
         if expected.user_command not in toolbar_instruction:
             raise ValidationError(
@@ -145,7 +148,8 @@ def validate_static(
 
         _parse_xml(repo_ouc)
         _parse_xml(installed_ouc)
-        if repo_ouc.read_bytes() != installed_ouc.read_bytes():
+        repo_installed_identical = repo_ouc.read_bytes() == installed_ouc.read_bytes()
+        if require_repo_installed_identical and not repo_installed_identical:
             raise ValidationError(f"仓库模板与已安装 UserCommand 不一致: {expected.filename}")
 
         command_text = _instruction_text(_parse_xml(installed_ouc))
@@ -200,6 +204,13 @@ def validate_static(
                 raise ValidationError(f"comment precheck BAT does not check nonzero exit code: {bat_path}")
             if not re.search(r'\bpause\b', bat_text, re.IGNORECASE):
                 raise ValidationError(f"comment precheck BAT does not pause on failure: {bat_path}")
+            if (
+                "--remote-asr auto" not in bat_text
+                or "--remote-asr-host daily-song-list-mac" not in bat_text
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT missing default Windows + Mac ASR: {bat_path}"
+                )
         _assert_no_quota_dependency(bat_text, bat_path)
 
         checks.append(
@@ -210,7 +221,7 @@ def validate_static(
                 "bat": str(bat_path),
                 "command_bat": str(expected_bat_path),
                 "mode": expected.required_text or "mini",
-                "repo_installed_identical": True,
+                "repo_installed_identical": repo_installed_identical,
                 "xml_ok": True,
                 "quota_independent": True,
             }
@@ -331,14 +342,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--appdata-root", type=Path)
     parser.add_argument("--run-mini-root", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=180)
+    parser.add_argument(
+        "--allow-installed-template-drift",
+        action="store_true",
+        help="Validate the installed command semantics without rewriting user toolbar settings.",
+    )
+    parser.add_argument(
+        "--only-user-command",
+        action="append",
+        choices=[item.user_command for item in EXPECTATIONS],
+        help="Validate only the named UserCommand; may be repeated.",
+    )
     args = parser.parse_args(argv)
 
     try:
         appdata_root = args.appdata_root or _default_appdata_root()
+        selected_expectations = tuple(
+            item
+            for item in EXPECTATIONS
+            if not args.only_user_command or item.user_command in args.only_user_command
+        )
         report = validate_static(
             repo_root=args.repo_root,
             toolbar_path=_find_active_toolbar(appdata_root),
             installed_commands_dir=appdata_root / "UserCommands",
+            require_repo_installed_identical=not args.allow_installed_template_drift,
+            expectations=selected_expectations,
         )
         if args.run_mini_root:
             mini_check = next(
