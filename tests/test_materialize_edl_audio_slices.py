@@ -249,6 +249,89 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             self.assertEqual(report["kept"], [str(current.resolve())])
             self.assertEqual(len(report["recycled"]), 1)
 
+    def test_batch_prune_recycles_only_verified_stale_legacy_workspaces(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir) / "work"
+            root.mkdir()
+
+            legacy_audio = root / "audio_timeline144_gaps_20260804"
+            legacy_audio.mkdir()
+            (legacy_audio / "workspace_cleanup.json").write_text("{}", encoding="utf-8")
+            (legacy_audio / "materialized_audio_slices.json").write_text(
+                json.dumps(
+                    {
+                        "results": [
+                            {
+                                "video_id": "bbb22222222",
+                                "output": str(
+                                    legacy_audio
+                                    / "[2026-08-01][bbb22222222]恢复切片"
+                                    / "V1-0001_bbb22222222.wav"
+                                ),
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            legacy_asr = root / "asr_results_A_20260804"
+            (legacy_asr / "srt").mkdir(parents=True)
+            (legacy_asr / "_cache").mkdir()
+            (legacy_asr / "run.log").write_text("generated", encoding="utf-8")
+            (legacy_asr / "srt" / "V1-0002_ccc33333333.model.srt").write_text(
+                "generated",
+                encoding="utf-8",
+            )
+
+            legacy_retry = root / "retry_large_v3_20260729"
+            (legacy_retry / "srt").mkdir(parents=True)
+            (legacy_retry / "_cache").mkdir()
+            (legacy_retry / "srt" / "V1-0003_ddd44444444.model.srt").write_text(
+                "generated",
+                encoding="utf-8",
+            )
+
+            current_legacy = root / "asr_results_current_20260812"
+            (current_legacy / "srt").mkdir(parents=True)
+            (current_legacy / "_cache").mkdir()
+            (current_legacy / "run.log").write_text("generated", encoding="utf-8")
+            (current_legacy / "srt" / "V1-0004_aaa11111111.model.srt").write_text(
+                "generated",
+                encoding="utf-8",
+            )
+
+            unverified = root / "asr_results_notes_20260804"
+            unverified.mkdir()
+            (unverified / "personal.txt").write_text("keep", encoding="utf-8")
+            unrelated = root / "user_audio_archive"
+            unrelated.mkdir()
+            (unrelated / "recording.wav").write_bytes(b"keep")
+
+            with mock.patch.object(MODULE, "_send_to_recycle_bin") as recycle:
+                report = MODULE.recycle_unrelated_recovery_directories(
+                    root,
+                    {"aaa11111111"},
+                )
+
+            recycled_paths = {call.args[0] for call in recycle.call_args_list}
+            self.assertEqual(
+                recycled_paths,
+                {legacy_audio, legacy_asr, legacy_retry},
+            )
+            self.assertEqual(len(report["legacy_recycled"]), 3)
+            self.assertEqual(len(report["legacy_kept"]), 1)
+            self.assertEqual(
+                report["legacy_kept"][0]["path"],
+                str(current_legacy.resolve()),
+            )
+            self.assertEqual(len(report["ignored"]), 1)
+            self.assertEqual(
+                report["ignored"][0]["path"],
+                str(unverified.resolve()),
+            )
+            self.assertNotIn(unrelated, recycled_paths)
+
     def test_workspace_resume_requires_matching_plan_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "work"

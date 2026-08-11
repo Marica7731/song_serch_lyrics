@@ -2138,7 +2138,9 @@ def main() -> None:
                 print(
                     "外部音频工作区批次清理："
                     f"保留本批目录={len(prune.get('kept', []))}，"
-                    f"上一批目录已移入回收站={len(prune.get('recycled', []))}",
+                    f"旧产物已移入回收站={len(prune.get('recycled', []))}，"
+                    f"其中历史工作根={len(prune.get('legacy_recycled', []))}，"
+                    f"归属无法确认并保留={len(prune.get('ignored', []))}",
                     flush=True,
                 )
             title_review_notice = _title_review_notice(initial_precheck, args.asr_mode)

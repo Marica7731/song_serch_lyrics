@@ -12,7 +12,7 @@
 - 每一条 `use_comment` 都必须写入 `GPT评论候选歌名歌手联网核验.md` 和 `comment_audit\comment_identity_review_template.json`。核验可使用作者/歌手的 YouTube 或 Niconico 投稿、音乐平台、歌词库、发行页及可信曲目/歌切档案，不强求官网；但必须提供能对应歌名与歌手的 URL，不能只复述原评论。
 - 评论缺歌手/术力口音源时会先生成 `GPT歌单归属核对_无歌手同名歧义.md` 和 `comment_audit\comment_title_reviews_template.json`。人工或联网分控把结果保存为根目录 `comment_title_reviews.json` 后续跑；`ambiguous=false` 必须带补全后的歌手和独立 URL，`ambiguous=true` 必须列出至少两个不同歌手的同名歌曲及各自 URL。若来源仍不足，可显式写 `ambiguous=false, needs_asr=true`，只把该事件投入定向 ASR。尚未核对的 title-review 事件会单独跳过并继续留在提示词中，不再让其他已有 `needs_asr` 决定的事件停在 WAV 物化之前，也绝不把全部缺歌手项目无条件投入 ASR。
 - `py -3.11 scripts\query_itunes_title_matches.py "歌名1" "歌名2"` 可列出 Apple Music 中标题完全匹配的候选和直达 URL，供同名核对使用；它只提供候选，不会把翻唱自动误判成另一首作品，也不会自动写 `comment_title_reviews.json`。
-- 外部 WAV 工作区以本轮事件、源路径、源文件大小/mtime、时间码和输出格式生成任务指纹。指纹一致且 WAV 完整时续跑；不属于本轮或指纹不一致的旧切片目录只移入 Windows 回收站，不永久删除。评论 raw、审计 JSON 和日志不作为临时切片清理。
+- 外部 WAV 工作区以本轮事件、源路径、源文件大小/mtime、时间码和输出格式生成任务指纹。指纹一致且 WAV 完整时续跑；不属于本轮或指纹不一致的旧切片目录只移入 Windows 回收站，不永久删除。批次清理同时覆盖本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD`、`retry_*_YYYYMMDD` 工作根，但必须同时满足严格目录名、工具生成结构、完整扫描和“不含本轮视频 ID”四项门禁；未知或归属无法确认的目录保留，并写入 `workspace_batch_prune.json`。评论 raw、审计 JSON 和日志不作为临时切片清理。
 - ASR 默认日语首跑；若出现 `Sound Hodori`、重复“お疲れ様でした/ありがとうございました”、重复短句、低信息量或低置信结果，会进入语言复核和定向重跑队列。普通视频路径可按配置使用 large-v3；音频优先批量规则见下一条，正确韩语不再按“日语字符比例不足”判坏。
 - `openai_whisper` 首轮批量切片使用贪心解码（`temperature=0`、`beam_size=1`、`best_of=1`、不沿用上一段文本）；音频优先默认只做一次有时间上限的 `language=auto` 复核，不隐式加载 large-v3。低质量切片仍保留标记并进入定向重跑/联网核验队列，不能把速度优化当成最终歌名确认。
 - SRT 续跑门禁只把已知垃圾、异语噪声、低日文比例、重复字符和明确的重复致幻标为必须重跑；普通副歌反复（长句/短语重复）只保留质量警告，不因“看起来重复”把已有 SRT 全量重跑。这样既保留模型幻觉复核，又避免把正常歌曲副歌误判成卡点。

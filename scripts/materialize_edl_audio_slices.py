@@ -20,6 +20,21 @@ from app.songfind.comment_precheck import parse_ale_frame_rate, parse_edl_events
 
 VIDEO_ID_RE = re.compile(r"\[(?P<id>[A-Za-z0-9_-]{11})\]")
 DATE_RE = re.compile(r"\[(?P<date>\d{4}-\d{2}-\d{2})\]")
+EVENT_VIDEO_ID_RE = re.compile(
+    r"(?i)(?:^|[^A-Za-z0-9_-])V1-\d{4}_([A-Za-z0-9_-]{11})(?=[._])"
+)
+LEGACY_AUDIO_WORK_ROOT_RE = re.compile(
+    r"audio_timeline\d+_gaps_\d{8}",
+    re.IGNORECASE,
+)
+LEGACY_ASR_WORK_ROOT_RE = re.compile(
+    r"asr_results_[A-Za-z0-9_-]+_\d{8}",
+    re.IGNORECASE,
+)
+LEGACY_RETRY_WORK_ROOT_RE = re.compile(
+    r"retry_[A-Za-z0-9_.-]+_\d{8}",
+    re.IGNORECASE,
+)
 DEFAULT_FFMPEG = Path(
     r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffmpeg.exe"
 )
@@ -458,11 +473,97 @@ def prepare_materialization_workspace(
     return report
 
 
+def _legacy_workspace_name_kind(name: str) -> str:
+    if LEGACY_AUDIO_WORK_ROOT_RE.fullmatch(name):
+        return "legacy_audio_timeline"
+    if LEGACY_ASR_WORK_ROOT_RE.fullmatch(name):
+        return "legacy_asr_results"
+    if LEGACY_RETRY_WORK_ROOT_RE.fullmatch(name):
+        return "legacy_retry"
+    return ""
+
+
+def _legacy_workspace_has_generated_structure(directory: Path, kind: str) -> bool:
+    """Require strong tool-owned markers before a legacy root may be recycled."""
+    if directory.is_symlink():
+        return False
+    if kind == "legacy_audio_timeline":
+        manifest = directory / "materialized_audio_slices.json"
+        cleanup = directory / "workspace_cleanup.json"
+        if (
+            not manifest.is_file()
+            or manifest.is_symlink()
+            or not cleanup.is_file()
+            or cleanup.is_symlink()
+        ):
+            return False
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        return isinstance(payload, dict) and isinstance(payload.get("results"), list)
+    if kind == "legacy_asr_results":
+        return (
+            (directory / "run.log").is_file()
+            and not (directory / "run.log").is_symlink()
+            and (directory / "srt").is_dir()
+            and not (directory / "srt").is_symlink()
+            and (directory / "_cache").is_dir()
+            and not (directory / "_cache").is_symlink()
+        )
+    if kind == "legacy_retry":
+        srt_root = directory / "srt"
+        cache_root = directory / "_cache"
+        if (
+            not srt_root.is_dir()
+            or srt_root.is_symlink()
+            or not cache_root.is_dir()
+            or cache_root.is_symlink()
+        ):
+            return False
+        try:
+            return any(srt_root.iterdir()) or any(cache_root.iterdir())
+        except OSError:
+            return False
+    return False
+
+
+def _legacy_workspace_video_ids(directory: Path) -> tuple[set[str], bool]:
+    """Collect IDs conservatively; an incomplete scan must fail closed."""
+    video_ids: set[str] = set()
+    try:
+        for path in directory.rglob("*"):
+            if path.is_symlink():
+                return video_ids, False
+            name = path.name
+            for match in VIDEO_ID_RE.finditer(name):
+                video_ids.add(match.group("id"))
+            for match in EVENT_VIDEO_ID_RE.finditer(name):
+                video_ids.add(match.group(1))
+            if path.name != "materialized_audio_slices.json" or not path.is_file():
+                continue
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8-sig"))
+            except (OSError, json.JSONDecodeError):
+                return video_ids, False
+            if not isinstance(payload, dict):
+                return video_ids, False
+            for result in payload.get("results", []):
+                if not isinstance(result, dict):
+                    continue
+                video_id = str(result.get("video_id", "")).strip()
+                if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+                    video_ids.add(video_id)
+    except OSError:
+        return video_ids, False
+    return video_ids, True
+
+
 def recycle_unrelated_recovery_directories(
     work_root: Path,
     current_video_ids: set[str],
 ) -> dict[str, Any]:
-    """Recycle only recovery directories whose video ID is outside this batch."""
+    """Recycle stale tool-owned roots while preserving current and unknown data."""
     root = work_root.resolve()
     if root == root.parent or len(root.parts) < 3:
         raise MaterializeError(f"拒绝清理过宽的工作目录: {root}")
@@ -473,24 +574,81 @@ def recycle_unrelated_recovery_directories(
         "current_video_ids": sorted(current_video_ids),
         "recycled": [],
         "kept": [],
+        "legacy_recycled": [],
+        "legacy_kept": [],
+        "ignored": [],
     }
     report_path = root / "workspace_batch_prune.json"
     for directory in sorted(root.iterdir(), key=lambda path: path.name.casefold()):
-        if not directory.is_dir() or not directory.name.endswith("恢复切片"):
+        if not directory.is_dir():
             continue
-        match = VIDEO_ID_RE.search(directory.name)
-        video_id = match.group("id") if match else ""
-        if video_id and video_id in current_video_ids:
-            report["kept"].append(str(directory.resolve()))
+        if directory.name.endswith("恢复切片"):
+            match = VIDEO_ID_RE.search(directory.name)
+            video_id = match.group("id") if match else ""
+            if video_id and video_id in current_video_ids:
+                report["kept"].append(str(directory.resolve()))
+                continue
+            _send_to_recycle_bin(directory)
+            report["recycled"].append(
+                {
+                    "path": str(directory),
+                    "video_id": video_id,
+                    "reason": "video_not_in_current_batch",
+                }
+            )
+            _write_manifest(report_path, report)
             continue
-        _send_to_recycle_bin(directory)
-        report["recycled"].append(
-            {
-                "path": str(directory),
-                "video_id": video_id,
-                "reason": "video_not_in_current_batch",
-            }
+
+        legacy_kind = _legacy_workspace_name_kind(directory.name)
+        if not legacy_kind:
+            continue
+        if not _legacy_workspace_has_generated_structure(directory, legacy_kind):
+            report["ignored"].append(
+                {
+                    "path": str(directory.resolve()),
+                    "kind": legacy_kind,
+                    "reason": "ownership_not_verified",
+                }
+            )
+            _write_manifest(report_path, report)
+            continue
+        legacy_video_ids, scan_complete = _legacy_workspace_video_ids(directory)
+        if not scan_complete:
+            report["ignored"].append(
+                {
+                    "path": str(directory.resolve()),
+                    "kind": legacy_kind,
+                    "reason": "artifact_scan_incomplete",
+                }
+            )
+            _write_manifest(report_path, report)
+            continue
+        current_casefold = {item.casefold() for item in current_video_ids}
+        overlapping = sorted(
+            item
+            for item in legacy_video_ids
+            if item.casefold() in current_casefold
         )
+        if overlapping:
+            report["legacy_kept"].append(
+                {
+                    "path": str(directory.resolve()),
+                    "kind": legacy_kind,
+                    "video_ids": sorted(legacy_video_ids),
+                    "reason": "contains_current_video_id",
+                }
+            )
+            _write_manifest(report_path, report)
+            continue
+        recycled_item = {
+            "path": str(directory.resolve()),
+            "kind": legacy_kind,
+            "video_ids": sorted(legacy_video_ids),
+            "reason": "verified_legacy_artifact_outside_current_batch",
+        }
+        _send_to_recycle_bin(directory)
+        report["recycled"].append(recycled_item)
+        report["legacy_recycled"].append(recycled_item)
         _write_manifest(report_path, report)
     _write_manifest(report_path, report)
     return report
