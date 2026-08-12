@@ -59,21 +59,51 @@ class DistributedAsrTests(unittest.TestCase):
         self.assertIn('rmdir "$root"', command)
         self.assertNotIn("song-serch-lyrics-runtime", command)
 
-    def test_duration_partition_has_no_overlap_or_omission(self):
+    def test_short_batch_stays_on_windows_when_mac_cold_start_would_lose(self):
         tasks = [
             {"task_id": f"{index:016x}", "video_id": "aaa11111111", "order": index, "duration_seconds": duration}
             for index, duration in enumerate([300, 250, 180, 120, 60], 1)
         ]
 
-        result = distributed.partition_tasks_by_duration(tasks, 0.5)
+        result = distributed.partition_tasks_by_duration(tasks, distributed.DEFAULT_REMOTE_SHARE)
 
         windows = {item["task_id"] for item in result["windows"]}
         mac = {item["task_id"] for item in result["mac"]}
         self.assertFalse(windows & mac)
         self.assertEqual(windows | mac, {item["task_id"] for item in tasks})
+        self.assertEqual(mac, set())
+
+    def test_long_batch_uses_both_hosts_and_balances_predicted_finish(self):
+        tasks = [
+            {
+                "task_id": f"{index:016x}",
+                "video_id": "aaa11111111",
+                "order": index,
+                "duration_seconds": 300 + index,
+            }
+            for index in range(1, 81)
+        ]
+
+        result = distributed.partition_tasks_by_duration(tasks, distributed.DEFAULT_REMOTE_SHARE)
+
+        self.assertTrue(result["windows"])
+        self.assertTrue(result["mac"])
+        self.assertEqual(
+            {item["task_id"] for item in result["windows"]}
+            | {item["task_id"] for item in result["mac"]},
+            {item["task_id"] for item in tasks},
+        )
         windows_seconds = sum(item["duration_seconds"] for item in result["windows"])
         mac_seconds = sum(item["duration_seconds"] for item in result["mac"])
-        self.assertLessEqual(abs(windows_seconds - mac_seconds), 300)
+        windows_finish = (
+            distributed.WINDOWS_FIXED_STARTUP_SECONDS
+            + windows_seconds / distributed.WINDOWS_AUDIO_PER_WALL_SECOND
+        )
+        mac_finish = (
+            distributed.MAC_FIXED_STARTUP_SECONDS
+            + mac_seconds / distributed.MAC_AUDIO_PER_WALL_SECOND
+        )
+        self.assertLess(abs(windows_finish - mac_finish), 8.0)
 
     def test_remote_wrapper_removes_windows_transfer_staging_after_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

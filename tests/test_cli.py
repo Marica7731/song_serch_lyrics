@@ -106,7 +106,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(args.asr_audio_format, "wav")
         self.assertEqual(args.remote_asr, "auto")
         self.assertEqual(args.remote_asr_host, "daily-song-list-mac")
-        self.assertEqual(args.remote_asr_share, 0.5)
+        self.assertEqual(args.remote_asr_share, 0.482)
         self.assertEqual(args.device, "auto")
         self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())

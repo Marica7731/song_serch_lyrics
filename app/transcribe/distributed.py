@@ -34,6 +34,17 @@ DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 
+# Calibrated on 2026-08-12 with one sequential small-model worker per host.
+# See docs/asr_single_worker_benchmark_20260812.md.  ``remote_share`` is the
+# Mac steady-state capacity share; the fixed startup costs below then reduce
+# its actual allocation for short/cold batches automatically.
+WINDOWS_AUDIO_PER_WALL_SECOND = 69.9843
+MAC_AUDIO_PER_WALL_SECOND = 65.0534
+COMBINED_AUDIO_PER_WALL_SECOND = WINDOWS_AUDIO_PER_WALL_SECOND + MAC_AUDIO_PER_WALL_SECOND
+DEFAULT_REMOTE_SHARE = MAC_AUDIO_PER_WALL_SECOND / COMBINED_AUDIO_PER_WALL_SECOND
+WINDOWS_FIXED_STARTUP_SECONDS = 6.46
+MAC_FIXED_STARTUP_SECONDS = 145.759
+
 
 class DistributedAsrError(RuntimeError):
     pass
@@ -161,16 +172,27 @@ def partition_tasks_by_duration(
     remote_share: float,
 ) -> dict[str, list[dict[str, Any]]]:
     share = min(0.95, max(0.05, float(remote_share)))
-    capacities = {"windows": 1.0 - share, "mac": share}
+    rates = {
+        "windows": COMBINED_AUDIO_PER_WALL_SECOND * (1.0 - share),
+        "mac": COMBINED_AUDIO_PER_WALL_SECOND * share,
+    }
+    startup = {
+        "windows": WINDOWS_FIXED_STARTUP_SECONDS,
+        "mac": MAC_FIXED_STARTUP_SECONDS,
+    }
     loads = {"windows": 0.0, "mac": 0.0}
     result: dict[str, list[dict[str, Any]]] = {"windows": [], "mac": []}
     for task in sorted(tasks, key=lambda item: (-float(item.get("duration_seconds") or 0.0), item["task_id"])):
+        duration = max(float(task.get("duration_seconds") or 0.0), 1.0)
         host = min(
             ("windows", "mac"),
-            key=lambda name: (loads[name] / capacities[name], name),
+            key=lambda name: (
+                startup[name] + (loads[name] + duration) / rates[name],
+                name,
+            ),
         )
         result[host].append(task)
-        loads[host] += max(float(task.get("duration_seconds") or 0.0), 1.0)
+        loads[host] += duration
     for values in result.values():
         values.sort(key=lambda item: (item["video_id"], int(item["order"])))
     return result
@@ -621,7 +643,7 @@ def run_distributed_audio_asr(
     windows_workers: int,
     remote_mode: str = "auto",
     remote_host: str = "daily-song-list-mac",
-    remote_share: float = 0.5,
+    remote_share: float = DEFAULT_REMOTE_SHARE,
     remote_model: str = DEFAULT_REMOTE_MODEL,
     language: str = "auto",
     remote_task_root: str = DEFAULT_REMOTE_TASK_ROOT,

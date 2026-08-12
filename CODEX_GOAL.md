@@ -46,6 +46,11 @@
 - 已纠正错误探针：Windows OpenSSH 的 `Permission denied` 不能代表 WDC 状态；通过
   `wsl.exe --exec ssh vps-wdc` 已确认连接成功。WDC 为 Linux x86_64、4 vCPU、约 6.2 GB
   内存、约 79 GB 根盘可用，已有 Python 3.12/FFmpeg、无 NVIDIA GPU；尚未做零残留 ASR
-  吞吐实测，所以暂不纳入默认分配。默认仍保持 Windows + Mac 50/50 目标时长。
-- 全仓库 `257 passed`，`compileall`、`git diff --check`、歌单验证和 DOpus 两枚识别按钮
+  吞吐实测已完成：相同 720.15 秒音频下，Windows/Mac/WDC 稳态分别约 69.98x/65.05x/
+  2.59x；Mac/WDC 远端目录复查均为零残留。当前 309 段按预测完成时间约分给 Windows
+  174 段/11.99 小时与 Mac 135 段/8.62 小时；WDC 仅能再省约 9.6 秒，因此默认保持 0%。
+- 已把固定 50/50 改为按实测吞吐与冷启动成本调度：短批次可以全部留在 Windows；长批次
+  才启用 Mac，并按最长任务优先最小化两端预测完成时间。可复用脚本与 JSON/Markdown 结果
+  已写入 `scripts/benchmark_asr_hosts.py` 和 `docs/asr_single_worker_benchmark_20260812.*`。
+- 全仓库 `261 passed`，`compileall`、本轮文件 `git diff --check`、歌单验证和 DOpus 两枚识别按钮
   静态调用链均通过。仓库未配置 Git remote，因此只能本地提交，不能 push 或发布。

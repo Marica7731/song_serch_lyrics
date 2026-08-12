@@ -207,7 +207,15 @@ def _base_parser() -> argparse.ArgumentParser:
         help="Use the configured Apple Silicon Mac together with Windows for audio-first ASR; auto falls back to Windows.",
     )
     full_folder.add_argument("--remote-asr-host", default="daily-song-list-mac")
-    full_folder.add_argument("--remote-asr-share", type=float, default=0.5, help="Target share of pending audio duration assigned to Mac.")
+    full_folder.add_argument(
+        "--remote-asr-share",
+        type=float,
+        default=0.482,
+        help=(
+            "Mac steady-state ASR capacity share before measured cold-start adjustment; "
+            "the 2026-08-12 single-worker benchmark default is 0.482."
+        ),
+    )
     full_folder.add_argument("--remote-asr-model", default="mlx-community/whisper-small-mlx")
     full_folder.add_argument(
         "--remote-asr-task-root",

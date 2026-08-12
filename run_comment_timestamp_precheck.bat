@@ -63,8 +63,8 @@ set "LOG_FILE=%TEMP%\song_serch_lyrics_comment_timestamp_%RANDOM%_%RANDOM%.log"
 echo Persistent log: "%LOG_FILE%"
 >"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
 >>"%LOG_FILE%" echo [wrapper] root=%ROOT%
->>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.5 %EXTRA_ARGS%
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.5 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
+>>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS%
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
 
 set "ERR=%ERRORLEVEL%"
 set "ORIGINAL_ERR=%ERR%"

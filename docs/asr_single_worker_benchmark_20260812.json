@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-08-12T11:03:01+08:00",
+  "method": "one sequential ASR worker per host; device libraries may use normal hardware cores",
+  "population": {
+    "count": 309,
+    "audio_seconds": 74162.017
+  },
+  "samples": [
+    {
+      "name": "sample_01.wav",
+      "audio_seconds": 204.017
+    },
+    {
+      "name": "sample_02.wav",
+      "audio_seconds": 241.817
+    },
+    {
+      "name": "sample_03.wav",
+      "audio_seconds": 274.317
+    }
+  ],
+  "sample_audio_seconds": 720.15,
+  "wall_seconds": 376.671,
+  "hosts": {
+    "windows": {
+      "host": "windows",
+      "backend": "faster_whisper",
+      "model": "small",
+      "device": "cuda",
+      "compute_type": "float16",
+      "import_seconds": 2.375,
+      "model_load_seconds": 2.921,
+      "worker_seconds": 16.75,
+      "end_to_end_seconds": 16.75,
+      "cleanup_verified": true,
+      "return_code": 0,
+      "runtime_retention": "windows_persistent_model_allowed",
+      "items": [
+        {
+          "name": "sample_01.wav",
+          "audio_seconds": 204.017,
+          "elapsed_seconds": 4.079,
+          "text_characters": 624,
+          "language": "ja"
+        },
+        {
+          "name": "sample_02.wav",
+          "audio_seconds": 241.817,
+          "elapsed_seconds": 3.656,
+          "text_characters": 677,
+          "language": "ja"
+        },
+        {
+          "name": "sample_03.wav",
+          "audio_seconds": 274.317,
+          "elapsed_seconds": 3.719,
+          "text_characters": 610,
+          "language": "ja"
+        }
+      ]
+    },
+    "mac": {
+      "backend": "mlx_whisper",
+      "model": "mlx-community/whisper-small-mlx",
+      "device": "metal",
+      "compute_type": "mlx",
+      "import_seconds": 57.87,
+      "model_load_seconds": null,
+      "items": [
+        {
+          "name": "sample_01.wav",
+          "audio_seconds": 204.017,
+          "elapsed_seconds": 28.004,
+          "text_characters": 577,
+          "language": "ja"
+        },
+        {
+          "name": "sample_02.wav",
+          "audio_seconds": 241.817,
+          "elapsed_seconds": 4.097,
+          "text_characters": 638,
+          "language": "ja"
+        },
+        {
+          "name": "sample_03.wav",
+          "audio_seconds": 274.317,
+          "elapsed_seconds": 3.837,
+          "text_characters": 576,
+          "language": "ja"
+        }
+      ],
+      "worker_seconds": 93.808,
+      "host": "mac",
+      "end_to_end_seconds": 156.829,
+      "cleanup_verified": true,
+      "return_code": 0,
+      "runtime_retention": "zero_remote_residue"
+    },
+    "wdc": {
+      "backend": "faster_whisper",
+      "model": "small",
+      "device": "cpu",
+      "compute_type": "int8",
+      "cpu_threads": 4,
+      "import_seconds": 0.349,
+      "model_load_seconds": 5.043,
+      "items": [
+        {
+          "name": "sample_01.wav",
+          "audio_seconds": 204.017,
+          "elapsed_seconds": 73.606,
+          "text_characters": 628,
+          "language": "ja"
+        },
+        {
+          "name": "sample_02.wav",
+          "audio_seconds": 241.817,
+          "elapsed_seconds": 89.974,
+          "text_characters": 674,
+          "language": "ja"
+        },
+        {
+          "name": "sample_03.wav",
+          "audio_seconds": 274.317,
+          "elapsed_seconds": 109.603,
+          "text_characters": 619,
+          "language": "ja"
+        }
+      ],
+      "worker_seconds": 278.628,
+      "host": "wdc",
+      "end_to_end_seconds": 376.61,
+      "cleanup_verified": true,
+      "return_code": 0,
+      "runtime_retention": "zero_remote_residue"
+    }
+  },
+  "summaries": {
+    "windows": {
+      "audio_seconds": 720.151,
+      "item_seconds": 11.454,
+      "end_to_end_seconds": 16.75,
+      "steady_audio_per_wall_second": 69.9843,
+      "effective_audio_per_wall_second": 42.9941,
+      "estimated_fixed_startup_seconds": 6.46,
+      "cleanup_verified": true
+    },
+    "mac": {
+      "audio_seconds": 720.151,
+      "item_seconds": 35.938,
+      "end_to_end_seconds": 156.829,
+      "steady_audio_per_wall_second": 65.0534,
+      "effective_audio_per_wall_second": 4.592,
+      "estimated_fixed_startup_seconds": 145.759,
+      "cleanup_verified": true
+    },
+    "wdc": {
+      "audio_seconds": 720.151,
+      "item_seconds": 273.183,
+      "end_to_end_seconds": 376.61,
+      "steady_audio_per_wall_second": 2.5861,
+      "effective_audio_per_wall_second": 1.9122,
+      "estimated_fixed_startup_seconds": 98.144,
+      "cleanup_verified": true
+    }
+  },
+  "allocation_scenarios": [
+    {
+      "hosts": [
+        "windows"
+      ],
+      "assignments": {
+        "windows": {
+          "tasks": 309,
+          "audio_seconds": 74162.017,
+          "audio_hours": 20.601,
+          "predicted_finish_seconds": 1066.155
+        }
+      },
+      "predicted_makespan_seconds": 1066.155
+    },
+    {
+      "hosts": [
+        "windows",
+        "mac"
+      ],
+      "assignments": {
+        "windows": {
+          "tasks": 174,
+          "audio_seconds": 43149.767,
+          "audio_hours": 11.986,
+          "predicted_finish_seconds": 623.024
+        },
+        "mac": {
+          "tasks": 135,
+          "audio_seconds": 31012.25,
+          "audio_hours": 8.615,
+          "predicted_finish_seconds": 622.479
+        }
+      },
+      "predicted_makespan_seconds": 623.024
+    },
+    {
+      "hosts": [
+        "windows",
+        "mac",
+        "wdc"
+      ],
+      "assignments": {
+        "windows": {
+          "tasks": 171,
+          "audio_seconds": 42480.4,
+          "audio_hours": 11.8,
+          "predicted_finish_seconds": 613.459
+        },
+        "mac": {
+          "tasks": 132,
+          "audio_seconds": 30364.133,
+          "audio_hours": 8.434,
+          "predicted_finish_seconds": 612.516
+        },
+        "wdc": {
+          "tasks": 6,
+          "audio_seconds": 1317.483,
+          "audio_hours": 0.366,
+          "predicted_finish_seconds": 607.592
+        }
+      },
+      "predicted_makespan_seconds": 613.459
+    }
+  ],
+  "remote_zero_residue_verified": true,
+  "windows_staging_recycled": true
+}
