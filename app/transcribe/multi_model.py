@@ -67,6 +67,7 @@ RESUME_BLOCKING_QUALITY_REASONS = {
     "mixed_foreign_noise",
     "repeated_character",
 }
+TERMINAL_LOW_QUALITY_STATUS = "ASR \u5b8c\u6210\uff08\u542b\u4f4e\u8d28\u91cf\u5931\u8d25\u8bc1\u636e\uff09"
 AUDIO_INPUT_EXTS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"}
 
 
@@ -225,7 +226,7 @@ def _primary_srt_path(srt_root: Path, video: str | Path, primary_label: str) -> 
     return srt_root / f"{Path(video).stem}.{_slug(primary_label)}.srt"
 
 
-def _is_resume_srt_usable(path: Path) -> bool:
+def _is_srt_evidence_available(path: Path) -> bool:
     if not path.is_file() or path.stat().st_size <= 0:
         return False
     text = _read_text_if_exists(path)
@@ -243,10 +244,16 @@ def _is_resume_srt_usable(path: Path) -> bool:
         if not re.search(r"\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}", time_line):
             continue
         if any(line for line in lines[time_line_index + 1 :] if not line.isdigit()):
-            plain_text = _srt_to_plain_text(path)
-            reason = _low_quality_transcription_reason({"text": plain_text})
-            return reason not in RESUME_BLOCKING_QUALITY_REASONS
+            return True
     return False
+
+
+def _is_resume_srt_usable(path: Path) -> bool:
+    if not _is_srt_evidence_available(path):
+        return False
+    plain_text = _srt_to_plain_text(path)
+    reason = _low_quality_transcription_reason({"text": plain_text})
+    return reason not in RESUME_BLOCKING_QUALITY_REASONS
 
 
 def _resume_start_index_from_existing_srts(files: list[str], srt_root: Path, primary_label: str) -> int:
@@ -271,6 +278,14 @@ def _existing_srt_indices(files: list[str], srt_root: Path, primary_label: str) 
         if path.is_file() and path.stat().st_size > 0 and _read_text_if_exists(path).strip():
             existing.add(idx)
     return existing
+
+
+def _evidence_srt_indices(files: list[str], srt_root: Path, primary_label: str) -> set[int]:
+    evidence: set[int] = set()
+    for idx, file_path in enumerate(files):
+        if _is_srt_evidence_available(_primary_srt_path(srt_root, file_path, primary_label)):
+            evidence.add(idx)
+    return evidence
 
 
 def _reusable_existing_web_prompt_files(
@@ -1422,7 +1437,8 @@ def build_existing_srt_prompt_summary(
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     existing_srt_indices = _usable_srt_indices(files, srt_root, primary_label)
     present_srt_indices = _existing_srt_indices(files, srt_root, primary_label)
-    if not existing_srt_indices:
+    evidence_srt_indices = _evidence_srt_indices(files, srt_root, primary_label)
+    if not evidence_srt_indices:
         return {
             "root_dir": str(Path(root_dir).resolve()),
             "files": len(files),
@@ -1440,12 +1456,12 @@ def build_existing_srt_prompt_summary(
             "codex_prompt": "",
             "codex_prompt_files": [],
         }
-    outputs_by_index = _existing_srt_outputs_for_indices(files, srt_root, primary_label, existing_srt_indices)
+    outputs_by_index = _existing_srt_outputs_for_indices(files, srt_root, primary_label, evidence_srt_indices)
     outputs = [output for _idx, output in sorted(outputs_by_index.items())]
     reusable_prompt_files = _reusable_existing_web_prompt_files(
         output_root,
         files,
-        existing_srt_indices,
+        evidence_srt_indices,
     )
     if reusable_prompt_files:
         paths = _reused_compare_output_paths(output_root, reusable_prompt_files)
@@ -1464,27 +1480,28 @@ def build_existing_srt_prompt_summary(
     summary = {
         "root_dir": str(Path(root_dir).resolve()),
         "files": len(files),
-        "existing_srt_prefill_count": len(existing_srt_indices),
+        "existing_srt_prefill_count": len(evidence_srt_indices),
         "resume_start_index": min(
-            next((idx for idx in range(len(files)) if idx not in existing_srt_indices), len(files)) + 1,
+            next((idx for idx in range(len(files)) if idx not in evidence_srt_indices), len(files)) + 1,
             len(files),
         ),
         "existing_prompt_reused": bool(reusable_prompt_files),
         **paths,
     }
-    if len(existing_srt_indices) < len(files):
-        missing_file_count = len(files) - len(present_srt_indices)
-        low_quality_count = len(present_srt_indices) - len(existing_srt_indices)
-        if missing_file_count > 0:
-            summary["asr_prompt_status"] = (
-                f"ASR 未完成：已回填可用 SRT {len(existing_srt_indices):02d}/{len(files):02d}；"
-                f"仍缺 {missing_file_count:02d} 个 SRT 文件，低质量 {low_quality_count:02d} 个。"
-            )
-        else:
-            summary["asr_prompt_status"] = (
-                f"ASR 完成但部分低质量：已发现 SRT {len(present_srt_indices):02d}/{len(files):02d}；"
-                f"可用搜索片段 {len(existing_srt_indices):02d}/{len(files):02d}，低质量 {low_quality_count:02d} 个。"
-            )
+    missing_evidence_count = len(files) - len(evidence_srt_indices)
+    low_quality_count = len(evidence_srt_indices) - len(existing_srt_indices)
+    if missing_evidence_count > 0:
+        summary["asr_prompt_status"] = (
+            f"ASR 未完成：已回填有正文 SRT {len(evidence_srt_indices):02d}/{len(files):02d}；"
+            f"仍缺 {missing_evidence_count:02d} 个有正文 SRT，其中低质量失败证据 {low_quality_count:02d} 个。"
+        )
+    elif low_quality_count > 0:
+        summary["asr_prompt_status"] = (
+            f"{TERMINAL_LOW_QUALITY_STATUS}：已回填 SRT {len(evidence_srt_indices):02d}/{len(files):02d}；"
+            f"质量通过 {len(existing_srt_indices):02d}/{len(files):02d}，"
+            f"低质量失败证据 {low_quality_count:02d}/{len(files):02d}。"
+            "失败正文保留有限重试后的最佳结果，只作弱证据，不冒充质量通过。"
+        )
     return summary
 
 

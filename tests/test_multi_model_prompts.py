@@ -676,13 +676,48 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(summary["existing_srt_prefill_count"], 2)
             self.assertEqual(summary["resume_start_index"], 3)
-            self.assertIn("已发现 SRT 03/03", summary["asr_prompt_status"])
-            self.assertIn("可用搜索片段 02/03", summary["asr_prompt_status"])
-            self.assertIn("低质量 01 个", summary["asr_prompt_status"])
+            self.assertIn("已回填有正文 SRT 02/03", summary["asr_prompt_status"])
+            self.assertIn("仍缺 01 个有正文 SRT", summary["asr_prompt_status"])
             prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0002_sample.mp4", prompt_text)
             self.assertNotIn("V1-0003_sample.mp4", prompt_text)
+
+    def test_existing_srt_prompt_keeps_terminal_low_quality_text_as_weak_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt_root = root / "_lyrics_compare" / "srt"
+            srt_root.mkdir(parents=True)
+            files = []
+            for idx in range(1, 3):
+                audio = root / f"V1-{idx:04d}_sample.wav"
+                audio.write_bytes(b"wav")
+                files.append(str(audio))
+            write_srt(
+                _primary_srt_path(srt_root, files[0], "openai_whisper.medium"),
+                [{"start": 0.0, "end": 2.0, "text": "これは正常な日本語の歌詞として続いている文章です"}],
+            )
+            weak_text = "あ" * 48
+            write_srt(
+                _primary_srt_path(srt_root, files[1], "openai_whisper.medium"),
+                [{"start": 0.0, "end": 2.0, "text": weak_text}],
+            )
+
+            summary = build_existing_srt_prompt_summary(
+                str(root),
+                primary_model="openai_whisper.medium",
+                files_override=files,
+            )
+
+            self.assertEqual(summary["existing_srt_prefill_count"], 2)
+            self.assertTrue(summary["asr_prompt_status"].startswith(multi_model.TERMINAL_LOW_QUALITY_STATUS))
+            self.assertIn("低质量失败证据 01/02", summary["asr_prompt_status"])
+            prompt_text = Path(summary["web_search_prompt_files"][0]).read_text(encoding="utf-8")
+            self.assertIn("V1-0001_sample.wav", prompt_text)
+            self.assertIn("V1-0002_sample.wav", prompt_text)
+            self.assertIn("转写疑似崩坏", prompt_text)
+            self.assertIn("[existing_srt.openai_whisper.medium] ああ", prompt_text)
+            self.assertIn(weak_text, _srt_to_plain_text(_primary_srt_path(srt_root, files[1], "openai_whisper.medium")))
 
 
 if __name__ == "__main__":

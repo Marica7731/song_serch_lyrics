@@ -4,11 +4,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import queue
 import re
 import shlex
 import shutil
 import subprocess
 import tarfile
+import threading
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -19,6 +21,7 @@ from typing import Any, Callable, Iterable
 from app.config import load_config, override_config
 from app.transcribe.multi_model import (
     _is_resume_srt_usable,
+    _is_srt_evidence_available,
     _primary_srt_path,
     _process_video_for_compare,
     parse_model_specs,
@@ -33,6 +36,8 @@ REMOTE_RUNTIME_PACKAGE = "mlx-whisper==0.4.3"
 DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
+REMOTE_HEARTBEAT_SECONDS = 15.0
 
 # Calibrated on 2026-08-12 with one sequential small-model worker per host.
 # See docs/asr_single_worker_benchmark_20260812.md.  ``remote_share`` is the
@@ -167,6 +172,41 @@ def pending_tasks(tasks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return [task for task in tasks if not _is_resume_srt_usable(Path(task["srt_path"]))]
 
 
+def _previous_terminal_low_quality_task_ids(
+    previous: dict[str, Any],
+    fingerprint: str,
+    required: Iterable[dict[str, Any]],
+) -> set[str]:
+    """Recover bounded-retry failures only when their SRT evidence still exists.
+
+    Older manifests used ``status=incomplete`` after the Windows fallback had
+    already exhausted every remaining task.  Recognising that exact state lets
+    an interrupted button run publish the retained weak evidence instead of
+    transcribing the same slices forever.
+    """
+
+    if str(previous.get("task_fingerprint") or "") != fingerprint:
+        return set()
+    candidate_ids: set[str] = set()
+    if previous.get("status") == "complete_with_low_quality":
+        candidate_ids.update(str(value) for value in previous.get("low_quality_evidence_task_ids", []))
+    elif previous.get("status") == "incomplete" and previous.get("finished_at"):
+        remaining_ids = {str(value) for value in previous.get("remaining_task_ids", [])}
+        fallback = (previous.get("hosts") or {}).get("windows_fallback") or {}
+        fallback_planned = int(fallback.get("planned") or 0)
+        fallback_failed = int(fallback.get("failed") or 0)
+        if remaining_ids and fallback_planned >= len(remaining_ids) and fallback_failed >= len(remaining_ids):
+            candidate_ids.update(remaining_ids)
+    required_by_id = {str(task["task_id"]): task for task in required}
+    return {
+        task_id
+        for task_id in candidate_ids
+        if task_id in required_by_id
+        and _is_srt_evidence_available(Path(required_by_id[task_id]["srt_path"]))
+        and not _is_resume_srt_usable(Path(required_by_id[task_id]["srt_path"]))
+    }
+
+
 def partition_tasks_by_duration(
     tasks: list[dict[str, Any]],
     remote_share: float,
@@ -265,6 +305,114 @@ def _run_ssh(
     )
 
 
+def _run_ssh_streaming(
+    host: str,
+    remote_command: str,
+    *,
+    connect_timeout_seconds: int,
+    timeout_seconds: int,
+    stdout,
+    job_id: str,
+    planned: int,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    heartbeat_seconds: float = REMOTE_HEARTBEAT_SECONDS,
+) -> subprocess.CompletedProcess:
+    """Run remote SSH while forwarding structured stderr events and heartbeats.
+
+    Stdout remains byte-for-byte reserved for the returned tar archive.  The
+    remote worker writes ``SONG_ASR_EVENT`` JSON lines to stderr; all other
+    diagnostics are retained only as a bounded tail for error reporting.
+    """
+
+    command = [*_ssh_base(host, connect_timeout_seconds), remote_command]
+    process = subprocess.Popen(
+        command,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
+    )
+    stderr_events: queue.Queue[bytes | None] = queue.Queue()
+
+    def read_stderr() -> None:
+        assert process.stderr is not None
+        for line in iter(process.stderr.readline, b""):
+            stderr_events.put(line)
+        stderr_events.put(None)
+
+    reader = threading.Thread(target=read_stderr, name="mac-asr-stderr", daemon=True)
+    reader.start()
+    started = time.monotonic()
+    last_visible_event = started
+    diagnostics: list[str] = []
+    stderr_closed = False
+    heartbeat_interval = max(0.1, float(heartbeat_seconds))
+    latest_state: dict[str, Any] = {
+        "phase": "runtime_setup",
+        "completed": 0,
+        "failed_attempts": 0,
+        "current_task_ids": [],
+    }
+
+    def emit(payload: dict[str, Any]) -> None:
+        nonlocal last_visible_event
+        last_visible_event = time.monotonic()
+        for key in ("phase", "completed", "failed_attempts", "current_task_ids", "task_id", "source_name"):
+            if key in payload:
+                latest_state[key] = payload[key]
+        if progress_callback:
+            event = dict(payload)
+            event.setdefault("schema_version", 1)
+            event.setdefault("job_id", job_id)
+            event.setdefault("host", "mac")
+            event.setdefault("planned", planned)
+            event.setdefault("elapsed_seconds", round(last_visible_event - started, 1))
+            progress_callback(event)
+
+    try:
+        while True:
+            elapsed = time.monotonic() - started
+            if elapsed > timeout_seconds:
+                process.kill()
+                process.wait(timeout=10)
+                raise subprocess.TimeoutExpired(command, timeout_seconds)
+            try:
+                raw_line = stderr_events.get(timeout=min(1.0, heartbeat_interval))
+            except queue.Empty:
+                raw_line = b""
+            if raw_line is None:
+                stderr_closed = True
+            elif raw_line:
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if line.startswith(REMOTE_EVENT_PREFIX):
+                    try:
+                        event = json.loads(line[len(REMOTE_EVENT_PREFIX) :])
+                    except json.JSONDecodeError:
+                        diagnostics.append(line[-1000:])
+                    else:
+                        if isinstance(event, dict):
+                            emit(event)
+                elif line:
+                    diagnostics.append(line[-1000:])
+                    diagnostics[:] = diagnostics[-40:]
+            now = time.monotonic()
+            if now - last_visible_event >= heartbeat_interval and process.poll() is None:
+                emit(
+                    {
+                        **latest_state,
+                        "event": "heartbeat",
+                        "last_event_age_seconds": round(now - last_visible_event, 1),
+                    }
+                )
+            if process.poll() is not None and stderr_closed and stderr_events.empty():
+                break
+        reader.join(timeout=2)
+        stderr_text = "\n".join(diagnostics[-40:]).encode("utf-8", errors="replace")
+        return subprocess.CompletedProcess(command, process.returncode, stderr=stderr_text)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+
+
 def _safe_extract_tar(archive: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
@@ -299,6 +447,7 @@ def _build_remote_bundle(
     model: str,
     language: str,
     primary_label: str,
+    job_id: str,
 ) -> tuple[Path, dict[str, Any]]:
     staging.mkdir(parents=True, exist_ok=True)
     items: list[dict[str, Any]] = []
@@ -316,6 +465,7 @@ def _build_remote_bundle(
         )
     manifest = {
         "schema_version": 1,
+        "job_id": job_id,
         "model": model,
         "language": language,
         "primary_label": primary_label,
@@ -369,7 +519,8 @@ def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
         "set -u; "
         f"task={shlex.quote(task_dir)}; root={shlex.quote(task_root)}; "
         "cleanup(){ rm -rf -- \"$task\"; rmdir \"$root\" 2>/dev/null || true; }; "
-        "trap cleanup EXIT HUP INT TERM; "
+        "trap cleanup EXIT; "
+        "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
         "cd \"$task\" || exit 70; tar -xf input.tar || exit 71; "
         "mkdir -p output home hf cache tmp pycache pip-cache mlx-cache; "
         "export HOME=\"$task/home\" HF_HOME=\"$task/hf\" "
@@ -377,12 +528,16 @@ def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
         "XDG_CACHE_HOME=\"$task/cache\" PIP_CACHE_DIR=\"$task/pip-cache\" "
         "PYTHONPYCACHEPREFIX=\"$task/pycache\" TMPDIR=\"$task/tmp\" "
         "MLX_METAL_CACHE_DIR=\"$task/mlx-cache\" PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1; "
-        "set +e; "
-        "python3 -m venv \"$task/venv\" >output/runtime.stdout.log 2>output/runtime.stderr.log && "
+        "set +e; code=0; "
+        "if python3 -m venv \"$task/venv\" >output/runtime.stdout.log 2>output/runtime.stderr.log && "
         "\"$task/venv/bin/python\" -m pip install --no-cache-dir --disable-pip-version-check "
-        f"--no-input {package} >>output/runtime.stdout.log 2>>output/runtime.stderr.log && "
+        f"--no-input {package} >>output/runtime.stdout.log 2>>output/runtime.stderr.log; then "
+        "mkfifo \"$task/worker.stderr.pipe\"; "
+        "tee output/worker.stderr.log <\"$task/worker.stderr.pipe\" >&2 & tee_pid=$!; "
         "\"$task/venv/bin/python\" remote_worker.py --manifest job.json --output-dir output "
-        ">output/worker.stdout.log 2>output/worker.stderr.log; code=$?; set -e; "
+        ">output/worker.stdout.log 2>\"$task/worker.stderr.pipe\"; code=$?; "
+        "wait \"$tee_pid\" || true; rm -f -- \"$task/worker.stderr.pipe\"; "
+        "else code=$?; fi; set -e; "
         "tar -cf - output; exit $code"
     )
 
@@ -400,14 +555,41 @@ def _run_remote_mac_tasks_impl(
     task_root: str = DEFAULT_REMOTE_TASK_ROOT,
     connect_timeout_seconds: int = 8,
     timeout_seconds: int = 7200,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    def emit(event: str, **payload: Any) -> None:
+        if progress_callback:
+            progress_callback(
+                {
+                    "schema_version": 1,
+                    "job_id": job_id,
+                    "event": event,
+                    "host": "mac",
+                    "planned": len(tasks),
+                    "timestamp": time.time(),
+                    **payload,
+                }
+            )
+
     if not tasks:
-        return {"planned": 0, "completed": 0, "failed": 0, "cleanup_verified": True, "prompts": []}
+        return {
+            "planned": 0,
+            "completed": 0,
+            "failed": 0,
+            "remote_completed": 0,
+            "remote_failed": 0,
+            "quality_checked": 0,
+            "quality_passed": 0,
+            "quality_failed": 0,
+            "cleanup_verified": True,
+            "prompts": [],
+        }
     task_root = _validate_remote_root(task_root, "song-serch-lyrics-tasks")
     remote_task_dir = f"{task_root}/song-asr-{job_id}"
     staging = work_root / TRANSFER_ROOT_NAME / job_id / "mac"
     if staging.exists():
         shutil.rmtree(staging)
+    emit("remote_stage", phase="bundle")
     archive, _manifest = _build_remote_bundle(
         staging,
         tasks,
@@ -415,12 +597,15 @@ def _run_remote_mac_tasks_impl(
         model=model,
         language=language,
         primary_label=primary_label,
+        job_id=job_id,
     )
+    emit("remote_stage", phase="cleanup_previous")
     _cleanup_remote_task(host, remote_task_dir, connect_timeout_seconds=connect_timeout_seconds)
     upload_command = (
         f"mkdir -p {shlex.quote(remote_task_dir)} && "
         f"cat > {shlex.quote(remote_task_dir + '/input.tar')}"
     )
+    emit("remote_stage", phase="upload", bytes=archive.stat().st_size)
     with archive.open("rb") as source:
         uploaded = _run_ssh(
             host,
@@ -430,7 +615,17 @@ def _run_remote_mac_tasks_impl(
             stdin=source,
         )
     if uploaded.returncode != 0:
-        _cleanup_remote_task(host, remote_task_dir, connect_timeout_seconds=connect_timeout_seconds)
+        cleanup_verified = _cleanup_remote_task(
+            host,
+            remote_task_dir,
+            connect_timeout_seconds=connect_timeout_seconds,
+        )
+        emit(
+            "cleanup_finished",
+            phase="cleanup_after_upload_failure",
+            cleanup_verified=cleanup_verified,
+        )
+        emit("host_failed", phase="upload", return_code=uploaded.returncode)
         raise DistributedAsrError(
             "上传 Mac ASR 任务失败："
             + uploaded.stderr.decode("utf-8", errors="replace").strip()[-1000:]
@@ -438,14 +633,18 @@ def _run_remote_mac_tasks_impl(
     result_tar = staging / "result.tar"
     run_command = _remote_ephemeral_run_command(remote_task_dir)
     remote_completed: subprocess.CompletedProcess | None = None
+    emit("remote_stage", phase="runtime_setup")
     try:
         with result_tar.open("wb") as destination:
-            remote_completed = _run_ssh(
+            remote_completed = _run_ssh_streaming(
                 host,
                 run_command,
                 connect_timeout_seconds=connect_timeout_seconds,
                 timeout_seconds=timeout_seconds,
                 stdout=destination,
+                job_id=job_id,
+                planned=len(tasks),
+                progress_callback=progress_callback,
             )
     finally:
         cleanup_verified = _cleanup_remote_task(
@@ -453,6 +652,13 @@ def _run_remote_mac_tasks_impl(
             remote_task_dir,
             connect_timeout_seconds=connect_timeout_seconds,
         )
+        emit("cleanup_finished", phase="cleanup", cleanup_verified=cleanup_verified)
+    emit(
+        "remote_stage",
+        phase="return",
+        return_code=remote_completed.returncode if remote_completed is not None else -1,
+        bytes=result_tar.stat().st_size if result_tar.is_file() else 0,
+    )
     if not result_tar.is_file() or result_tar.stat().st_size <= 0:
         raise DistributedAsrError("Mac ASR 没有回传结果归档")
     extracted = staging / "returned"
@@ -466,11 +672,24 @@ def _run_remote_mac_tasks_impl(
         )
         raise DistributedAsrError(f"Mac ASR 结果缺少 result.json：{stderr}")
     result = json.loads(result_path.read_text(encoding="utf-8"))
+    result_items = list(result.get("items", []))
+    remote_completed_count = sum(1 for row in result_items if row.get("status") == "complete")
+    remote_failed_count = max(0, len(tasks) - remote_completed_count)
+    emit(
+        "remote_finished",
+        phase="return",
+        remote_completed=remote_completed_count,
+        remote_failed=remote_failed_count,
+        return_code=remote_completed.returncode if remote_completed is not None else -1,
+    )
     tasks_by_id = {task["task_id"]: task for task in tasks}
     imported: list[str] = []
     prompt_paths: list[str] = []
     failed: list[dict[str, str]] = []
-    for row in result.get("items", []):
+    quality_checked = 0
+    quality_passed = 0
+    quality_failed = 0
+    for row in result_items:
         task_id = str(row.get("task_id") or "")
         task = tasks_by_id.get(task_id)
         if task is None or row.get("status") != "complete":
@@ -481,6 +700,7 @@ def _run_remote_mac_tasks_impl(
         if not srt_source.is_file() or _sha256_file(srt_source) != str(row.get("srt_sha256") or ""):
             failed.append({"task_id": task_id, "error": "SRT missing or checksum mismatch"})
             continue
+        quality_checked += 1
         srt_target = Path(task["srt_path"])
         if not _is_resume_srt_usable(srt_target):
             _copy_atomic(srt_source, srt_target)
@@ -504,12 +724,35 @@ def _run_remote_mac_tasks_impl(
             prompt_paths.append(str(prompt_target.resolve()))
         if _is_resume_srt_usable(srt_target):
             imported.append(task_id)
+            quality_passed += 1
         else:
             failed.append({"task_id": task_id, "error": "returned SRT failed Windows quality gate"})
+            quality_failed += 1
+        emit(
+            "quality_progress",
+            phase="quality_gate",
+            checked=quality_checked,
+            passed=quality_passed,
+            quality_failed=quality_failed,
+            task_id=task_id,
+            source_name=task["source_name"],
+        )
+    emit(
+        "quality_finished",
+        phase="quality_gate",
+        checked=quality_checked,
+        passed=quality_passed,
+        quality_failed=quality_failed,
+    )
     report = {
         "planned": len(tasks),
         "completed": len(imported),
         "failed": len(tasks) - len(imported),
+        "remote_completed": remote_completed_count,
+        "remote_failed": remote_failed_count,
+        "quality_checked": quality_checked,
+        "quality_passed": quality_passed,
+        "quality_failed": quality_failed,
         "imported_task_ids": imported,
         "failures": failed,
         "prompts": prompt_paths,
@@ -539,6 +782,7 @@ def run_remote_mac_tasks(
     task_root: str = DEFAULT_REMOTE_TASK_ROOT,
     connect_timeout_seconds: int = 8,
     timeout_seconds: int = 7200,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Run one Mac batch and always remove its Windows transfer staging."""
     staging = work_root / TRANSFER_ROOT_NAME / job_id / "mac"
@@ -555,6 +799,7 @@ def run_remote_mac_tasks(
             task_root=task_root,
             connect_timeout_seconds=connect_timeout_seconds,
             timeout_seconds=timeout_seconds,
+            progress_callback=progress_callback,
         )
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -575,6 +820,7 @@ def run_windows_tasks(
     primary_label: str,
     num_workers: int,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    phase: str = "primary",
 ) -> dict[str, Any]:
     if not tasks:
         return {"planned": 0, "completed": 0, "failed": 0, "failures": []}
@@ -583,8 +829,40 @@ def run_windows_tasks(
     logger = setup_logger(Path(config["paths"]["output_root"]) / "music_id_local.log")
     failures: list[dict[str, str]] = []
     completed_ids: list[str] = []
+    active_ids: set[str] = set()
+    state_lock = threading.Lock()
+
+    def emit(event: str, task: dict[str, Any] | None = None, *, success: bool | None = None) -> None:
+        if not progress_callback:
+            return
+        with state_lock:
+            payload: dict[str, Any] = {
+                "schema_version": 1,
+                "event": event,
+                "host": "windows",
+                "phase": phase,
+                "planned": len(tasks),
+                "completed": len(completed_ids),
+                "failed": len(failures),
+                "failed_attempts": len(failures),
+                "current_task_ids": sorted(active_ids),
+                "timestamp": time.time(),
+            }
+            if task is not None:
+                payload.update(
+                    {
+                        "task_id": task["task_id"],
+                        "source_name": task["source_name"],
+                    }
+                )
+            if success is not None:
+                payload["success"] = success
+        progress_callback(payload)
 
     def process(task: dict[str, Any]) -> tuple[str, str]:
+        with state_lock:
+            active_ids.add(task["task_id"])
+        emit("task_started", task)
         artifact_root = Path(task["artifact_root"])
         srt_root = artifact_root / "srt"
         srt_root.mkdir(parents=True, exist_ok=True)
@@ -603,24 +881,25 @@ def run_windows_tasks(
             raise DistributedAsrError("Windows ASR 未产生可用 SRT")
         return task["task_id"], task["source_name"]
 
+    emit("host_started")
     with ThreadPoolExecutor(max_workers=max(1, int(num_workers))) as executor:
         future_map = {executor.submit(process, task): task for task in tasks}
         for future in as_completed(future_map):
             task = future_map[future]
+            success = False
             try:
                 task_id, _source_name = future.result()
-                completed_ids.append(task_id)
+                with state_lock:
+                    completed_ids.append(task_id)
+                success = True
             except Exception as exc:  # noqa: BLE001 - retain remaining slices for resume.
-                failures.append({"task_id": task["task_id"], "error": f"{type(exc).__name__}: {exc}"})
-            if progress_callback:
-                progress_callback(
-                    {
-                        "host": "windows",
-                        "planned": len(tasks),
-                        "completed": len(completed_ids),
-                        "failed": len(failures),
-                    }
-                )
+                with state_lock:
+                    failures.append({"task_id": task["task_id"], "error": f"{type(exc).__name__}: {exc}"})
+            finally:
+                with state_lock:
+                    active_ids.discard(task["task_id"])
+            emit("task_finished", task, success=success)
+    emit("host_finished")
     return {
         "planned": len(tasks),
         "completed": len(completed_ids),
@@ -671,7 +950,16 @@ def run_distributed_audio_asr(
             if TRANSFER_ROOT_NAME in transfer.parts and work_root in transfer.resolve().parents:
                 shutil.rmtree(transfer, ignore_errors=True)
 
-        pending = pending_tasks(required)
+        carried_low_quality_task_ids = _previous_terminal_low_quality_task_ids(
+            previous,
+            fingerprint,
+            required,
+        )
+        pending = [
+            task
+            for task in pending_tasks(required)
+            if task["task_id"] not in carried_low_quality_task_ids
+        ]
         probe = {"host": remote_host, "available": False, "error": "remote disabled"}
         if remote_mode != "off" and pending:
             probe = probe_remote_mac(remote_host, connect_timeout_seconds)
@@ -706,6 +994,7 @@ def run_distributed_audio_asr(
             "required_count": len(required),
             "resumed_count": len(required) - len(pending),
             "pending_count": len(pending),
+            "carried_low_quality_task_ids": sorted(carried_low_quality_task_ids),
             "required_tasks": required,
             "assignments": {
                 host: [task["task_id"] for task in tasks]
@@ -719,9 +1008,75 @@ def run_distributed_audio_asr(
             "remote_task_dir": remote_task_dir,
             "local_transfer_dir": str((work_root / TRANSFER_ROOT_NAME / job_id).resolve()),
             "started_at": time.time(),
-            "hosts": {},
+            "hosts": {
+                host: {
+                    "planned": len(tasks),
+                    "completed": 0,
+                    "failed": 0,
+                    "phase": "primary",
+                    "status": "allocated",
+                    "current_task_ids": [],
+                }
+                for host, tasks in assignments.items()
+                if tasks
+            },
         }
+        manifest_lock = threading.Lock()
+
+        def emit_progress(payload: dict[str, Any]) -> None:
+            event = dict(payload)
+            event.setdefault("schema_version", 1)
+            event.setdefault("job_id", job_id)
+            event.setdefault("timestamp", time.time())
+            host = str(event.get("host") or "coordinator")
+            with manifest_lock:
+                run_manifest["last_event_at"] = event["timestamp"]
+                run_manifest["last_event"] = event
+                if host in assignments:
+                    snapshot = run_manifest.setdefault("hosts", {}).setdefault(host, {})
+                    snapshot.update(
+                        {
+                            key: value
+                            for key, value in event.items()
+                            if key
+                            in {
+                                "phase",
+                                "planned",
+                                "completed",
+                                "failed",
+                                "failed_attempts",
+                                "current_task_ids",
+                                "task_id",
+                                "source_name",
+                                "elapsed_seconds",
+                                "last_event_age_seconds",
+                                "remote_completed",
+                                "remote_failed",
+                                "return_code",
+                                "checked",
+                                "passed",
+                                "quality_failed",
+                                "cleanup_verified",
+                            }
+                        }
+                    )
+                    snapshot["status"] = str(event.get("event") or "running")
+                    snapshot["last_event_at"] = event["timestamp"]
+                _atomic_write_json(manifest_path, run_manifest)
+            if progress_callback:
+                progress_callback(event)
+
         _atomic_write_json(manifest_path, run_manifest)
+        emit_progress(
+            {
+                "event": "allocation",
+                "host": "coordinator",
+                "required": len(required),
+                "resumed": len(required) - len(pending),
+                "assignments": {host: len(tasks) for host, tasks in assignments.items()},
+                "assignment_seconds": run_manifest["assignment_seconds"],
+            }
+        )
 
         host_results: dict[str, Any] = {}
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -737,7 +1092,8 @@ def run_distributed_audio_asr(
                         config_overrides=config_overrides,
                         primary_label=primary_label,
                         num_workers=windows_workers,
-                        progress_callback=progress_callback,
+                        progress_callback=emit_progress,
+                        phase="primary",
                     )
                 ] = "windows"
             if assignments["mac"]:
@@ -754,6 +1110,7 @@ def run_distributed_audio_asr(
                         language=language,
                         task_root=remote_task_root,
                         connect_timeout_seconds=connect_timeout_seconds,
+                        progress_callback=emit_progress,
                     )
                 ] = "mac"
             for future in as_completed(futures):
@@ -767,12 +1124,38 @@ def run_distributed_audio_asr(
                         "failed": len(assignments[host]),
                         "error": f"{type(exc).__name__}: {exc}",
                     }
-                run_manifest["hosts"] = host_results
-                _atomic_write_json(manifest_path, run_manifest)
+                    emit_progress(
+                        {
+                            "event": "host_failed",
+                            "host": host,
+                            "phase": "primary",
+                            "planned": len(assignments[host]),
+                            "completed": 0,
+                            "failed": len(assignments[host]),
+                        }
+                    )
+                with manifest_lock:
+                    run_manifest.setdefault("hosts", {})[host] = host_results[host]
+                    _atomic_write_json(manifest_path, run_manifest)
 
-        still_pending = pending_tasks(required)
+        still_pending = [
+            task
+            for task in pending_tasks(required)
+            if task["task_id"] not in carried_low_quality_task_ids
+        ]
         fallback_result: dict[str, Any] = {"planned": 0, "completed": 0, "failed": 0}
         if still_pending:
+            emit_progress(
+                {
+                    "event": "fallback_scheduled",
+                    "host": "windows",
+                    "phase": "fallback",
+                    "planned": len(still_pending),
+                    "completed": 0,
+                    "failed": 0,
+                    "current_task_ids": [],
+                }
+            )
             fallback_result = run_windows_tasks(
                 still_pending,
                 model_specs=model_specs,
@@ -781,7 +1164,8 @@ def run_distributed_audio_asr(
                 config_overrides=config_overrides,
                 primary_label=primary_label,
                 num_workers=windows_workers,
-                progress_callback=progress_callback,
+                progress_callback=emit_progress,
+                phase="fallback",
             )
             host_results["windows_fallback"] = fallback_result
         remote_cleanup_verified = True
@@ -793,24 +1177,67 @@ def run_distributed_audio_asr(
                     remote_task_dir,
                     connect_timeout_seconds=connect_timeout_seconds,
                 )
+                emit_progress(
+                    {
+                        "event": "cleanup_finished",
+                        "host": "mac",
+                        "phase": "cleanup_retry",
+                        "planned": len(assignments["mac"]),
+                        "cleanup_verified": remote_cleanup_verified,
+                    }
+                )
             host_results.setdefault("mac", {})["cleanup_verified"] = remote_cleanup_verified
-        remaining = pending_tasks(required)
-        run_manifest.update(
-            {
-                "hosts": host_results,
-                "completed_count": len(required) - len(remaining),
-                "remaining_task_ids": [task["task_id"] for task in remaining],
-                "status": (
-                    "complete"
-                    if not remaining and remote_cleanup_verified
-                    else "incomplete_cleanup"
-                    if not remaining
-                    else "incomplete"
-                ),
-                "finished_at": time.time(),
-            }
-        )
-        _atomic_write_json(manifest_path, run_manifest)
+        quality_pending = pending_tasks(required)
+        low_quality_evidence = [
+            task
+            for task in quality_pending
+            if _is_srt_evidence_available(Path(task["srt_path"]))
+        ]
+        low_quality_evidence_ids = {
+            *carried_low_quality_task_ids,
+            *(task["task_id"] for task in low_quality_evidence),
+        }
+        remaining = [
+            task
+            for task in quality_pending
+            if task["task_id"] not in low_quality_evidence_ids
+        ]
+        quality_passed_count = len(required) - len(remaining) - len(low_quality_evidence_ids)
+        if low_quality_evidence_ids:
+            emit_progress(
+                {
+                    "event": "terminal_low_quality_evidence",
+                    "host": "coordinator",
+                    "phase": "finalize",
+                    "planned": len(required),
+                    "completed": len(required) - len(remaining),
+                    "quality_passed": quality_passed_count,
+                    "low_quality_evidence": len(low_quality_evidence_ids),
+                    "task_ids": sorted(low_quality_evidence_ids),
+                }
+            )
+        with manifest_lock:
+            run_manifest.update(
+                {
+                    "hosts": host_results,
+                    "completed_count": len(required) - len(remaining),
+                    "quality_passed_count": quality_passed_count,
+                    "low_quality_evidence_count": len(low_quality_evidence_ids),
+                    "low_quality_evidence_task_ids": sorted(low_quality_evidence_ids),
+                    "remaining_task_ids": [task["task_id"] for task in remaining],
+                    "status": (
+                        "complete_with_low_quality"
+                        if not remaining and remote_cleanup_verified and low_quality_evidence_ids
+                        else "complete"
+                        if not remaining and remote_cleanup_verified
+                        else "incomplete_cleanup"
+                        if not remaining
+                        else "incomplete"
+                    ),
+                    "finished_at": time.time(),
+                }
+            )
+            _atomic_write_json(manifest_path, run_manifest)
         transfer_root = work_root / TRANSFER_ROOT_NAME / job_id
         shutil.rmtree(transfer_root, ignore_errors=True)
         if remaining:
@@ -827,6 +1254,8 @@ def run_distributed_audio_asr(
             "required": len(required),
             "resumed": len(required) - len(pending),
             "newly_completed": len(pending),
+            "quality_passed": quality_passed_count,
+            "low_quality_evidence": len(low_quality_evidence_ids),
             "assignments": run_manifest["assignments"],
             "assignment_seconds": run_manifest["assignment_seconds"],
             "remote_probe": probe,

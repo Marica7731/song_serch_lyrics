@@ -2268,13 +2268,72 @@ def main() -> None:
                 )
 
                 def distributed_progress(payload: dict) -> None:
-                    print(
-                        "双机 ASR 进度："
-                        f"host={payload.get('host', '-')} "
-                        f"completed={payload.get('completed', 0)}/{payload.get('planned', 0)} "
-                        f"failed={payload.get('failed', 0)}",
-                        flush=True,
-                    )
+                    event = str(payload.get("event") or "progress")
+                    host = str(payload.get("host") or "-")
+                    phase = str(payload.get("phase") or "-")
+                    if event == "allocation":
+                        assignments = payload.get("assignments") or {}
+                        seconds = payload.get("assignment_seconds") or {}
+                        message = (
+                            "双机 ASR 分配："
+                            f"required={payload.get('required', 0)} resumed={payload.get('resumed', 0)} "
+                            f"Windows={assignments.get('windows', 0)}({seconds.get('windows', 0)}s) "
+                            f"Mac={assignments.get('mac', 0)}({seconds.get('mac', 0)}s)"
+                        )
+                    elif event == "remote_stage":
+                        message = (
+                            "双机 ASR 远端阶段："
+                            f"host={host} phase={phase} elapsed={payload.get('elapsed_seconds', 0)}s"
+                        )
+                    elif event == "heartbeat":
+                        message = (
+                            "双机 ASR 心跳："
+                            f"host={host} phase={phase} elapsed={payload.get('elapsed_seconds', 0)}s "
+                            f"completed={payload.get('completed', 0)}/{payload.get('planned', 0)} "
+                            f"current={','.join(payload.get('current_task_ids') or []) or '-'}"
+                        )
+                    elif event == "remote_finished":
+                        message = (
+                            "双机 ASR 回传："
+                            f"host={host} remote_completed={payload.get('remote_completed', 0)} "
+                            f"remote_failed={payload.get('remote_failed', 0)} "
+                            f"return_code={payload.get('return_code', '-')}"
+                        )
+                    elif event in {"quality_progress", "quality_finished"}:
+                        message = (
+                            "双机 ASR 质量门："
+                            f"host={host} checked={payload.get('checked', 0)}/{payload.get('planned', 0)} "
+                            f"passed={payload.get('passed', 0)} failed={payload.get('quality_failed', 0)}"
+                        )
+                    elif event == "fallback_scheduled":
+                        message = f"双机 ASR 回退：host=windows phase=fallback planned={payload.get('planned', 0)}"
+                    elif event == "terminal_low_quality_evidence":
+                        message = (
+                            "双机 ASR 有限重试结束："
+                            f"resolved={payload.get('completed', 0)}/{payload.get('planned', 0)} "
+                            f"quality_passed={payload.get('quality_passed', 0)} "
+                            f"low_quality_evidence={payload.get('low_quality_evidence', 0)}；"
+                            "低质量正文已保留为弱证据，不再留空或无限重跑"
+                        )
+                    elif event == "cleanup_finished":
+                        message = (
+                            "双机 ASR 清理："
+                            f"host={host} cleanup_verified={str(bool(payload.get('cleanup_verified'))).lower()}"
+                        )
+                    elif event == "host_failed":
+                        message = (
+                            "双机 ASR 主机失败："
+                            f"host={host} phase={phase} failed={payload.get('failed', 0)}"
+                        )
+                    else:
+                        message = (
+                            "双机 ASR 进度："
+                            f"host={host} phase={phase} event={event} "
+                            f"completed={payload.get('completed', 0)}/{payload.get('planned', 0)} "
+                            f"failed={payload.get('failed_attempts', payload.get('failed', 0))} "
+                            f"current={','.join(payload.get('current_task_ids') or []) or '-'}"
+                        )
+                    print(message, flush=True)
 
                 model_specs = parse_model_specs(args.models)
                 primary_label = args.primary_model or f"{model_specs[0]['engine']}.{model_specs[0]['model_size']}"
@@ -2306,6 +2365,8 @@ def main() -> None:
                     f"Windows={distributed_asr_summary.get('assignment_seconds', {}).get('windows', 0)}s，"
                     f"Mac={distributed_asr_summary.get('assignment_seconds', {}).get('mac', 0)}s，"
                     f"续跑复用={distributed_asr_summary.get('resumed', 0)}，"
+                    f"质量通过={distributed_asr_summary.get('quality_passed', 0)}，"
+                    f"低质量失败证据={distributed_asr_summary.get('low_quality_evidence', 0)}，"
                     f"Mac残留清理={distributed_asr_summary.get('remote_cleanup_verified', False)}",
                     flush=True,
                 )

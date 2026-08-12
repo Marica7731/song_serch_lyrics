@@ -10,12 +10,56 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 import time
 import wave
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+
+EVENT_PREFIX = "SONG_ASR_EVENT "
+
+
+def _emit_event(
+    event: str,
+    *,
+    job_id: str,
+    planned: int,
+    completed: int,
+    failed_attempts: int,
+    elapsed_seconds: float,
+    task_id: str = "",
+    source_name: str = "",
+    current_task_ids: list[str] | None = None,
+    success: bool | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "job_id": job_id,
+        "event": event,
+        "host": "mac",
+        "phase": "asr",
+        "planned": planned,
+        "completed": completed,
+        "failed_attempts": failed_attempts,
+        "task_id": task_id,
+        "source_name": source_name,
+        "current_task_ids": list(current_task_ids or []),
+        "elapsed_seconds": round(max(0.0, float(elapsed_seconds)), 3),
+    }
+    if success is not None:
+        payload["success"] = success
+    print(
+        EVENT_PREFIX + json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        file=sys.stderr,
+        flush=True,
+    )
+
+
+def _event_source_name(source_name: str) -> str:
+    return str(source_name).replace("\\", "/").rsplit("/", 1)[-1]
 
 
 def _format_srt_time(seconds: float) -> str:
@@ -88,26 +132,54 @@ def _sha256(path: Path) -> str:
 
 
 def run(manifest_path: Path, output_dir: Path) -> dict[str, Any]:
-    import mlx_whisper
-
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     model = str(manifest.get("model") or "mlx-community/whisper-small-mlx")
     language_value = str(manifest.get("language") or "auto").strip().lower()
     language = None if language_value == "auto" else language_value
+    job_id = str(manifest.get("job_id") or "")
+    items = list(manifest.get("items") or [])
+    planned = len(items)
+    worker_started = time.monotonic()
+    completed = 0
+    failed_attempts = 0
+    _emit_event(
+        "worker_started",
+        job_id=job_id,
+        planned=planned,
+        completed=completed,
+        failed_attempts=failed_attempts,
+        elapsed_seconds=0.0,
+    )
+
+    import mlx_whisper
+
     output_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
-    for item in manifest.get("items", []):
+    for item in items:
         task_id = str(item["task_id"])
         audio_path = (manifest_path.parent / str(item["input"])).resolve()
         srt_path = output_dir / "srt" / f"{task_id}.srt"
         prompt_path = output_dir / "prompts" / f"{task_id}.txt"
         started = time.monotonic()
+        source_name = str(item.get("source_name") or audio_path.name)
+        event_source_name = _event_source_name(source_name)
         result_row: dict[str, Any] = {
             "task_id": task_id,
-            "source_name": str(item.get("source_name") or audio_path.name),
+            "source_name": source_name,
             "status": "failed",
             "model": model,
         }
+        _emit_event(
+            "task_started",
+            job_id=job_id,
+            planned=planned,
+            completed=completed,
+            failed_attempts=failed_attempts,
+            task_id=task_id,
+            source_name=event_source_name,
+            current_task_ids=[task_id],
+            elapsed_seconds=time.monotonic() - worker_started,
+        )
         try:
             audio = _load_pcm_wav(audio_path)
             transcription = mlx_whisper.transcribe(
@@ -136,6 +208,23 @@ def run(manifest_path: Path, output_dir: Path) -> dict[str, Any]:
             result_row["error"] = f"{type(exc).__name__}: {exc}"
         result_row["elapsed_seconds"] = round(time.monotonic() - started, 3)
         results.append(result_row)
+        success = result_row["status"] == "complete"
+        if success:
+            completed += 1
+        else:
+            failed_attempts += 1
+        _emit_event(
+            "task_finished",
+            job_id=job_id,
+            planned=planned,
+            completed=completed,
+            failed_attempts=failed_attempts,
+            task_id=task_id,
+            source_name=event_source_name,
+            current_task_ids=[],
+            elapsed_seconds=time.monotonic() - worker_started,
+            success=success,
+        )
         (output_dir / "result.json").write_text(
             json.dumps(
                 {
@@ -149,8 +238,7 @@ def run(manifest_path: Path, output_dir: Path) -> dict[str, Any]:
             + "\n",
             encoding="utf-8",
         )
-    completed = sum(row.get("status") == "complete" for row in results)
-    return {
+    report = {
         "schema_version": 1,
         "model": model,
         "planned": len(results),
@@ -158,6 +246,16 @@ def run(manifest_path: Path, output_dir: Path) -> dict[str, Any]:
         "failed": len(results) - completed,
         "items": results,
     }
+    _emit_event(
+        "worker_finished",
+        job_id=job_id,
+        planned=planned,
+        completed=completed,
+        failed_attempts=failed_attempts,
+        elapsed_seconds=time.monotonic() - worker_started,
+        success=failed_attempts == 0,
+    )
+    return report
 
 
 def main() -> int:

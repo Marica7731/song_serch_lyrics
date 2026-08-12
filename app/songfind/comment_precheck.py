@@ -45,6 +45,7 @@ BRACKET_OPEN = "([{（［【「『"
 BRACKET_CLOSE = ")]}）］】」』"
 SEPARATOR_CHARS = "/／|｜￤∣丨"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
+TERMINAL_LOW_QUALITY_STATUS = "ASR \u5b8c\u6210\uff08\u542b\u4f4e\u8d28\u91cf\u5931\u8d25\u8bc1\u636e\uff09"
 INCOMPLETE_PRECHECK_PREFIX = "未完成-"
 COMMENT_ARTIST_OVERRIDES_FILE = "comment_artist_overrides.json"
 COMMENT_EVENT_OVERRIDES_FILE = "comment_event_overrides.json"
@@ -4208,6 +4209,8 @@ def _asr_prompt_title_status(asr_prompt_files: list[str], *, expected_count: int
         if not value.startswith(ASR_PROMPT_STATUS_PREFIX):
             continue
         status = value.removeprefix(ASR_PROMPT_STATUS_PREFIX).strip()
+        if status.startswith(TERMINAL_LOW_QUALITY_STATUS):
+            continue
         if any(marker in status for marker in ("失败", "超时", "缺可用 SRT", "低质量")):
             return "ASR未完成"
         if "ASR 完成" in status:
@@ -4237,8 +4240,11 @@ def _format_asr_prompt_section(asr_prompt_files: list[str], *, expected_count: i
     ]
     has_incomplete_status = any(
         (
-            ("ASR 未完成" in line and "ASR 完成" not in line)
-            or any(marker in line for marker in ("失败", "超时", "缺可用 SRT", "低质量"))
+            not line.startswith(TERMINAL_LOW_QUALITY_STATUS)
+            and (
+                ("ASR 未完成" in line and "ASR 完成" not in line)
+                or any(marker in line for marker in ("失败", "超时", "缺可用 SRT", "低质量"))
+            )
         )
         for line in status_lines
     ) or any(_asr_prompt_file_has_incomplete_marker(path) for path in prompt_files)

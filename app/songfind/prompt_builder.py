@@ -40,8 +40,8 @@ def build_transcription_quality_warnings(model_items: list[dict]) -> list[str]:
     seen = set()
     for item in model_items:
         label = _model_label(item)
-        text = sanitize_search_text(item.get("text", ""))
-        reason = _quality_warning_reason(text)
+        raw_text = str(item.get("text") or "")
+        reason = _quality_warning_reason(raw_text)
         if not reason:
             continue
         line = f"- [{label}] {reason}"

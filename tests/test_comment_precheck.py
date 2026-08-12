@@ -222,6 +222,17 @@ class CommentSourceDriftTests(unittest.TestCase):
             "ASR未完成 从01/36转写",
         )
 
+    def test_terminal_low_quality_evidence_does_not_keep_group_unfinished(self):
+        status = (
+            f"{ASR_PROMPT_STATUS_PREFIX}ASR 完成（含低质量失败证据）："
+            "已回填 SRT 20/20；质量通过 18/20，低质量失败证据 02/20。"
+        )
+
+        self.assertEqual(_asr_prompt_title_status([status], expected_count=20), "")
+        section = "\n".join(_format_asr_prompt_section([status], expected_count=20))
+        self.assertIn("低质量失败证据 02/20", section)
+        self.assertNotIn("尚未完成 ASR", section)
+
     def test_extract_asr_prompt_evidence_strips_repeated_instructions(self):
         source = "\n".join(
             [

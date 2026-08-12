@@ -38,6 +38,13 @@ def main() -> int:
     primary_label = "mlx_whisper.tiny"
     tasks = build_required_tasks({"smokeTEST01": [str(copied)]}, primary_label)
     job_id = hashlib.sha256(f"remote-smoke:{time.time_ns()}".encode()).hexdigest()[:16]
+    progress_events: list[dict] = []
+
+    def progress(payload: dict) -> None:
+        event = dict(payload)
+        progress_events.append(event)
+        print("REMOTE_ASR_PROGRESS " + json.dumps(event, ensure_ascii=False, sort_keys=True), flush=True)
+
     report = run_remote_mac_tasks(
         tasks,
         host=args.host,
@@ -48,14 +55,24 @@ def main() -> int:
         model=args.model,
         language="auto",
         timeout_seconds=args.timeout_seconds,
+        progress_callback=progress,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    observed_events = {str(event.get("event") or "") for event in progress_events}
+    required_events = {
+        "worker_started",
+        "task_started",
+        "task_finished",
+        "worker_finished",
+        "cleanup_finished",
+    }
     success = (
         report.get("planned") == 1
         and report.get("completed") == 1
         and report.get("failed") == 0
         and report.get("cleanup_verified") is True
         and report.get("return_code") == 0
+        and required_events <= observed_events
     )
     print(
         "REMOTE_ASR_CLEANUP_SMOKE_OK"
