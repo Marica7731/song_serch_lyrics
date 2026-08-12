@@ -83,6 +83,9 @@ class DopusWorkflowValidationTests(unittest.TestCase):
         for bat_name in bat_modes:
             (repo_root / bat_name).write_text(
                 '@echo off\n'
+                'chcp 65001 >nul\n'
+                'set "PYTHONUTF8=1"\n'
+                'set "PYTHONIOENCODING=utf-8"\n'
                 'set "LOG_FILE=%TEMP%\\fixture.log"\n'
                 'pushd "%~dp0"\n'
                 'if /I "%~1"=="--validate-completed-log" goto validate_completed_log\n'
@@ -124,13 +127,33 @@ class DopusWorkflowValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_root, appdata_root = self._write_fixture(Path(temp_dir))
             (repo_root / "run_comment_timestamp_precheck.bat").write_text(
-                '@echo off\npushd "%~dp0"\n'
+                '@echo off\nchcp 65001 >nul\n'
+                'set "PYTHONUTF8=1"\n'
+                'set "PYTHONIOENCODING=utf-8"\n'
+                'pushd "%~dp0"\n'
                 "python -m app.cli sample\n"
                 'set "ERR=%ERRORLEVEL%"\npopd\nexit /b %ERR%\n',
                 encoding="utf-8",
             )
 
             with self.assertRaisesRegex(ValidationError, "persistent log"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_comment_precheck_without_utf8_console_environment(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            unsafe = bat_path.read_text(encoding="utf-8").replace(
+                'chcp 65001 >nul\nset "PYTHONUTF8=1"\nset "PYTHONIOENCODING=utf-8"\n',
+                "",
+            )
+            bat_path.write_text(unsafe, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "UTF-8"):
                 validate_static(
                     repo_root,
                     appdata_root / "Buttons" / "Applications.dop",

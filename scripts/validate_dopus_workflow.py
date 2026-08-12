@@ -188,6 +188,14 @@ def validate_static(
         if "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":
+            if (
+                not re.search(r"\bchcp\s+65001\b", bat_text, re.IGNORECASE)
+                or 'set "PYTHONUTF8=1"' not in bat_text
+                or 'set "PYTHONIOENCODING=utf-8"' not in bat_text
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT missing UTF-8 console/Python environment: {bat_path}"
+                )
             if not re.search(r'set\s+"LOG_FILE=', bat_text, re.IGNORECASE):
                 raise ValidationError(f"comment precheck BAT missing persistent log path: {bat_path}")
             if (

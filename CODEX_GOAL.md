@@ -1,4 +1,33 @@
-# 本轮目标：监控 E:\clip\a 双端 ASR，并补齐可见进度
+# 本轮目标：修复 DOpus ASR 日志乱码与 CUDA teardown 收尾
+
+## 当前目标与范围
+
+1. `run_comment_timestamp_precheck.bat` 必须用 UTF-8 控制台和 Python I/O 回显持久日志，使 Windows/Mac 分配、心跳、fallback 与清理信息可直接阅读。
+2. 不重跑 ASR；用测试夹具验证包含低质量失败弱证据的完整工作流，在 Python 最终返回 `-1073740791` / `0xC0000409` 时仍可经严格校验归一化为 wrapper exit 0。
+3. DOpus 静态验证必须把 UTF-8 环境纳入入口契约，防止后续回归。
+
+## 当前禁止事项
+
+- 不改写 `E:\clip\a`、`E:\clip\_asr_work\a` 或任何现有 SRT/提示词。
+- 不运行 ASR，不点击 DOpus GUI，不覆盖或提交用户现有的四个工作区改动。
+- 不把缺失正文、缺 manifest 或不完整工作流的 CUDA 异常伪装成成功。
+
+## 当前验收条件
+
+- BAT 明确设置 `chcp 65001`、`PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`。
+- 完整低质量弱证据夹具可以安全归一化，不完整夹具继续 fail closed。
+- 相关测试、全量测试、`git diff --check` 与 DOpus 静态入口验证通过；只提交本轮文件。
+
+## 当前状态
+
+- 已完成：确认用户粘贴的是 2026-08-13 05:42–06:01 的旧实现日志；旧日志在最终 JSON 写出前终止，因此严格归一化失败是正确行为。
+- BAT 已固定 UTF-8 控制台与 Python I/O；DOpus 静态契约新增防回归检查，未改写用户工具栏或 UserCommand。
+- 完整低质量弱证据 + CUDA teardown 夹具可归一化为 exit 0；缺 SRT/缺最终 JSON 的不完整运行仍 fail closed。
+- 验证：相关测试 47 passed；全量测试 273 passed；`compileall`、本轮 `git diff --check`、DOpus 两按钮静态入口验证均通过。未运行 ASR，未改写 `E:\clip\a`。
+
+---
+
+# 上一轮完成记录：监控 E:\clip\a 双端 ASR，并补齐可见进度
 
 ## 目标与范围
 

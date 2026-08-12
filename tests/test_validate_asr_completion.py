@@ -114,6 +114,24 @@ class ValidateAsrCompletionTests(unittest.TestCase):
             self.assertEqual(MODULE._read_exit_code(source.read_text(encoding="utf-8")), -1073740791)
             self.assertEqual(MODULE._read_exit_code(target.read_text(encoding="utf-8")), 0)
 
+    def test_complete_log_with_terminal_low_quality_evidence_is_normalizable(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = self._write_complete_fixture(root)
+            prompt = root / "asr-work" / "video" / "web-search-prompt.txt"
+            prompt.write_text(
+                "ASR 完成（含低质量失败证据）：质量通过 1/2，低质量失败证据 1/2。\n"
+                "低质量正文已保留为弱证据，请继续联网核对歌名。\n",
+                encoding="utf-8",
+            )
+            target = root / "normalized-low-quality.log"
+
+            report = MODULE.normalize_completion_log(source, target)
+
+            self.assertTrue(report["normalizable"])
+            self.assertEqual(report["srt_count"], 2)
+            self.assertEqual(MODULE._read_exit_code(target.read_text(encoding="utf-8")), 0)
+
     def test_incomplete_run_cannot_be_normalized(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

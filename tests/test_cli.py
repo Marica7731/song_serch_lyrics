@@ -332,6 +332,9 @@ class BatchMergedPromptTests(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[1]
         bat = (repo_root / "run_comment_timestamp_precheck.bat").read_text(encoding="utf-8")
 
+        self.assertIn("chcp 65001 >nul", bat)
+        self.assertIn('set "PYTHONUTF8=1"', bat)
+        self.assertIn('set "PYTHONIOENCODING=utf-8"', bat)
         self.assertNotIn("--asr-mode needs_asr %EXTRA_ARGS%", bat)
         self.assertNotIn("%EXTRA_ARGS% --asr-mode needs_asr", bat)
         self.assertIn("full-folder-identify", bat)
