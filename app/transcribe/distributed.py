@@ -177,8 +177,14 @@ def partition_tasks_by_duration(
 
 
 def _ssh_base(host: str, connect_timeout_seconds: int) -> list[str]:
+    # The authoritative aliases and credentials for this repository live in
+    # WSL ~/.ssh/config.  Calling Windows OpenSSH directly can resolve the same
+    # host name without the matching identity and produce a false
+    # "Permission denied" result.  PowerShell is only the Codex launcher on
+    # Windows; the SSH process itself must run inside WSL.
+    ssh_command = ["wsl.exe", "--exec", "ssh"] if os.name == "nt" else ["ssh"]
     return [
-        "ssh",
+        *ssh_command,
         "-o",
         "BatchMode=yes",
         "-o",

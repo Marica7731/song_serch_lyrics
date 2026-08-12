@@ -30,6 +30,20 @@ def _write_usable_srt(path: Path) -> None:
 
 
 class DistributedAsrTests(unittest.TestCase):
+    def test_windows_ssh_transport_uses_wsl_authoritative_config(self):
+        with mock.patch.object(distributed.os, "name", "nt"):
+            command = distributed._ssh_base("vps-wdc", 8)
+
+        self.assertEqual(command[:3], ["wsl.exe", "--exec", "ssh"])
+        self.assertEqual(command[-1], "vps-wdc")
+
+    def test_non_windows_ssh_transport_uses_native_ssh(self):
+        with mock.patch.object(distributed.os, "name", "posix"):
+            command = distributed._ssh_base("vps-wdc", 8)
+
+        self.assertEqual(command[0], "ssh")
+        self.assertNotIn("wsl.exe", command)
+
     def test_remote_runtime_and_all_caches_are_inside_single_task_directory(self):
         command = distributed._remote_ephemeral_run_command(
             "/Users/be/codex-temp/song-serch-lyrics-tasks/song-asr-0123456789abcdef"

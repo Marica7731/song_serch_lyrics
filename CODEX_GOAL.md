@@ -43,7 +43,9 @@
   工具结构和视频 ID 核验的历史工作根已移入 Windows 回收站，评论审计和归属不明目录保留。
 - Mac 真实烟测完成 1 个 WAV：SRT/prompt 回传成功，远端 venv、模型、缓存、WAV、SRT、
   prompt、日志、manifest 和任务根复查为零残留；Windows 烟测目录也已移入回收站。
-- WDC 只读探针仍为 `Permission denied (publickey,password)`，未纳入默认分配；默认保持
-  Windows + Mac 50/50 目标时长，Mac 不可用时 Windows 精确补跑缺口。
-- 全仓库 `255 passed`，`compileall`、`git diff --check`、歌单验证和 DOpus 两枚识别按钮
+- 已纠正错误探针：Windows OpenSSH 的 `Permission denied` 不能代表 WDC 状态；通过
+  `wsl.exe --exec ssh vps-wdc` 已确认连接成功。WDC 为 Linux x86_64、4 vCPU、约 6.2 GB
+  内存、约 79 GB 根盘可用，已有 Python 3.12/FFmpeg、无 NVIDIA GPU；尚未做零残留 ASR
+  吞吐实测，所以暂不纳入默认分配。默认仍保持 Windows + Mac 50/50 目标时长。
+- 全仓库 `257 passed`，`compileall`、`git diff --check`、歌单验证和 DOpus 两枚识别按钮
   静态调用链均通过。仓库未配置 Git remote，因此只能本地提交，不能 push 或发布。
