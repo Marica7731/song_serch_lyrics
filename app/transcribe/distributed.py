@@ -292,6 +292,89 @@ def _measured_remote_share(work_root: Path) -> float | None:
     return min(0.9, max(0.1, mac_rate / (mac_rate + win_rate)))
 
 
+# 每台主机初始只领走这个比例的任务，其余进共享池；先完成的一方从池中
+# 领取下一批，实现"能者多劳"的动态分配，无需等手动干预。
+POOL_RESERVE_FRACTION = 0.22
+POOL_TINY_TOTAL_SECONDS = 600.0
+
+
+def _split_pool_batch(tasks: list[dict[str, Any]], pool: list[dict[str, Any]], keep_fraction: float) -> list[dict[str, Any]]:
+    """Keep the front of a host batch; push the trailing tail into the shared pool."""
+    if not tasks:
+        return []
+    ordered = sorted(tasks, key=lambda item: -float(item.get("duration_seconds") or 0.0))
+    total = sum(max(float(item.get("duration_seconds") or 0.0), 1.0) for item in ordered)
+    keep_budget = total * float(keep_fraction)
+    keep: list[dict[str, Any]] = []
+    rest: list[dict[str, Any]] = []
+    acc = 0.0
+    for item in ordered:
+        duration = max(float(item.get("duration_seconds") or 0.0), 1.0)
+        if keep and acc + duration > keep_budget:
+            rest.append(item)
+        else:
+            keep.append(item)
+            acc += duration
+    if not keep:
+        keep = ordered[:1]
+        rest = ordered[1:]
+    pool.extend(rest)
+    return keep
+
+
+def _take_pool_batch(pool: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Take the next batch from the shared pool: half by duration, all when tiny."""
+    if not pool:
+        return []
+    total = sum(max(float(item.get("duration_seconds") or 0.0), 1.0) for item in pool)
+    budget = total if total < POOL_TINY_TOTAL_SECONDS else total / 2.0
+    ordered = sorted(pool, key=lambda item: -float(item.get("duration_seconds") or 0.0))
+    chosen: list[dict[str, Any]] = []
+    rest: list[dict[str, Any]] = []
+    acc = 0.0
+    for item in ordered:
+        duration = max(float(item.get("duration_seconds") or 0.0), 1.0)
+        if chosen and acc + duration > budget:
+            rest.append(item)
+        else:
+            chosen.append(item)
+            acc += duration
+    if not chosen:
+        chosen, rest = ordered, []
+    pool[:] = rest
+    return chosen
+
+
+def _merge_batch_results(merged: dict[str, Any] | None, batch: dict[str, Any]) -> dict[str, Any]:
+    """Fold one host's per-batch report into its cumulative report."""
+    if merged is None:
+        return batch
+    for key in (
+        "planned",
+        "completed",
+        "failed",
+        "remote_completed",
+        "remote_failed",
+        "quality_checked",
+        "quality_passed",
+        "quality_failed",
+    ):
+        merged[key] = int(merged.get(key) or 0) + int(batch.get(key) or 0)
+    for key in ("completed_task_ids", "imported_task_ids", "failures", "prompts"):
+        merged[key] = list(merged.get(key) or []) + list(batch.get(key) or [])
+    merged["elapsed_seconds"] = round(
+        float(merged.get("elapsed_seconds") or 0.0) + float(batch.get("elapsed_seconds") or 0.0),
+        3,
+    )
+    merged["completed_duration_seconds"] = round(
+        float(merged.get("completed_duration_seconds") or 0.0)
+        + float(batch.get("completed_duration_seconds") or 0.0),
+        3,
+    )
+    merged["cleanup_verified"] = bool(batch.get("cleanup_verified", merged.get("cleanup_verified")))
+    return merged
+
+
 def _ssh_base(host: str, connect_timeout_seconds: int) -> list[str]:
     # The authoritative aliases and credentials for this repository live in
     # WSL ~/.ssh/config.  Calling Windows OpenSSH directly can resolve the same
@@ -1163,40 +1246,80 @@ def run_distributed_audio_asr(
                 completed_duration_seconds=done_duration,
             )
 
+        pool: list[dict[str, Any]] = []
+        initial_batches: dict[str, list[dict[str, Any]]] = {
+            host: _split_pool_batch(tasks, pool, POOL_RESERVE_FRACTION)
+            for host, tasks in assignments.items()
+            if tasks
+        }
+        pool_lock = threading.Lock()
+
+        def _take_pool_locked() -> list[dict[str, Any]]:
+            with pool_lock:
+                return _take_pool_batch(pool)
+
+        def _run_windows_batch(batch: list[dict[str, Any]]) -> dict[str, Any]:
+            return run_windows_tasks(
+                batch,
+                model_specs=model_specs,
+                device=device,
+                config_path=config_path,
+                config_overrides=config_overrides,
+                primary_label=primary_label,
+                num_workers=windows_workers,
+                progress_callback=emit_progress,
+                phase="primary",
+            )
+
+        def _run_mac_batch(batch: list[dict[str, Any]]) -> dict[str, Any]:
+            return run_remote_mac_tasks(
+                batch,
+                host=remote_host,
+                work_root=work_root,
+                repo_root=repo_root,
+                job_id=job_id,
+                primary_label=primary_label,
+                model=remote_model,
+                language=language,
+                task_root=remote_task_root,
+                connect_timeout_seconds=connect_timeout_seconds,
+                progress_callback=emit_progress,
+            )
+
+        def _host_worker(
+            host: str,
+            runner: Callable[[list[dict[str, Any]]], dict[str, Any]],
+            first_batch: list[dict[str, Any]],
+        ) -> dict[str, Any]:
+            merged: dict[str, Any] | None = None
+            batch = list(first_batch)
+            while batch:
+                result = _timed_host_run(runner, batch)
+                merged = _merge_batch_results(merged, result)
+                # 先完成的一方继续从共享池领取下一批，直到池空。
+                batch = _take_pool_locked()
+            assert merged is not None
+            _record_host_metrics(host, merged)
+            return merged
+
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {}
-            if assignments["windows"]:
+            if initial_batches.get("windows"):
                 futures[
                     executor.submit(
-                        _timed_host_run,
-                        run_windows_tasks,
-                        assignments["windows"],
-                        model_specs=model_specs,
-                        device=device,
-                        config_path=config_path,
-                        config_overrides=config_overrides,
-                        primary_label=primary_label,
-                        num_workers=windows_workers,
-                        progress_callback=emit_progress,
-                        phase="primary",
+                        _host_worker,
+                        "windows",
+                        _run_windows_batch,
+                        initial_batches["windows"],
                     )
                 ] = "windows"
-            if assignments["mac"]:
+            if initial_batches.get("mac"):
                 futures[
                     executor.submit(
-                        _timed_host_run,
-                        run_remote_mac_tasks,
-                        assignments["mac"],
-                        host=remote_host,
-                        work_root=work_root,
-                        repo_root=repo_root,
-                        job_id=job_id,
-                        primary_label=primary_label,
-                        model=remote_model,
-                        language=language,
-                        task_root=remote_task_root,
-                        connect_timeout_seconds=connect_timeout_seconds,
-                        progress_callback=emit_progress,
+                        _host_worker,
+                        "mac",
+                        _run_mac_batch,
+                        initial_batches["mac"],
                     )
                 ] = "mac"
             for future in as_completed(futures):
@@ -1220,8 +1343,6 @@ def run_distributed_audio_asr(
                             "failed": len(assignments[host]),
                         }
                     )
-                else:
-                    _record_host_metrics(host, host_results[host])
                 with manifest_lock:
                     run_manifest.setdefault("hosts", {})[host] = host_results[host]
                     _atomic_write_json(manifest_path, run_manifest)

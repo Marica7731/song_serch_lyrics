@@ -438,6 +438,33 @@ class DistributedAsrTests(unittest.TestCase):
             self.assertEqual(manifest["required_count"], 2)
             self.assertEqual(manifest["status"], "complete")
 
+    def test_shared_pool_lets_first_finisher_claim_remaining_work(self):
+        tasks = [
+            {"task_id": f"{index:016x}", "video_id": "aaa11111111", "order": index, "duration_seconds": 100.0}
+            for index in range(1, 13)
+        ]
+        pool: list[dict] = []
+        mac_first = distributed._split_pool_batch(tasks, pool, distributed.POOL_RESERVE_FRACTION)
+        win_first = distributed._split_pool_batch([], pool, distributed.POOL_RESERVE_FRACTION)
+        # 初始两批不相交，未分配的任务进入共享池。
+        mac_ids = {item["task_id"] for item in mac_first}
+        win_ids = {item["task_id"] for item in win_first}
+        self.assertFalse(mac_ids & win_ids)
+        self.assertEqual(len(mac_first) + len(pool), len(tasks))
+        self.assertTrue(pool)
+
+        # 先完成的一方从池中领取一批（过半或全取），直到池空。
+        taken: list[dict] = []
+        while pool:
+            batch = distributed._take_pool_batch(pool)
+            self.assertTrue(batch)
+            taken.extend(batch)
+        self.assertFalse(pool)
+        self.assertEqual(
+            len(taken) + len(mac_first) + len(win_first),
+            len(tasks),
+        )
+
     def test_mac_and_windows_results_are_disjoint_and_remote_cleanup_is_required(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
