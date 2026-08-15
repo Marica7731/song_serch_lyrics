@@ -27,11 +27,13 @@ from app.transcribe.multi_model import (
     parse_model_specs,
 )
 from app.utils.logger import setup_logger
+from scripts.send_feishu_notice import send_feishu_text
 
 
 RUN_MANIFEST_NAME = "distributed_asr_run.json"
 LOCK_NAME = "distributed_asr_run.lock"
 TRANSFER_ROOT_NAME = "_distributed_transfer"
+THROUGHPUT_METRICS_NAME = "asr_host_throughput.json"
 REMOTE_RUNTIME_PACKAGE = "mlx-whisper==0.4.3"
 DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
@@ -236,6 +238,58 @@ def partition_tasks_by_duration(
     for values in result.values():
         values.sort(key=lambda item: (item["video_id"], int(item["order"])))
     return result
+
+
+def _record_host_throughput(
+    work_root: Path,
+    host: str,
+    elapsed_seconds: float,
+    completed_duration_seconds: float,
+) -> None:
+    """Persist one host's measured throughput for the next allocation.
+
+    The next run in the same work root re-partitions remaining tasks with
+    ``remote_share`` derived from these real rates ("能者多劳") instead of the
+    static calibration defaults.
+    """
+    if host not in {"windows", "mac"}:
+        return
+    path = work_root / THROUGHPUT_METRICS_NAME
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        payload = {}
+    elapsed = max(0.0, float(elapsed_seconds))
+    duration = max(0.0, float(completed_duration_seconds))
+    payload[host] = {
+        "elapsed_seconds": round(elapsed, 3),
+        "completed_duration_seconds": round(duration, 3),
+        "audio_seconds_per_wall_second": round(duration / elapsed, 4) if elapsed > 0 else 0.0,
+        "recorded_at": time.time(),
+    }
+    _atomic_write_json(path, payload)
+
+
+def _measured_remote_share(work_root: Path) -> float | None:
+    """Remote share implied by the last completed runs on both hosts."""
+    path = work_root / THROUGHPUT_METRICS_NAME
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    win = payload.get("windows") or {}
+    mac = payload.get("mac") or {}
+    win_elapsed = float(win.get("elapsed_seconds") or 0.0)
+    win_duration = float(win.get("completed_duration_seconds") or 0.0)
+    mac_elapsed = float(mac.get("elapsed_seconds") or 0.0)
+    mac_duration = float(mac.get("completed_duration_seconds") or 0.0)
+    if win_elapsed <= 0 or mac_elapsed <= 0:
+        return None
+    win_rate = win_duration / win_elapsed
+    mac_rate = mac_duration / mac_elapsed
+    if win_rate <= 0 or mac_rate <= 0:
+        return None
+    return min(0.9, max(0.1, mac_rate / (mac_rate + win_rate)))
 
 
 def _ssh_base(host: str, connect_timeout_seconds: int) -> list[str]:
@@ -972,8 +1026,12 @@ def run_distributed_audio_asr(
                 connect_timeout_seconds=connect_timeout_seconds,
             )
 
+        measured_share = _measured_remote_share(work_root)
+        effective_share = (
+            measured_share if measured_share is not None else remote_share
+        )
         assignments = (
-            partition_tasks_by_duration(pending, remote_share)
+            partition_tasks_by_duration(pending, effective_share)
             if probe.get("available")
             else {"windows": list(pending), "mac": []}
         )
@@ -1008,6 +1066,8 @@ def run_distributed_audio_asr(
             "remote_task_dir": remote_task_dir,
             "local_transfer_dir": str((work_root / TRANSFER_ROOT_NAME / job_id).resolve()),
             "started_at": time.time(),
+            "remote_share_used": effective_share,
+            "remote_share_measured": measured_share,
             "hosts": {
                 host: {
                     "planned": len(tasks),
@@ -1075,15 +1135,40 @@ def run_distributed_audio_asr(
                 "resumed": len(required) - len(pending),
                 "assignments": {host: len(tasks) for host, tasks in assignments.items()},
                 "assignment_seconds": run_manifest["assignment_seconds"],
+                "remote_share_used": effective_share,
+                "remote_share_measured": measured_share,
             }
         )
 
         host_results: dict[str, Any] = {}
+        required_by_id = {str(task["task_id"]): task for task in required}
+
+        def _timed_host_run(fn: Callable, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            started = time.monotonic()
+            result = fn(*args, **kwargs)
+            result["elapsed_seconds"] = round(time.monotonic() - started, 3)
+            return result
+
+        def _record_host_metrics(host: str, result: dict[str, Any]) -> None:
+            done_ids = result.get("completed_task_ids") or result.get("imported_task_ids") or []
+            done_duration = sum(
+                float(required_by_id.get(str(task_id), {}).get("duration_seconds") or 0.0)
+                for task_id in done_ids
+            )
+            result["completed_duration_seconds"] = round(done_duration, 3)
+            _record_host_throughput(
+                work_root,
+                host,
+                elapsed_seconds=float(result.get("elapsed_seconds") or 0.0),
+                completed_duration_seconds=done_duration,
+            )
+
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = {}
             if assignments["windows"]:
                 futures[
                     executor.submit(
+                        _timed_host_run,
                         run_windows_tasks,
                         assignments["windows"],
                         model_specs=model_specs,
@@ -1099,6 +1184,7 @@ def run_distributed_audio_asr(
             if assignments["mac"]:
                 futures[
                     executor.submit(
+                        _timed_host_run,
                         run_remote_mac_tasks,
                         assignments["mac"],
                         host=remote_host,
@@ -1134,6 +1220,8 @@ def run_distributed_audio_asr(
                             "failed": len(assignments[host]),
                         }
                     )
+                else:
+                    _record_host_metrics(host, host_results[host])
                 with manifest_lock:
                     run_manifest.setdefault("hosts", {})[host] = host_results[host]
                     _atomic_write_json(manifest_path, run_manifest)
@@ -1169,9 +1257,12 @@ def run_distributed_audio_asr(
             )
             host_results["windows_fallback"] = fallback_result
         remote_cleanup_verified = True
+        cleanup_attempts = 0
         if assignments["mac"]:
             remote_cleanup_verified = bool(host_results.get("mac", {}).get("cleanup_verified"))
-            if not remote_cleanup_verified and probe.get("available"):
+            while not remote_cleanup_verified and cleanup_attempts < 3 and probe.get("available"):
+                cleanup_attempts += 1
+                time.sleep(3)  # bounded backoff before retrying the rm -rf
                 remote_cleanup_verified = _cleanup_remote_task(
                     remote_host,
                     remote_task_dir,
@@ -1181,7 +1272,7 @@ def run_distributed_audio_asr(
                     {
                         "event": "cleanup_finished",
                         "host": "mac",
-                        "phase": "cleanup_retry",
+                        "phase": f"cleanup_retry_{cleanup_attempts}",
                         "planned": len(assignments["mac"]),
                         "cleanup_verified": remote_cleanup_verified,
                     }
@@ -1248,7 +1339,7 @@ def run_distributed_audio_asr(
             raise DistributedAsrError(
                 "Mac ASR 结果已回传，但无法确认本次远端任务目录已清空；下次启动会先按 manifest 清理该精确目录。"
             )
-        return {
+        result = {
             "manifest": str(manifest_path.resolve()),
             "task_fingerprint": fingerprint,
             "required": len(required),
@@ -1262,3 +1353,9 @@ def run_distributed_audio_asr(
             "hosts": host_results,
             "remote_cleanup_verified": remote_cleanup_verified,
         }
+        remote_cleanup_state = "clean" if remote_cleanup_verified else "dirty"
+        send_feishu_text(
+            "🧹 Mac ASR 清理结果："
+            f"cleanup={remote_cleanup_state} attempts={cleanup_attempts}"
+        )
+        return result
