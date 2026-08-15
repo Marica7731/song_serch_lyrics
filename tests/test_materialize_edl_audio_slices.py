@@ -132,15 +132,72 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
                 "[2026-07-26][s9MI4cUZ3WA]clip.mp4\t\tclip.mp4\n",
                 encoding="utf-8",
             )
-
-            plan = MODULE.build_slice_plan(
-                root=root,
-                edl_path=edl,
-                ale_path=ale,
-                selected_video_ids={"s9MI4cUZ3WA"},
+            ffprobe = root / "ffprobe.exe"
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps(
+                    {"format": {"duration": "600.0"}}
+                ).encode("utf-8"),
+                stderr=b"",
             )
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                plan = MODULE.build_slice_plan(
+                    root=root,
+                    edl_path=edl,
+                    ale_path=ale,
+                    selected_video_ids={"s9MI4cUZ3WA"},
+                    ffprobe=ffprobe,
+                )
 
             self.assertEqual(plan[0].source, str(source))
+
+    def test_build_plan_transcodes_composite_slice_whole(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "[2026-08-13][RQzJjzBFm2A]stream" / "V1-0018_[2026-08-13][RQzJjzBFm2A]stream.mp4"
+            source.parent.mkdir()
+            source.write_bytes(b"source")
+            edl = root / "Timeline 157.edl"
+            # Composite-slice row: src time equals rec time, no FROM CLIP NAME.
+            edl.write_text(
+                "018  AX       V     C        "
+                "02:48:33:36 02:51:25:55 02:48:33:36 02:51:25:55\n"
+                "*ASC_SOP (1.000000 1.000000 1.000000)"
+                "(0.000000 0.000000 0.000000)(1.000000 1.000000 1.000000)\n",
+                encoding="utf-8",
+            )
+            ale = root / "Timeline 157.ale"
+            ale.write_text(
+                "Heading\nFPS\t60\n\nColumn\n"
+                "Name\tSource File Path\tDisplay Name\n\nData\n"
+                f"{source.name}\t\tstream\n",
+                encoding="utf-8",
+            )
+            ffprobe = root / "ffprobe.exe"
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps(
+                    {"format": {"duration": "172.316667"}}
+                ).encode("utf-8"),
+                stderr=b"",
+            )
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed) as run:
+                plan = MODULE.build_slice_plan(
+                    root=root,
+                    edl_path=edl,
+                    ale_path=ale,
+                    selected_video_ids={"RQzJjzBFm2A"},
+                    ffprobe=ffprobe,
+                )
+                probe_command = run.call_args.args[0]
+
+            self.assertEqual(len(plan), 1)
+            self.assertEqual(plan[0].source, str(source))
+            # The renderer's standalone clip spans the whole event; the EDL src
+            # time is an absolute timeline offset that must not be used.
+            self.assertEqual(plan[0].start_seconds, 0.0)
+            self.assertAlmostEqual(plan[0].duration_seconds, 172.316667)
+            self.assertEqual(probe_command[0], str(ffprobe))
 
     def test_materialize_uses_fast_input_seek_and_completes_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -232,6 +289,83 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
                 with self.assertRaisesRegex(MODULE.MaterializeError, "时长异常"):
                     MODULE._probe_output(root / "ffprobe.exe", output, 10.0)
+
+    def test_probe_raises_corrupt_for_empty_duration(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            output = root / "slice.wav"
+            output.write_bytes(b"\x00" * 78)
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "streams": [{"codec_type": "audio"}],
+                        "format": {"duration": "0.000"},
+                    }
+                ).encode("utf-8"),
+                stderr=b"",
+            )
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                with self.assertRaises(MODULE.CorruptOutputError):
+                    MODULE._probe_output(root / "ffprobe.exe", output, 172.317)
+
+    def test_materialize_rebuilds_truncated_existing_output(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "source.mp4"
+            output = root / "slices" / "V1-0318_h3mL2ea00KI.wav"
+            ffmpeg = root / "ffmpeg.exe"
+            ffprobe = root / "ffprobe.exe"
+            manifest = root / "manifest.json"
+            source.write_bytes(b"source")
+            ffmpeg.write_bytes(b"ffmpeg")
+            ffprobe.write_bytes(b"ffprobe")
+            output.parent.mkdir(parents=True)
+            output.write_bytes(b"\x00" * 78)  # truncated leftover from an interrupted run
+            plan = [
+                MODULE.SlicePlan(
+                    event_number=318,
+                    video_id="h3mL2ea00KI",
+                    source=str(source),
+                    output=str(output),
+                    src_in_timecode="00:05:13:44",
+                    src_out_timecode="00:08:08:57",
+                    start_seconds=313.733333,
+                    duration_seconds=175.216667,
+                )
+            ]
+
+            completed = mock.Mock(returncode=0, stdout=b"", stderr=b"")
+            probe_ok = {
+                "bytes": 1234,
+                "actual_duration_seconds": 175.216,
+                "duration_error_seconds": -0.000667,
+                "audio_only": True,
+            }
+            with (
+                mock.patch.object(MODULE.subprocess, "run", return_value=completed) as run,
+                mock.patch.object(
+                    MODULE,
+                    "_probe_output",
+                    side_effect=[
+                        MODULE.CorruptOutputError("输出时长为空: slice.wav"),
+                        probe_ok,
+                    ],
+                ),
+            ):
+                report = MODULE.materialize(
+                    plan=plan,
+                    ffmpeg=ffmpeg,
+                    manifest_path=manifest,
+                    timeout_seconds=180,
+                    overwrite=False,
+                )
+
+            # The corrupted leftover must be deleted and regenerated via ffmpeg.
+            self.assertEqual(report["results"][0]["status"], "created")
+            self.assertEqual(report["created"], 1)
+            self.assertEqual(run.call_count, 1)
+            self.assertFalse(output.exists())
 
     def test_batch_prune_recycles_only_unrelated_recovery_directories(self):
         with tempfile.TemporaryDirectory() as temp_dir:

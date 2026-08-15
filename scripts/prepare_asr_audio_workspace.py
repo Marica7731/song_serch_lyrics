@@ -15,6 +15,7 @@ from app.songfind.comment_precheck import (  # noqa: E402
     _resolve_timeline_pairs,
 )
 from scripts.materialize_edl_audio_slices import (  # noqa: E402
+    _resolve_ffmpeg,
     build_slice_plan,
     prepare_materialization_workspace,
     recycle_unrelated_audio_slice_directories,
@@ -31,6 +32,10 @@ def prepare_workspace(root: Path, work_root: Path) -> dict:
         ignored_edl_events=ignored,
     )
     video_ids = set(events_by_video)
+    ffmpeg = _resolve_ffmpeg(None)
+    ffprobe = ffmpeg.with_name(
+        "ffprobe.exe" if ffmpeg.suffix.lower() == ".exe" else "ffprobe"
+    )
     plan = []
     for pair in pairs:
         plan.extend(
@@ -42,6 +47,7 @@ def prepare_workspace(root: Path, work_root: Path) -> dict:
                 output_root=work_root,
                 audio_format="wav",
                 require_all_selected=False,
+                ffprobe=ffprobe,
             )
         )
     if len(plan) != sum(len(events) for events in events_by_video.values()):

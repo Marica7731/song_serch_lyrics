@@ -69,6 +69,15 @@ class MaterializeError(RuntimeError):
     pass
 
 
+class CorruptOutputError(MaterializeError):
+    """An existing output is a truncated/empty leftover, not a valid slice.
+
+    An interrupted ffmpeg run can leave a WAV that is large enough to pass the
+    workspace resume guard (> 44 bytes) but has no decodable audio.  Such a
+    file must be regenerated instead of failing the whole batch.
+    """
+
+
 class _SHFileOpStructW(ctypes.Structure):
     _fields_ = [
         ("hwnd", ctypes.c_void_p),
@@ -153,6 +162,37 @@ def _local_source_fallback(root: Path, event_number: int, video_id: str) -> str:
     return ""
 
 
+def _probe_input_duration(ffprobe: Path, source: Path) -> float:
+    """Return a valid source duration; used for composite slices that are
+    transcoded whole because their EDL carries no real clip source."""
+    completed = subprocess.run(
+        [
+            str(ffprobe),
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+            str(source),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=30,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise MaterializeError(
+            f"ffprobe 源文件失败: {source}: "
+            f"{completed.stderr.decode('utf-8', errors='replace').strip()}"
+        )
+    payload = json.loads(completed.stdout.decode("utf-8"))
+    duration = float(payload.get("format", {}).get("duration") or 0.0)
+    if duration <= 0:
+        raise MaterializeError(f"源文件时长无效: {source}: {duration:.3f}")
+    return duration
+
+
 def build_slice_plan(
     root: Path,
     edl_path: Path,
@@ -161,6 +201,7 @@ def build_slice_plan(
     output_root: Path | None = None,
     audio_format: str = "wav",
     require_all_selected: bool = True,
+    ffprobe: Path | None = None,
 ) -> list[SlicePlan]:
     audio_format = audio_format.lower().lstrip(".")
     if audio_format not in SUPPORTED_AUDIO_FORMATS:
@@ -184,14 +225,29 @@ def build_slice_plan(
         if video_id not in selected_video_ids:
             continue
         source = row.get("Source File Path") or row.get("UNC") or ""
+        start = timecode_to_seconds(event["src_in_timecode"], fps)
+        end = timecode_to_seconds(event["src_out_timecode"], fps)
         if not source:
             source = _local_source_fallback(root, int(event["index"]), video_id)
+            if source:
+                # A composite-slice EDL row (no FROM CLIP NAME) has no real
+                # clip source, so the only matching local file is the
+                # renderer's standalone clip for the whole event.  Its EDL
+                # src_in is an absolute timeline offset that lies beyond the
+                # clip, and seeking there would produce an empty output, so
+                # transcode the whole fallback file instead.
+                if ffprobe is None:
+                    raise MaterializeError(
+                        f"事件 {event['index']} ({video_id}) 缺少 Source File Path，本地回退时需要 ffprobe 才能生成音频切片"
+                    )
+                source_duration = _probe_input_duration(ffprobe, Path(source))
+                if source_duration < start:
+                    start = 0.0
+                    end = source_duration
         if not source:
             raise MaterializeError(
                 f"事件 {event['index']} ({video_id}) 缺少 Source File Path"
             )
-        start = timecode_to_seconds(event["src_in_timecode"], fps)
-        end = timecode_to_seconds(event["src_out_timecode"], fps)
         if end <= start:
             raise MaterializeError(
                 f"事件 {event['index']} 起止时间无效: "
@@ -250,7 +306,7 @@ def _probe_output(ffprobe: Path, output: Path, expected_duration: float) -> dict
         check=False,
     )
     if completed.returncode != 0:
-        raise MaterializeError(
+        raise CorruptOutputError(
             f"ffprobe 失败: {output}: "
             f"{completed.stderr.decode('utf-8', errors='replace').strip()}"
         )
@@ -261,10 +317,15 @@ def _probe_output(ffprobe: Path, output: Path, expected_duration: float) -> dict
         if stream.get("codec_type")
     }
     if "audio" not in stream_types:
-        raise MaterializeError(f"输出没有音频流: {output}")
+        raise CorruptOutputError(f"输出没有音频流: {output}")
     duration = float(payload.get("format", {}).get("duration") or 0.0)
     duration_error = duration - expected_duration
-    if duration <= 0 or abs(duration_error) > MAX_DURATION_DRIFT_SECONDS:
+    if duration <= 0:
+        raise CorruptOutputError(
+            f"输出时长为空: {output}: actual={duration:.3f}, "
+            f"expected={expected_duration:.3f}, error={duration_error:+.3f}"
+        )
+    if abs(duration_error) > MAX_DURATION_DRIFT_SECONDS:
         raise MaterializeError(
             f"输出时长异常: {output}: actual={duration:.3f}, "
             f"expected={expected_duration:.3f}, error={duration_error:+.3f}"
@@ -275,6 +336,53 @@ def _probe_output(ffprobe: Path, output: Path, expected_duration: float) -> dict
         "duration_error_seconds": duration_error,
         "audio_only": "video" not in stream_types,
     }
+
+
+def _create_slice(
+    ffmpeg: Path,
+    ffprobe: Path,
+    item: SlicePlan,
+    output: Path,
+    overwrite: bool,
+    timeout_seconds: int,
+) -> dict[str, Any]:
+    """Cut one audio slice with ffmpeg and verify it by probing."""
+    command = [
+        str(ffmpeg),
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y" if overwrite else "-n",
+        "-ss",
+        f"{item.start_seconds:.6f}",
+        "-i",
+        str(Path(item.source)),
+        "-t",
+        f"{item.duration_seconds:.6f}",
+        "-map",
+        "0:a:0",
+        "-vn",
+    ]
+    if output.suffix.lower() == ".wav":
+        command.extend(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
+    elif output.suffix.lower() == ".flac":
+        command.extend(["-ac", "1", "-ar", "16000", "-c:a", "flac"])
+    else:
+        command.extend(["-c:a", "copy", "-avoid_negative_ts", "make_zero"])
+    command.append(str(output))
+    completed = subprocess.run(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=timeout_seconds,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise MaterializeError(
+            f"ffmpeg 事件 {item.event_number} 失败: "
+            f"{completed.stderr.decode('utf-8', errors='replace').strip()}"
+        )
+    return _probe_output(ffprobe, output, item.duration_seconds)
 
 
 def _write_manifest(path: Path, payload: dict[str, Any]) -> None:
@@ -764,56 +872,38 @@ def materialize(
         output.parent.mkdir(parents=True, exist_ok=True)
 
         if output.exists() and not overwrite:
-            probe = _probe_output(ffprobe, output, item.duration_seconds)
-            result = {
-                **asdict(item),
-                "item_fingerprint": plan_item_fingerprint(item),
-                "status": "existing",
-                **probe,
-            }
-        else:
-            command = [
-                str(ffmpeg),
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y" if overwrite else "-n",
-                "-ss",
-                f"{item.start_seconds:.6f}",
-                "-i",
-                str(source),
-                "-t",
-                f"{item.duration_seconds:.6f}",
-                "-map",
-                "0:a:0",
-                "-vn",
-            ]
-            if output.suffix.lower() == ".wav":
-                command.extend(["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"])
-            elif output.suffix.lower() == ".flac":
-                command.extend(["-ac", "1", "-ar", "16000", "-c:a", "flac"])
-            else:
-                command.extend(["-c:a", "copy", "-avoid_negative_ts", "make_zero"])
-            command.append(str(output))
-            completed = subprocess.run(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=timeout_seconds,
-                check=False,
-            )
-            if completed.returncode != 0:
-                raise MaterializeError(
-                    f"ffmpeg 事件 {item.event_number} 失败: "
-                    f"{completed.stderr.decode('utf-8', errors='replace').strip()}"
+            try:
+                probe = _probe_output(ffprobe, output, item.duration_seconds)
+                status = "existing"
+            except CorruptOutputError:
+                # A leftover from an interrupted run (truncated WAV) must not
+                # fail the whole batch; regenerate it from the source.
+                output.unlink(missing_ok=True)
+                probe = _create_slice(
+                    ffmpeg,
+                    ffprobe,
+                    item,
+                    output,
+                    overwrite,
+                    timeout_seconds,
                 )
-            probe = _probe_output(ffprobe, output, item.duration_seconds)
-            result = {
-                **asdict(item),
-                "item_fingerprint": plan_item_fingerprint(item),
-                "status": "created",
-                **probe,
-            }
+                status = "created"
+        else:
+            probe = _create_slice(
+                ffmpeg,
+                ffprobe,
+                item,
+                output,
+                overwrite,
+                timeout_seconds,
+            )
+            status = "created"
+        result = {
+            **asdict(item),
+            "item_fingerprint": plan_item_fingerprint(item),
+            "status": status,
+            **probe,
+        }
 
         results.append(result)
         report["completed"] = position
@@ -862,6 +952,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         root = args.root.resolve()
         output_dir = (args.output_dir or root.parent / "_asr_work" / root.name).resolve()
+        ffmpeg = _resolve_ffmpeg(args.ffmpeg)
+        ffprobe = ffmpeg.with_name(
+            "ffprobe.exe" if ffmpeg.suffix.lower() == ".exe" else "ffprobe"
+        )
         plan = build_slice_plan(
             root=root,
             edl_path=args.edl.resolve(),
@@ -869,6 +963,7 @@ def main(argv: list[str] | None = None) -> int:
             selected_video_ids=set(args.video_id),
             output_root=output_dir,
             audio_format=args.audio_format,
+            ffprobe=ffprobe,
         )
         manifest = args.manifest or output_dir / "materialized_audio_slices.json"
         if not args.execute:
@@ -885,7 +980,6 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"MATERIALIZE_DRY_RUN_OK planned={len(plan)}")
             return 0
-        ffmpeg = _resolve_ffmpeg(args.ffmpeg)
         cleanup = prepare_materialization_workspace(
             work_root=output_dir,
             plan=plan,

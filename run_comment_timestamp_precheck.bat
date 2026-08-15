@@ -81,6 +81,7 @@ if not "%ERR%"=="0" (
   echo Full-folder identify failed with exit code %ERR%.
   echo The complete output is preserved at "%LOG_FILE%".
   echo Fix the reported prerequisite and rerun the same button/command to resume.
+  py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %ERR%
   pause
   popd
   exit /b %ERR%
@@ -108,6 +109,7 @@ echo.
 if not "%VALIDATION_ERR%"=="0" (
   echo Strict completion validation failed; keeping original teardown failure nonzero.
   echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+  py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %ORIGINAL_ERR%
   pause
   popd
   exit /b %ORIGINAL_ERR%
