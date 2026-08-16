@@ -66,6 +66,7 @@ RESUME_BLOCKING_QUALITY_REASONS = {
     "low_japanese_ratio",
     "mixed_foreign_noise",
     "repeated_character",
+    "repeated_phrase",
 }
 TERMINAL_LOW_QUALITY_STATUS = "ASR \u5b8c\u6210\uff08\u542b\u4f4e\u8d28\u91cf\u5931\u8d25\u8bc1\u636e\uff09"
 AUDIO_INPUT_EXTS = {".aac", ".flac", ".m4a", ".mp3", ".ogg", ".opus", ".wav"}
