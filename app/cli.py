@@ -626,10 +626,41 @@ def _build_edl_timeline_text(root: Path) -> str:
 
     The small prompts carry only ``文件: V1-….wav`` + transcript blocks; the
     timestamp indexes the model must output come from the EDL, so attach every
-    slice's video-local start/end time (H:MM:SS) grouped by video.
+    slice's video-local start/end time (H:MM:SS) grouped by video, plus the
+    timestamped comment candidate from the precheck audit when available.
     """
     from app.songfind.comment_precheck import parse_ale_frame_rate, parse_edl_events
     from scripts.materialize_edl_audio_slices import parse_ale_rows, timecode_to_seconds
+
+    comment_by_video: dict[str, dict[int, str]] = {}
+    url_by_video: dict[str, str] = {}
+    precheck_path = root / "comment_audit" / "precheck_latest.json"
+    if precheck_path.is_file():
+        try:
+            precheck = json.loads(precheck_path.read_text(encoding="utf-8-sig"))
+            for item in precheck.get("items", []):
+                video_id = str(item.get("video_id") or "")
+                if video_id:
+                    url_by_video[video_id] = str(item.get("source_video_url") or "")
+                by_event: dict[int, str] = {}
+                for decision in item.get("slice_decisions", []) or []:
+                    event_number = int(decision.get("event_number") or 0)
+                    song = str(decision.get("song") or "").strip()
+                    artist = str(decision.get("artist") or "").strip()
+                    if song or artist:
+                        candidate = " / ".join(part for part in (song, artist) if part)
+                    else:
+                        matched = str(decision.get("matched_comment") or "").strip()
+                        candidate = re.sub(r"^\s*\d+:\d{2}:\d{2}\s*", "", matched).strip()
+                    if candidate and decision.get("decision") == "needs_title_review":
+                        candidate += "（歌名已对齐，歌手待联网核对）"
+                    if candidate:
+                        by_event[event_number] = candidate
+                if by_event:
+                    comment_by_video[video_id] = by_event
+        except (OSError, ValueError, TypeError):
+            comment_by_video = {}
+            url_by_video = {}
 
     events_by_video: dict[str, list[tuple[int, float, float]]] = {}
     order: list[str] = []
@@ -679,16 +710,25 @@ def _build_edl_timeline_text(root: Path) -> str:
         secs = int(seconds % 60)
         return f"{hours}:{minutes:02d}:{secs:02d}"
 
-    lines = ["## 视频时间轴（来自 EDL/ALE，视频内时间 H:MM:SS）", ""]
+    lines = [
+        "## 视频时间轴（来自 EDL/ALE 视频内时间；评论候选为评论区时间戳对齐后的歌名/歌手，供交叉核对）",
+        "",
+    ]
     for key in order:
+        video_id = key[key.rfind("[") + 1 : -1]
+        comments = comment_by_video.get(video_id, {})
         slices = events_by_video[key]
         lines.extend([f"### {key}", ""])
+        video_url = url_by_video.get(video_id, "")
+        if video_url:
+            lines.extend([f"- 来源视频：{video_url}", ""])
         lines.extend(
-            ["| 切片 | 视频内开始 | 视频内结束 | 时长 |", "| --- | --- | --- | --- |"]
+            ["| 切片 | 视频内开始 | 视频内结束 | 时长 | 评论候选 |", "| --- | --- | --- | --- | --- |"]
         )
         for event_index, start, end in slices:
+            comment = comments.get(event_index, "")
             lines.append(
-                f"| V1-{event_index:04d} | {_hms(start)} | {_hms(end)} | {_hms(end - start)} |"
+                f"| V1-{event_index:04d} | {_hms(start)} | {_hms(end)} | {_hms(end - start)} | {comment} |"
             )
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
