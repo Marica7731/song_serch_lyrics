@@ -2521,6 +2521,28 @@ def main() -> None:
         workflow_finished_at = datetime.now(timezone.utc).isoformat()
         workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
         final_summaries = current_summaries()
+        web_prompt_paths = sorted(
+            {
+                str(Path(summary["web_search_prompt"]).resolve())
+                for summary in final_summaries
+                if summary.get("web_search_prompt")
+                and Path(str(summary["web_search_prompt"])).is_file()
+            }
+        )
+        merged_markdown_prompts: list[str] = []
+        if web_prompt_paths:
+            try:
+                merged_result = _merge_gpt_prompt(web_prompt_paths, output=str(root))
+                merged_markdown_prompts = [str(merged_result["output"])]
+                print(
+                    f"大搜歌提示词已合并：{len(web_prompt_paths)} 个视频提示词 → {merged_result['output']}",
+                    flush=True,
+                )
+            except BaseException as exc:  # noqa: BLE001 - merging must not fail the finished workflow.
+                print(
+                    f"大搜歌提示词合并失败（不影响已完成流程）：{exc}",
+                    flush=True,
+                )
         print(
             json.dumps(
                 {
@@ -2530,7 +2552,7 @@ def main() -> None:
                     "workflow_elapsed_seconds": workflow_elapsed_seconds,
                     "precheck": precheck,
                     "precheck_snapshot": str(precheck_snapshot_path),
-                    "merged_markdown_prompts": [],
+                    "merged_markdown_prompts": merged_markdown_prompts,
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,
                     "deleted_small_videos": deleted_small_videos,
