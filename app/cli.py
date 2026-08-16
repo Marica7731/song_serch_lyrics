@@ -621,7 +621,80 @@ def _strip_prompt_preamble(text: str) -> str:
     return text
 
 
-def _build_merged_gpt_prompt(files: list[Path]) -> str:
+def _build_edl_timeline_text(root: Path) -> str:
+    """Build a per-video EDL/ALE slice timeline for the merged GPT prompt.
+
+    The small prompts carry only ``文件: V1-….wav`` + transcript blocks; the
+    timestamp indexes the model must output come from the EDL, so attach every
+    slice's video-local start/end time (H:MM:SS) grouped by video.
+    """
+    from app.songfind.comment_precheck import parse_ale_frame_rate, parse_edl_events
+    from scripts.materialize_edl_audio_slices import parse_ale_rows, timecode_to_seconds
+
+    events_by_video: dict[str, list[tuple[int, float, float]]] = {}
+    order: list[str] = []
+    for ale_path in sorted(root.glob("*.ale")):
+        edl_path = ale_path.with_suffix(".edl")
+        if not edl_path.is_file():
+            continue
+        try:
+            rows = parse_ale_rows(ale_path)
+            events = parse_edl_events(edl_path)
+            fps = parse_ale_frame_rate(ale_path)
+        except Exception:
+            continue
+        if len(rows) != len(events) or fps <= 0:
+            continue
+        for row, event in zip(rows, events, strict=True):
+            name = row.get("Name") or row.get("Display Name") or ""
+            match = re.search(
+                r"\[(?P<date>\d{4}-\d{2}-\d{2})\]\[(?P<id>[A-Za-z0-9_-]{11})\]",
+                name,
+            ) or re.search(
+                r"\[(?P<id>[A-Za-z0-9_-]{11})\]\[(?P<date>\d{4}-\d{2}-\d{2})\]",
+                name,
+            )
+            if not match:
+                continue
+            video_id = match.group("id")
+            date = match.group("date")
+            try:
+                start = timecode_to_seconds(event["src_in_timecode"], fps)
+                end = timecode_to_seconds(event["src_out_timecode"], fps)
+            except Exception:
+                continue
+            key = f"[{date}][{video_id}]"
+            if key not in events_by_video:
+                events_by_video[key] = []
+                order.append(key)
+            events_by_video[key].append((int(event["index"]), start, end))
+
+    if not events_by_video:
+        return ""
+
+    def _hms(seconds: float) -> str:
+        seconds = max(0.0, float(seconds))
+        hours = int(seconds // 3600)
+        minutes = int(seconds % 3600 // 60)
+        secs = int(seconds % 60)
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+
+    lines = ["## 视频时间轴（来自 EDL/ALE，视频内时间 H:MM:SS）", ""]
+    for key in order:
+        slices = events_by_video[key]
+        lines.extend([f"### {key}", ""])
+        lines.extend(
+            ["| 切片 | 视频内开始 | 视频内结束 | 时长 |", "| --- | --- | --- | --- |"]
+        )
+        for event_index, start, end in slices:
+            lines.append(
+                f"| V1-{event_index:04d} | {_hms(start)} | {_hms(end)} | {_hms(end - start)} |"
+            )
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
     lines: list[str] = [
         "# 网页版 GPT 大搜歌提示词",
         "",
@@ -680,6 +753,8 @@ def _build_merged_gpt_prompt(files: list[Path]) -> str:
         "## 输入文件",
         "",
     ]
+    if timeline_text:
+        lines = lines[:-2] + [timeline_text.rstrip() + "\n", ""] + lines[-2:]
     for idx, path in enumerate(files, 1):
         kind = _prompt_file_kind(path)
         content = _read_text(path)
@@ -700,12 +775,16 @@ def _build_merged_gpt_prompt(files: list[Path]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _merge_gpt_prompt(file_paths: list[str], output: str | None = None) -> dict[str, str | int]:
+def _merge_gpt_prompt(
+    file_paths: list[str],
+    output: str | None = None,
+    timeline_text: str = "",
+) -> dict[str, str | int]:
     files = _validate_prompt_merge_targets(file_paths)
     output_path = Path(output).resolve() if output else _common_parent_for_paths(files) / MERGED_GPT_PROMPT
     if output_path.is_dir():
         output_path = output_path / MERGED_GPT_PROMPT
-    text = _build_merged_gpt_prompt(files)
+    text = _build_merged_gpt_prompt(files, timeline_text=timeline_text)
     written = _write_published_prompt(output_path, text)
     return {
         "files": len(files),
@@ -2548,7 +2627,11 @@ def main() -> None:
         merged_markdown_prompts: list[str] = []
         if web_prompt_paths:
             try:
-                merged_result = _merge_gpt_prompt(web_prompt_paths, output=str(root))
+                merged_result = _merge_gpt_prompt(
+                    web_prompt_paths,
+                    output=str(root),
+                    timeline_text=_build_edl_timeline_text(root),
+                )
                 merged_markdown_prompts = [str(merged_result["output"])]
                 print(
                     f"大搜歌提示词已合并：{len(web_prompt_paths)} 个视频提示词 → {merged_result['output']}",
