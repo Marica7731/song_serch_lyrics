@@ -605,6 +605,22 @@ def _fence_prompt_text(text: str) -> str:
     return (text or "").replace("```", "'''").rstrip()
 
 
+def _strip_prompt_preamble(text: str) -> str:
+    """Drop the per-file boilerplate rules that every small prompt repeats.
+
+    Each ``网页搜歌提示词_第XX组.txt`` opens with the same long "要求：1. …
+    13. …" instruction block and only then lists the real content as
+    ``文件: V1-….wav`` + 转写文本 blocks.  Concatenating the full files into
+    one big prompt would repeat the boilerplate for every group, so keep only
+    the file/transcript blocks that start at the first ``文件: `` line.
+    """
+    lines = (text or "").splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("文件: "):
+            return "\n".join(lines[index:]).rstrip() + "\n"
+    return text
+
+
 def _build_merged_gpt_prompt(files: list[Path]) -> str:
     lines: list[str] = [
         "# 网页版 GPT 大搜歌提示词",
@@ -676,7 +692,7 @@ def _build_merged_gpt_prompt(files: list[Path]) -> str:
                 f"- 路径：{path}",
                 "",
                 f"```{language}",
-                _fence_prompt_text(content),
+                _fence_prompt_text(_strip_prompt_preamble(content)),
                 "```",
                 "",
             ]
@@ -2523,10 +2539,10 @@ def main() -> None:
         final_summaries = current_summaries()
         web_prompt_paths = sorted(
             {
-                str(Path(summary["web_search_prompt"]).resolve())
+                str(Path(item).resolve())
                 for summary in final_summaries
-                if summary.get("web_search_prompt")
-                and Path(str(summary["web_search_prompt"])).is_file()
+                for item in (summary.get("web_search_prompt_files") or [])
+                if str(item) and Path(str(item)).is_file()
             }
         )
         merged_markdown_prompts: list[str] = []
