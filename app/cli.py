@@ -1131,6 +1131,50 @@ def _resolve_render_process_alive() -> bool | None:
     return b"Resolve.exe" in completed.stdout.upper()
 
 
+def _start_resolve_exit_monitor(
+    check_interval_seconds: float = 30.0,
+    cooldown_seconds: float = 900.0,
+) -> None:
+    """Watch DaVinci Resolve for the whole workflow and notify on exit.
+
+    Audio-first ASR does not wait for renders, so the old check inside the
+    render-wait loop never ran for it; an exited Resolve then went unnoticed
+    while the queue still transcribed freshly rendered slices.  This daemon
+    covers the full workflow: whenever the process flips from running to
+    gone, it sends one Feishu notice (with a cooldown so an offline Resolve
+    is not re-notified every poll).
+    """
+    if os.name != "nt":
+        return
+    import threading
+
+    def _watch() -> None:
+        previous: bool | None = None
+        last_notice = 0.0
+        while True:
+            time.sleep(check_interval_seconds)
+            alive = _resolve_render_process_alive()
+            now = time.monotonic()
+            if previous is False and alive is not False:
+                # Resolve was restarted; re-arm so its next exit is noticed.
+                pass
+            if alive is False and previous is True and now - last_notice >= cooldown_seconds:
+                last_notice = now
+                send_feishu_text(
+                    "⚠️ 达芬奇 Resolve 进程已退出（识别流程运行中）：\n"
+                    "请重启达芬奇；audio_first 模式的 ASR 会继续处理现有切片，"
+                    "但新渲染的切片可能缺失。"
+                )
+            if alive is not None:
+                previous = alive
+
+    threading.Thread(
+        target=_watch,
+        daemon=True,
+        name="resolve-exit-monitor",
+    ).start()
+
+
 def _resolve_full_folder_wait_targets(root: Path) -> tuple[list[str], dict[str, int]]:
     from app.songfind.comment_precheck import _group_all_timeline_pairs, _load_ignored_edl_events, _resolve_timeline_pairs
 
@@ -2013,6 +2057,7 @@ def main() -> None:
     if args.command == "full-folder-identify":
         workflow_started_wall = time.time()
         workflow_started_at = datetime.now(timezone.utc).isoformat()
+        _start_resolve_exit_monitor()
         print(
             f"全文件夹流程开始（UTC）：{workflow_started_at}；"
             "评论/章节核验完成后会自动进入音频物化与 ASR，不等待下一条用户命令。",
@@ -2552,23 +2597,13 @@ def main() -> None:
                 ),
                 flush=True,
             )
-            resolve_notice_sent_at = 0.0
             while pending:
                 now = time.monotonic()
                 if args.wait_timeout_seconds and now - started_at > args.wait_timeout_seconds:
                     raise SystemExit(f"等待渲染超时，仍未就绪：{', '.join(pending)}")
-                resolve_alive = _resolve_render_process_alive()
-                if (
-                    resolve_alive is False
-                    and pending
-                    and now - resolve_notice_sent_at >= 900.0
-                ):
-                    resolve_notice_sent_at = now
-                    send_feishu_text(
-                        "⚠️ 达芬奇 Resolve 进程已退出，识别流程仍在等待渲染：\n"
-                        f"待渲染视频 {len(pending)} 个：{'、'.join(pending)}\n"
-                        "请重启达芬奇并重新渲染缺失切片，或在识别命令中改用手工续跑。"
-                    )
+                # Resolve 退出通知统一由 _start_resolve_exit_monitor 的守护线程发送；
+                # 这里只做同步检查（保留给等待循环自身的判断使用）。
+                _resolve_render_process_alive()
                 ready, statuses = _full_folder_ready_targets(
                     root,
                     pending,
