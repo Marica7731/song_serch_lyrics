@@ -241,7 +241,7 @@ def build_slice_plan(
                         f"事件 {event['index']} ({video_id}) 缺少 Source File Path，本地回退时需要 ffprobe 才能生成音频切片"
                     )
                 source_duration = _probe_input_duration(ffprobe, Path(source))
-                if source_duration < start:
+                if source_duration < start or end > source_duration:
                     start = 0.0
                     end = source_duration
         if not source:

@@ -561,3 +561,56 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompositeSliceZeroStartTests(unittest.TestCase):
+    """Composite/insert EDL rows with no source fall back to the rendered slice.
+
+    A row like ``007 AX V C 00:00:00:00 00:04:14:26 01:09:49:29 01:14:03:55``
+    carries no clip source; the only matching local file is the renderer's
+    standalone V1-0007 clip whose duration equals the EDL src span, so it must
+    be cut with -ss 0 instead of raising "缺少 Source File Path".
+    """
+
+    def test_zero_start_insert_row_uses_rendered_slice_directly(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "[2026-08-18][RFFfmeevJWo]stream" / "V1-0007_[2026-08-18][RFFfmeevJWo]stream.mp4"
+            source.parent.mkdir()
+            source.write_bytes(b"source")
+            edl = root / "Timeline 164.edl"
+            edl.write_text(
+                "007  AX       V     C        "
+                "00:00:00:00 00:04:14:26 01:09:49:29 01:14:03:55\n"
+                "*ASC_SOP (1.000000 1.000000 1.000000)"
+                "(0.000000 0.000000 0.000000)(1.000000 1.000000 1.000000)\n",
+                encoding="utf-8",
+            )
+            ale = root / "Timeline 164.ale"
+            ale.write_text(
+                "Heading\nFPS\t60\n\nColumn\n"
+                "Name\tSource File Path\tDisplay Name\n\nData\n"
+                f"{source.name}\t\tstream\n",
+                encoding="utf-8",
+            )
+            ffprobe = root / "ffprobe.exe"
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps({"format": {"duration": "254.433333"}}).encode("utf-8"),
+                stderr=b"",
+            )
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                plan = MODULE.build_slice_plan(
+                    root=root,
+                    edl_path=edl,
+                    ale_path=ale,
+                    selected_video_ids={"RFFfmeevJWo"},
+                    ffprobe=ffprobe,
+                )
+            self.assertEqual(len(plan), 1)
+            self.assertEqual(plan[0].start_seconds, 0.0)
+            self.assertAlmostEqual(plan[0].duration_seconds, 254.433333)
+            self.assertEqual(plan[0].source, str(source))
