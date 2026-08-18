@@ -634,6 +634,7 @@ def _build_edl_timeline_text(root: Path) -> str:
 
     comment_by_video: dict[str, dict[int, str]] = {}
     url_by_video: dict[str, str] = {}
+    fetch_error_by_video: dict[str, str] = {}
     precheck_path = root / "comment_audit" / "precheck_latest.json"
     if precheck_path.is_file():
         try:
@@ -642,6 +643,7 @@ def _build_edl_timeline_text(root: Path) -> str:
                 video_id = str(item.get("video_id") or "")
                 if video_id:
                     url_by_video[video_id] = str(item.get("source_video_url") or "")
+                    fetch_error_by_video[video_id] = str(item.get("fetch_error") or "")
                 by_event: dict[int, str] = {}
                 for decision in item.get("slice_decisions", []) or []:
                     event_number = int(decision.get("event_number") or 0)
@@ -722,6 +724,17 @@ def _build_edl_timeline_text(root: Path) -> str:
         video_url = url_by_video.get(video_id, "")
         if video_url:
             lines.extend([f"- 来源视频：{video_url}", ""])
+        if not comments:
+            fetch_error = str(fetch_error_by_video.get(video_id) or "").strip()
+            if fetch_error:
+                lines.extend(
+                    [
+                        f"- ⚠️ 评论候选缺失（{fetch_error[:120]}）；本视频以 ASR 转写为主要识别依据。",
+                        "",
+                    ]
+                )
+            else:
+                lines.extend(["- ⚠️ 评论候选缺失；本视频以 ASR 转写为主要识别依据。", ""])
         lines.extend(
             ["| 切片 | 视频内开始 | 视频内结束 | 时长 | 评论候选 |", "| --- | --- | --- | --- | --- |"]
         )
