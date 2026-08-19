@@ -1200,20 +1200,22 @@ def _start_resolve_exit_monitor(
         last_notice = 0.0
         while True:
             time.sleep(check_interval_seconds)
-            alive = _resolve_render_process_alive()
-            now = time.monotonic()
-            if previous is False and alive is not False:
-                # Resolve was restarted; re-arm so its next exit is noticed.
-                pass
-            if alive is False and previous is True and now - last_notice >= cooldown_seconds:
-                last_notice = now
-                send_feishu_text(
-                    "⚠️ 达芬奇 Resolve 进程已退出（识别流程运行中）：\n"
-                    "请重启达芬奇；audio_first 模式的 ASR 会继续处理现有切片，"
-                    "但新渲染的切片可能缺失。"
-                )
-            if alive is not None:
-                previous = alive
+            try:
+                alive = _resolve_render_process_alive()
+                now = time.monotonic()
+                if alive is False and previous is True and now - last_notice >= cooldown_seconds:
+                    last_notice = now
+                    send_feishu_text(
+                        "⚠️ 达芬奇 Resolve 进程已退出（识别流程运行中）：\n"
+                        "请重启达芬奇；audio_first 模式的 ASR 会继续处理现有切片，"
+                        "但新渲染的切片可能缺失。"
+                    )
+                if alive is not None:
+                    previous = alive
+            except Exception:  # noqa: BLE001 - the watcher must never die
+                # A transient probe/send failure must not kill the monitor;
+                # keep polling so the next exit is still noticed.
+                continue
 
     threading.Thread(
         target=_watch,
