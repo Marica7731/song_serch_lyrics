@@ -1175,7 +1175,7 @@ def _resolve_render_process_alive() -> bool | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return b"Resolve.exe" in completed.stdout.upper()
+    return b"RESOLVE.EXE" in completed.stdout.upper()
 
 
 def _start_resolve_exit_monitor(
