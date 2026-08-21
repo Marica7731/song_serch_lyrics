@@ -2750,22 +2750,37 @@ def main() -> None:
         )
         merged_markdown_prompts: list[str] = []
         if web_prompt_paths:
-            try:
-                merged_result = _merge_gpt_prompt(
-                    web_prompt_paths,
-                    output=str(root),
-                    timeline_text=_build_edl_timeline_text(root),
-                )
-                merged_markdown_prompts = [str(merged_result["output"])]
+            # 只有 1 个视频时，它的网页搜歌提示词本身就是完整成品，合并大提示词
+            # 纯属多余，直接沿用该小提示词作为最终产物。
+            single_video_prompt = None
+            if len(final_summaries) == 1:
+                first_summary = final_summaries[0]
+                single_prompt = first_summary.get("web_search_prompt") or ""
+                if single_prompt and Path(str(single_prompt)).is_file():
+                    single_video_prompt = str(Path(single_prompt).resolve())
+            if single_video_prompt:
+                merged_markdown_prompts = [single_video_prompt]
                 print(
-                    f"大搜歌提示词已合并：{len(web_prompt_paths)} 个视频提示词 → {merged_result['output']}",
+                    f"单视频流程：跳过合并大提示词，直接沿用 {single_video_prompt}",
                     flush=True,
                 )
-            except BaseException as exc:  # noqa: BLE001 - merging must not fail the finished workflow.
-                print(
-                    f"大搜歌提示词合并失败（不影响已完成流程）：{exc}",
-                    flush=True,
-                )
+            else:
+                try:
+                    merged_result = _merge_gpt_prompt(
+                        web_prompt_paths,
+                        output=str(root),
+                        timeline_text=_build_edl_timeline_text(root),
+                    )
+                    merged_markdown_prompts = [str(merged_result["output"])]
+                    print(
+                        f"大搜歌提示词已合并：{len(web_prompt_paths)} 个视频提示词 → {merged_result['output']}",
+                        flush=True,
+                    )
+                except BaseException as exc:  # noqa: BLE001 - merging must not fail the finished workflow.
+                    print(
+                        f"大搜歌提示词合并失败（不影响已完成流程）：{exc}",
+                        flush=True,
+                    )
         print(
             json.dumps(
                 {
