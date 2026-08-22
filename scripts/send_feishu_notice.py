@@ -30,19 +30,13 @@ NOTICE_TAIL_LINES = 12
 def _load_hub():
     if not FEISHUY_DEVE_HUB.is_file():
         raise RuntimeError(f"找不到飞书 hub: {FEISHUY_DEVE_HUB}")
-    spec = importlib.util.spec_from_file_location(
-        "feishu_hub_for_song_notice", FEISHUY_DEVE_HUB
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"无法加载 {FEISHUY_DEVE_HUB}")
-    hub = importlib.util.module_from_spec(spec)
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message=r"pkg_resources is deprecated as an API.*",
-            category=UserWarning,
-        )
-        spec.loader.exec_module(hub)
+    # hub 内部使用相对 import（如 from .thumbnail_utils import …），单文件
+    # importlib 加载时没有父包会报 “attempted relative import”。把
+    # feishu_yt_plus 的父目录加入 sys.path，用包路径加载即可解析相对导入。
+    feishu_yt_plus_dir = FEISHUY_DEVE_HUB.parent
+    if str(feishu_yt_plus_dir.parent) not in sys.path:
+        sys.path.insert(0, str(feishu_yt_plus_dir.parent))
+    hub = importlib.import_module("feishu_yt_plus.feishu_hub")
     return hub
 
 
