@@ -386,3 +386,12 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 7. 遇到 `サウンドゥ ホドリ` 这类垃圾转写怎么办？
 
 新版会自动判断这类输出为低质转写；其中 `🐯` 出现 2 次以上会触发低质重跑，但默认最多额外重跑 1 次，且首轮超过 120 秒会跳过重跑。你仍然可以保留当前 DOpus 按钮用法；如果已有旧提示词文件，需要重新跑对应文件夹或单独重跑问题视频所在分组，新的提示词才会替换掉旧垃圾文本。
+
+## 盯流程约定（给接手 agent）
+
+用户在 Directory Opus 点 `全文件夹识别` 启动 full-folder 流程后，会把 wrapper 开头 + 持久化日志路径贴过来，让 agent **盯到完整搜歌提示词生成**。约定见 `AGENTS.md`，要点：
+
+- **目标**：`E:\clip\a\网页版GPT大搜歌提示词.md`（多视频合并；单视频直接用该视频 `网页搜歌提示词.txt`，不合并）。
+- **可自主**：修代码、`run_comment_timestamp_precheck.bat` 重启续跑、发飞书（`scripts/send_feishu_notice.py`）。不要问"要不要做"。
+- **常见异常**：CUDA teardown（-1073740791）崩收尾→续跑即可；评论区 429→`scripts/fetch_comments_firefox_cookies.py --all-missing`；弱证据→`scripts/upgrade_weak_evidence_asr.py`。
+- **完成判据**：日志 `Full-folder identify completed with exit code 0` + `merged_markdown_prompts` 非空 + `workflow_finished_at` 写入。
