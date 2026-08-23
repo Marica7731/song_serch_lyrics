@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", default=None)
     parser.add_argument("--model", default="faster_whisper:large-v3")
     parser.add_argument("--device", default="cuda")
-    parser.add_argument("--language", default="auto")
+    parser.add_argument("--language", default="ja", help="强制语言（默认 ja：auto 会让 whisper 误判语言产生幻觉，如高棉语/印尼语崩坏）")
     parser.add_argument("--limit", type=int, default=0, help="只补前 N 个（调试用）")
     args = parser.parse_args(argv)
 
