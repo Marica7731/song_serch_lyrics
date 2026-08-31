@@ -1479,4 +1479,22 @@ def run_distributed_audio_asr(
             "🧹 Mac ASR 清理结果："
             f"cleanup={remote_cleanup_state} attempts={cleanup_attempts}"
         )
+        # 主动释放 CUDA 资源再返回：faster-whisper 的 CUDA context 在 Python
+        # 退出阶段清理时容易触发 0xC0000409（STATUS_STACK_BUFFER_OVERRUN）teardown
+        # 崩溃。显式同步 + 清空缓存 + 触发 GC 能显著降低该崩溃率，避免每次收尾
+        # 都依赖 wrapper 续跑兜底。
+        try:
+            import torch  # noqa: PLC0415
+
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001 - cleanup must never break the result
+            pass
+        try:
+            import gc  # noqa: PLC0415
+
+            gc.collect()
+        except Exception:  # noqa: BLE001
+            pass
         return result
