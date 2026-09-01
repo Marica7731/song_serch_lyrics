@@ -106,38 +106,48 @@ set "VALIDATION_ERR=%ERRORLEVEL%"
 echo.
 type "%VALIDATION_OUTPUT%"
 echo.
-if not "%VALIDATION_ERR%"=="0" (
-  echo Strict completion validation failed; automatically resuming once to fill gaps without waiting for a human.
-  echo Validation output is preserved at "%VALIDATION_OUTPUT%".
-  set "RESUME_LOG=%LOG_FILE%.auto_resume.log"
-  >"%RESUME_LOG%" echo [wrapper] auto_resume after teardown validation failure
-  >>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav
-  python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav >>"%RESUME_LOG%" 2>&1
-  set "RESUME_ERR=%ERRORLEVEL%"
-  >>"%RESUME_LOG%" echo [wrapper] exit_code=%RESUME_ERR%
-  echo Auto-resume persistent log: "%RESUME_LOG%"
-  if "%RESUME_ERR%"=="0" (
-    echo Auto-resume succeeded; full-folder flow completed.
-    popd
-    exit /b 0
-  )
-  if "%RESUME_ERR%"=="-1073740791" (
-    echo Auto-resume also hit CUDA teardown; validating the resumed log.
-    set "RESUME_VALIDATE=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
-    py -3.11 -X utf8 scriptsalidate_asr_completion.py --log-file "%RESUME_LOG%" >>"%RESUME_VALIDATE%" 2>&1
-    set "RESUME_VALIDATE_ERR=%ERRORLEVEL%"
-    if "%RESUME_VALIDATE_ERR%"=="0" (
-      echo Auto-resume passed strict validation after teardown.
-      popd
-      exit /b 0
-    )
-  )
-  echo Auto-resume failed with exit code %RESUME_ERR%; notifying and keeping nonzero.
-  py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %RESUME_ERR%
-  pause
-  popd
-  exit /b %RESUME_ERR%
-)
+if not "%VALIDATION_ERR%"=="0" goto auto_resume_after_teardown
+
+echo Strict completion validation passed; normalized persistent log is "%NORMALIZED_LOG%".
+echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+popd
+exit /b 0
+
+:auto_resume_after_teardown
+echo Strict completion validation failed; automatically resuming once to fill gaps without waiting for a human.
+echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+set "RESUME_LOG=%LOG_FILE%.auto_resume.log"
+>"%RESUME_LOG%" echo [wrapper] auto_resume after teardown validation failure
+>>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav >>"%RESUME_LOG%" 2>&1
+set "RESUME_ERR=%ERRORLEVEL%"
+>>"%RESUME_LOG%" echo [wrapper] exit_code=%RESUME_ERR%
+echo Auto-resume persistent log: "%RESUME_LOG%"
+if "%RESUME_ERR%"=="0" goto auto_resume_ok
+if "%RESUME_ERR%"=="-1073740791" goto auto_resume_validate
+echo Auto-resume failed with exit code %RESUME_ERR%; notifying and keeping nonzero.
+py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %RESUME_ERR%
+pause
+popd
+exit /b %RESUME_ERR%
+
+:auto_resume_validate
+echo Auto-resume also hit CUDA teardown; validating the resumed log.
+set "RESUME_VALIDATE=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+py -3.11 -X utf8 scriptsalidate_asr_completion.py --log-file "%RESUME_LOG%" >>"%RESUME_VALIDATE%" 2>&1
+set "RESUME_VALIDATE_ERR=%ERRORLEVEL%"
+if "%RESUME_VALIDATE_ERR%"=="0" goto auto_resume_ok
+echo Auto-resume validation failed; notifying and keeping nonzero.
+py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %RESUME_ERR%
+pause
+popd
+exit /b %RESUME_ERR%
+
+:auto_resume_ok
+echo Auto-resume succeeded; full-folder flow completed.
+popd
+exit /b 0
+
 echo Strict completion validation passed; normalized persistent log is "%NORMALIZED_LOG%".
 echo Validation output is preserved at "%VALIDATION_OUTPUT%".
 popd
