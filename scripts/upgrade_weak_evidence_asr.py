@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import load_config, override_config
 from app.transcribe.multi_model import (
+    _is_resume_srt_usable,
     _low_quality_transcription_reason,
     _transcribe_with_spec,
     parse_model_specs,
@@ -63,6 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     failed: list[tuple[str, str]] = []
     started_at = time.monotonic()
     for index, task in enumerate(tasks, 1):
+        if _is_resume_srt_usable(Path(task["srt_path"])):
+            # 上一轮升级已救回（SRT 已通过质量门），无需重复转写。
+            print(
+                f"[{index}/{len(tasks)}] {task['source_name']} 已可用，跳过",
+                flush=True,
+            )
+            continue
         print(
             f"[{index}/{len(tasks)}] {task['source_name']} 用 {args.model} 补转录…",
             flush=True,

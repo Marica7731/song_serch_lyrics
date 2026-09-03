@@ -2740,47 +2740,6 @@ def main() -> None:
             latest_precheck = precheck
         legacy_merged_markdown_archived = _archive_full_folder_legacy_merged_prompts(root)
         archived_precheck = _archive_full_folder_precheck_outputs(root, latest_precheck or precheck)
-        # 弱证据自动升级：large-v3 + 强制日语补转录（auto 会让 whisper 误判语言
-        # 产生高棉语/印尼语幻觉），救回的切片在合并大提示词前生效。
-        weak_count = int(
-            (distributed_asr_summary or {}).get("low_quality_evidence")
-            or 0
-        )
-        if weak_count > 0:
-            try:
-                import subprocess as _subprocess
-
-                upgrade_work_root = locals().get("asr_work_root") or _default_asr_work_root(
-                    root, args.asr_work_root
-                )
-                upgrade_script = (
-                    Path(__file__).resolve().parents[1]
-                    / "scripts"
-                    / "upgrade_weak_evidence_asr.py"
-                )
-                _subprocess.run(
-                    [
-                        sys.executable,
-                        str(upgrade_script),
-                        "--work-root",
-                        str(upgrade_work_root),
-                        "--device",
-                        "cuda",
-                        "--language",
-                        "ja",
-                    ],
-                    timeout=3600,
-                    check=False,
-                )
-                print(
-                    f"弱证据自动升级完成：{weak_count} 个弱证据已用 large-v3+日语补转录",
-                    flush=True,
-                )
-            except BaseException as exc:  # noqa: BLE001 - upgrade must not fail the finished workflow.
-                print(
-                    f"弱证据自动升级失败（不影响已完成流程）：{exc}",
-                    flush=True,
-                )
         # Keep the complete, machine-readable final precheck beside the raw-vs-
         # parser audit.  The terminal JSON is intentionally human-readable, but
         # downstream verified-songlist generation needs a stable input file.
@@ -2834,6 +2793,66 @@ def main() -> None:
                         f"大搜歌提示词合并失败（不影响已完成流程）：{exc}",
                         flush=True,
                     )
+        # 弱证据自动升级放到合并之后：先让用户拿到当前转写的提示词，再用
+        # large-v3+强制日语补转录弱证据（auto 会让 whisper 误判语言产生高棉语/
+        # 印尼语幻觉），升级完成后重新合并一次覆盖，最终提示词带上升级结果。
+        weak_count = int(
+            (distributed_asr_summary or {}).get("low_quality_evidence")
+            or 0
+        )
+        if weak_count > 0:
+            try:
+                import subprocess as _subprocess  # noqa: PLC0415
+
+                upgrade_work_root = locals().get("asr_work_root") or _default_asr_work_root(
+                    root, args.asr_work_root
+                )
+                upgrade_script = (
+                    Path(__file__).resolve().parents[1]
+                    / "scripts"
+                    / "upgrade_weak_evidence_asr.py"
+                )
+                _subprocess.run(
+                    [
+                        sys.executable,
+                        str(upgrade_script),
+                        "--work-root",
+                        str(upgrade_work_root),
+                        "--device",
+                        "cuda",
+                        "--language",
+                        "ja",
+                    ],
+                    timeout=3600,
+                    check=False,
+                )
+                print(
+                    f"弱证据自动升级完成：{weak_count} 个弱证据已用 large-v3+日语补转录，重新合并大提示词…",
+                    flush=True,
+                )
+            except BaseException as exc:  # noqa: BLE001 - upgrade must not fail the finished workflow.
+                print(
+                    f"弱证据自动升级失败（不影响已完成流程）：{exc}",
+                    flush=True,
+                )
+            else:
+                if web_prompt_paths:
+                    try:
+                        merged_result = _merge_gpt_prompt(
+                            web_prompt_paths,
+                            output=str(root),
+                            timeline_text=_build_edl_timeline_text(root),
+                        )
+                        merged_markdown_prompts = [str(merged_result["output"])]
+                        print(
+                            f"升级后大搜歌提示词已覆盖：{merged_result['output']}",
+                            flush=True,
+                        )
+                    except BaseException as exc:  # noqa: BLE001
+                        print(
+                            f"升级后重新合并失败（不影响已完成流程）：{exc}",
+                            flush=True,
+                        )
         print(
             json.dumps(
                 {
