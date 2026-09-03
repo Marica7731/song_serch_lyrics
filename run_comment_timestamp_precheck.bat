@@ -92,6 +92,7 @@ popd
 exit /b 0
 
 :normalize_teardown
+py -3.11 -X utf8 scripts\send_feishu_notice.py --text "⚠️ 搜歌识别进程 CUDA teardown 崩溃（exit_code=%ORIGINAL_ERR%）；wrapper 已自动接管：正在严格校验并自动续跑补齐剩余切片，无需人工介入；若校验/续跑失败会再次通知。"
 set "NORMALIZED_LOG=%LOG_FILE%.normalized.log"
 set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
 echo.
