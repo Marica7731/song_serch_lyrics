@@ -32,3 +32,7 @@ _旧搜歌提示词备份/
 单曲搜歌提示词*.txt
 合并歌词.txt
 截图清单.txt
+
+# GitHub 发布的提示词快照例外
+!published_prompts/**
+!songlists/**
