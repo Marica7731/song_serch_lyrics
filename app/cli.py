@@ -822,6 +822,7 @@ def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
         "16.9 建立内部证据记录但不要输出：识别过程中为每个切片保留内部记录（完整切片键、候选歌名、候选歌手、命中的独特歌词、近重复切片、评论或报幕候选、主要冲突、最终置信度）。最终 Markdown 仍只输出规定的歌单格式，不输出这份证据记录。",
         "16.10 必须使用完整切片键：不同视频中的 V1 编号可能重复。检索、比对和写回结果时，必须以「视频 ID + V1 编号」作为唯一键，禁止只按 V1-0051、V1-0032 等局部编号映射，以免把其他视频的结果写错位置。",
         "16.11 输出前对所有「无评论候选、仅靠 ASR 确认」的条目单独再审一次；这类条目不得只凭一个搜索结果或模型记忆定稿。对于已经在本批次其他切片中确认过的歌曲，应建立临时歌词指纹库；后续切片命中相同副歌、主歌或独特句式时，必须先检查是否为重复演唱，再考虑其他候选。",
+        "16.12 歌单归档到 GitHub：本提示词来自私密仓库 Marica7731/song_serch_lyrics（published_prompts/ 目录存放各批次提示词）。负责整理最终歌单的 agent 在网页模型输出歌单并核对后，应把完整歌单 Markdown 提交到该仓库的 songlists/<YYYY-MM-DD>/ 目录并 push；文件名遵循标准 `歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`（合并版用 `歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`）。网页模型本身不上传，此条是给后续接手 agent 的交接指令；不得把歌单提交到任何公开仓库。",
         "",
         "## 输出模板",
         "",
@@ -2853,6 +2854,29 @@ def main() -> None:
                             f"升级后重新合并失败（不影响已完成流程）：{exc}",
                             flush=True,
                         )
+        # 把最终提示词（大提示词 + 各视频小提示词）发布到 GitHub 私密仓库，
+        # 失败不影响已完成流程。
+        if merged_markdown_prompts:
+            try:
+                from scripts.publish_prompts_github import publish as _publish_prompts
+
+                small_prompts = sorted(
+                    {
+                        Path(item)
+                        for summary in final_summaries
+                        for item in (summary.get("web_search_prompt_files") or [])
+                        if str(item) and Path(str(item)).is_file()
+                    }
+                )
+                merged_path = Path(merged_markdown_prompts[0])
+                publish_result = _publish_prompts(
+                    merged_path if merged_path.is_file() else None,
+                    small_prompts,
+                    root.name,
+                )
+                print(f"GitHub 提示词发布：{publish_result}", flush=True)
+            except BaseException as exc:  # noqa: BLE001 - publishing must not fail the workflow.
+                print(f"GitHub 提示词发布失败（不影响已完成流程）：{exc}", flush=True)
         print(
             json.dumps(
                 {
