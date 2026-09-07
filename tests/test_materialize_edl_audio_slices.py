@@ -122,14 +122,17 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             edl = root / "Timeline 130.edl"
             edl.write_text(
                 "121  AX       V     C        "
-                "00:00:00:00 00:00:03:55 00:00:00:00 00:00:03:55\n",
+                "00:00:00:00 00:00:03:55 00:00:00:00 00:00:03:55\n"
+                "122  AX       V     C        "
+                "00:00:03:55 00:00:07:50 00:00:03:55 00:00:07:50\n",
                 encoding="utf-8",
             )
             ale = root / "Timeline 130.ale"
             ale.write_text(
                 "Heading\nFPS\t60\n\nColumn\n"
                 "Name\tSource File Path\tDisplay Name\n\nData\n"
-                "[2026-07-26][s9MI4cUZ3WA]clip.mp4\t\tclip.mp4\n",
+                "[2026-07-26][s9MI4cUZ3WA]clip.mp4\t\tclip.mp4\n"
+                f"[2026-07-26][s9MI4cUZ3WA]clip.mp4\t{source}\tclip.mp4\n",
                 encoding="utf-8",
             )
             ffprobe = root / "ffprobe.exe"
@@ -151,15 +154,19 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
 
             self.assertEqual(plan[0].source, str(source))
 
-    def test_build_plan_transcodes_composite_slice_whole(self):
+    def test_build_plan_derives_composite_slice_source_position_from_offset(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            source = root / "[2026-08-13][RQzJjzBFm2A]stream" / "V1-0018_[2026-08-13][RQzJjzBFm2A]stream.mp4"
-            source.parent.mkdir()
+            source = root / "[2026-08-13][RQzJjzBFm2A]stream.mp4"
             source.write_bytes(b"source")
             edl = root / "Timeline 157.edl"
-            # Composite-slice row: src time equals rec time, no FROM CLIP NAME.
+            # 017 普通行提供 src/rec 偏移；018 复合片段(src==rec) src_in 是时间轴。
             edl.write_text(
+                "017  AX       V     C        "
+                "00:30:29:56 00:31:12:09 02:46:16:56 02:46:59:09\n"
                 "018  AX       V     C        "
                 "02:48:33:36 02:51:25:55 02:48:33:36 02:51:25:55\n"
                 "*ASC_SOP (1.000000 1.000000 1.000000)"
@@ -170,18 +177,17 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
             ale.write_text(
                 "Heading\nFPS\t60\n\nColumn\n"
                 "Name\tSource File Path\tDisplay Name\n\nData\n"
-                f"{source.name}\t\tstream\n",
+                f"{source.name}\t{source}\tstream\n"
+                f"{source.name}\t{source}\tstream\n",
                 encoding="utf-8",
             )
             ffprobe = root / "ffprobe.exe"
             completed = mock.Mock(
                 returncode=0,
-                stdout=json.dumps(
-                    {"format": {"duration": "172.316667"}}
-                ).encode("utf-8"),
+                stdout=json.dumps({"format": {"duration": "30000.0"}}).encode("utf-8"),
                 stderr=b"",
             )
-            with mock.patch.object(MODULE.subprocess, "run", return_value=completed) as run:
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
                 plan = MODULE.build_slice_plan(
                     root=root,
                     edl_path=edl,
@@ -189,15 +195,13 @@ class MaterializeEdlAudioSlicesTests(unittest.TestCase):
                     selected_video_ids={"RQzJjzBFm2A"},
                     ffprobe=ffprobe,
                 )
-                probe_command = run.call_args.args[0]
+            # 017 普通行：src_in=1829.933 rec=9976 offset=-8146.067
+            ev18 = next(p for p in plan if p.event_number == 18)
+            # 018 复合：src_in=10113.6(时间轴) -> 源内 = 10113.6 + (-8146.067) ≈ 1967.53
+            self.assertAlmostEqual(ev18.start_seconds, 10113.6 - 8146.0667, places=1)
+            self.assertAlmostEqual(ev18.duration_seconds, 172.3, places=1)
+            self.assertEqual(ev18.source, str(source))
 
-            self.assertEqual(len(plan), 1)
-            self.assertEqual(plan[0].source, str(source))
-            # The renderer's standalone clip spans the whole event; the EDL src
-            # time is an absolute timeline offset that must not be used.
-            self.assertEqual(plan[0].start_seconds, 0.0)
-            self.assertAlmostEqual(plan[0].duration_seconds, 172.316667)
-            self.assertEqual(probe_command[0], str(ffprobe))
 
     def test_materialize_uses_fast_input_seek_and_completes_manifest(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -564,25 +568,25 @@ if __name__ == "__main__":
 
 
 class CompositeSliceZeroStartTests(unittest.TestCase):
-    """Composite/insert EDL rows with no source fall back to the rendered slice.
+    """Composite/insert EDL rows (src=0 placeholder) cut from the original source.
 
     A row like ``007 AX V C 00:00:00:00 00:04:14:26 01:09:49:29 01:14:03:55``
-    carries no clip source; the only matching local file is the renderer's
-    standalone V1-0007 clip whose duration equals the EDL src span, so it must
-    be cut with -ss 0 instead of raising "缺少 Source File Path".
+    has src=0 as a placeholder; the audio slice must still come from the
+    original footage (same-video source), never from a DaVinci render slice.
     """
 
-    def test_zero_start_insert_row_uses_rendered_slice_directly(self):
+    def test_zero_start_insert_row_uses_same_video_source(self):
         import tempfile
         from pathlib import Path
         from unittest import mock
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            source = root / "[2026-08-18][RFFfmeevJWo]stream" / "V1-0007_[2026-08-18][RFFfmeevJWo]stream.mp4"
-            source.parent.mkdir()
+            source = root / "[2026-08-18][RFFfmeevJWo]stream.mp4"
             source.write_bytes(b"source")
             edl = root / "Timeline 164.edl"
             edl.write_text(
+                "006  AX       V     C        "
+                "00:10:00:00 00:14:00:00 01:16:00:00 01:20:00:00\n"
                 "007  AX       V     C        "
                 "00:00:00:00 00:04:14:26 01:09:49:29 01:14:03:55\n"
                 "*ASC_SOP (1.000000 1.000000 1.000000)"
@@ -593,13 +597,14 @@ class CompositeSliceZeroStartTests(unittest.TestCase):
             ale.write_text(
                 "Heading\nFPS\t60\n\nColumn\n"
                 "Name\tSource File Path\tDisplay Name\n\nData\n"
-                f"{source.name}\t\tstream\n",
+                f"[2026-08-18][RFFfmeevJWo]stream\t{source}\t006\n"
+                f"[2026-08-18][RFFfmeevJWo]stream\t\t007\n",
                 encoding="utf-8",
             )
             ffprobe = root / "ffprobe.exe"
             completed = mock.Mock(
                 returncode=0,
-                stdout=json.dumps({"format": {"duration": "254.433333"}}).encode("utf-8"),
+                stdout=json.dumps({"format": {"duration": "30000.0"}}).encode("utf-8"),
                 stderr=b"",
             )
             with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
@@ -610,10 +615,11 @@ class CompositeSliceZeroStartTests(unittest.TestCase):
                     selected_video_ids={"RFFfmeevJWo"},
                     ffprobe=ffprobe,
                 )
-            self.assertEqual(len(plan), 1)
-            self.assertEqual(plan[0].start_seconds, 0.0)
-            self.assertAlmostEqual(plan[0].duration_seconds, 254.433333)
-            self.assertEqual(plan[0].source, str(source))
+            ev7 = next(p for p in plan if p.event_number == 7)
+            # 缺源行补齐为同视频原片；src=0 占位且 offset 修正为负时不改动，
+            # 保持从源开头按 EDL 时长切（原片时长足够时内容正确）。
+            self.assertEqual(ev7.source, str(source))
+            self.assertAlmostEqual(ev7.duration_seconds, 254.433333, places=3)
 
 
 class MissingSourceRowFallsBackToSameVideoSourceTests(unittest.TestCase):

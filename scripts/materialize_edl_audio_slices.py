@@ -220,9 +220,10 @@ def build_slice_plan(
 
     plan: list[SlicePlan] = []
     # 预扫描：同一视频的 ALE 可能个别行漏掉 Source File Path（其余行有），
-    # 而同视频所有事件共用同一个源文件。先建 video_id -> 首个有效 source 映射，
-    # 让缺源行无论顺序都能补齐。同时收集普通行的 src/rec 偏移（offset），
-    # 供复合片段（src==rec、src_in 是时间轴时间）按上下文推算源内位置。
+    # 而同视频所有事件共用同一个原片源（G:\\VTUBER 录像）。先建
+    # video_id -> 首个有效 source 映射让缺源行补齐；同时收集普通行的
+    # src/rec 偏移（offset = 源内 - 时间轴，普通行恒定），供复合片段
+    # （src==rec、src_in 被填成时间轴时间）按上下文推算源内位置。
     video_source_by_id: dict[str, str] = {}
     video_offsets: dict[str, list[float]] = {}
     for row, event in zip(rows, events, strict=True):
@@ -248,43 +249,26 @@ def build_slice_plan(
         start = timecode_to_seconds(event["src_in_timecode"], fps)
         end = timecode_to_seconds(event["src_out_timecode"], fps)
         if not source:
-            source = _local_source_fallback(root, int(event["index"]), video_id)
-            if source:
-                # A composite-slice EDL row (no FROM CLIP NAME) has no real
-                # clip source, so the only matching local file is the
-                # renderer's standalone clip for the whole event.  Its EDL
-                # src_in is an absolute timeline offset that lies beyond the
-                # clip, and seeking there would produce an empty output, so
-                # transcode the whole fallback file instead.
-                if ffprobe is None:
-                    raise MaterializeError(
-                        f"事件 {event['index']} ({video_id}) 缺少 Source File Path，本地回退时需要 ffprobe 才能生成音频切片"
-                    )
-                source_duration = _probe_input_duration(ffprobe, Path(source))
-                if source_duration < start or end > source_duration:
-                    start = 0.0
-                    end = source_duration
-        if not source:
-            # 本地回退失败时，用预扫描的同视频源路径补齐（ALE 个别行漏源）。
+            # 本地无渲染切片也无关：音频切片始终从原片切，缺源行用同视频原片补齐。
             source = video_source_by_id.get(video_id, "")
         if source and ffprobe is not None:
-            # 复合/合并片段（src==rec）的 src_in 是时间轴位置而非源内位置，
-            # 可能超出源文件时长。用同视频普通行的 src/rec 恒定偏移把它换算回
-            # 源内位置（"根据上下条目推算"）。
+            # 复合/合并片段（src==rec，src_in 是时间轴位置而非源内位置）用同视频
+            # 普通行的 src/rec 恒定偏移换算回源内位置（offset=源内-时间轴，
+            # 故源内 = src_in + offset）。
             offsets = video_offsets.get(video_id) or []
-            if offsets:
+            rec_sec = sum(
+                int(part) * mult
+                for part, mult in zip(event["rec_in"].split(":"), (3600, 60, 1))
+            )
+            is_composite = abs(start - rec_sec) <= 1.0 or start == 0.0
+            if offsets and is_composite:
                 median_offset = sorted(offsets)[len(offsets) // 2]
+                duration = end - start
+                corrected_start = start + median_offset
                 source_duration = _probe_input_duration(ffprobe, Path(source))
-                if start > source_duration or end > source_duration:
-                    corrected_start = start - median_offset
-                    duration = end - start
-                    if corrected_start >= 0 and corrected_start + duration <= source_duration:
-                        start = corrected_start
-                        end = corrected_start + duration
-                    elif start > source_duration and end > source_duration:
-                        raise MaterializeError(
-                            f"事件 {event['index']} ({video_id}) 复合片段无法对齐源文件"
-                        )
+                if 0 <= corrected_start and corrected_start + duration <= source_duration:
+                    start = corrected_start
+                    end = corrected_start + duration
         if not source:
             raise MaterializeError(
                 f"事件 {event['index']} ({video_id}) 缺少 Source File Path"
