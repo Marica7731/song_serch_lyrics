@@ -221,15 +221,24 @@ def build_slice_plan(
     plan: list[SlicePlan] = []
     # 预扫描：同一视频的 ALE 可能个别行漏掉 Source File Path（其余行有），
     # 而同视频所有事件共用同一个源文件。先建 video_id -> 首个有效 source 映射，
-    # 让缺源行无论顺序都能补齐。
+    # 让缺源行无论顺序都能补齐。同时收集普通行的 src/rec 偏移（offset），
+    # 供复合片段（src==rec、src_in 是时间轴时间）按上下文推算源内位置。
     video_source_by_id: dict[str, str] = {}
-    for row in rows:
+    video_offsets: dict[str, list[float]] = {}
+    for row, event in zip(rows, events, strict=True):
         video_id = _video_id(row.get("Name") or row.get("Display Name") or "")
-        if not video_id or video_id in video_source_by_id:
+        if not video_id:
             continue
         source = row.get("Source File Path") or row.get("UNC") or ""
-        if source:
+        if source and video_id not in video_source_by_id:
             video_source_by_id[video_id] = source
+        src_in = timecode_to_seconds(event["src_in_timecode"], fps)
+        rec_sec = sum(
+            int(part) * mult
+            for part, mult in zip(event["rec_in"].split(":"), (3600, 60, 1))
+        )
+        if abs(src_in - rec_sec) > 1.0:
+            video_offsets.setdefault(video_id, []).append(src_in - rec_sec)
     for event, row in zip(events, rows, strict=True):
         name = row.get("Name") or row.get("Display Name") or ""
         video_id = _video_id(name)
@@ -258,6 +267,24 @@ def build_slice_plan(
         if not source:
             # 本地回退失败时，用预扫描的同视频源路径补齐（ALE 个别行漏源）。
             source = video_source_by_id.get(video_id, "")
+        if source and ffprobe is not None:
+            # 复合/合并片段（src==rec）的 src_in 是时间轴位置而非源内位置，
+            # 可能超出源文件时长。用同视频普通行的 src/rec 恒定偏移把它换算回
+            # 源内位置（"根据上下条目推算"）。
+            offsets = video_offsets.get(video_id) or []
+            if offsets:
+                median_offset = sorted(offsets)[len(offsets) // 2]
+                source_duration = _probe_input_duration(ffprobe, Path(source))
+                if start > source_duration or end > source_duration:
+                    corrected_start = start - median_offset
+                    duration = end - start
+                    if corrected_start >= 0 and corrected_start + duration <= source_duration:
+                        start = corrected_start
+                        end = corrected_start + duration
+                    elif start > source_duration and end > source_duration:
+                        raise MaterializeError(
+                            f"事件 {event['index']} ({video_id}) 复合片段无法对齐源文件"
+                        )
         if not source:
             raise MaterializeError(
                 f"事件 {event['index']} ({video_id}) 缺少 Source File Path"
