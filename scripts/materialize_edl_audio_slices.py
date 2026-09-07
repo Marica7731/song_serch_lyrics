@@ -219,6 +219,17 @@ def build_slice_plan(
         raise MaterializeError(f"ALE 缺少有效 FPS: {ale_path}")
 
     plan: list[SlicePlan] = []
+    # 预扫描：同一视频的 ALE 可能个别行漏掉 Source File Path（其余行有），
+    # 而同视频所有事件共用同一个源文件。先建 video_id -> 首个有效 source 映射，
+    # 让缺源行无论顺序都能补齐。
+    video_source_by_id: dict[str, str] = {}
+    for row in rows:
+        video_id = _video_id(row.get("Name") or row.get("Display Name") or "")
+        if not video_id or video_id in video_source_by_id:
+            continue
+        source = row.get("Source File Path") or row.get("UNC") or ""
+        if source:
+            video_source_by_id[video_id] = source
     for event, row in zip(events, rows, strict=True):
         name = row.get("Name") or row.get("Display Name") or ""
         video_id = _video_id(name)
@@ -244,6 +255,9 @@ def build_slice_plan(
                 if source_duration < start or end > source_duration:
                     start = 0.0
                     end = source_duration
+        if not source:
+            # 本地回退失败时，用预扫描的同视频源路径补齐（ALE 个别行漏源）。
+            source = video_source_by_id.get(video_id, "")
         if not source:
             raise MaterializeError(
                 f"事件 {event['index']} ({video_id}) 缺少 Source File Path"

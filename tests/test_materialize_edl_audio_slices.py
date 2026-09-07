@@ -614,3 +614,53 @@ class CompositeSliceZeroStartTests(unittest.TestCase):
             self.assertEqual(plan[0].start_seconds, 0.0)
             self.assertAlmostEqual(plan[0].duration_seconds, 254.433333)
             self.assertEqual(plan[0].source, str(source))
+
+
+class MissingSourceRowFallsBackToSameVideoSourceTests(unittest.TestCase):
+    """ALE 个别行漏 Source File Path 时，用同视频其他行的源路径补齐。"""
+
+    def test_blank_source_row_reuses_same_video_source(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "[2026-09-06][rWP88z7QN1Q]stream.mp4"
+            source.write_bytes(b"source")
+            edl = root / "Timeline 191.edl"
+            edl.write_text(
+                "020  AX       V     C        "
+                "00:03:47:34 00:08:30:32 02:00:44:00 02:05:27:00\n"
+                "021  AX       V     C        "
+                "00:08:30:32 00:12:00:00 02:05:27:00 02:08:56:00\n",
+                encoding="utf-8",
+            )
+            ale = root / "Timeline 191.ale"
+            # 事件 20（第1行）缺 Source File Path；事件 21（第2行）有源。
+            ale.write_text(
+                "Heading\nFPS\t60\n\nColumn\n"
+                "Name\tSource File Path\tDisplay Name\n\nData\n"
+                f"[2026-09-06][rWP88z7QN1Q]stream\t\t20\n"
+                f"[2026-09-06][rWP88z7QN1Q]stream\t{source}\t21\n",
+                encoding="utf-8",
+            )
+            ffprobe = root / "ffprobe.exe"
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps({"format": {"duration": "10800.0"}}).encode("utf-8"),
+                stderr=b"",
+            )
+            with mock.patch.object(MODULE.subprocess, "run", return_value=completed):
+                plan = MODULE.build_slice_plan(
+                    root=root,
+                    edl_path=edl,
+                    ale_path=ale,
+                    selected_video_ids={"rWP88z7QN1Q"},
+                    ffprobe=ffprobe,
+                )
+            self.assertEqual(len(plan), 2)
+            # 缺源的事件 20 复用同视频源，且用 EDL 源时间正常切（未整片）。
+            ev20 = next(p for p in plan if p.event_number == 20)
+            self.assertEqual(ev20.source, str(source))
+            self.assertAlmostEqual(ev20.start_seconds, 227.5666667, places=3)
+            self.assertAlmostEqual(ev20.duration_seconds, 282.9666667, places=3)
