@@ -1,0 +1,31 @@
+Prompt parts
+
+total_files=53
+split_threshold=7
+target_items_per_group=7
+parts=8
+chunk_sizes=7,7,7,7,7,6,6,6
+
+part 01: items 01-07
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 08-14
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+
+part 03: items 15-21
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
+
+part 04: items 22-28
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第04组.txt
+
+part 05: items 29-35
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第05组.txt
+
+part 06: items 36-41
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第06组.txt
+
+part 07: items 42-47
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第07组.txt
+
+part 08: items 48-53
+E:\clip\_asr_work\a\[2026-09-06][3K0EFt3GysU]ASR音频切片\_lyrics_compare\网页搜歌提示词_第08组.txt
