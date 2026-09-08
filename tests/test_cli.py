@@ -117,6 +117,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(
             _full_folder_runner_config_overrides(args),
             {
+                "asr": {"language": "ja"},
                 "separation": {"enabled": False},
                 "songfind": {
                     "parallel_transcribe_workers": 2,

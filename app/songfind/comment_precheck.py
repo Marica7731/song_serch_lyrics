@@ -3423,6 +3423,13 @@ def _is_start_timestamp_marker_line(text: str) -> bool:
 def _is_timestamp_only_line(text: str) -> bool:
     value = _strip_weird_leading_chars(_normalize_timeline_marker_chars(text or ""))
     value = re.sub(r"^[\u200d\u2b1b♪♫♬♩▶▷►▸▹>|・･●○◆◇■□\s]+", "", value).strip()
+    # 整个行由 1~N 个 H?:MM:SS 时间戳经分隔符相连（如 3:53～8:37、1:01:33～1:05:43、
+    # 0:30-1:00）：直接整体匹配，避免逐个剥前缀时把残留 M:SS 误当序号截断。
+    if re.fullmatch(
+        r"\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:[~～\-—–−:：,，、;；]\s*|\s+)\d{1,2}:\d{2}(?::\d{2})?)*",
+        value,
+    ):
+        return True
     if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)*", value):
         return True
     return bool(TIMESTAMP_RE.search(value) and not _strip_leading_timeline_decorations(value))

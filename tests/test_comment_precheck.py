@@ -2992,5 +2992,28 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertTrue(item["slice_decisions"][0]["local_file_path"].endswith(".wav"))
 
 
+
+
+
+class TimestampOnlyShortRangeTests(unittest.TestCase):
+    """短区间(无小时 M:SS～M:SS)单独成行时，应与下一行 └歌名/歌手 合并。"""
+
+    def test_short_range_merges_with_next_song_line(self):
+        rows = _parse_timestamp_songs([
+            "Set List\r\n"
+            "3:14オープニング！？\r\n"
+            "3:53～8:37 \r\n"
+            "└ 未来への咆哮／JAM Project\r\n"
+            "15:40～19:39 \r\n"
+            "└ 劣等上等／Giga\r\n"
+            "1:01:33～1:05:43 \r\n"
+            "└Walking with you／Novelbright\r\n"
+        ])
+        items = [(str(r.time), r.title, r.artist) for r in rows]
+        self.assertIn(("0:03:53", "未来への咆哮", "JAM Project"), items)
+        self.assertIn(("0:15:40", "劣等上等", "Giga"), items)
+        self.assertIn(("1:01:33", "Walking with you", "Novelbright"), items)
+
+
 if __name__ == "__main__":
     unittest.main()
