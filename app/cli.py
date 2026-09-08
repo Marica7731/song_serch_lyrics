@@ -166,7 +166,7 @@ def _base_parser() -> argparse.ArgumentParser:
         choices=["cpu", "cuda", "auto"],
         help="ASR device; full-folder production runs prefer CUDA when available and fall back to CPU.",
     )
-    full_folder.add_argument("--language", default=None, choices=["ja", "en", "auto"])
+    full_folder.add_argument("--language", default="ja", choices=["ja", "en", "auto"], help="ASR 语言。full-folder 默认强制 ja：歌枠几乎全为日语歌，auto 会让 whisper 误判语言（幻觉成英语/高棉语/印尼语或中英混杂）而产出不可用转写。")
     full_folder.add_argument("--num-workers", type=int, default=None)
     full_folder.add_argument("--parallel-transcribe-workers", type=int, default=None)
     full_folder.add_argument("--primary-model", default=None)
