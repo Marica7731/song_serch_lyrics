@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - gpt/youtube-comments-20260908
+  pull_request:
+    branches:
+      - song_serch_lyrics
   workflow_dispatch:
 
 permissions:
