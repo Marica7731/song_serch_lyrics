@@ -1,0 +1,122 @@
+name: temp-fetch-youtube-comments
+
+on:
+  push:
+    branches:
+      - gpt/youtube-comments-20260908
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-comments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install comment downloader
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "youtube-comment-downloader @ https://github.com/egbertbouman/youtube-comment-downloader/archive/master.zip"
+
+      - name: Fetch comments and print timestamp candidates
+        shell: bash
+        run: |
+          mkdir -p comment_exports
+          python - <<'PY'
+          import json
+          import re
+          import traceback
+          from pathlib import Path
+          from youtube_comment_downloader import (
+              YoutubeCommentDownloader,
+              SORT_BY_POPULAR,
+              SORT_BY_RECENT,
+          )
+
+          videos = [
+              "dDb5IyO5Vpk",
+              "BNTlYxN6-8o",
+              "3kt1mvk4sfE",
+              "3EokfsiEKE4",
+          ]
+
+          timestamp_re = re.compile(r"(?<!\d)(?:(?:\d{1,2}:)?\d{1,2}:\d{2})(?!\d)")
+          keyword_re = re.compile(r"(?:セトリ|set\s*list|歌った曲|曲リスト|song\s*list)", re.I)
+
+          def key_for(comment):
+              return (
+                  comment.get("cid")
+                  or comment.get("id")
+                  or (comment.get("author"), comment.get("text"), comment.get("time"))
+              )
+
+          downloader = YoutubeCommentDownloader()
+
+          for video_id in videos:
+              url = f"https://www.youtube.com/watch?v={video_id}"
+              merged = {}
+              errors = []
+
+              for sort_name, sort_value in [
+                  ("popular", SORT_BY_POPULAR),
+                  ("recent", SORT_BY_RECENT),
+              ]:
+                  try:
+                      count = 0
+                      for comment in downloader.get_comments_from_url(url, sort_by=sort_value):
+                          merged[key_for(comment)] = comment
+                          count += 1
+                          if count >= 5000:
+                              break
+                      print(f"FETCH {video_id} sort={sort_name} count={count}")
+                  except Exception as exc:
+                      errors.append(f"{sort_name}: {type(exc).__name__}: {exc}")
+                      print(f"ERROR {video_id} sort={sort_name}: {type(exc).__name__}: {exc}")
+                      traceback.print_exc()
+
+              out = Path("comment_exports") / f"{video_id}.jsonl"
+              with out.open("w", encoding="utf-8") as fh:
+                  for comment in merged.values():
+                      fh.write(json.dumps(comment, ensure_ascii=False) + "\n")
+
+              candidates = []
+              for comment in merged.values():
+                  text = str(comment.get("text") or "")
+                  if timestamp_re.search(text) or keyword_re.search(text):
+                      candidates.append(comment)
+
+              candidates.sort(
+                  key=lambda c: (
+                      -(int(c.get("votes") or 0) if str(c.get("votes") or "0").isdigit() else 0),
+                      str(c.get("author") or ""),
+                  )
+              )
+
+              print(f"===== VIDEO {video_id} TOTAL={len(merged)} CANDIDATES={len(candidates)} =====")
+              if errors:
+                  print("FETCH_ERRORS: " + " | ".join(errors))
+              for idx, comment in enumerate(candidates[:200], 1):
+                  author = str(comment.get("author") or "").replace("\n", " ")
+                  text = str(comment.get("text") or "").replace("\r", "")
+                  votes = comment.get("votes")
+                  time = comment.get("time")
+                  print(f"--- CANDIDATE {idx} author={author!r} votes={votes!r} time={time!r}")
+                  print(text)
+              print(f"===== END VIDEO {video_id} =====")
+          PY
+
+      - name: Upload full comment export
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-comments-20260908
+          path: comment_exports/*.jsonl
+          if-no-files-found: warn
+          retention-days: 3
