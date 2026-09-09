@@ -1,0 +1,13 @@
+# 统一 Windows git 与 WSL git 的行尾行为：
+# 文本文件一律以 LF 入库，bat/cmd 保持 CRLF（cmd 的 goto 标签依赖 CRLF）。
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
