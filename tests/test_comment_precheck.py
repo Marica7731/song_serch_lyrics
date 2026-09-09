@@ -1766,6 +1766,118 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(songs[0].title, "Hanceforth")
         self.assertEqual(songs[0].artist, "Orangestar")
 
+    def test_strips_wrapping_single_quotes_from_title(self):
+        songs = _parse_timestamp_songs(["0:01:00 01. 'PPPP' / TAK"])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("PPPP", "TAK")],
+        )
+
+    def test_keeps_title_with_only_leading_apostrophe(self):
+        songs = _parse_timestamp_songs(["0:01:30 'Til Tuesday / Voices Carry"])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("'Til Tuesday", "Voices Carry")],
+        )
+
+    def test_strips_unpaired_leading_double_quote(self):
+        songs = _parse_timestamp_songs(['0:02:00 " アルストロメリア / 凛々咲'])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("アルストロメリア", "凛々咲")],
+        )
+
+    def test_keeps_paired_double_quoted_title(self):
+        songs = _parse_timestamp_songs(['0:02:30 "Alstroemeria" / 凛々咲'])
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [('"Alstroemeria"', "凛々咲")],
+        )
+
+    def test_strips_fullwidth_bracket_index_prefix(self):
+        songs = _parse_timestamp_songs(["0:03:00 〔10〕 JANE DOE"])
+
+        self.assertEqual(songs[0].title, "JANE DOE")
+
+    def test_strips_trailing_performance_note_paren(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:04:00 ロビンソン（少し）/スピッツ",
+                "0:05:00 瞬き（1番のみ）/back number",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("ロビンソン", "スピッツ"), ("瞬き", "back number")],
+        )
+
+    def test_strips_trailing_release_year_paren(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:06:00 ハルカ (2019) / やなぎなぎ",
+                "0:06:30 ハルカ（2019年） / やなぎなぎ",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("ハルカ", "やなぎなぎ"), ("ハルカ", "やなぎなぎ")],
+        )
+
+    def test_drops_shime_and_request_noise_lines(self):
+        songs = _parse_timestamp_songs(["0:07:00 締め", "0:07:30 1,2曲リクエスト"])
+
+        self.assertEqual(songs, [])
+
+    def test_strips_encore_context_marker_but_keeps_encore_title(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:08:00 encore カラス / スピッツ",
+                "0:08:30 21. アンコール / YOASOBI",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("カラス", "スピッツ"), ("アンコール", "YOASOBI")],
+        )
+
+    def test_reply_marker_stripped_but_rei_am_title_kept(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:09:00 Re: 夜に駆ける / YOASOBI",
+                "3:00:00 RE:I AM / Aimer",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [("夜に駆ける", "YOASOBI"), ("RE:I AM", "Aimer")],
+        )
+
+    def test_protected_titles_keep_official_symbols(self):
+        songs = _parse_timestamp_songs(
+            [
+                "0:10:00 ハロ/ハワユ",
+                "0:10:30 DISH//",
+                "0:11:00 ツインテールは20歳まで♡ / ナナヲアカリ",
+            ]
+        )
+
+        self.assertEqual(
+            [(song.title, song.artist) for song in songs],
+            [
+                ("ハロ/ハワユ", "未記載"),
+                ("DISH//", "未記載"),
+                ("ツインテールは20歳まで♡", "ナナヲアカリ"),
+            ],
+        )
+
     def test_source_out_comment_log_does_not_shift_to_needs_asr(self):
         events = [
             TimelineEvent(1, "Timeline 1", "videoid", "src1.mp4", "0:10:00", "0:13:00", "0:10:00", "0:13:00"),

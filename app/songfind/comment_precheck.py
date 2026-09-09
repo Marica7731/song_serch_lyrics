@@ -387,6 +387,32 @@ SYNTH_VOICE_KEYWORDS = (
 )
 SONG_SOURCE_SUFFIX_RE = re.compile(r"\s+「[^」]+」\s*$")
 
+# R09（参照 Marica7731/yt-comment-automation 的 RULES.md）：这些符号是正式歌名或
+# credit 的一部分（DISH// 的 //、♡、ryo(supercell) 的括号 credit），任何清洗步骤
+# 都不得删改；命中后字段清洗只保留原文，歌名/歌手拆分也跳过无空格分隔符的兜底拆分。
+PROTECTED_COMMENT_TITLE_FRAGMENTS = (
+    "DISH//",
+    'Don\'t say "lazy"',
+    "God knows...",
+    "ハロ／ハワユ",
+    "ハロ/ハワユ",
+    "ryo(supercell)",
+    "ryo（supercell）",
+    "ナノウ(ほえほえP)",
+    "ナノウ（ほえほえP）",
+    "ツインテールは20歳まで♡",
+)
+
+
+# R08（参照 RULES.md）：结束语与点歌请求行。解析时需在装饰剥离前按原文拦下，
+# 否则「1,2曲リクエスト」的 1, 会被当成序号剥掉而漏判。
+NOISE_REQUEST_LINE_RE = re.compile(r"(?:締め|[0-9０-９]+[,，、]\s*[0-9０-９]+\s*曲\s*リクエスト)")
+
+
+def _has_protected_comment_title(text: str) -> bool:
+    value = text or ""
+    return any(fragment in value for fragment in PROTECTED_COMMENT_TITLE_FRAGMENTS)
+
 
 @dataclass(frozen=True)
 class TimelineEvent:
@@ -3182,6 +3208,9 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
                 "",
                 line[match.end() :],
             )
+            # 装饰剥离会把「1,2曲リクエスト」的 1, 当序号吃掉，需先按原文拦噪音行。
+            if tail.strip() and NOISE_REQUEST_LINE_RE.fullmatch(tail.strip()):
+                continue
             tail = _strip_leading_timeline_decorations(tail)
             tail = _strip_leading_timeline_decorations(
                 _strip_comment_index_prefix(tail)
@@ -3467,7 +3496,8 @@ def _strip_leading_timeline_decorations(text: str) -> str:
         original = value
         value = re.sub(r"^[\]】)）⟧］」』]+\s*", "", value).strip()
         value = re.sub(r"^(?:[\[【(（]\s*)?\d{1,2}:\d{2}(?::\d{2})?\s*(?:[\]】)）])?(?:[\s\u3000]*[;；,，、~～\-—–−:：]+\s*)?", "", value).strip()
-        value = re.sub(r"^(?:Re\s*[:：]\s*|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
+        # Re: 回复标记后跟非字母才剥离（保护 RE:I AM 这类以缩写开头的歌名）。
+        value = re.sub(r"^(?:Re\s*[:：]\s*(?![A-Za-z])|【\s*\d{1,3}\s*】\s*|\[\s*\d{1,3}\s*\]\s*|\(\s*\d{1,3}\s*\)\s*)", "", value, flags=re.I).strip()
         value = re.sub(r"^\d{1,3}\s*(?:曲\s*[\/／]|[,，\-—–−:：]\s*|[.)．。、]\s+)", "", value).strip()
         value = re.sub(r"^[\u200d\u2b1b\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩▶▷►▸▹>|・･●○◆◇■□├└│┃┏┗┣┳┻━─┬┴┌┐┘┤┼→⇒\s]+", "", value).strip()
         if value == original:
@@ -3544,12 +3574,27 @@ def _strip_trailing_latin_annotation(text: str) -> str:
 def _clean_song_or_artist_part(text: str) -> str:
     value = unicodedata.normalize("NFKC", text or "")
     value = re.sub(r"[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]", "", value)
+    if _has_protected_comment_title(value):
+        # R09：受保护正式标题的符号是歌名一部分，禁止任何删改。
+        return value.strip()
     value = _strip_trailing_latin_annotation(value)
     value = re.sub(
         r"\s*[（(]\s*(?:ショート\s*ver\.?|short\s*ver\.?|short|ワンコーラス|はなうたワンフレーズ\s*ver\.?)\s*[）)]\s*$",
         "",
         value,
         flags=re.IGNORECASE,
+    ).strip()
+    # R07：删除歌名末尾「只唱一部分」表演备注括号（（少し）（1番のみ）等）。
+    value = re.sub(
+        r"\s*[（(]\s*(?:少し|ちょっと|うろ覚え|練習|途中まで|[0-9０-９]+\s*番\s*のみ)\s*[）)]\s*$",
+        "",
+        value,
+    ).strip()
+    # R15：删除歌名末尾发行年份/日期括号（(2019)、（2019年）、(2019/05/05)）。
+    value = re.sub(
+        r"\s*[\[［（(]\s*(?:18|19|20|21)\d{2}\s*(?:年)?(?:\s*[./\-]\s*\d{1,2}){0,2}\s*日?\s*[\]］）)]?\s*$",
+        "",
+        value,
     ).strip()
     # A bilingual timestamp list often wraps only the Japanese title in one
     # display quote pair. Remove that wrapper while preserving nested or
@@ -3565,6 +3610,19 @@ def _clean_song_or_artist_part(text: str) -> str:
     # example ``09≫ノンブレス・オブリージュ``.  It is not part of the title.
     value = re.sub(r"^\s*\d{1,3}\s*[≫>]\s*", "", value)
     value = re.sub(r"^\s*[【\[(（]\s*(?:うろ覚え|曖昧|途中まで|ワンコーラス|short\s*ver\.?|short|アカペラ)\s*[】\])）]\s*", "", value, flags=re.I)
+    # R05：剥离包裹整个字段的一对 ASCII 单引号（'PPPP' → PPPP）；
+    # 只有开引号的写法（'Til Tuesday）不动。
+    value = re.sub(r"^'([^']{1,120})'$", r"\1", value).strip()
+    # 行首未配对的 ASCII 双引号是 setlist 条目包裹残留；成对引号包裹的正规歌名
+    # （"Alstroemeria"）保持原样。
+    if value.startswith('"'):
+        rest = value[1:].strip()
+        if rest and '"' not in rest:
+            value = rest
+    # R03：剥离〔10〕式全角括号序号前缀。
+    value = re.sub(r"^〔[0-9０-９]{1,3}〕\s*", "", value)
+    # encore/アンコール 后随空格时是出场位置标记；作歌名的「アンコール」后无空格，不受影响。
+    value = re.sub(r"^(?:encore|アンコール)[\s\u3000]+", "", value, flags=re.I)
     duplicate_parenthetical = re.fullmatch(r"(.+?)\s*[\(（]\s*(.+?)\s*[\)）]", value.strip())
     if duplicate_parenthetical and _song_key(duplicate_parenthetical.group(1)) == _song_key(duplicate_parenthetical.group(2)):
         value = duplicate_parenthetical.group(1).strip()
@@ -3604,7 +3662,7 @@ def _clean_artist_part(text: str) -> str:
     value = re.sub(r"\s*【[^】]{1,120}】\s*$", "", value).strip()
     value = re.sub(r"\s+([A-Za-z0-9 .,'’\"!?&+_\-]+(?:\s*[\/／|｜￤∣丨]\s*[A-Za-z0-9 .,'’\"!?&+_\-]+)+)\s*$", lambda m: "" if _contains_japanese(value[: m.start()]) else m.group(0), value).strip()
     value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
-    value = re.sub(r"\s*(?:さん|様)\s*$", "", value).strip()
+    value = re.sub(r"\s*(?:さん|様|氏)\s*$", "", value).strip()
     value = re.sub(r"\s*[\u2600-\u27BF\U0001F300-\U0001FAFF\uFE0F♪♫♬♩]+$", "", value).strip()
     value = re.sub(r"(?<=[ぁ-んァ-ヶ一-龯々])\s+(?=[ぁ-んァ-ヶ一-龯々])", "", value)
     nunu = re.fullmatch(r"(?P<name>ぬ{8,})(?:\s+feat\.(?P<voice>.+))?", value, flags=re.I)
@@ -3680,13 +3738,21 @@ def _extract_song_artist_core(text: str) -> tuple[str, str] | None:
         parsed = (_clean_song_or_artist_part(match.group(1)), _split_with_metadata(match.group(2)))
         if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
             return parsed
-    idx = _find_last_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
-    if idx > 0 and idx < len(raw) - 1:
-        parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + 1 :]))
-        if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
-            return parsed
+    # 受保护标题（如 ハロ/ハワユ、DISH//）内部的单字分隔符不是歌名/歌手分界，
+    # 跳过无空格分隔符的兜底拆分和末尾括号 credit 拆分；带空格的显式分隔符仍正常拆。
+    protected_title = _has_protected_comment_title(raw)
+    if not protected_title:
+        idx = _find_last_delimiter_outside_brackets(raw, SEPARATOR_CHARS)
+        if idx > 0 and idx < len(raw) - 1:
+            parsed = (_clean_song_or_artist_part(raw[:idx]), _split_with_metadata(raw[idx + 1 :]))
+            if not _is_bad_song_field(parsed[0]) and not _is_bad_song_field(parsed[1]):
+                return parsed
     trailing_artist = re.match(r"^(.+?)\s*[\(（]([^()（）]{1,80})[\)）]\s*$", raw)
-    if trailing_artist and not _looks_like_latin_annotation(trailing_artist.group(2)):
+    if (
+        trailing_artist
+        and not protected_title
+        and not _looks_like_latin_annotation(trailing_artist.group(2))
+    ):
         parsed = (
             _clean_song_or_artist_part(trailing_artist.group(1)),
             _clean_artist_part(trailing_artist.group(2)),
@@ -3758,6 +3824,9 @@ def _is_bad_song_field(text: str) -> bool:
     if re.fullmatch(r"[\W_]+", value, flags=re.UNICODE):
         return True
     if re.fullmatch(r"(talk|mc|雑談|聊天|感想|开场|開始|结束|終了|告知|返场|休息)", value, flags=re.I):
+        return True
+    # R08：结束语与点歌请求行不是歌曲。
+    if NOISE_REQUEST_LINE_RE.fullmatch(value):
         return True
     normalized = _normalize_section_marker(value)
     if re.search(r"(蜘蛛襲来\d*|\d+名達成|達成|休憩|告知|superchat|スパチャ|拍手|乾杯|雑談|mc)$", normalized, flags=re.I):

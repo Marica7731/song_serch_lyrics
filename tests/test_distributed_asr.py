@@ -158,6 +158,9 @@ class DistributedAsrTests(unittest.TestCase):
 
         self.assertIn('python3 -m venv "$task/venv"', command)
         self.assertIn("--no-cache-dir", command)
+        # 默认源装包失败后必须回退国内镜像重试（pypi.org 直连会被 SSL 重置）。
+        self.assertIn(" || ", command)
+        self.assertIn("pypi.tuna.tsinghua.edu.cn", command)
         self.assertIn('HOME="$task/home"', command)
         self.assertIn('HF_HOME="$task/hf"', command)
         self.assertIn('XDG_CACHE_HOME="$task/cache"', command)

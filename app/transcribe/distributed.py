@@ -35,6 +35,9 @@ LOCK_NAME = "distributed_asr_run.lock"
 TRANSFER_ROOT_NAME = "_distributed_transfer"
 THROUGHPUT_METRICS_NAME = "asr_host_throughput.json"
 REMOTE_RUNTIME_PACKAGE = "mlx-whisper==0.4.3"
+# pypi.org 直连在 Mac 家庭网络下会被 SSL 重置（SSLEOFError，2026-09-10 复现），
+# 默认源失败后回退到国内镜像重试一次。
+REMOTE_PIP_MIRROR_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
 DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -375,6 +378,45 @@ def _merge_batch_results(merged: dict[str, Any] | None, batch: dict[str, Any]) -
     return merged
 
 
+def _subprocess_env() -> dict[str, str]:
+    env = dict(os.environ)
+    if os.name == "nt":
+        # wsl.exe 默认用 UTF-16 打印自身诊断，混进 SSH stderr 后变成乱码尾巴。
+        env.setdefault("WSL_UTF8", "1")
+    return env
+
+
+def _is_wsl_warning_line(line: str) -> bool:
+    value = (line or "").replace("\x00", "")
+    return bool(
+        re.match(r"(?i)^\s*wsl[：:]", value)
+        or "localhost 代理" in value
+        or "localhost proxy" in value.lower()
+    )
+
+
+def _ssh_stderr_text(stderr: bytes | str | None) -> str:
+    value = stderr.decode("utf-8", errors="replace") if isinstance(stderr, bytes) else (stderr or "")
+    value = value.replace("\x00", "")
+    return "\n".join(line for line in value.splitlines() if not _is_wsl_warning_line(line)).strip()
+
+
+def _remote_runtime_log_tail(extracted: Path, limit: int = 800) -> str:
+    """Collect remote setup/worker log tails from the returned tar for errors."""
+    parts: list[str] = []
+    output_dir = extracted / "output"
+    for name in ("runtime.stderr.log", "runtime.stdout.log", "worker.stderr.log"):
+        log_path = output_dir / name
+        try:
+            if log_path.is_file():
+                text = log_path.read_text(encoding="utf-8", errors="replace").strip()
+                if text:
+                    parts.append(f"{name} tail: {text[-limit:]}")
+        except OSError:
+            continue
+    return (" | ".join(parts) + " | ") if parts else ""
+
+
 def _ssh_base(host: str, connect_timeout_seconds: int) -> list[str]:
     # The authoritative aliases and credentials for this repository live in
     # WSL ~/.ssh/config.  Calling Windows OpenSSH directly can resolve the same
@@ -403,6 +445,7 @@ def probe_remote_mac(host: str, connect_timeout_seconds: int = 8) -> dict[str, A
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=_subprocess_env(),
     )
     lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
     available = completed.returncode == 0 and len(lines) >= 2 and lines[0] == "Darwin" and lines[1] == "arm64"
@@ -412,7 +455,7 @@ def probe_remote_mac(host: str, connect_timeout_seconds: int = 8) -> dict[str, A
         "os": lines[0] if lines else "",
         "arch": lines[1] if len(lines) > 1 else "",
         "hostname": lines[2] if len(lines) > 2 else "",
-        "error": "" if available else completed.stderr.strip()[-500:],
+        "error": "" if available else _ssh_stderr_text(completed.stderr)[-500:],
     }
 
 
@@ -439,6 +482,7 @@ def _run_ssh(
         stderr=subprocess.PIPE,
         timeout=timeout_seconds,
         check=False,
+        env=_subprocess_env(),
     )
 
 
@@ -466,6 +510,7 @@ def _run_ssh_streaming(
         command,
         stdout=stdout,
         stderr=subprocess.PIPE,
+        env=_subprocess_env(),
     )
     stderr_events: queue.Queue[bytes | None] = queue.Queue()
 
@@ -527,7 +572,7 @@ def _run_ssh_streaming(
                     else:
                         if isinstance(event, dict):
                             emit(event)
-                elif line:
+                elif line and not _is_wsl_warning_line(line):
                     diagnostics.append(line[-1000:])
                     diagnostics[:] = diagnostics[-40:]
             now = time.monotonic()
@@ -652,6 +697,13 @@ def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
         "song-serch-lyrics-tasks",
     )
     package = shlex.quote(REMOTE_RUNTIME_PACKAGE)
+    mirror = shlex.quote(REMOTE_PIP_MIRROR_INDEX)
+    pip_install = (
+        '"$task/venv/bin/python" -m pip install --no-cache-dir --disable-pip-version-check '
+        f"--no-input {package} >>output/runtime.stdout.log 2>>output/runtime.stderr.log || "
+        '"$task/venv/bin/python" -m pip install --no-cache-dir --disable-pip-version-check '
+        f"--no-input -i {mirror} {package} >>output/runtime.stdout.log 2>>output/runtime.stderr.log"
+    )
     return (
         "set -u; "
         f"task={shlex.quote(task_dir)}; root={shlex.quote(task_root)}; "
@@ -667,8 +719,7 @@ def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
         "MLX_METAL_CACHE_DIR=\"$task/mlx-cache\" PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1; "
         "set +e; code=0; "
         "if python3 -m venv \"$task/venv\" >output/runtime.stdout.log 2>output/runtime.stderr.log && "
-        "\"$task/venv/bin/python\" -m pip install --no-cache-dir --disable-pip-version-check "
-        f"--no-input {package} >>output/runtime.stdout.log 2>>output/runtime.stderr.log; then "
+        f"{pip_install}; then "
         "mkfifo \"$task/worker.stderr.pipe\"; "
         "tee output/worker.stderr.log <\"$task/worker.stderr.pipe\" >&2 & tee_pid=$!; "
         "\"$task/venv/bin/python\" remote_worker.py --manifest job.json --output-dir output "
@@ -765,7 +816,7 @@ def _run_remote_mac_tasks_impl(
         emit("host_failed", phase="upload", return_code=uploaded.returncode)
         raise DistributedAsrError(
             "上传 Mac ASR 任务失败："
-            + uploaded.stderr.decode("utf-8", errors="replace").strip()[-1000:]
+            + _ssh_stderr_text(uploaded.stderr)[-1000:]
         )
     result_tar = staging / "result.tar"
     run_command = _remote_ephemeral_run_command(remote_task_dir)
@@ -802,12 +853,9 @@ def _run_remote_mac_tasks_impl(
     _safe_extract_tar(result_tar, extracted)
     result_path = extracted / "output" / "result.json"
     if not result_path.is_file():
-        stderr = (
-            remote_completed.stderr.decode("utf-8", errors="replace").strip()[-1000:]
-            if remote_completed is not None
-            else ""
-        )
-        raise DistributedAsrError(f"Mac ASR 结果缺少 result.json：{stderr}")
+        runtime_tail = _remote_runtime_log_tail(extracted)
+        stderr = _ssh_stderr_text(remote_completed.stderr)[-800:] if remote_completed is not None else ""
+        raise DistributedAsrError(f"Mac ASR 结果缺少 result.json：{runtime_tail}ssh_stderr={stderr}")
     result = json.loads(result_path.read_text(encoding="utf-8"))
     result_items = list(result.get("items", []))
     remote_completed_count = sum(1 for row in result_items if row.get("status") == "complete")
