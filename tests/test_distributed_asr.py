@@ -161,6 +161,10 @@ class DistributedAsrTests(unittest.TestCase):
         # 默认源装包失败后必须回退国内镜像重试（pypi.org 直连会被 SSL 重置）。
         self.assertIn(" || ", command)
         self.assertIn("pypi.tuna.tsinghua.edu.cn", command)
+        # Mac 访问 huggingface.co 被重置：持久模型缓存存在时必须离线加载。
+        self.assertIn('if [ -d "$model_cache/hub" ]; then', command)
+        self.assertIn("HF_HUB_OFFLINE=1", command)
+        self.assertIn("song-serch-lyrics-models/hf-hub", command)
         self.assertIn('HOME="$task/home"', command)
         self.assertIn('HF_HOME="$task/hf"', command)
         self.assertIn('XDG_CACHE_HOME="$task/cache"', command)

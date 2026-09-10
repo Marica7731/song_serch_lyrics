@@ -40,6 +40,9 @@ REMOTE_RUNTIME_PACKAGE = "mlx-whisper==0.4.3"
 REMOTE_PIP_MIRROR_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
 DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
+# 持久模型缓存：Mac 直连 huggingface.co / hf-mirror.com 均会被 SSL 重置（2026-09-11），
+# 由 Windows 侧下载 whisper-small-mlx 后上传到该目录；存在时远端离线加载，不再联网拉模型。
+REMOTE_MODEL_CACHE_ROOT = "/Users/be/codex-temp/song-serch-lyrics-models/hf-hub"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
 REMOTE_HEARTBEAT_SECONDS = 15.0
@@ -712,9 +715,16 @@ def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
         "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
         "cd \"$task\" || exit 70; tar -xf input.tar || exit 71; "
         "mkdir -p output home hf cache tmp pycache pip-cache mlx-cache; "
+        f"model_cache={shlex.quote(REMOTE_MODEL_CACHE_ROOT)}; "
+        "if [ -d \"$model_cache/hub\" ]; then "
+        "export HOME=\"$task/home\" HF_HOME=\"$model_cache\" "
+        "HUGGINGFACE_HUB_CACHE=\"$model_cache/hub\" TRANSFORMERS_CACHE=\"$model_cache/transformers\" "
+        "HF_HUB_OFFLINE=1; "
+        "else "
         "export HOME=\"$task/home\" HF_HOME=\"$task/hf\" "
-        "HUGGINGFACE_HUB_CACHE=\"$task/hf/hub\" TRANSFORMERS_CACHE=\"$task/hf/transformers\" "
-        "XDG_CACHE_HOME=\"$task/cache\" PIP_CACHE_DIR=\"$task/pip-cache\" "
+        "HUGGINGFACE_HUB_CACHE=\"$task/hf/hub\" TRANSFORMERS_CACHE=\"$task/hf/transformers\"; "
+        "fi; "
+        "export XDG_CACHE_HOME=\"$task/cache\" PIP_CACHE_DIR=\"$task/pip-cache\" "
         "PYTHONPYCACHEPREFIX=\"$task/pycache\" TMPDIR=\"$task/tmp\" "
         "MLX_METAL_CACHE_DIR=\"$task/mlx-cache\" PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1; "
         "set +e; code=0; "
