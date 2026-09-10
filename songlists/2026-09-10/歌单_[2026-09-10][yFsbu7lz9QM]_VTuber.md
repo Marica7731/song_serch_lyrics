@@ -15,8 +15,8 @@
 08. ポロメリア - Cocco
 09. アストロノーツ - 椎名もた(ぽわぽわP) feat.初音ミク
 10. 泡沫花火 - 神はサイコロを振らない
-11. すずめ - RADWIMPS
-12. ERROR - niki
+11. すずめ feat.十明 - RADWIMPS
+12. -ERROR - niki feat.Lily
 13. Departures ～あなたにおくるアイの歌～ - EGOIST
 14. ウィアートル - rionos
 15. 憂一乗 - ヨルシカ

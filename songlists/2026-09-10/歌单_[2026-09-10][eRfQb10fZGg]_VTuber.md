@@ -5,13 +5,13 @@
 ## 主歌单
 
 ```text
-01. サマータイムレコード - じん
-02. メランコリック - Junky feat.鏡音リン
-03. シャルル - バルーン feat.flower
-04. 雨とペトラ - バルーン feat.flower
-05. レクイエム - Kanaria feat.初音ミク
-06. ロウワー - ぬゆり feat.flower
-07. からくりピエロ - 40mP feat.初音ミク
+01. メランコリック - Junky feat.鏡音リン
+02. シャルル - バルーン feat.flower
+03. 雨とペトラ - バルーン feat.flower
+04. レクイエム - Kanaria feat.星街すいせい
+05. ロウワー - ぬゆり feat.flower
+06. からくりピエロ - 40mP feat.初音ミク
+07. サマータイムレコード - じん
 08. ブリキノダンス - 日向電工 feat.初音ミク
 09. 絶え間なく藍色 - 獅子志司 feat.初音ミク
 10. 独りんぼエンヴィ - koyori feat.初音ミク
