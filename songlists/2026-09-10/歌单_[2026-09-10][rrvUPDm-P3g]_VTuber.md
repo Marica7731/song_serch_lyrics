@@ -5,7 +5,7 @@
 ## 主歌单
 
 ```text
-01. 土星の窓辺 - TOKOTOKO（西沢さんP）feat.GUMI
+01. 土星の窓辺 - TOKOTOKO(西沢さんP) feat.GUMI
 02. 僕のかわい子ちゃん - MON7A
 03. あなたは煙草 私はシャボン - ラブリーサマーちゃん
 04. 思い出せなくなるその日まで - back number

@@ -25,7 +25,7 @@
 18. 君の知らない物語 - supercell
 19. Wishing - レム(CV:水瀬いのり)
 20. いかないで - 想太
-21. Overdose - なとり feat.初音ミク
+21. Overdose - なとり
 22. サリシノハラ - みきとP feat.初音ミク
 23. 独りんぼエンヴィー - koyori
 24. 曖昧劣情Lover - koyori feat.flower

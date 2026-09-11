@@ -9,7 +9,7 @@
 02. ボクノート - スキマスイッチ
 03. RAIN - SEKAI NO OWARI
 04. 北埼玉ブルース - のはらひろし(藤原啓治)
-05. Square - Yerin Baek
+05. Square (2017) - Yerin Baek
 06. 猫 - DISH//
 07. 隣に… - 三浦あずさ(たかはし智秋)
 08. 愛とか恋とか - Novelbright
