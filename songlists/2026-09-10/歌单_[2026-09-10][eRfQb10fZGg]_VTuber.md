@@ -8,7 +8,7 @@
 01. メランコリック - Junky feat.鏡音リン
 02. シャルル - バルーン feat.flower
 03. 雨とペトラ - バルーン feat.flower
-04. レクイエム (feat. 星街すいせい) - Kanaria
+04. レクイエム - Kanaria feat.星街すいせい
 05. ロウワー - ぬゆり feat.flower
 06. からくりピエロ - 40mP feat.初音ミク
 07. サマータイムレコード - じん
