@@ -1,0 +1,13 @@
+Prompt parts
+
+total_files=14
+split_threshold=7
+target_items_per_group=7
+parts=2
+chunk_sizes=7,7
+
+part 01: items 01-07
+E:\clip\_asr_work\a\[2026-09-11][J2o19mNnURo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 08-14
+E:\clip\_asr_work\a\[2026-09-11][J2o19mNnURo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
