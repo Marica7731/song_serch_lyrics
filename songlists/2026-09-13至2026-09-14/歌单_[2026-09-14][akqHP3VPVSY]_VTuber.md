@@ -13,7 +13,7 @@
 06. Good-bye days - YUI
 07. 片想い - miwa
 08. 恋 - 奥華子
-09. ninelie - Aimer feat.chelly(EGOIST)
+09. ninelie - Aimer with chelly (EGOIST)
 10. RE:I AM - Aimer
 11. I beg you - Aimer
 12. 花の唄 - Aimer
@@ -38,7 +38,7 @@
 0:39:51 06. Good-bye days / YUI
 0:44:51 07. 片想い / miwa
 0:50:43 08. 恋 / 奥華子
-0:59:46 09. ninelie / Aimer feat.chelly(EGOIST)
+0:59:46 09. ninelie / Aimer with chelly (EGOIST)
 1:05:33 10. RE:I AM / Aimer
 1:12:10 11. I beg you / Aimer
 1:15:42 12. 花の唄 / Aimer
@@ -63,7 +63,7 @@
 0:39:51 ~ 0:44:03 06. Good-bye days / YUI
 0:44:51 ~ 0:50:32 07. 片想い / miwa
 0:50:43 ~ 0:55:38 08. 恋 / 奥華子
-0:59:46 ~ 1:04:03 09. ninelie / Aimer feat.chelly(EGOIST)
+0:59:46 ~ 1:04:03 09. ninelie / Aimer with chelly (EGOIST)
 1:05:33 ~ 1:11:17 10. RE:I AM / Aimer
 1:12:10 ~ 1:15:30 11. I beg you / Aimer
 1:15:42 ~ 1:21:46 12. 花の唄 / Aimer
