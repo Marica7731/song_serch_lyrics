@@ -76,7 +76,8 @@ def publish(merged: Path | None, prompts: list[Path], batch_label: str) -> dict[
     rel_paths = [str(p.relative_to(REPO_DIR)).replace("\\", "/") for p in copied]
     add = _wsl_git("add", "--", *rel_paths, timeout=120)
     if add.returncode != 0:
-        return {"published": len(copied), "pushed": False, "reason": add.stderr.decode("utf-8", errors="replace")[-300:]}
+        # _wsl_git 已把 stdout/stderr 解码为 str，不能再调 .decode()
+        return {"published": len(copied), "pushed": False, "reason": (add.stderr or "")[-300:]}
     commit = _wsl_git(
         "commit",
         "-m",
@@ -90,7 +91,7 @@ def publish(merged: Path | None, prompts: list[Path], batch_label: str) -> dict[
         return {"published": len(copied), "pushed": False, "reason": (commit.stderr or "")[-300:]}
     push = _wsl_git("push", "origin", "song_serch_lyrics", timeout=300)
     if push.returncode != 0:
-        return {"published": len(copied), "pushed": False, "reason": push.stderr.decode("utf-8", errors="replace")[-300:]}
+        return {"published": len(copied), "pushed": False, "reason": (push.stderr or "")[-300:]}
     return {"published": len(copied), "pushed": True, "target": str(target_root)}
 
 
