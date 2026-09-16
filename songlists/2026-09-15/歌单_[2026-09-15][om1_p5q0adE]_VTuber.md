@@ -29,7 +29,7 @@
 22. 高架線 - ELLEGARDEN
 23. 風の日 - ELLEGARDEN
 24. Missing - ELLEGARDEN
-25. アメフラシの歌 ~Beautiful Rain~ - ニケ・ルメルシエ(CV:前田玲奈)
+25. アメフラシの歌～Beautiful Rain～ - ニケ・ルメルシエ(CV:前田玲奈)
 ```
 
 ## 开始时间版索引
@@ -59,7 +59,7 @@
 3:36:35 22. 高架線 / ELLEGARDEN
 3:42:26 23. 風の日 / ELLEGARDEN
 3:49:35 24. Missing / ELLEGARDEN
-3:57:21 25. アメフラシの歌 ~Beautiful Rain~ / ニケ・ルメルシエ(CV:前田玲奈)
+3:57:21 25. アメフラシの歌～Beautiful Rain～ / ニケ・ルメルシエ(CV:前田玲奈)
 ```
 
 ## 起止时间版索引
@@ -89,5 +89,5 @@
 3:36:35 ~ 3:39:04 22. 高架線 / ELLEGARDEN
 3:42:26 ~ 3:46:33 23. 風の日 / ELLEGARDEN
 3:49:35 ~ 3:52:51 24. Missing / ELLEGARDEN
-3:57:21 ~ 4:03:23 25. アメフラシの歌 ~Beautiful Rain~ / ニケ・ルメルシエ(CV:前田玲奈)
+3:57:21 ~ 4:03:23 25. アメフラシの歌～Beautiful Rain～ / ニケ・ルメルシエ(CV:前田玲奈)
 ```
