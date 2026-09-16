@@ -1,23 +1,19 @@
-# 本轮目标：盯 full-folder 运行（124 切片，QmhtW4owfOE/HE6y8_EjDbk/gbWjGxyH2nA 等）产出完整搜歌提示词
+# 本轮目标：盯 full-folder 运行（124 切片 9 视频）产出完整搜歌提示词 ✅ 已完成
 
-## 当前目标与范围
+## 完成记录（2026-09-17，日志 10266_22685）
 
-- 日志：`C:\Users\终焉\AppData\Local\Temp\song_serch_lyrics_comment_timestamp_10266_22685.log`
-- 命令：wrapper 默认参数 + `--language ja`（强制日语）+ 双机 ASR（remote share 0.482）。
-- 规模：MATERIALIZE 124 切片，前三个视频 QmhtW4owfOE（15）、HE6y8_EjDbk（19）、gbWjGxyH2nA（…）。
-- 验收：`Full-folder identify completed with exit code 0` + 大提示词/小提示词生成（merged_markdown_prompts 非空）+ 飞书完成汇总。
+- 04:40 启动，124 切片 / 9 视频（QmhtW4owfOE 翠雨しの、HE6y8_EjDbk、gbWjGxyH2nA、ENKHvzjGJTs、AjWNh2OHCYo、rPwxH-D9ygc、J8T8YpljRnY、aqL9I3BWXq0、exnbw76NGhQ），`--language ja` 双机 ASR。
+- 05:03 ASR 124/124 resolved（quality_passed=110），大提示词合并 22 视频；随后 CUDA teardown（exit -1073740791）。
+- wrapper 严格校验发现 QmhtW4owfOE 缺提示词 → auto_resume 自动补齐 9 任务，最终 124/124、quality_passed=115、弱证据 9（large-v3 补转录，正文保留）、大提示词 31 视频覆盖，**exit 0**。
+- GitHub 发布：修复发布脚本 decode bug 后手动重跑发布 41 文件，rebase 远端勘误（e283ae2）后推送 `5c16cbb`；pytest 291 passed；飞书完成汇总已发。
 
-## 处置约定
+## 本轮根治修复（5c16cbb）
 
-- 轮询 ≤120s；任何异常（崩溃/校验失败/识别错误/评论 429）必须修代码根治，不许只兜底续跑。
-- CUDA teardown（exit -1073740791）属已知模式，wrapper auto_resume 自动补齐续跑，确认 resume 生效即可。
-- Mac whisper 解码退化（CPU 满载无输出）→ 杀 worker 让任务回流 Windows，勿等超时。
-- 每轮跑完（成功或失败）发飞书；提示词发布 GitHub（git 必须经 WSL /usr/bin/git，bash -c 包裹）。
+- `scripts/publish_prompts_github.py`：`_wsl_git` 已把 stdout/stderr 解码为 str，但 add/push 失败分支又调 `.decode()` → AttributeError 掩盖真实 push non-fast-forward 原因。已改为直接字符串切片。
 
-## 当前状态
+## 下一步
 
-- 2026-09-17 04:40 启动，评论预检已过、音频物化进行中（124 切片）。
-- 下一步：轮询物化进度 → ASR 分配 → 等待完成/异常。
+- 无待办。等待用户下一批盯运行或歌单核对。
 
 ## 禁止事项
 
@@ -27,13 +23,9 @@
 
 ---
 
-# 上一轮完成记录：Timeline 207 歌单直接交付（2026-09-16，938d53c）
-
-- 6awkPHVlbNk（Neonoah 碧生ねの）评论区候选 12 首 + EDL Timeline 207 对齐，跳过提示词直接出歌单三索引格式，推送 GitHub（rebase 运行进程提交后 938d53c），飞书已发。
-
 # 更早完成记录（摘要）
 
-- 2026-09-15/16：三轮盯运行零人工（111/111、108/108 含 Mac 卡死杀 worker 回流处置、34/34）。
-- 2026-09-14：Mac 双机恢复实战验证（49/41 失败任务吸收后归零）。
+- 2026-09-16：Timeline 207 歌单直接交付（938d53c）；第二批盯运行 108/108 含 Mac 卡死杀 worker 回流。
+- 2026-09-15/14：三轮盯运行零人工；Mac 双机恢复实战验证。
 - 2026-09-11：Mac HF 持久模型缓存根治（05529a1）；提示词两阶段规范落地。
-- 2026-09-10：评论区清洗 R01-R17 升级 + Mac pypi 镜像回退（c71050c/49d64d6）；126 切片全量识别 0 未确定。
+- 2026-09-10：评论区清洗 R01-R17 升级 + Mac pypi 镜像回退；126 切片全量识别 0 未确定。
