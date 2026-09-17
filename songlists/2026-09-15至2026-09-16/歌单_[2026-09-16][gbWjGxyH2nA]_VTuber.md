@@ -13,7 +13,7 @@
 06. ウェカピポ - SOUL'd OUT
 07. 堕天 - Creepy Nuts
 08. 完全感覚Dreamer - ONE OK ROCK
-09. GETCHA! - Giga&KIRA feat.初音ミク&GUMI
+09. GETCHA! - Giga & KIRA feat.初音ミク&GUMI
 10. Superstar - Ayumu Imazu
 11. ジェラシー ジェラシー - モーニング娘。'17
 12. 青い花 - カラーボトル
@@ -31,7 +31,7 @@
 0:30:14 06. ウェカピポ / SOUL'd OUT
 0:35:18 07. 堕天 / Creepy Nuts
 0:39:07 08. 完全感覚Dreamer / ONE OK ROCK
-0:44:22 09. GETCHA! / Giga&KIRA feat.初音ミク&GUMI
+0:44:22 09. GETCHA! / Giga & KIRA feat.初音ミク&GUMI
 0:48:49 10. Superstar / Ayumu Imazu
 0:57:02 11. ジェラシー ジェラシー / モーニング娘。'17
 1:04:03 12. 青い花 / カラーボトル
@@ -49,7 +49,7 @@
 0:30:14 ~ 0:34:23 06. ウェカピポ / SOUL'd OUT
 0:35:18 ~ 0:38:06 07. 堕天 / Creepy Nuts
 0:39:07 ~ 0:43:16 08. 完全感覚Dreamer / ONE OK ROCK
-0:44:22 ~ 0:48:11 09. GETCHA! / Giga&KIRA feat.初音ミク&GUMI
+0:44:22 ~ 0:48:11 09. GETCHA! / Giga & KIRA feat.初音ミク&GUMI
 0:48:49 ~ 0:52:04 10. Superstar / Ayumu Imazu
 0:57:02 ~ 1:01:35 11. ジェラシー ジェラシー / モーニング娘。'17
 1:04:03 ~ 1:07:30 12. 青い花 / カラーボトル
