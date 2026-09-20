@@ -5,7 +5,7 @@
 ## 主歌单
 
 ```text
-01. 最後の花弁 - EGOIST
+01. 最後の花弁 (The meaning of love) - EGOIST
 02. エウテルペ - EGOIST
 03. Ghost of a smile - EGOIST
 04. 原罪の灯 - EGOIST
@@ -28,7 +28,7 @@
 ## 开始时间版索引
 
 ```text
-0:04:53 01. 最後の花弁 / EGOIST
+0:04:53 01. 最後の花弁 (The meaning of love) / EGOIST
 0:09:22 02. エウテルペ / EGOIST
 0:14:39 03. Ghost of a smile / EGOIST
 0:21:07 04. 原罪の灯 / EGOIST
@@ -51,7 +51,7 @@
 ## 起止时间版索引
 
 ```text
-0:04:53 ~ 0:08:38 01. 最後の花弁 / EGOIST
+0:04:53 ~ 0:08:38 01. 最後の花弁 (The meaning of love) / EGOIST
 0:09:22 ~ 0:13:06 02. エウテルペ / EGOIST
 0:14:39 ~ 0:19:52 03. Ghost of a smile / EGOIST
 0:21:07 ~ 0:23:14 04. 原罪の灯 / EGOIST
