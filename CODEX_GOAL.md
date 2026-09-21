@@ -1,15 +1,17 @@
-# 本轮目标：盯 full-folder 运行（342 切片 21 视频）产出完整搜歌提示词 ✅ 已完成
+# 本轮目标：盯 full-folder 运行（272 切片 15 视频）产出完整搜歌提示词
 
-## 完成记录（2026-09-20，日志 21724_19727）
+## 当前目标与范围
 
-- 06:07 启动，342 切片 / 21 视频文件夹（S9qBxi-6NGs、U7NdXJpSRm4 -sumica-澄花、l1nlYepHfyc、HZnOr1UqLXw、ddUsP06zzu0、aJ1to02Ft_c、74dBuONRvq8、zJWDdhzGjMc、-Fq3yVsgGvI、aZh4szTcs-I、6VKaYrSJyvs、2c0Dn_OYRKw、NmoyziM9ye4、f09IJrAeNZw、2sJGjelwLNc、rkWFlxQ7GyY、F-broGyPYDo、e6jqKeyoO_k 等），`--language ja` 双机 ASR。
-- 06:11 物化完成 → 06:42 ASR 342/342（0 错误）→ fallback 96 → 弱证据 32 个 large-v3 补转录。
-- 07:26 CUDA teardown → wrapper 严格校验发现 U7NdXJpSRm4 缺提示词 → auto_resume：342 全复用 + 24 切片补转录（救回 8）→ 最终 resolved=342/342、quality_passed=318、弱证据 24（正文保留），大提示词 56 视频覆盖，**exit 0**。
-- GitHub：主流程发布 57 文件 push 被拒（远端有歌单勘误提交），resume 后重新发布 76 文件；rebase 后推送 `d993d77`；飞书完成汇总已发；零人工干预。
+- 日志：`C:\Users\终焉\AppData\Local\Temp\song_serch_lyrics_comment_timestamp_15770_26129.log`
+- 命令：wrapper 默认参数 + `--language ja` + 双机 ASR（share 0.482），audio_first。
+- 2026-09-22 04:59 启动，首个视频 ZlUctS2bJT0；272 切片 / 15 视频文件夹，05:03 物化完成 ASR 开始。
+- 验收：resolved=272/272 + 大提示词/小提示词生成 + teardown 后 auto_resume 闭环 + GitHub 发布 + 飞书完成汇总。
 
-## 下一步
+## 处置约定
 
-- 无待办。等待用户下一批盯运行或歌单核对。
+- 轮询 ≤120s；任何异常必须修代码根治，不许只兜底。
+- CUDA teardown 属已知模式，wrapper auto_resume 闭环；push 被拒（non-fast-forward）→ commit 本地变更 → rebase → 重推。
+- Mac whisper 解码退化 → 杀 worker 回流 Windows。
 
 ## 禁止事项
 
@@ -18,9 +20,7 @@
 
 ---
 
-# 更早完成记录（摘要）
+# 上一轮完成记录：9.20 批 342 切片（21724_19727）✅
 
-- 2026-09-17：124 切片批（10266_22685）auto_resume 闭环 + 发布脚本 decode bug 根治（5c16cbb）。
-- 2026-09-16：Timeline 207 歌单（938d53c）；第二批 108/108 含 Mac 卡死处置。
-- 2026-09-15/14：三轮盯运行零人工；Mac 双机恢复验证。
-- 2026-09-11：Mac HF 持久模型缓存根治（05529a1）；提示词两阶段规范落地。
+- 342/342 resolved，teardown 后 auto_resume 补齐 U7NdXJpSRm4，exit 0；76 文件发布（98ff7aa），零人工，飞书已发。
+- 更早：09-17 124 切片批（5c16cbb 修发布脚本 decode bug）；09-16 Timeline 207 歌单；09-15/16 三轮零人工；09-14 Mac 双机恢复验证。
