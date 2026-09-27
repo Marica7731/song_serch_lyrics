@@ -435,6 +435,8 @@ class CommentSong:
     title: str
     artist: str
     raw: str
+    time_inherited: bool = False
+    segment_end: str = ""
 
     @property
     def has_artist(self) -> bool:
@@ -1047,12 +1049,16 @@ def _extra_comment_to_dict(item: ExtraComment) -> dict[str, str]:
 
 
 def _comment_song_to_dict(item: CommentSong) -> dict[str, str]:
-    return {
+    payload = {
         "time": item.time,
         "title": item.title,
         "artist": item.artist,
         "raw": item.raw,
     }
+    if item.time_inherited:
+        payload["time_inherited"] = True
+        payload["segment_end"] = item.segment_end
+    return payload
 
 
 def _timeline_event_to_dict(item: TimelineEvent) -> dict[str, Any]:
@@ -2106,7 +2112,7 @@ def _apply_comment_artist_overrides(
         if not artist:
             updated.append(song)
             continue
-        updated.append(CommentSong(song.time, song.title, artist, song.raw))
+        updated.append(replace(song, artist=artist))
         changed = True
     return updated if changed else comment_songs
 
@@ -2130,7 +2136,7 @@ def _complete_known_synth_artists(comment_songs: list[CommentSong]) -> list[Comm
         )
         artist = _normalize_feat_spacing(completed_artist or normalized_song.artist)
         if artist != normalized_song.artist:
-            normalized_song = CommentSong(normalized_song.time, normalized_song.title, artist, normalized_song.raw)
+            normalized_song = replace(normalized_song, artist=artist)
         if normalized_song != song:
             updated.append(normalized_song)
             changed = True
@@ -2144,7 +2150,7 @@ def _normalize_comment_song_fields(song: CommentSong) -> CommentSong:
     artist = _clean_artist_part(song.artist)
     title, artist = _known_comment_song_normalization(title, artist)
     title = _known_comment_title_normalization(title, artist)
-    return CommentSong(song.time, title, artist, song.raw)
+    return replace(song, title=title, artist=artist)
 
 
 def _known_comment_song_normalization(title: str, artist: str) -> tuple[str, str]:
@@ -2438,8 +2444,19 @@ def _best_comment_indices_for_events(
         source_timecode = (
             event.src_out_timecode if alignment_field == "src_out" else event.src_in_timecode
         ) or source_time
+        song = comment_songs[song_idx]
+        if song.time_inherited and song.segment_end:
+            # Medley 継承条目は実タイムスタンプを持たない。有効区間
+            # [段首, segment_end) に EDL イベントが収まれば一致とみなす。
+            start_s = _time_to_seconds(song.time)
+            end_s = _time_to_seconds(song.segment_end)
+            event_s = _timecode_to_precise_seconds(source_timecode, frame_rate=event.frame_rate)
+            if None not in (start_s, end_s, event_s) and start_s <= event_s < end_s:
+                # ペナルティ付き一致：実タイムスタンプ条目（drift≈0〜数秒）を
+                # 優先させつつ、区间内のイベントへも候補として紐づく。
+                return 60.0
         drift = _comment_source_drift_seconds(
-            comment_songs[song_idx].time,
+            song.time,
             source_timecode,
             frame_rate=event.frame_rate,
         )
@@ -3196,12 +3213,22 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
     songs: list[CommentSong] = []
     for comment in comments:
         comment = _prefer_original_language_comment_section(comment)
+        comment_songs: list[CommentSong] = []
+        anchor_time: str | None = None
+        confirmed_entries = 0
         for raw_line in _merge_split_timeline_lines(comment):
             line = raw_line.strip()
             if len(list(TIMESTAMP_RE.finditer(line))) >= 3:
                 continue
             match = TIMESTAMP_RE.search(line)
             if not match:
+                # 構造化セトリ（medley 連唱）では「毎区間の先頭行にだけタイムスタンプ」
+                # があり、残りは序号+曲名/歌手の行になる（例: 02.	天ノ弱/164）。
+                # こうした行を捨てると 100 曲のセトリから 22 曲しか候補に届かない。
+                # 直前の確定条目の段落開始時刻を継承して候補に足す。
+                inherited = _parse_setlist_entry_without_timestamp(line, anchor_time)
+                if inherited is not None:
+                    comment_songs.append(inherited)
                 continue
             tail = re.sub(
                 r"^\s*[;；~～\-—–−:：]+\s*(?:(?:\d{1,2}):)?\d{1,2}:\d{2}(?!\d)",
@@ -3232,8 +3259,87 @@ def _parse_timestamp_songs(comments: list[str]) -> list[CommentSong]:
                 continue
             if artist == "未記載" and _is_obviously_non_song_title_candidate(title):
                 continue
-            songs.append(CommentSong(time=_normalize_comment_time(match.group(0)), title=title, artist=artist, raw=line))
+            normalized_time = _normalize_comment_time(match.group(0))
+            comment_songs.append(CommentSong(time=normalized_time, title=title, artist=artist, raw=line))
+            anchor_time = normalized_time
+            confirmed_entries += 1
+        # Medley 継承条目の有効区間は「段首～次の確定条目の開始」。
+        # 後ろから走査して各継承条目に segment_end を埋める（コメント境界を跨がない）。
+        next_confirmed = ""
+        for idx in range(len(comment_songs) - 1, -1, -1):
+            song = comment_songs[idx]
+            if song.time_inherited:
+                if next_confirmed:
+                    comment_songs[idx] = replace(song, segment_end=next_confirmed)
+            else:
+                next_confirmed = song.time
+        songs.extend(comment_songs)
     return songs
+
+
+def _parse_setlist_entry_without_timestamp(
+    line: str, anchor_time: str | None
+) -> CommentSong | None:
+    """Resolve a timestamp-less structured-setlist row into a candidate.
+
+    Medley setlists written by channel owners put a real timestamp only on the
+    first row of each segment (``01. 0:09:11 ヒバナ/DECO*27``) and leave the
+    timestamp column empty for the rows that follow (``02.	天ノ弱/164``).
+    The plain timestamp parser drops those rows, losing ~78% of a 100-song
+    list.  A row qualifies for inheritance only once the same comment has
+    produced a confirmed timestamp entry (proof we are following a structured
+    setlist row rather than chatter) and the remaining text looks like a
+    song/artist pair or an explicitly quoted bare title.
+    """
+    if anchor_time is None:
+        return None
+    candidate = _strip_leading_timeline_decorations(
+        _strip_comment_index_prefix(_strip_leading_timeline_decorations(line))
+    ).strip()
+    if not candidate or len(candidate) > 80:
+        return None
+    if TIMESTAMP_RE.search(candidate):
+        return None
+    if NOISE_REQUEST_LINE_RE.fullmatch(candidate):
+        return None
+    if "/" in candidate:
+        title, artist = _split_title_artist(candidate)
+    else:
+        stripped_quotes = _strip_wrapping_title_quotes(candidate)
+        if stripped_quotes == candidate:
+            return None
+        title, artist = stripped_quotes, "未記載"
+    if not title:
+        return None
+    if (
+        _is_bad_song_field(title)
+        or _is_bad_song_field(artist)
+        or _is_non_song_section_pair(title, artist)
+        or _is_obviously_non_song_activity_title(title)
+    ):
+        return None
+    if artist == "未記載" and _is_obviously_non_song_title_candidate(title):
+        return None
+    return CommentSong(
+        time=anchor_time, title=title, artist=artist, raw=line, time_inherited=True
+    )
+
+
+def _strip_wrapping_title_quotes(text: str) -> str:
+    """Peel up to 3 layers of wrapping quote brackets from a bare title.
+
+    Mirrors yt-comment-automation ``strip_loose_edge_title_quotes`` (7a4407b):
+    setlists like 「aiko縛り」 wrap every entry in full-width quotes; only a
+    fully paired wrap is removed so intentional inner brackets survive.
+    """
+    value = (text or "").strip()
+    for _ in range(3):
+        nxt = re.sub(r"^[「『｢《〈【]+", "", value)
+        nxt = re.sub(r"[」』｣》〉】]+$", "", nxt).strip()
+        if nxt == value:
+            break
+        value = nxt
+    return value
 
 
 def _prefer_original_language_comment_section(comment: str) -> str:

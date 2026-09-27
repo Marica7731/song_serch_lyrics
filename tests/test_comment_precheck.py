@@ -3129,3 +3129,69 @@ class TimestampOnlyShortRangeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MedleySetlistInheritanceTests(unittest.TestCase):
+    """セトリ表格中「毎区間の先頭だけにタイムスタンプ」の行を落とさない。
+
+    BV1?? 100曲耐久: 01.-05. のうち 01. だけ 0:09:11 を持ち、02.-05. は
+    タイムスタンプ列が空の medley 連唱。従来パーサはこれらを捨てて
+    100曲→22曲に欠落していた（2026-09-27 実障害）。
+    """
+
+    def test_medley_rows_inherit_previous_segment_timestamp(self):
+        rows = _parse_timestamp_songs([
+            "セトリ(1/2)\r\n"
+            "\t0:02:41\tこんつきー\r\n"
+            "01.\t0:09:11\tヒバナ/DECO*27\r\n"
+            "02.\t\t天ノ弱/164\r\n"
+            "03.\t\tDec./Kanaria\r\n"
+            "04.\t\tセツナトリップ/Last Note.\r\n"
+            "05.\t\tエイリアンエイリアン/ナユタン星人\r\n"
+            "06.\t0:37:24\t脳漿炸裂ガール/れるりり\r\n"
+            "07.\t\tゆるふわ樹海ガール/石風呂\r\n"
+        ])
+        items = [(str(r.time), r.title, r.artist) for r in rows]
+        self.assertIn(("0:09:11", "ヒバナ", "DECO*27"), items)
+        # medley 行は直前の確定条目の時刻を継承
+        self.assertIn(("0:09:11", "天ノ弱", "164"), items)
+        self.assertIn(("0:09:11", "Dec.", "Kanaria"), items)
+        self.assertIn(("0:09:11", "エイリアンエイリアン", "ナユタン星人"), items)
+        self.assertIn(("0:37:24", "脳漿炸裂ガール", "れるりり"), items)
+        self.assertIn(("0:37:24", "ゆるふわ樹海ガール", "石風呂"), items)
+
+    def test_first_segment_after_single_anchor_is_inherited(self):
+        # 各コメントの先頭区間（確定条目が 1 つだけの時点）も継承対象
+        rows = _parse_timestamp_songs([
+            "セトリ(2/2)\r\n"
+            "51.\t4:59:55\tストリーミングハート/DECO*27\r\n"
+            "52.\t\t妄想スケッチ/40mP\r\n"
+            "53.\t\t今好きになる。/HoneyWorks\r\n"
+        ])
+        items = [(str(r.time), r.title, r.artist) for r in rows]
+        self.assertEqual(len(items), 3)
+        self.assertIn(("4:59:55", "妄想スケッチ", "40mP"), items)
+        self.assertIn(("4:59:55", "今好きになる。", "HoneyWorks"), items)
+
+    def test_chat_before_first_anchor_is_not_absorbed(self):
+        # タイムスタンプ確定条目が無いコメントは継承しない（雑談吸収防止）
+        rows = _parse_timestamp_songs([
+            "100曲完走おめでとう！/最高だった\r\n"
+            "02.\t\t天ノ弱/164\r\n"
+        ])
+        self.assertEqual(rows, [])
+
+    def test_wrapped_bare_title_in_setlist_is_unquoted(self):
+        # 7a4407b 対応: 「歌名」形式の裸歌名は包装括号を剥して候補にする
+        rows = _parse_timestamp_songs([
+            "セトリ\r\n"
+            "01.\t0:09:11\tヒバナ/DECO*27\r\n"
+            "02.\t\t「あいみょんメドレー」\r\n"
+        ])
+        titles = [r.title for r in rows]
+        self.assertIn("あいみょんメドレー", titles)
+        self.assertNotIn("「あいみょんメドレー」", titles)
+
+
+if __name__ == "__main__":
+    unittest.main()
