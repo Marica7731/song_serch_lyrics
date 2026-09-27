@@ -145,7 +145,28 @@
 
 ## 输入文件
 
-### 001. 网页搜歌提示词_第01组.txt
+### 001. 网页搜歌提示词.txt
+
+- 类型：web-prompt
+- 路径：E:\clip\_asr_work\b\[2026-09-27][5D0CiP4WxDo]ASR音频切片\_lyrics_compare\网页搜歌提示词.txt
+
+```text
+Prompt parts
+
+total_files=8
+split_threshold=7
+target_items_per_group=7
+parts=2
+chunk_sizes=4,4
+
+part 01: items 01-04
+E:\clip\_asr_work\b\[2026-09-27][5D0CiP4WxDo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 05-08
+E:\clip\_asr_work\b\[2026-09-27][5D0CiP4WxDo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+```
+
+### 002. 网页搜歌提示词_第01组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][5D0CiP4WxDo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
@@ -180,7 +201,7 @@
 [existing_srt.faster_whisper.small] やばい覚えてるかな またびたつ Winter or Spring やば忘れた つかずに不安を隠してた Want you take me in your heart 交わす言葉 暗い道照らす You will always have the key to my heart とおり雨が優しさにか ねえ 悲しみがあるか さら 強くなれる君と行くよ 明日への果てしないたび Want you take me in your heart I want me want to be with you You will always have the key to my heart I want me want to be with you I want you take me in your heart I want you take me in your heart Want you take me in your heart I want me want to be with you Baby you take me in your heart In your heart I only want to be with you You will always have the key to my heart I only want to be with you
 ```
 
-### 002. 网页搜歌提示词_第02组.txt
+### 003. 网页搜歌提示词_第02组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][5D0CiP4WxDo]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
@@ -215,7 +236,31 @@
 [existing_srt.faster_whisper.small] 歌詞 どこへんでも行くよ 燃えたぎる想いを探しに 無限大に広がるくな闇を 焼き尽くしてしまうために アニースだけの勇気だけ かき集めたら急いで 旅出すよまるで 僕らはシューピングスターズ 心無い嘘は時代遅れ 本当を探しに クオンの楽園には その橋の木じゃ 辿り着けないだろう 遅いかかる嵐に 背を向けたら途端に 大切な夢は 儚いミラージュスターズ 太陽が呼んでるから 空の果てだって焦がす 僕らの愛は 決して負けない 大丈夫信じて行こう この痛みこそ 明日の笑顔だと メガミたちの声がするんだ 求めたいだけじゃ 始まらない鼓動起こせばいい 一足の日差しは コーニーの世界 どっか好きかけだから 自分が逃走ろうと思う 進むしかない場面で ためらえば全て 無意味なコラージュスターズ 太陽が呼んでるから 時が止まったって熱い 僕らの愛は 決して消えない 伝説の戦士で行こう たった一つの祈りを 胸に泣き 7つの海を超えていくんだ 太陽が呼んでるから 空の果てだって焦がす 僕らの愛は 決して負けない 大丈夫信じて行こう この痛みこそ 明日の笑顔だと 女神たちの声がするんだ 太陽が呼んでるから 時が止まったって熱い 僕らの愛は 決して消えない 伝説の戦士で行こう たった一つの祈りを 胸に泣き 7つの海を超えていくんだ そしてきっと そこがユトピア
 ```
 
-### 003. 网页搜歌提示词_第01组.txt
+### 004. 网页搜歌提示词.txt
+
+- 类型：web-prompt
+- 路径：E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词.txt
+
+```text
+Prompt parts
+
+total_files=15
+split_threshold=7
+target_items_per_group=7
+parts=3
+chunk_sizes=5,5,5
+
+part 01: items 01-05
+E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 06-10
+E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+
+part 03: items 11-15
+E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
+```
+
+### 005. 网页搜歌提示词_第01组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
@@ -257,7 +302,7 @@
 [existing_srt.faster_whisper.small] Zither Harp Zither Harp かわしたはずの内約束が 今日も僕らの未来を奪う 音する 欲しがっていたものを手にしても 素直に上手く笑えないのはなぜだろう 溢れる涙は弱さや後悔じゃない 痛みが浮んだかけらで どんな瞬間だって運命だって ひとつだけ確かなものがあると 知った一人で考えちゃって 今を迷うより明日を迎えに行くもんな ずっと持ってたい心の時代 スイッチは切ってない 変わらない未来壊したい いつも僕を見てる ありふれたベロティーが くだらないと人には 笑われてもキラキラ なおさら輝くのはなぜなの? 何が本当で嘘かりこつじゃなくて 感じていたい心で きっと愛情なんて言う そうだってごまかしたくないよ 傷ついたとしても ばかり会いたいと強く願うほど ぶつかることもあるから はぁ 泣けるくらい 青空 交差点で 手を伸ばした 10年後もこんな風にいられるかな 一緒に どんな瞬間だって生命だって ひとつだけでしかなものがあると 知った限界だってこんなんだって 諦めたくないよ このまま離さないで 固く握りしめた君の右手の温もり ここにあるから スキャンダルさんの瞬間センチメンタルでした
 ```
 
-### 004. 网页搜歌提示词_第02组.txt
+### 006. 网页搜歌提示词_第02组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
@@ -299,7 +344,7 @@
 [existing_srt.faster_whisper.small] バチャ捨てで歌わせて頂いた曲 みかせのパズル どうしてだろう 何かが足りない 生き違いの運命 離れてゆくこともしながら また遥く I still stay yeah yeah yeah yeah yeah yeah 今は一人 闇を彷徨ったけ そうて 意外の切なさが 真似な中 消えぬままで 不安定な思想 離れすぎて 肩を見えない 目印さえないから ふと目を閉じては また祈る Oh Stay Yeah Yeah Yeah Yeah Yeah 今はどうなことを持ってるのでしょう 泣いていないけど 一人は やっぱり寂しくてさ ずっと祈った Stay Alive Stay Alive 海風のパーツル うまくいかなくて 音もないすんだ風に 心揺らす Oh Stay Yeah Yeah Yeah Yeah Yeah Alive 今はどこで何をしてるの そうて 意外の切なさが 真似の中 消えぬままで Stay Alive エミリアさんの Stay Aliveでした
 ```
 
-### 005. 网页搜歌提示词_第03组.txt
+### 007. 网页搜歌提示词_第03组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][CaMXUMLuP1Q]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
@@ -341,7 +386,34 @@
 [existing_srt.faster_whisper.small] あまおと響く そんな夜は 心の中で 君が笑う きつく結んだ人も ほどけてしまうだね なんて残酷な世界だ 初見さんこんばんは 来てくれてありがとう 高評価ありがとうございます ラスト曲なので良かったら 最後まで聴いてってください 広げた傘も ただめな日まま 私は きっと泣いていたんだよ 街を濡らしたひどい雨は もっと遠くに 止んでしまったのに 溢れる君を閉じ込めて 奥にはね この身体じゃ 小さすぎて 気付けばもう 空っぽになって 小さな胸が 乾いてく 響われた世界が ただひとり君の 私をよこす 越えてく 動けないのどうか この手を握って 息を止めて 笑ってみた 苦しくて 涙が果てた やだよ この糸の先には 君以外 いちゃやだ にびるの 空に伸ばしてみる 指先届くはずも ないのに あと少し 手伏やいた 次はもっと 強く結んでみる だからね あと少しだけ そこから動かないで 視界ゼロの海に落ちて 私は今さえ見失う せつなくて 笑えないよ 君はどこにもいないのに 響われた世界がただ ひとり君の 私をよこす 越えてく 動けないのどうか この手を握って にきて
 ```
 
-### 006. 网页搜歌提示词_第01组.txt
+### 008. 网页搜歌提示词.txt
+
+- 类型：web-prompt
+- 路径：E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词.txt
+
+```text
+Prompt parts
+
+total_files=24
+split_threshold=7
+target_items_per_group=7
+parts=4
+chunk_sizes=6,6,6,6
+
+part 01: items 01-06
+E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 07-12
+E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+
+part 03: items 13-18
+E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
+
+part 04: items 19-24
+E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第04组.txt
+```
+
+### 009. 网页搜歌提示词_第01组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
@@ -390,7 +462,7 @@
 [existing_srt.faster_whisper.small] Zither Harp 不確かな感情 積み重ねた愛情 逃げたものが血の掛け引き 手に入れたものに 何の意味があるのかな 気づかないふり 傷つかないふり 嘘をつくことって 真実を守った 行き場をなくした 自分の心は どこに重ねればいいの 手作りで探し求めた 僕らが選ぶべき未来 抜き飛ばった その隙間から 君の涙が見えた気がした 二人の目の前でも楽 崩れ去ってしまったんだ 悔しくって 悔しくって まだ認めたくないけど 二人も セールなら 出会う前の二人へ 疑い放しなかった あの頃僕らが 望んで散らばってる 君の心が 傷つかないように 自分のことを 傷つけないように さよならつけた あの時の僕は うまく笑えてたのかな きっと僕ら いつでもこんな風に 誤魔化しながら 過ごした罪がさらった いくつもの順に 欲しつぶされ そぼになっていたのに 重ね合った書きにある時間を まるで永遠みたいに形作って 未来を 夢見ていた 二人の目の前でも楽 崩れ去ってしまったんだ 悲しくって 悔しくって まだ認めたくないけど 時間は残酷に何度でも 繰り返してくんだろう 楽しかった 記憶さえ消えてしまう前に 君とバクなピースを もう一度拾い集めるよ ご視聴ありがとうございました
 ```
 
-### 007. 网页搜歌提示词_第02组.txt
+### 010. 网页搜歌提示词_第02组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
@@ -439,7 +511,7 @@
 [existing_srt.faster_whisper.small] My skin like you know the size Something gets in the way of the wind up You and I run when we're like We're talking down and ya I tell what you do I gotta think it free Go when I'm up When I'm up When I'm focused I tell what you do Know that I'm not ever free Go when I do When I do When I'm focused on me But count my bets I've been asked by Tash on the world You're some kind of beauty But it's a secret It's really cool My attitude I aren't target in my sight Look at him Ready to shoot Like Maybe it is In the name of the sea Look at man I push him baby I can't do it See myself You're not cut I bought it That's it Cut cut that But you're not a no Better kill Better kill I'm a shine shine shine shine shine You and I Stop Get up Let my fantasy 내 요새 긴다고 내 이뤄 어서 돌아가서 You need Head and dead More than my universe I'm falling in love Clean my mind I want it Starts Another world 내 신조 이거로 내 재미가 나라
 ```
 
-### 008. 网页搜歌提示词_第03组.txt
+### 011. 网页搜歌提示词_第03组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
@@ -488,7 +560,7 @@
 [existing_srt.faster_whisper.small] BGM 移り替わり続ける時の中 きわえた髪を断く夜明け前から こよいこよいもう続く愛の中 ハイカラに染まるのバイズそのことか ああ この街にいるの ぽつりぽつり街灯が共に始める せつなに愛の霊明はどうか感じるままに 豊かな空は香り始めよう 背景とか希望を願うさちあるように 祈りをやがてきたく 不確かな明日に向かって BGM 何気通り場所をよく叫びた 約束された未来まずもでしょうか ああ この街には 未来は売っていますか東の200個 せつなに愛の霊明はどうか感じるままに 豊かな街には香り始める 妖怪見える風景は夜明けへ向かうシルベル 祈りをやがてきたく 不確かな明日に向かって 雲に空を眺めるのは振り出す雨を予感してるから ララーバイラーランバイ解散をさした 宇宙に流れ続けるのなら どうかいい夢の せつなに愛の霊明もどうか感じるままに 豊かな朝は昇り始める 派遣とか希望を願う差しある距離 祈りをやがてきたく 不確かな明日に向かって BGM 明日の夜明けの鐘の音
 ```
 
-### 009. 网页搜歌提示词_第04组.txt
+### 012. 网页搜歌提示词_第04组.txt
 
 - 类型：web-prompt
 - 路径：E:\clip\_asr_work\b\[2026-09-27][whDfBlBB6hc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第04组.txt
