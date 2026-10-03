@@ -1,5 +1,5 @@
 {
-  "schema": "independent-songlist-decisions-v1",
+  "schema": "independent-songlist-decisions-v2",
   "video_count": 17,
   "song_count": 328,
   "source_counts": {
@@ -13,6 +13,7 @@
     {
       "video_id": "YXBlZDkoM6w",
       "event_number": 1,
+      "slice_id": "V1-0001",
       "source_in": "0:02:05",
       "source_out": "0:06:09",
       "song": "Venus",
@@ -22,6 +23,7 @@
     {
       "video_id": "YXBlZDkoM6w",
       "event_number": 2,
+      "slice_id": "V1-0002",
       "source_in": "0:06:37",
       "source_out": "0:08:41",
       "song": "HAPPY BIRTHDAY TO ME",
@@ -31,6 +33,7 @@
     {
       "video_id": "YXBlZDkoM6w",
       "event_number": 3,
+      "slice_id": "V1-0003",
       "source_in": "0:13:05",
       "source_out": "0:18:33",
       "song": "素敵だね",
@@ -40,6 +43,7 @@
     {
       "video_id": "YXBlZDkoM6w",
       "event_number": 4,
+      "slice_id": "V1-0004",
       "source_in": "0:24:22",
       "source_out": "0:28:56",
       "song": "Passion",
@@ -49,6 +53,7 @@
     {
       "video_id": "YXBlZDkoM6w",
       "event_number": 5,
+      "slice_id": "V1-0005",
       "source_in": "0:46:29",
       "source_out": "0:49:59",
       "song": "星空のディスタンス",
@@ -58,6 +63,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 1,
+      "slice_id": "V1-0006",
       "source_in": "0:00:34",
       "source_out": "0:06:37",
       "song": "The Bravery",
@@ -67,6 +73,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 2,
+      "slice_id": "V1-0007",
       "source_in": "0:06:46",
       "source_out": "0:11:30",
       "song": "KABANERI OF THE IRON FORTRESS",
@@ -76,6 +83,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 3,
+      "slice_id": "V1-0008",
       "source_in": "0:11:48",
       "source_out": "0:16:13",
       "song": "絶体絶命",
@@ -85,6 +93,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 4,
+      "slice_id": "V1-0009",
       "source_in": "0:20:55",
       "source_out": "0:24:05",
       "song": "BANG!!!",
@@ -94,6 +103,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 5,
+      "slice_id": "V1-0010",
       "source_in": "0:24:25",
       "source_out": "0:30:03",
       "song": "My Dearest",
@@ -103,6 +113,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 6,
+      "slice_id": "V1-0011",
       "source_in": "0:32:18",
       "source_out": "0:38:24",
       "song": "さよならメモリーズ",
@@ -112,6 +123,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 7,
+      "slice_id": "V1-0012",
       "source_in": "0:38:38",
       "source_out": "0:44:17",
       "song": "君の知らない物語",
@@ -121,6 +133,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 8,
+      "slice_id": "V1-0013",
       "source_in": "0:44:23",
       "source_out": "0:48:40",
       "song": "メルト",
@@ -130,6 +143,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 9,
+      "slice_id": "V1-0014",
       "source_in": "0:48:54",
       "source_out": "0:54:11",
       "song": "初めての恋が終わる時",
@@ -139,6 +153,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 10,
+      "slice_id": "V1-0015",
       "source_in": "0:58:37",
       "source_out": "1:02:29",
       "song": "拍手喝采歌合",
@@ -148,6 +163,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 11,
+      "slice_id": "V1-0016",
       "source_in": "1:05:52",
       "source_out": "1:09:59",
       "song": "Departures 〜あなたにおくるアイの歌〜",
@@ -157,6 +173,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 12,
+      "slice_id": "V1-0017",
       "source_in": "1:10:15",
       "source_out": "1:13:55",
       "song": "エウテルペ",
@@ -166,6 +183,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 13,
+      "slice_id": "V1-0018",
       "source_in": "1:15:28",
       "source_out": "1:20:51",
       "song": "The Everlasting Guilty Crown",
@@ -175,6 +193,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 14,
+      "slice_id": "V1-0019",
       "source_in": "1:26:33",
       "source_out": "1:30:03",
       "song": "笑ウ二重人格",
@@ -184,6 +203,7 @@
     {
       "video_id": "X4hbVfD-FrA",
       "event_number": 15,
+      "slice_id": "V1-0020",
       "source_in": "1:33:53",
       "source_out": "1:39:57",
       "song": "名前のない怪物",
@@ -193,6 +213,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 1,
+      "slice_id": "V1-0021",
       "source_in": "0:09:51",
       "source_out": "0:14:18",
       "song": "星が瞬くこんな夜に",
@@ -202,6 +223,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 2,
+      "slice_id": "V1-0022",
       "source_in": "0:16:33",
       "source_out": "0:20:11",
       "song": "ロックンロールなんですの",
@@ -211,6 +233,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 3,
+      "slice_id": "V1-0023",
       "source_in": "0:22:57",
       "source_out": "0:25:19",
       "song": "不埒な喝采",
@@ -220,6 +243,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 4,
+      "slice_id": "V1-0024",
       "source_in": "0:27:07",
       "source_out": "0:31:05",
       "song": "レディメイド",
@@ -229,6 +253,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 5,
+      "slice_id": "V1-0025",
       "source_in": "0:32:16",
       "source_out": "0:35:22",
       "song": "ごはんはおかず",
@@ -238,6 +263,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 6,
+      "slice_id": "V1-0026",
       "source_in": "0:39:16",
       "source_out": "0:41:01",
       "song": "唱",
@@ -247,6 +273,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 7,
+      "slice_id": "V1-0027",
       "source_in": "0:45:29",
       "source_out": "0:49:23",
       "song": "負け犬にアンコールはいらない",
@@ -256,6 +283,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 8,
+      "slice_id": "V1-0028",
       "source_in": "0:51:17",
       "source_out": "0:54:56",
       "song": "爆弾魔",
@@ -265,6 +293,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 9,
+      "slice_id": "V1-0029",
       "source_in": "0:56:38",
       "source_out": "1:01:22",
       "song": "少女レイ",
@@ -274,6 +303,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 10,
+      "slice_id": "V1-0030",
       "source_in": "1:02:30",
       "source_out": "1:06:16",
       "song": "ゴースト",
@@ -283,6 +313,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 11,
+      "slice_id": "V1-0031",
       "source_in": "1:10:16",
       "source_out": "1:14:29",
       "song": "優しさの理由",
@@ -292,6 +323,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 12,
+      "slice_id": "V1-0032",
       "source_in": "1:16:44",
       "source_out": "1:20:20",
       "song": "Ex-Otogibanashi",
@@ -301,6 +333,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 13,
+      "slice_id": "V1-0033",
       "source_in": "1:21:32",
       "source_out": "1:25:20",
       "song": "ワールドイズマイン CPK! Remix",
@@ -310,6 +343,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 14,
+      "slice_id": "V1-0034",
       "source_in": "1:26:11",
       "source_out": "1:27:55",
       "song": "ハッピーシンセサイザ",
@@ -319,6 +353,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 15,
+      "slice_id": "V1-0035",
       "source_in": "1:31:28",
       "source_out": "1:34:43",
       "song": "ベノム",
@@ -328,6 +363,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 16,
+      "slice_id": "V1-0036",
       "source_in": "1:37:22",
       "source_out": "1:39:01",
       "song": "Get Wild",
@@ -337,6 +373,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 17,
+      "slice_id": "V1-0037",
       "source_in": "1:42:21",
       "source_out": "1:43:53",
       "song": "Butter-Fly",
@@ -346,6 +383,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 18,
+      "slice_id": "V1-0038",
       "source_in": "1:45:25",
       "source_out": "1:49:21",
       "song": "GO!!!",
@@ -355,6 +393,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 19,
+      "slice_id": "V1-0039",
       "source_in": "1:54:45",
       "source_out": "1:58:50",
       "song": "ジェヘナ",
@@ -364,6 +403,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 20,
+      "slice_id": "V1-0040",
       "source_in": "1:59:27",
       "source_out": "2:02:17",
       "song": "回る空うさぎ",
@@ -373,6 +413,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 21,
+      "slice_id": "V1-0041",
       "source_in": "2:04:53",
       "source_out": "2:07:53",
       "song": "U",
@@ -382,6 +423,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 22,
+      "slice_id": "V1-0042",
       "source_in": "2:10:43",
       "source_out": "2:14:58",
       "song": "私は最強",
@@ -391,6 +433,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 23,
+      "slice_id": "V1-0043",
       "source_in": "2:18:11",
       "source_out": "2:21:45",
       "song": "ALIVE",
@@ -400,6 +443,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 24,
+      "slice_id": "V1-0044",
       "source_in": "2:22:49",
       "source_out": "2:27:23",
       "song": "花の塔",
@@ -409,6 +453,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 25,
+      "slice_id": "V1-0045",
       "source_in": "2:29:41",
       "source_out": "2:34:38",
       "song": "ray (超かぐや姫！ Version)",
@@ -418,6 +463,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 26,
+      "slice_id": "V1-0046",
       "source_in": "2:35:31",
       "source_out": "2:38:37",
       "song": "クスシキ",
@@ -427,6 +473,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 27,
+      "slice_id": "V1-0047",
       "source_in": "2:41:16",
       "source_out": "2:44:47",
       "song": "StaRt",
@@ -436,6 +483,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 28,
+      "slice_id": "V1-0048",
       "source_in": "2:47:15",
       "source_out": "2:51:50",
       "song": "いけないボーダーライン",
@@ -445,6 +493,7 @@
     {
       "video_id": "r7VW5yo2YLc",
       "event_number": 29,
+      "slice_id": "V1-0049",
       "source_in": "2:56:09",
       "source_out": "3:01:24",
       "song": "ワルキューレがとまらない",
@@ -454,6 +503,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 1,
+      "slice_id": "V1-0050",
       "source_in": "0:09:33",
       "source_out": "0:12:41",
       "song": "Rolling star",
@@ -463,6 +513,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 2,
+      "slice_id": "V1-0051",
       "source_in": "0:20:54",
       "source_out": "0:24:45",
       "song": "あぶく",
@@ -472,6 +523,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 3,
+      "slice_id": "V1-0052",
       "source_in": "0:32:15",
       "source_out": "0:36:20",
       "song": "プラチナ",
@@ -481,6 +533,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 4,
+      "slice_id": "V1-0053",
       "source_in": "0:41:10",
       "source_out": "0:45:26",
       "song": "ナイショの話",
@@ -490,6 +543,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 5,
+      "slice_id": "V1-0054",
       "source_in": "0:48:43",
       "source_out": "0:54:20",
       "song": "君の知らない物語",
@@ -499,6 +553,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 6,
+      "slice_id": "V1-0055",
       "source_in": "0:59:04",
       "source_out": "1:03:18",
       "song": "Butter-Fly",
@@ -508,6 +563,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 7,
+      "slice_id": "V1-0056",
       "source_in": "1:06:19",
       "source_out": "1:09:58",
       "song": "snow fairy",
@@ -517,6 +573,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 8,
+      "slice_id": "V1-0057",
       "source_in": "1:12:01",
       "source_out": "1:15:29",
       "song": "CLOSER",
@@ -526,6 +583,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 9,
+      "slice_id": "V1-0058",
       "source_in": "1:18:22",
       "source_out": "1:22:41",
       "song": "ミカヅキ",
@@ -535,6 +593,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 10,
+      "slice_id": "V1-0059",
       "source_in": "1:24:56",
       "source_out": "1:27:53",
       "song": "ずうっといっしょ!",
@@ -544,6 +603,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 11,
+      "slice_id": "V1-0060",
       "source_in": "1:30:03",
       "source_out": "1:34:22",
       "song": "私は最強",
@@ -553,6 +613,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 12,
+      "slice_id": "V1-0061",
       "source_in": "1:36:09",
       "source_out": "1:38:55",
       "song": "ムーンライト伝説",
@@ -562,6 +623,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 13,
+      "slice_id": "V1-0062",
       "source_in": "1:41:41",
       "source_out": "1:46:26",
       "song": "創聖のアクエリオン",
@@ -571,6 +633,7 @@
     {
       "video_id": "r1YrloR2o8s",
       "event_number": 14,
+      "slice_id": "V1-0063",
       "source_in": "1:49:41",
       "source_out": "1:55:48",
       "song": "名前のない怪物",
@@ -580,6 +643,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 1,
+      "slice_id": "V1-0064",
       "source_in": "0:39:29",
       "source_out": "0:42:43",
       "song": "1925",
@@ -589,6 +653,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 2,
+      "slice_id": "V1-0065",
       "source_in": "0:46:29",
       "source_out": "0:50:19",
       "song": "The Biggest Dreamer",
@@ -598,6 +663,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 3,
+      "slice_id": "V1-0066",
       "source_in": "0:55:38",
       "source_out": "0:59:45",
       "song": "微笑みの爆弾",
@@ -607,6 +673,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 4,
+      "slice_id": "V1-0067",
       "source_in": "1:04:57",
       "source_out": "1:08:30",
       "song": "DAN DAN 心魅かれてく",
@@ -616,6 +683,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 5,
+      "slice_id": "V1-0068",
       "source_in": "1:23:15",
       "source_out": "1:27:16",
       "song": "夢をかなえてドラえもん",
@@ -625,6 +693,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 6,
+      "slice_id": "V1-0069",
       "source_in": "1:40:30",
       "source_out": "1:44:24",
       "song": "ふわふわ時間",
@@ -634,6 +703,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 7,
+      "slice_id": "V1-0070",
       "source_in": "1:49:07",
       "source_out": "1:52:48",
       "song": "Never Ending Story",
@@ -643,6 +713,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 8,
+      "slice_id": "V1-0071",
       "source_in": "1:57:37",
       "source_out": "2:03:14",
       "song": "君の知らない物語",
@@ -652,6 +723,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 9,
+      "slice_id": "V1-0072",
       "source_in": "2:13:21",
       "source_out": "2:16:07",
       "song": "ビビデバ",
@@ -661,6 +733,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 10,
+      "slice_id": "V1-0073",
       "source_in": "2:23:58",
       "source_out": "2:28:27",
       "song": "lulu.",
@@ -670,6 +743,7 @@
     {
       "video_id": "n-0oT8WOzFY",
       "event_number": 11,
+      "slice_id": "V1-0074",
       "source_in": "2:35:36",
       "source_out": "2:39:07",
       "song": "ハレ晴レユカイ",
@@ -679,6 +753,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 1,
+      "slice_id": "V1-0075",
       "source_in": "0:08:06",
       "source_out": "0:12:09",
       "song": "渡月橋 〜君 想ふ〜",
@@ -688,6 +763,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 2,
+      "slice_id": "V1-0076",
       "source_in": "0:13:47",
       "source_out": "0:17:31",
       "song": "晩餐歌",
@@ -697,6 +773,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 3,
+      "slice_id": "V1-0077",
       "source_in": "0:19:20",
       "source_out": "0:22:36",
       "song": "ひゅるりらぱっぱ",
@@ -706,6 +783,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 4,
+      "slice_id": "V1-0078",
       "source_in": "0:24:50",
       "source_out": "0:30:01",
       "song": "紡唄",
@@ -715,6 +793,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 5,
+      "slice_id": "V1-0079",
       "source_in": "0:30:51",
       "source_out": "0:35:24",
       "song": "三日月",
@@ -724,6 +803,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 6,
+      "slice_id": "V1-0080",
       "source_in": "0:38:55",
       "source_out": "0:42:54",
       "song": "千本(秋)桜",
@@ -733,6 +813,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 7,
+      "slice_id": "V1-0081",
       "source_in": "0:48:36",
       "source_out": "0:50:24",
       "song": "とんぼのめがね",
@@ -742,6 +823,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 8,
+      "slice_id": "V1-0082",
       "source_in": "0:51:07",
       "source_out": "0:52:14",
       "song": "どんぐりころころ",
@@ -751,6 +833,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 9,
+      "slice_id": "V1-0083",
       "source_in": "0:53:10",
       "source_out": "0:57:10",
       "song": "いろは唄",
@@ -760,6 +843,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 10,
+      "slice_id": "V1-0084",
       "source_in": "0:57:57",
       "source_out": "1:01:15",
       "song": "オツキミリサイタル",
@@ -769,6 +853,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 11,
+      "slice_id": "V1-0085",
       "source_in": "1:01:47",
       "source_out": "1:05:57",
       "song": "神のまにまに",
@@ -778,6 +863,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 12,
+      "slice_id": "V1-0086",
       "source_in": "1:15:37",
       "source_out": "1:18:28",
       "song": "回る空うさぎ",
@@ -787,6 +873,7 @@
     {
       "video_id": "iG6Xba3joQ0",
       "event_number": 13,
+      "slice_id": "V1-0087",
       "source_in": "1:19:05",
       "source_out": "1:22:39",
       "song": "六兆年と一夜物語",
@@ -796,6 +883,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 1,
+      "slice_id": "V1-0088",
       "source_in": "0:09:53",
       "source_out": "0:14:57",
       "song": "セプテンバーさん",
@@ -805,6 +893,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 2,
+      "slice_id": "V1-0089",
       "source_in": "0:17:09",
       "source_out": "0:21:05",
       "song": "カタオモイ",
@@ -814,6 +903,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 3,
+      "slice_id": "V1-0090",
       "source_in": "0:23:56",
       "source_out": "0:28:55",
       "song": "明日晴れるかな",
@@ -823,6 +913,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 4,
+      "slice_id": "V1-0091",
       "source_in": "0:33:57",
       "source_out": "0:38:48",
       "song": "点描の唄",
@@ -832,6 +923,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 5,
+      "slice_id": "V1-0092",
       "source_in": "0:42:24",
       "source_out": "0:42:55",
       "song": "大切な君へ",
@@ -841,6 +933,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 6,
+      "slice_id": "V1-0093",
       "source_in": "0:43:26",
       "source_out": "0:45:48",
       "song": "大切な君へ",
@@ -850,6 +943,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 7,
+      "slice_id": "V1-0094",
       "source_in": "0:52:09",
       "source_out": "0:55:45",
       "song": "夜行",
@@ -859,6 +953,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 8,
+      "slice_id": "V1-0095",
       "source_in": "0:59:37",
       "source_out": "1:04:00",
       "song": "あんたなんて。",
@@ -868,6 +963,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 9,
+      "slice_id": "V1-0096",
       "source_in": "1:08:23",
       "source_out": "1:10:32",
       "song": "命に嫌われている。",
@@ -877,6 +973,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 10,
+      "slice_id": "V1-0097",
       "source_in": "1:14:53",
       "source_out": "1:19:12",
       "song": "可愛くてごめん",
@@ -886,6 +983,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 11,
+      "slice_id": "V1-0098",
       "source_in": "1:21:21",
       "source_out": "1:26:05",
       "song": "猫",
@@ -895,6 +993,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 12,
+      "slice_id": "V1-0099",
       "source_in": "1:30:24",
       "source_out": "1:35:00",
       "song": "晴る",
@@ -904,6 +1003,7 @@
     {
       "video_id": "FERqDuaWvNQ",
       "event_number": 13,
+      "slice_id": "V1-0100",
       "source_in": "1:36:41",
       "source_out": "1:39:05",
       "song": "sleep sleep",
@@ -913,6 +1013,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 1,
+      "slice_id": "V1-0101",
       "source_in": "0:06:55",
       "source_out": "0:11:55",
       "song": "風を食む",
@@ -922,6 +1023,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 2,
+      "slice_id": "V1-0102",
       "source_in": "0:20:23",
       "source_out": "0:24:07",
       "song": "トレモロ",
@@ -931,6 +1033,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 3,
+      "slice_id": "V1-0103",
       "source_in": "0:29:09",
       "source_out": "0:33:05",
       "song": "ドーナツホール",
@@ -940,6 +1043,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 4,
+      "slice_id": "V1-0104",
       "source_in": "0:37:30",
       "source_out": "0:42:16",
       "song": "それがあなたの幸せとしても",
@@ -949,6 +1053,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 5,
+      "slice_id": "V1-0105",
       "source_in": "0:44:55",
       "source_out": "0:49:34",
       "song": "by your side",
@@ -958,6 +1063,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 6,
+      "slice_id": "V1-0106",
       "source_in": "1:04:13",
       "source_out": "1:08:42",
       "song": "Good-bye days",
@@ -967,6 +1073,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 7,
+      "slice_id": "V1-0107",
       "source_in": "1:11:04",
       "source_out": "1:12:58",
       "song": "グレゴリオ",
@@ -976,6 +1083,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 8,
+      "slice_id": "V1-0108",
       "source_in": "1:15:33",
       "source_out": "1:19:48",
       "song": "テルーの唄",
@@ -985,6 +1093,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 9,
+      "slice_id": "V1-0109",
       "source_in": "1:22:33",
       "source_out": "1:27:27",
       "song": "やさしさに包まれたなら",
@@ -994,6 +1103,7 @@
     {
       "video_id": "ewSUkz6A5mU",
       "event_number": 10,
+      "slice_id": "V1-0110",
       "source_in": "1:37:07",
       "source_out": "1:41:07",
       "song": "晩餐歌",
@@ -1003,6 +1113,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 1,
+      "slice_id": "V1-0111",
       "source_in": "0:11:09",
       "source_out": "0:15:32",
       "song": "ラプンツェル",
@@ -1012,6 +1123,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 2,
+      "slice_id": "V1-0112",
       "source_in": "0:15:59",
       "source_out": "0:21:58",
       "song": "Planetes",
@@ -1021,6 +1133,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 3,
+      "slice_id": "V1-0113",
       "source_in": "0:26:59",
       "source_out": "0:31:17",
       "song": "たぶん",
@@ -1030,6 +1143,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 4,
+      "slice_id": "V1-0114",
       "source_in": "0:31:34",
       "source_out": "0:35:06",
       "song": "優しい彗星",
@@ -1039,6 +1153,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 5,
+      "slice_id": "V1-0115",
       "source_in": "0:40:14",
       "source_out": "0:44:50",
       "song": "ダーリン",
@@ -1048,6 +1163,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 6,
+      "slice_id": "V1-0116",
       "source_in": "0:45:32",
       "source_out": "0:49:53",
       "song": "ナハトムジーク",
@@ -1057,6 +1173,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 7,
+      "slice_id": "V1-0117",
       "source_in": "1:00:53",
       "source_out": "1:06:20",
       "song": "夏の半券",
@@ -1066,6 +1183,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 8,
+      "slice_id": "V1-0118",
       "source_in": "1:06:26",
       "source_out": "1:12:37",
       "song": "サマータイムレコード",
@@ -1075,6 +1193,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 9,
+      "slice_id": "V1-0119",
       "source_in": "1:20:15",
       "source_out": "1:25:35",
       "song": "rain stops, good-bye",
@@ -1084,6 +1203,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 10,
+      "slice_id": "V1-0120",
       "source_in": "1:25:47",
       "source_out": "1:30:16",
       "song": "シザーハンズ",
@@ -1093,6 +1213,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 11,
+      "slice_id": "V1-0121",
       "source_in": "1:36:59",
       "source_out": "1:41:29",
       "song": "Sincerely",
@@ -1102,6 +1223,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 12,
+      "slice_id": "V1-0122",
       "source_in": "1:41:41",
       "source_out": "1:46:21",
       "song": "me me she",
@@ -1111,6 +1233,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 13,
+      "slice_id": "V1-0123",
       "source_in": "1:53:27",
       "source_out": "1:58:56",
       "song": "花人局",
@@ -1120,6 +1243,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 14,
+      "slice_id": "V1-0124",
       "source_in": "1:59:20",
       "source_out": "2:04:08",
       "song": "嘘月",
@@ -1129,6 +1253,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 15,
+      "slice_id": "V1-0125",
       "source_in": "2:14:25",
       "source_out": "2:18:17",
       "song": "おやすみ泣き声、さよなら歌姫",
@@ -1138,6 +1263,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 16,
+      "slice_id": "V1-0126",
       "source_in": "2:18:28",
       "source_out": "2:22:28",
       "song": "YUME日和",
@@ -1147,6 +1273,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 17,
+      "slice_id": "V1-0127",
       "source_in": "2:28:55",
       "source_out": "2:33:27",
       "song": "W/X/Y",
@@ -1156,6 +1283,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 18,
+      "slice_id": "V1-0128",
       "source_in": "2:33:43",
       "source_out": "2:38:39",
       "song": "Subtitle",
@@ -1165,6 +1293,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 19,
+      "slice_id": "V1-0129",
       "source_in": "2:46:00",
       "source_out": "2:51:29",
       "song": "10月無口な君を忘れる",
@@ -1174,6 +1303,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 20,
+      "slice_id": "V1-0130",
       "source_in": "2:51:41",
       "source_out": "2:56:50",
       "song": "ツキミソウ",
@@ -1183,6 +1313,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 21,
+      "slice_id": "V1-0131",
       "source_in": "3:00:42",
       "source_out": "3:04:55",
       "song": "六等星[Rokutōsei]",
@@ -1192,6 +1323,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 22,
+      "slice_id": "V1-0132",
       "source_in": "3:05:20",
       "source_out": "3:09:43",
       "song": "それがあなたの幸せとしても",
@@ -1201,6 +1333,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 23,
+      "slice_id": "V1-0133",
       "source_in": "3:17:36",
       "source_out": "3:23:06",
       "song": "フリージア",
@@ -1210,6 +1343,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 24,
+      "slice_id": "V1-0134",
       "source_in": "3:24:16",
       "source_out": "3:29:01",
       "song": "虹の彼方に",
@@ -1219,6 +1353,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 25,
+      "slice_id": "V1-0135",
       "source_in": "3:33:45",
       "source_out": "3:38:23",
       "song": "夢であるように",
@@ -1228,6 +1363,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 26,
+      "slice_id": "V1-0136",
       "source_in": "3:44:32",
       "source_out": "3:49:17",
       "song": "裸の心",
@@ -1237,6 +1373,7 @@
     {
       "video_id": "2-CS5qcuBUc",
       "event_number": 27,
+      "slice_id": "V1-0137",
       "source_in": "3:52:16",
       "source_out": "3:55:24",
       "song": "鬼ノ宴",
@@ -1246,6 +1383,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 1,
+      "slice_id": "V1-0138",
       "source_in": "0:19:17",
       "source_out": "0:23:18",
       "song": "シルエット",
@@ -1255,6 +1393,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 2,
+      "slice_id": "V1-0139",
       "source_in": "0:28:28",
       "source_out": "0:32:56",
       "song": "ソラニン",
@@ -1264,6 +1403,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 3,
+      "slice_id": "V1-0140",
       "source_in": "0:57:17",
       "source_out": "1:00:51",
       "song": "晩餐歌",
@@ -1273,6 +1413,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 4,
+      "slice_id": "V1-0141",
       "source_in": "1:10:06",
       "source_out": "1:14:31",
       "song": "メリッサ",
@@ -1282,6 +1423,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 5,
+      "slice_id": "V1-0142",
       "source_in": "1:24:12",
       "source_out": "1:28:47",
       "song": "ハロ／ハワユ",
@@ -1291,6 +1433,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 6,
+      "slice_id": "V1-0143",
       "source_in": "1:39:54",
       "source_out": "1:44:00",
       "song": "ひとりごつ",
@@ -1300,6 +1443,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 7,
+      "slice_id": "V1-0144",
       "source_in": "2:04:24",
       "source_out": "2:09:29",
       "song": "初めての恋が終わる時",
@@ -1309,6 +1453,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 8,
+      "slice_id": "V1-0145",
       "source_in": "2:17:54",
       "source_out": "2:22:40",
       "song": "more than words",
@@ -1318,6 +1463,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 9,
+      "slice_id": "V1-0146",
       "source_in": "2:32:03",
       "source_out": "2:36:11",
       "song": "飛ぶ時",
@@ -1327,6 +1473,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 10,
+      "slice_id": "V1-0147",
       "source_in": "2:56:07",
       "source_out": "3:00:16",
       "song": "めざせポケモンマスター",
@@ -1336,6 +1483,7 @@
     {
       "video_id": "0glJS2YcY4s",
       "event_number": 11,
+      "slice_id": "V1-0148",
       "source_in": "3:05:20",
       "source_out": "3:09:35",
       "song": "Butter-Fly",
@@ -1345,6 +1493,7 @@
     {
       "video_id": "nuE1LGD95m4",
       "event_number": 1,
+      "slice_id": "V1-0149",
       "source_in": "0:24:19",
       "source_out": "0:27:22",
       "song": "遺書",
@@ -1354,6 +1503,7 @@
     {
       "video_id": "nuE1LGD95m4",
       "event_number": 2,
+      "slice_id": "V1-0150",
       "source_in": "0:50:06",
       "source_out": "0:54:04",
       "song": "SUN",
@@ -1363,6 +1513,7 @@
     {
       "video_id": "nuE1LGD95m4",
       "event_number": 3,
+      "slice_id": "V1-0151",
       "source_in": "0:59:45",
       "source_out": "1:03:21",
       "song": "HOT LIMIT",
@@ -1372,6 +1523,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 1,
+      "slice_id": "V1-0152",
       "source_in": "0:04:49",
       "source_out": "0:07:04",
       "song": "空も飛べるはず",
@@ -1381,6 +1533,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 2,
+      "slice_id": "V1-0153",
       "source_in": "0:08:15",
       "source_out": "0:12:36",
       "song": "ロビンソン",
@@ -1390,6 +1543,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 3,
+      "slice_id": "V1-0154",
       "source_in": "0:14:27",
       "source_out": "0:18:53",
       "song": "パドドゥ",
@@ -1399,6 +1553,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 4,
+      "slice_id": "V1-0155",
       "source_in": "0:20:16",
       "source_out": "0:26:01",
       "song": "メロンソーダ",
@@ -1408,6 +1563,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 5,
+      "slice_id": "V1-0156",
       "source_in": "0:28:23",
       "source_out": "0:32:28",
       "song": "Calc.",
@@ -1417,6 +1573,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 6,
+      "slice_id": "V1-0157",
       "source_in": "0:33:15",
       "source_out": "0:34:44",
       "song": "小夜子",
@@ -1426,6 +1583,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 7,
+      "slice_id": "V1-0158",
       "source_in": "0:35:57",
       "source_out": "0:40:20",
       "song": "さようなら、花泥棒さん",
@@ -1435,6 +1593,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 8,
+      "slice_id": "V1-0159",
       "source_in": "0:42:47",
       "source_out": "0:46:52",
       "song": "いのちの名前",
@@ -1444,6 +1603,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 9,
+      "slice_id": "V1-0160",
       "source_in": "0:49:05",
       "source_out": "0:54:00",
       "song": "雪解け",
@@ -1453,6 +1613,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 10,
+      "slice_id": "V1-0161",
       "source_in": "0:55:15",
       "source_out": "0:57:10",
       "song": "魔法",
@@ -1462,6 +1623,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 11,
+      "slice_id": "V1-0162",
       "source_in": "0:57:32",
       "source_out": "0:59:03",
       "song": "ワンダー",
@@ -1471,6 +1633,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 12,
+      "slice_id": "V1-0163",
       "source_in": "1:01:10",
       "source_out": "1:03:47",
       "song": "アイネクライネ",
@@ -1480,6 +1643,7 @@
     {
       "video_id": "f7tAdg7uzxY",
       "event_number": 13,
+      "slice_id": "V1-0164",
       "source_in": "1:07:34",
       "source_out": "1:10:50",
       "song": "魔法って言っていいかな?",
@@ -1489,6 +1653,7 @@
     {
       "video_id": "9FGofxKmUw8",
       "event_number": 1,
+      "slice_id": "V1-0165",
       "source_in": "0:24:44",
       "source_out": "0:28:47",
       "song": "SAYONARA MAYBE",
@@ -1498,6 +1663,7 @@
     {
       "video_id": "9FGofxKmUw8",
       "event_number": 2,
+      "slice_id": "V1-0166",
       "source_in": "0:37:06",
       "source_out": "0:39:53",
       "song": "洗脳",
@@ -1507,6 +1673,7 @@
     {
       "video_id": "9FGofxKmUw8",
       "event_number": 3,
+      "slice_id": "V1-0167",
       "source_in": "1:04:52",
       "source_out": "1:08:22",
       "song": "うそつき",
@@ -1516,6 +1683,7 @@
     {
       "video_id": "9FGofxKmUw8",
       "event_number": 4,
+      "slice_id": "V1-0168",
       "source_in": "1:25:20",
       "source_out": "1:31:29",
       "song": "またフタリ恋をする",
@@ -1525,6 +1693,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 1,
+      "slice_id": "V1-0169",
       "source_in": "0:05:30",
       "source_out": "0:09:42",
       "song": "Rising Hope",
@@ -1534,6 +1703,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 2,
+      "slice_id": "V1-0170",
       "source_in": "0:12:18",
       "source_out": "0:16:41",
       "song": "オリオンをなぞる",
@@ -1543,6 +1713,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 3,
+      "slice_id": "V1-0171",
       "source_in": "0:20:15",
       "source_out": "0:23:31",
       "song": "花になって",
@@ -1552,6 +1723,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 4,
+      "slice_id": "V1-0172",
       "source_in": "0:24:15",
       "source_out": "0:27:45",
       "song": "ミックスナッツ",
@@ -1561,6 +1733,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 5,
+      "slice_id": "V1-0173",
       "source_in": "0:33:49",
       "source_out": "0:37:08",
       "song": "キミに100パーセント",
@@ -1570,6 +1743,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 6,
+      "slice_id": "V1-0174",
       "source_in": "0:39:21",
       "source_out": "0:42:11",
       "song": "TEST ME",
@@ -1579,6 +1753,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 7,
+      "slice_id": "V1-0175",
       "source_in": "0:42:49",
       "source_out": "0:47:05",
       "song": "ワールドイズマイン",
@@ -1588,6 +1763,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 8,
+      "slice_id": "V1-0176",
       "source_in": "0:49:58",
       "source_out": "0:53:40",
       "song": "TAIDADA",
@@ -1597,6 +1773,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 9,
+      "slice_id": "V1-0177",
       "source_in": "0:58:11",
       "source_out": "1:02:29",
       "song": "Don't say \"lazy\"",
@@ -1606,6 +1783,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 10,
+      "slice_id": "V1-0178",
       "source_in": "1:02:59",
       "source_out": "1:06:46",
       "song": "ギターと孤独と蒼い惑星",
@@ -1615,6 +1793,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 11,
+      "slice_id": "V1-0179",
       "source_in": "1:07:10",
       "source_out": "1:10:38",
       "song": "あのバンド",
@@ -1624,6 +1803,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 12,
+      "slice_id": "V1-0180",
       "source_in": "1:10:45",
       "source_out": "1:14:59",
       "song": "星座になれたら",
@@ -1633,6 +1813,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 13,
+      "slice_id": "V1-0181",
       "source_in": "1:27:24",
       "source_out": "1:31:29",
       "song": "一度だけの恋なら",
@@ -1642,6 +1823,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 14,
+      "slice_id": "V1-0182",
       "source_in": "1:37:05",
       "source_out": "1:42:22",
       "song": "vestige-ヴェスティージ",
@@ -1651,6 +1833,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 15,
+      "slice_id": "V1-0183",
       "source_in": "1:42:57",
       "source_out": "1:46:13",
       "song": "ignited イグナイテッド",
@@ -1660,6 +1843,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 16,
+      "slice_id": "V1-0184",
       "source_in": "1:46:22",
       "source_out": "1:50:12",
       "song": "Zips",
@@ -1669,6 +1853,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 17,
+      "slice_id": "V1-0185",
       "source_in": "1:55:56",
       "source_out": "1:59:28",
       "song": "ハレ晴レユカイ",
@@ -1678,6 +1863,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 18,
+      "slice_id": "V1-0186",
       "source_in": "2:01:00",
       "source_out": "2:02:16",
       "song": "島のうた (セイレーンver.)",
@@ -1687,6 +1873,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 19,
+      "slice_id": "V1-0187",
       "source_in": "2:05:02",
       "source_out": "2:09:42",
       "song": "打上花火",
@@ -1696,6 +1883,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 20,
+      "slice_id": "V1-0188",
       "source_in": "2:13:47",
       "source_out": "2:17:53",
       "song": "モザイクカケラ",
@@ -1705,6 +1893,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 21,
+      "slice_id": "V1-0189",
       "source_in": "2:19:28",
       "source_out": "2:23:20",
       "song": "紅蓮華",
@@ -1714,6 +1903,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 22,
+      "slice_id": "V1-0190",
       "source_in": "2:32:59",
       "source_out": "2:36:16",
       "song": "革命道中",
@@ -1723,6 +1913,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 23,
+      "slice_id": "V1-0191",
       "source_in": "2:38:36",
       "source_out": "2:41:43",
       "song": "クラクラ",
@@ -1732,6 +1923,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 24,
+      "slice_id": "V1-0192",
       "source_in": "2:42:53",
       "source_out": "2:46:11",
       "song": "君をのせて",
@@ -1741,6 +1933,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 25,
+      "slice_id": "V1-0193",
       "source_in": "2:51:48",
       "source_out": "2:54:29",
       "song": "さんぽ",
@@ -1750,6 +1943,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 26,
+      "slice_id": "V1-0194",
       "source_in": "2:58:19",
       "source_out": "3:03:19",
       "song": "ray",
@@ -1759,6 +1953,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 27,
+      "slice_id": "V1-0195",
       "source_in": "3:04:39",
       "source_out": "3:08:49",
       "song": "星降る海",
@@ -1768,6 +1963,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 28,
+      "slice_id": "V1-0196",
       "source_in": "3:13:48",
       "source_out": "3:17:00",
       "song": "KICK BACK",
@@ -1777,6 +1973,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 29,
+      "slice_id": "V1-0197",
       "source_in": "3:19:11",
       "source_out": "3:23:05",
       "song": "JANE DOE",
@@ -1786,6 +1983,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 30,
+      "slice_id": "V1-0198",
       "source_in": "3:23:48",
       "source_out": "3:28:18",
       "song": "それは小さな光のような",
@@ -1795,6 +1993,7 @@
     {
       "video_id": "vKmq9iTpdz8",
       "event_number": 31,
+      "slice_id": "V1-0199",
       "source_in": "3:29:22",
       "source_out": "3:34:04",
       "song": "月と花束",
@@ -1804,6 +2003,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 1,
+      "slice_id": "V1-0001",
       "source_in": "0:08:57",
       "source_out": "0:13:01",
       "song": "紡ぐ",
@@ -1813,6 +2013,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 2,
+      "slice_id": "V1-0002",
       "source_in": "0:14:19",
       "source_out": "0:19:12",
       "song": "愛をこめて花束を",
@@ -1822,6 +2023,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 3,
+      "slice_id": "V1-0003",
       "source_in": "0:20:19",
       "source_out": "0:24:27",
       "song": "航海の唄",
@@ -1831,6 +2033,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 4,
+      "slice_id": "V1-0004",
       "source_in": "0:27:47",
       "source_out": "0:31:44",
       "song": "花に亡霊",
@@ -1840,6 +2043,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 5,
+      "slice_id": "V1-0005",
       "source_in": "0:32:22",
       "source_out": "0:35:44",
       "song": "夜行",
@@ -1849,6 +2053,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 6,
+      "slice_id": "V1-0006",
       "source_in": "0:36:48",
       "source_out": "0:40:58",
       "song": "アルジャーノン",
@@ -1858,6 +2063,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 7,
+      "slice_id": "V1-0007",
       "source_in": "0:42:13",
       "source_out": "0:45:55",
       "song": "忘れてください",
@@ -1867,6 +2073,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 8,
+      "slice_id": "V1-0008",
       "source_in": "0:48:09",
       "source_out": "0:52:02",
       "song": "ノーチラス",
@@ -1876,6 +2083,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 9,
+      "slice_id": "V1-0009",
       "source_in": "0:53:27",
       "source_out": "0:56:48",
       "song": "ただ君に晴れ",
@@ -1885,6 +2093,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 10,
+      "slice_id": "V1-0010",
       "source_in": "0:58:42",
       "source_out": "1:02:56",
       "song": "あぶく",
@@ -1894,6 +2103,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 11,
+      "slice_id": "V1-0011",
       "source_in": "1:04:34",
       "source_out": "1:08:37",
       "song": "だから僕は音楽を辞めた",
@@ -1903,6 +2113,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 12,
+      "slice_id": "V1-0012",
       "source_in": "1:09:57",
       "source_out": "1:14:27",
       "song": "晴る",
@@ -1912,6 +2123,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 13,
+      "slice_id": "V1-0013",
       "source_in": "1:19:24",
       "source_out": "1:24:04",
       "song": "言って。",
@@ -1921,6 +2133,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 14,
+      "slice_id": "V1-0014",
       "source_in": "1:25:20",
       "source_out": "1:29:20",
       "song": "それを愛と呼ぶなら",
@@ -1930,6 +2143,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 15,
+      "slice_id": "V1-0015",
       "source_in": "1:29:59",
       "source_out": "1:33:22",
       "song": "nuit",
@@ -1939,6 +2153,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 16,
+      "slice_id": "V1-0016",
       "source_in": "1:37:45",
       "source_out": "1:41:32",
       "song": "シンデレラボーイ",
@@ -1948,6 +2163,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 17,
+      "slice_id": "V1-0017",
       "source_in": "1:43:21",
       "source_out": "1:47:25",
       "song": "ツギハギスタッカート",
@@ -1957,6 +2173,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 18,
+      "slice_id": "V1-0018",
       "source_in": "1:48:52",
       "source_out": "1:53:10",
       "song": "ナーヴ・インパルス",
@@ -1966,6 +2183,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 19,
+      "slice_id": "V1-0019",
       "source_in": "1:54:41",
       "source_out": "1:58:06",
       "song": "Dreamer",
@@ -1975,6 +2193,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 20,
+      "slice_id": "V1-0020",
       "source_in": "1:58:42",
       "source_out": "2:03:24",
       "song": "ドライフラワー",
@@ -1984,6 +2203,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 21,
+      "slice_id": "V1-0021",
       "source_in": "2:11:11",
       "source_out": "2:16:14",
       "song": "変わらないもの",
@@ -1993,6 +2213,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 22,
+      "slice_id": "V1-0022",
       "source_in": "2:17:42",
       "source_out": "2:21:18",
       "song": "可愛くてごめん",
@@ -2002,6 +2223,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 23,
+      "slice_id": "V1-0023",
       "source_in": "2:22:12",
       "source_out": "2:25:22",
       "song": "シル・ヴ・プレジデント",
@@ -2011,6 +2233,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 24,
+      "slice_id": "V1-0024",
       "source_in": "2:26:47",
       "source_out": "2:30:32",
       "song": "ロキ",
@@ -2020,6 +2243,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 25,
+      "slice_id": "V1-0025",
       "source_in": "2:44:25",
       "source_out": "2:49:12",
       "song": "サリシノハラ",
@@ -2029,6 +2253,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 26,
+      "slice_id": "V1-0026",
       "source_in": "2:50:15",
       "source_out": "2:54:01",
       "song": "魔法の絨毯",
@@ -2038,6 +2263,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 27,
+      "slice_id": "V1-0027",
       "source_in": "2:55:05",
       "source_out": "3:00:50",
       "song": "高嶺の花子さん",
@@ -2047,6 +2273,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 28,
+      "slice_id": "V1-0028",
       "source_in": "3:17:41",
       "source_out": "3:22:58",
       "song": "ハナミズキ",
@@ -2056,6 +2283,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 29,
+      "slice_id": "V1-0029",
       "source_in": "3:23:47",
       "source_out": "3:29:14",
       "song": "奏(かなで)",
@@ -2065,6 +2293,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 30,
+      "slice_id": "V1-0030",
       "source_in": "3:30:21",
       "source_out": "3:34:56",
       "song": "最後の雨",
@@ -2074,6 +2303,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 31,
+      "slice_id": "V1-0031",
       "source_in": "3:42:41",
       "source_out": "3:46:00",
       "song": "Arrietty's Song",
@@ -2083,6 +2313,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 32,
+      "slice_id": "V1-0032",
       "source_in": "3:46:52",
       "source_out": "3:51:32",
       "song": "テルーの唄",
@@ -2092,6 +2323,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 33,
+      "slice_id": "V1-0033",
       "source_in": "3:52:35",
       "source_out": "3:57:51",
       "song": "さよならの夏〜コクリコ坂から〜",
@@ -2101,6 +2333,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 34,
+      "slice_id": "V1-0034",
       "source_in": "3:59:22",
       "source_out": "4:03:10",
       "song": "いのちの名前",
@@ -2110,6 +2343,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 35,
+      "slice_id": "V1-0035",
       "source_in": "4:10:39",
       "source_out": "4:13:57",
       "song": "君をのせて",
@@ -2119,6 +2353,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 36,
+      "slice_id": "V1-0036",
       "source_in": "4:15:22",
       "source_out": "4:19:43",
       "song": "世界の約束",
@@ -2128,6 +2363,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 37,
+      "slice_id": "V1-0037",
       "source_in": "4:20:29",
       "source_out": "4:24:59",
       "song": "風になる",
@@ -2137,6 +2373,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 38,
+      "slice_id": "V1-0038",
       "source_in": "4:25:26",
       "source_out": "4:29:02",
       "song": "いつも何度でも",
@@ -2146,6 +2383,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 39,
+      "slice_id": "V1-0039",
       "source_in": "4:32:07",
       "source_out": "4:35:31",
       "song": "もののけ姫",
@@ -2155,6 +2393,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 40,
+      "slice_id": "V1-0040",
       "source_in": "4:36:21",
       "source_out": "4:40:14",
       "song": "忘れじの言の葉",
@@ -2164,6 +2403,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 41,
+      "slice_id": "V1-0041",
       "source_in": "4:40:55",
       "source_out": "4:46:35",
       "song": "六等星の夜",
@@ -2173,6 +2413,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 42,
+      "slice_id": "V1-0042",
       "source_in": "4:49:31",
       "source_out": "4:54:58",
       "song": "茜さす",
@@ -2182,6 +2423,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 43,
+      "slice_id": "V1-0043",
       "source_in": "4:59:04",
       "source_out": "5:03:47",
       "song": "フクロウ 〜フクロウが知らせる客が来たと〜",
@@ -2191,6 +2433,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 44,
+      "slice_id": "V1-0044",
       "source_in": "5:24:22",
       "source_out": "5:29:58",
       "song": "瞳をとじて",
@@ -2200,6 +2443,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 45,
+      "slice_id": "V1-0045",
       "source_in": "5:32:04",
       "source_out": "5:36:33",
       "song": "からくりピエロ",
@@ -2209,6 +2453,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 46,
+      "slice_id": "V1-0046",
       "source_in": "5:37:56",
       "source_out": "5:42:40",
       "song": "恋をして",
@@ -2218,6 +2463,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 47,
+      "slice_id": "V1-0047",
       "source_in": "5:44:27",
       "source_out": "5:49:15",
       "song": "Ref:rain",
@@ -2227,6 +2473,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 48,
+      "slice_id": "V1-0048",
       "source_in": "5:50:01",
       "source_out": "5:55:04",
       "song": "未来",
@@ -2236,6 +2483,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 49,
+      "slice_id": "V1-0049",
       "source_in": "5:56:42",
       "source_out": "6:01:00",
       "song": "3月9日",
@@ -2245,6 +2493,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 50,
+      "slice_id": "V1-0050",
       "source_in": "6:05:54",
       "source_out": "6:11:06",
       "song": "ハッピーエンド",
@@ -2254,6 +2503,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 51,
+      "slice_id": "V1-0051",
       "source_in": "6:12:19",
       "source_out": "6:17:19",
       "song": "マリーゴールド",
@@ -2263,6 +2513,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 52,
+      "slice_id": "V1-0052",
       "source_in": "6:18:24",
       "source_out": "6:23:00",
       "song": "祝福",
@@ -2272,6 +2523,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 53,
+      "slice_id": "V1-0053",
       "source_in": "6:23:55",
       "source_out": "6:29:03",
       "song": "明日への手紙",
@@ -2281,6 +2533,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 54,
+      "slice_id": "V1-0054",
       "source_in": "6:30:13",
       "source_out": "6:34:10",
       "song": "Ginger",
@@ -2290,6 +2543,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 55,
+      "slice_id": "V1-0055",
       "source_in": "6:36:04",
       "source_out": "6:41:21",
       "song": "瞬き",
@@ -2299,6 +2553,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 56,
+      "slice_id": "V1-0056",
       "source_in": "6:45:47",
       "source_out": "6:50:39",
       "song": "蝶々結び",
@@ -2308,6 +2563,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 57,
+      "slice_id": "V1-0057",
       "source_in": "6:51:36",
       "source_out": "6:55:54",
       "song": "贖罪",
@@ -2317,6 +2573,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 58,
+      "slice_id": "V1-0058",
       "source_in": "6:59:09",
       "source_out": "7:03:22",
       "song": "First Love",
@@ -2326,6 +2583,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 59,
+      "slice_id": "V1-0059",
       "source_in": "7:05:16",
       "source_out": "7:10:53",
       "song": "君の知らない物語",
@@ -2335,6 +2593,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 60,
+      "slice_id": "V1-0060",
       "source_in": "7:11:51",
       "source_out": "7:17:02",
       "song": "夜明けと蛍",
@@ -2344,6 +2603,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 61,
+      "slice_id": "V1-0061",
       "source_in": "7:18:23",
       "source_out": "7:21:51",
       "song": "カタオモイ",
@@ -2353,6 +2613,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 62,
+      "slice_id": "V1-0062",
       "source_in": "7:27:12",
       "source_out": "7:33:06",
       "song": "たばこ",
@@ -2362,6 +2623,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 63,
+      "slice_id": "V1-0063",
       "source_in": "7:37:13",
       "source_out": "7:41:07",
       "song": "JANE DOE",
@@ -2371,6 +2633,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 64,
+      "slice_id": "V1-0064",
       "source_in": "7:42:09",
       "source_out": "7:45:16",
       "song": "モザイクロール",
@@ -2380,6 +2643,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 65,
+      "slice_id": "V1-0065",
       "source_in": "7:45:56",
       "source_out": "7:50:58",
       "song": "ライオン",
@@ -2389,6 +2653,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 66,
+      "slice_id": "V1-0066",
       "source_in": "7:51:56",
       "source_out": "7:57:25",
       "song": "ボクノート",
@@ -2398,6 +2663,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 67,
+      "slice_id": "V1-0067",
       "source_in": "7:58:27",
       "source_out": "8:03:29",
       "song": "プラネタリウム",
@@ -2407,6 +2673,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 68,
+      "slice_id": "V1-0068",
       "source_in": "8:12:45",
       "source_out": "8:16:36",
       "song": "いかないで",
@@ -2416,6 +2683,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 69,
+      "slice_id": "V1-0069",
       "source_in": "8:18:36",
       "source_out": "8:21:25",
       "song": "MAYBE",
@@ -2425,6 +2693,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 70,
+      "slice_id": "V1-0070",
       "source_in": "8:22:59",
       "source_out": "8:26:57",
       "song": "Mela!",
@@ -2434,6 +2703,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 71,
+      "slice_id": "V1-0071",
       "source_in": "8:28:09",
       "source_out": "8:32:28",
       "song": "サルビア",
@@ -2443,6 +2713,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 72,
+      "slice_id": "V1-0072",
       "source_in": "8:40:00",
       "source_out": "8:44:06",
       "song": "星屑ビーナス",
@@ -2452,6 +2723,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 73,
+      "slice_id": "V1-0073",
       "source_in": "8:46:47",
       "source_out": "8:49:20",
       "song": "unreplica",
@@ -2461,6 +2733,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 74,
+      "slice_id": "V1-0074",
       "source_in": "8:50:53",
       "source_out": "8:55:52",
       "song": "夜の踊り子",
@@ -2470,6 +2743,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 75,
+      "slice_id": "V1-0075",
       "source_in": "8:56:44",
       "source_out": "8:59:56",
       "song": "少女S",
@@ -2479,6 +2753,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 76,
+      "slice_id": "V1-0076",
       "source_in": "9:04:20",
       "source_out": "9:09:06",
       "song": "春泥棒",
@@ -2488,6 +2763,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 77,
+      "slice_id": "V1-0077",
       "source_in": "9:10:30",
       "source_out": "9:15:29",
       "song": "手紙〜拝啓 十五の君へ〜",
@@ -2497,6 +2773,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 78,
+      "slice_id": "V1-0078",
       "source_in": "9:22:24",
       "source_out": "9:25:27",
       "song": "GASSHOW",
@@ -2506,6 +2783,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 79,
+      "slice_id": "V1-0079",
       "source_in": "9:26:36",
       "source_out": "9:31:22",
       "song": "少女レイ",
@@ -2515,6 +2793,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 80,
+      "slice_id": "V1-0080",
       "source_in": "9:32:19",
       "source_out": "9:37:16",
       "song": "暁の車",
@@ -2524,6 +2803,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 81,
+      "slice_id": "V1-0081",
       "source_in": "9:38:24",
       "source_out": "9:42:07",
       "song": "海の声",
@@ -2533,6 +2813,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 82,
+      "slice_id": "V1-0082",
       "source_in": "9:43:23",
       "source_out": "9:46:22",
       "song": "U",
@@ -2542,6 +2823,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 83,
+      "slice_id": "V1-0083",
       "source_in": "9:47:34",
       "source_out": "9:51:35",
       "song": "渡月橋 〜君 想ふ〜",
@@ -2551,6 +2833,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 84,
+      "slice_id": "V1-0084",
       "source_in": "9:52:51",
       "source_out": "9:56:40",
       "song": "unravel",
@@ -2560,6 +2843,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 85,
+      "slice_id": "V1-0085",
       "source_in": "9:58:48",
       "source_out": "10:04:18",
       "song": "フリージア",
@@ -2569,6 +2853,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 86,
+      "slice_id": "V1-0086",
       "source_in": "10:05:16",
       "source_out": "10:09:16",
       "song": "magnet",
@@ -2578,6 +2863,7 @@
     {
       "video_id": "rFkUx21bTxU",
       "event_number": 87,
+      "slice_id": "V1-0087",
       "source_in": "10:09:50",
       "source_out": "10:13:55",
       "song": "再教育",
@@ -2587,6 +2873,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 1,
+      "slice_id": "V1-0088",
       "source_in": "0:02:23",
       "source_out": "0:05:58",
       "song": "バラライカ",
@@ -2596,6 +2883,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 2,
+      "slice_id": "V1-0089",
       "source_in": "0:06:55",
       "source_out": "0:10:53",
       "song": "Together",
@@ -2605,6 +2893,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 3,
+      "slice_id": "V1-0090",
       "source_in": "0:12:13",
       "source_out": "0:16:09",
       "song": "シルエット",
@@ -2614,6 +2903,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 4,
+      "slice_id": "V1-0091",
       "source_in": "0:18:02",
       "source_out": "0:21:57",
       "song": "GO!!!",
@@ -2623,6 +2913,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 5,
+      "slice_id": "V1-0092",
       "source_in": "0:23:24",
       "source_out": "0:28:19",
       "song": "1・2・3",
@@ -2632,6 +2923,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 6,
+      "slice_id": "V1-0093",
       "source_in": "0:30:16",
       "source_out": "0:33:54",
       "song": "HOT LIMIT",
@@ -2641,6 +2933,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 7,
+      "slice_id": "V1-0094",
       "source_in": "0:40:53",
       "source_out": "0:45:37",
       "song": "ニホンノミカタ －ネバダカラキマシタ－",
@@ -2650,6 +2943,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 8,
+      "slice_id": "V1-0095",
       "source_in": "0:46:16",
       "source_out": "0:48:57",
       "song": "崖の上のポニョ",
@@ -2659,6 +2953,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 9,
+      "slice_id": "V1-0096",
       "source_in": "0:50:24",
       "source_out": "0:55:05",
       "song": "TOMORROW",
@@ -2668,6 +2963,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 10,
+      "slice_id": "V1-0097",
       "source_in": "0:58:22",
       "source_out": "1:01:54",
       "song": "Falco -ファルコ-",
@@ -2677,6 +2973,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 11,
+      "slice_id": "V1-0098",
       "source_in": "1:03:08",
       "source_out": "1:06:43",
       "song": "Northern Lights",
@@ -2686,6 +2983,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 12,
+      "slice_id": "V1-0099",
       "source_in": "1:08:21",
       "source_out": "1:12:22",
       "song": "残酷な天使のテーゼ",
@@ -2695,6 +2993,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 13,
+      "slice_id": "V1-0100",
       "source_in": "1:14:16",
       "source_out": "1:19:31",
       "song": "魂のルフラン",
@@ -2704,6 +3003,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 14,
+      "slice_id": "V1-0101",
       "source_in": "1:20:49",
       "source_out": "1:24:29",
       "song": "悪魔の子",
@@ -2713,6 +3013,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 15,
+      "slice_id": "V1-0102",
       "source_in": "1:26:48",
       "source_out": "1:30:50",
       "song": "渡月橋 〜君 想ふ〜",
@@ -2722,6 +3023,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 16,
+      "slice_id": "V1-0103",
       "source_in": "1:33:32",
       "source_out": "1:37:39",
       "song": "ANGELUS -アンジェラス-",
@@ -2731,6 +3033,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 17,
+      "slice_id": "V1-0104",
       "source_in": "1:40:13",
       "source_out": "1:43:24",
       "song": "祝福",
@@ -2740,6 +3043,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 18,
+      "slice_id": "V1-0105",
       "source_in": "1:45:17",
       "source_out": "1:49:12",
       "song": "セーラースターソング",
@@ -2749,6 +3053,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 19,
+      "slice_id": "V1-0106",
       "source_in": "1:50:21",
       "source_out": "1:54:50",
       "song": "Pray",
@@ -2758,6 +3063,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 20,
+      "slice_id": "V1-0107",
       "source_in": "1:56:00",
       "source_out": "2:01:06",
       "song": "かさなる影",
@@ -2767,6 +3073,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 21,
+      "slice_id": "V1-0108",
       "source_in": "2:06:12",
       "source_out": "2:09:58",
       "song": "盛れ！ミ・アモーレ",
@@ -2776,6 +3083,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 22,
+      "slice_id": "V1-0109",
       "source_in": "2:11:28",
       "source_out": "2:16:04",
       "song": "太陽の楽園～Promised Land～",
@@ -2785,6 +3093,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 23,
+      "slice_id": "V1-0110",
       "source_in": "2:17:15",
       "source_out": "2:20:47",
       "song": "サインはB",
@@ -2794,6 +3103,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 24,
+      "slice_id": "V1-0111",
       "source_in": "2:22:46",
       "source_out": "2:26:18",
       "song": "アイドル",
@@ -2803,6 +3113,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 25,
+      "slice_id": "V1-0112",
       "source_in": "2:27:12",
       "source_out": "2:32:17",
       "song": "Eternal Snow",
@@ -2812,6 +3123,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 26,
+      "slice_id": "V1-0113",
       "source_in": "2:33:18",
       "source_out": "2:38:20",
       "song": "Myself",
@@ -2821,6 +3133,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 27,
+      "slice_id": "V1-0114",
       "source_in": "2:40:09",
       "source_out": "2:43:58",
       "song": "螺旋 - RASEN - Acoustic Ver.",
@@ -2830,6 +3143,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 28,
+      "slice_id": "V1-0115",
       "source_in": "2:47:58",
       "source_out": "2:51:51",
       "song": "紅蓮華",
@@ -2839,6 +3153,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 29,
+      "slice_id": "V1-0116",
       "source_in": "2:54:29",
       "source_out": "2:59:10",
       "song": "鯨",
@@ -2848,6 +3163,7 @@
     {
       "video_id": "xP8v0rrZP_s",
       "event_number": 30,
+      "slice_id": "V1-0117",
       "source_in": "3:02:23",
       "source_out": "3:06:57",
       "song": "マツケンサンバII",
@@ -2857,6 +3173,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 1,
+      "slice_id": "V1-0118",
       "source_in": "0:04:51",
       "source_out": "0:08:39",
       "song": "いってらっしゃい",
@@ -2866,6 +3183,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 2,
+      "slice_id": "V1-0119",
       "source_in": "0:26:33",
       "source_out": "0:30:27",
       "song": "勘冴えて悔しいわ",
@@ -2875,6 +3193,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 3,
+      "slice_id": "V1-0120",
       "source_in": "0:34:17",
       "source_out": "0:38:50",
       "song": "懐かしい未来",
@@ -2884,6 +3203,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 4,
+      "slice_id": "V1-0121",
       "source_in": "0:51:19",
       "source_out": "0:55:25",
       "song": "輝いた",
@@ -2893,6 +3213,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 5,
+      "slice_id": "V1-0122",
       "source_in": "1:12:37",
       "source_out": "1:18:26",
       "song": "main actor",
@@ -2902,6 +3223,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 6,
+      "slice_id": "V1-0123",
       "source_in": "1:24:06",
       "source_out": "1:27:56",
       "song": "愛を伝えたいだとか",
@@ -2911,6 +3233,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 7,
+      "slice_id": "V1-0124",
       "source_in": "1:36:35",
       "source_out": "1:41:23",
       "song": "アイネクライネ",
@@ -2920,6 +3243,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 8,
+      "slice_id": "V1-0125",
       "source_in": "1:47:01",
       "source_out": "1:51:39",
       "song": "最後の雨",
@@ -2929,6 +3253,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 9,
+      "slice_id": "V1-0126",
       "source_in": "1:57:30",
       "source_out": "2:01:49",
       "song": "星屑ビーナス",
@@ -2938,6 +3263,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 10,
+      "slice_id": "V1-0127",
       "source_in": "2:08:58",
       "source_out": "2:13:57",
       "song": "Beautiful World",
@@ -2947,6 +3273,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 11,
+      "slice_id": "V1-0128",
       "source_in": "2:18:13",
       "source_out": "2:24:20",
       "song": "友達の唄",
@@ -2956,6 +3283,7 @@
     {
       "video_id": "vkDWARfO3LI",
       "event_number": 12,
+      "slice_id": "V1-0129",
       "source_in": "2:32:59",
       "source_out": "2:36:42",
       "song": "透影",

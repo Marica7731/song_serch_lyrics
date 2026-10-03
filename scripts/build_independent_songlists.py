@@ -372,6 +372,7 @@ def main() -> int:
             row = {
                 "video_id": video_id,
                 "event_number": index,
+                "slice_id": raw["slice"],
                 "source_in": raw["start"],
                 "source_out": raw["end"],
                 "song": title,
@@ -382,8 +383,10 @@ def main() -> int:
             decisions.append(row)
         singles.append(_render_video(date, video_id, rows))
 
+    if len({(row["video_id"], row["slice_id"]) for row in decisions}) != 328:
+        raise ValueError("video_id + slice_id decisions are not unique")
     if len({(row["video_id"], row["event_number"]) for row in decisions}) != 328:
-        raise ValueError("composite decisions are not unique")
+        raise ValueError("video_id + event_number decisions are not unique")
     if any(row["event_number"] <= 0 for row in decisions):
         raise ValueError("invalid EDL event number")
 
@@ -406,7 +409,7 @@ def main() -> int:
     decisions_path.write_text(
         json.dumps(
             {
-                "schema": "independent-songlist-decisions-v1",
+                "schema": "independent-songlist-decisions-v2",
                 "video_count": len(timeline),
                 "song_count": len(decisions),
                 "source_counts": dict(sorted(source_counts.items())),
