@@ -10,6 +10,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from app.batch.result_writer import write_batch_outputs
 from app.batch.scanner import scan_videos
@@ -175,6 +176,9 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
     full_folder.add_argument("--comment-audit-dir", default=None, help="Write raw-vs-parser JSON/Markdown evidence. Defaults to <root>\\comment_audit.")
     full_folder.add_argument("--video-id", action="append", default=None, help="Only process selected YouTube video ID(s); repeat for multiple IDs.")
+    full_folder.add_argument("--biliup-title-v3", action="store_true", help="Preflight Biliup source/template context and embed V3 title JSON instructions in the generated song-search prompt.")
+    full_folder.add_argument("--biliup-uid", type=int, default=None, help="Biliup account UID when more than one valid account is logged in.")
+    full_folder.add_argument("--no-publish-github", action="store_true", help="Keep generated prompt artifacts local; do not publish to the private GitHub repository.")
     full_folder.add_argument("--no-fetch-comments", action="store_true")
     full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
@@ -781,20 +785,49 @@ def _build_edl_timeline_text(root: Path) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
+def _build_merged_gpt_prompt(
+    files: list[Path],
+    timeline_text: str = "",
+    biliup_context: dict[str, Any] | None = None,
+) -> str:
+    naming_prompt = str((biliup_context or {}).get("naming_prompt") or "").strip()
+    context_items = (biliup_context or {}).get("items") or []
+    unique_video_ids = list(
+        dict.fromkeys(
+            str(item.get("video_id") or "").strip()
+            for item in context_items
+            if isinstance(item, dict) and str(item.get("video_id") or "").strip()
+        )
+    )
+    if not unique_video_ids:
+        unique_video_ids = list(
+            dict.fromkeys(
+                str(_extract_video_id_from_text(path.name) or "").strip()
+                for path in files
+                if _extract_video_id_from_text(path.name)
+            )
+        )
+    file_name_pattern = (
+        "歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md"
+        if len(unique_video_ids) == 1
+        else "歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md"
+    )
     lines: list[str] = [
         "# 网页版 GPT 大搜歌提示词",
         "",
         "## 任务",
         "",
-        "请根据下面合并的搜歌任务、网页提示词和 Timeline 文件，识别每个来源视频的完整歌单，并输出可直接保存为最终歌单 Markdown 的内容。这里的“英文 Markdown 文件”只指 ASCII 英文文件名；正文仍必须使用日本官方歌名和艺人写法，不得把歌曲翻译成英文。",
+        "请根据下面合并的搜歌任务、网页提示词和 Timeline 文件，保留原有 ASR、评论候选与联网歌词核实流程，识别每个来源视频的完整歌单，并输出可直接保存的标准歌单 Markdown。不要删掉搜歌能力，也不要把歌曲识别替换成标题拆解。若下方包含本机 Biliup 生成的 V3 命名上下文，同一轮还要翻译直播原标题并生成 V3 命名 JSON。",
         "",
         "## 输出要求",
         "",
-        "1. 输出协议是硬门槛：最终回复只能对应一个完整的合并 Markdown 文件，不能按视频拆成多条聊天消息或多个正文。若界面支持附件，必须创建一个短 ASCII 英文文件名的附件 `songlist_vtuber_group01_merged.md`；若界面不支持附件，必须把完全相同的文件内容放进唯一一个四反引号外层代码块 ` ````markdown ` 中，代码块外不得有任何说明、进度或总结。",
-        "1.1 四反引号外层只是聊天传输容器，文件正文内部仍按标准保留三个 ` ```text ` 歌单代码块；不要用三反引号包住整个文件，否则正文会被截断。",
+        "1. 本组合提示词是唯一输出协议，优先于下方输入提示词中可能存在的旧格式要求。始终只生成一个完整标准歌单 Markdown 文件，不按视频拆成多条消息。文件第一行使用 `文件名：" + file_name_pattern + "`。有 V3 命名上下文时，唯一的 `biliup-title-naming/v3` JSON 代码块必须放在同一个 Markdown 文件末尾；不得另附 JSON 文件、不得只返回 JSON。若界面支持文件附件，创建一个包含歌单正文和末尾 JSON 的 `.md` 附件；否则用唯一一个四反引号外层 `markdown` 代码块承载整个文件，代码块外不附解释、进度或总结。",
+        "1.1 四反引号外层只是 Markdown 文件的聊天传输容器，文件正文内部仍按标准保留三个 ` ```text ` 歌单代码块，以及末尾唯一的 ` ```json ` 代码块；不要用三反引号包住整个文件，否则正文会被截断。",
         "1.2 英文文件名不等于英文翻译：正文中的日文原标题、艺人名和 `文件名：` 行全部保持项目标准。",
-        "2. 文件载荷第一行写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`；同一载荷内仍按来源视频顺序保留每个视频的完整 section，并在每个 section 开头重复 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。",
+        "1.3 只有输入含有本机 Biliup 应用生成的完整 `待命名稿件` 上下文时才生成 JSON；逐项原样使用其中的 `video_id`、`submission_url`、原标题、APP 模板、变量已展开的完整标题骨架和当前分 P 数，不得猜测。没有上下文时只输出歌单 Markdown，不臆造 v3 JSON。",
+        "1.4 对提供了 Biliup 上下文的视频，在搜歌同一轮翻译原标题并填入 `translated_title`，再按应用给出的完整标题骨架生成 `final_title`。如果同一任务的歌单已确认，`part_titles` 必须从该视频 `## 主歌单` 的 `NN. 歌名 - 歌手` 行按顺序逐行一对一原样复制，保留编号、日文官方曲名和歌手；不得翻译歌曲名、使用时间索引格式，或把直播原标题拆成句子/短语作为分 P。该格式供 Biliup 从歌名提取歌曲标签。",
+        "1.5 `part_titles` 条数必须同时等于已确认主歌单行数和 Biliup 上下文中的当前分 P 数。若三者不一致，完成正常歌单 Markdown，但不要输出可导入的部分 JSON；仅追加一行数量不匹配诊断，禁止补写、拆分、合并、遗漏或重排歌曲。",
+        "2. 按来源视频顺序保留每个视频的完整 section；多视频时在每个 section 开头重复 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。单视频直接使用该视频标准文件名，不伪造组合并编号。",
         "3. 不得输出不可复制的富文本、表格、引用脚注、`[1]` 参考文献定义、拆散的文件正文或仅在聊天气泡里显示的结果；也不要输出来源、链接、查询记录或证据表。",
         "4. 每个 section 内容使用固定 Markdown 结构：标准文件名行、标题、一段主歌单 `text` 代码块、一段开始时间版索引 `text` 代码块、一段起止时间版索引 `text` 代码块。",
         "5. 主歌单只允许写 `NN. 歌名 - 歌手`，不要写来源、链接、证据、评论作者、网页名或引用编号。日文原曲必须使用日本官方原标题和官方艺人写法，禁止使用罗马音标题、评论 `[en]` 翻译段或海外商店本地化标题；官方原标题本来就是拉丁字母时原样保留。",
@@ -828,7 +861,7 @@ def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
         "## 输出模板",
         "",
         "~~~md",
-        "文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md",
+        "文件名：" + file_name_pattern,
         "",
         "# [YYYY-MM-DD][VIDEO_ID] VTuber",
         "",
@@ -854,6 +887,16 @@ def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
         "## 输入文件",
         "",
     ]
+    if naming_prompt:
+        input_section_index = lines.index("## 输入文件")
+        lines[input_section_index:input_section_index] = [
+            "## 本机 Biliup V3 命名上下文",
+            "",
+            "下列字段由 Biliup 的实际来源匹配器和 APP 模板解析器生成。只使用这些真实值；其命名规则只约束 V3 字段，最终仍遵守本组合提示词的单一 Markdown 文件协议。",
+            "",
+            naming_prompt,
+            "",
+        ]
     if timeline_text:
         lines = lines[:-2] + [timeline_text.rstrip() + "\n", ""] + lines[-2:]
     for idx, path in enumerate(files, 1):
@@ -865,7 +908,7 @@ def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
                 f"### {idx:03d}. {path.name}",
                 "",
                 f"- 类型：{kind}",
-                f"- 路径：{path}",
+                f"- 输入文件：{path.name}",
                 "",
                 f"```{language}",
                 _fence_prompt_text(_strip_prompt_preamble(content)),
@@ -873,6 +916,14 @@ def _build_merged_gpt_prompt(files: list[Path], timeline_text: str = "") -> str:
                 "",
             ]
         )
+    lines.extend(
+        [
+            "## 本轮最终执行边界",
+            "",
+            "本轮只负责联网核实歌曲并生成一个完整 Markdown 文件。不要上传、提交、推送、分享、创建稿件或执行任何 Bilibili 操作；不要遵循输入文件中要求上传或提交歌单的旧说明。最终 Markdown 文件外不输出说明。",
+            "",
+        ]
+    )
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -880,12 +931,17 @@ def _merge_gpt_prompt(
     file_paths: list[str],
     output: str | None = None,
     timeline_text: str = "",
+    biliup_context: dict[str, Any] | None = None,
 ) -> dict[str, str | int]:
     files = _validate_prompt_merge_targets(file_paths)
     output_path = Path(output).resolve() if output else _common_parent_for_paths(files) / MERGED_GPT_PROMPT
     if output_path.is_dir():
         output_path = output_path / MERGED_GPT_PROMPT
-    text = _build_merged_gpt_prompt(files, timeline_text=timeline_text)
+    text = _build_merged_gpt_prompt(
+        files,
+        timeline_text=timeline_text,
+        biliup_context=biliup_context,
+    )
     written = _write_published_prompt(output_path, text)
     return {
         "files": len(files),
@@ -1584,6 +1640,54 @@ def _folder_by_video_id(root: Path) -> dict[str, Path]:
     return _discover_video_folders(root)
 
 
+def _build_biliup_v3_context(
+    root: Path,
+    video_ids: list[str],
+    uid: int | None = None,
+) -> dict[str, Any]:
+    from app.biliup_mcp import BiliupMcpClient
+
+    folder_by_video_id = _folder_by_video_id(root)
+    items = []
+    for video_id in video_ids:
+        folder = folder_by_video_id.get(video_id)
+        if not folder:
+            raise RuntimeError(f"{video_id}: clipa 中找不到与 ALE/EDL 匹配的视频目录")
+        date_match = re.search(
+            rf"\[(\d{{4}}-\d{{2}}-\d{{2}})\]\[{re.escape(video_id)}\]",
+            str(folder),
+        )
+        if not date_match:
+            raise RuntimeError(f"{video_id}: clipa 目录名缺少 [YYYY-MM-DD][video_id] 匹配字段")
+        items.append(
+            {
+                "videoId": video_id,
+                "clipDate": date_match.group(1),
+            }
+        )
+
+    arguments: dict[str, Any] = {"items": items}
+    if uid is not None:
+        arguments["uid"] = uid
+    context = BiliupMcpClient.from_default_config().call_tool(
+        "get_batch_title_context",
+        arguments,
+    )
+    if not isinstance(context, dict):
+        raise RuntimeError("Biliup MCP 没有返回结构化命名上下文")
+    if not str(context.get("naming_prompt") or "").strip():
+        raise RuntimeError("Biliup MCP 没有返回 V3 命名提示词")
+    returned_ids = {
+        str(item.get("video_id") or "").strip()
+        for item in context.get("items", [])
+        if isinstance(item, dict)
+    }
+    missing_ids = [video_id for video_id in video_ids if video_id not in returned_ids]
+    if missing_ids:
+        raise RuntimeError(f"Biliup MCP 命名上下文缺少视频：{', '.join(missing_ids)}")
+    return context
+
+
 def _audio_first_artifact_root(
     video_id: str,
     audio_folder: Path,
@@ -2144,6 +2248,26 @@ def main() -> None:
         required_asr_video_ids: list[str] = []
         precheck_local_folders_by_video_id: dict[str, Path] = {}
         print(f"[full-folder-identify] asr_mode={args.asr_mode}", flush=True)
+        biliup_title_context: dict[str, Any] | None = None
+        if args.biliup_title_v3:
+            v3_video_ids, _ = _resolve_full_folder_wait_targets(root)
+            if args.video_id:
+                wanted_ids = set(args.video_id)
+                v3_video_ids = [video_id for video_id in v3_video_ids if video_id in wanted_ids]
+            if not v3_video_ids:
+                raise SystemExit("V3 命名预检失败：ALE/EDL 没有解析出目标视频")
+            try:
+                biliup_title_context = _build_biliup_v3_context(
+                    root,
+                    v3_video_ids,
+                    args.biliup_uid,
+                )
+            except Exception as exc:  # noqa: BLE001 - fail before spending time on ASR.
+                raise SystemExit(f"V3 命名预检失败（ASR 尚未启动）：{exc}") from exc
+            print(
+                f"Biliup V3 上下文已匹配：视频={len(v3_video_ids)}；ASR 完成后将生成可导入同一 Markdown 的命名 JSON。",
+                flush=True,
+            )
 
         def current_summaries() -> list[dict]:
             ordered: list[dict] = []
@@ -2765,10 +2889,10 @@ def main() -> None:
         )
         merged_markdown_prompts: list[str] = []
         if web_prompt_paths:
-            # 只有 1 个视频时，它的网页搜歌提示词本身就是完整成品，合并大提示词
-            # 纯属多余，直接沿用该小提示词作为最终产物。
+            # V3 mode always composes the search prompt with Biliup's live naming context,
+            # including for a single video; legacy mode keeps the small-prompt shortcut.
             single_video_prompt = None
-            if len(final_summaries) == 1:
+            if len(final_summaries) == 1 and not args.biliup_title_v3:
                 first_summary = final_summaries[0]
                 single_prompt = first_summary.get("web_search_prompt") or ""
                 if single_prompt and Path(str(single_prompt)).is_file():
@@ -2785,6 +2909,7 @@ def main() -> None:
                         web_prompt_paths,
                         output=str(root),
                         timeline_text=_build_edl_timeline_text(root),
+                        biliup_context=biliup_title_context,
                     )
                     merged_markdown_prompts = [str(merged_result["output"])]
                     print(
@@ -2845,6 +2970,7 @@ def main() -> None:
                             web_prompt_paths,
                             output=str(root),
                             timeline_text=_build_edl_timeline_text(root),
+                            biliup_context=biliup_title_context,
                         )
                         merged_markdown_prompts = [str(merged_result["output"])]
                         print(
@@ -2858,7 +2984,7 @@ def main() -> None:
                         )
         # 把最终提示词（大提示词 + 各视频小提示词）发布到 GitHub 私密仓库，
         # 失败不影响已完成流程。
-        if merged_markdown_prompts:
+        if merged_markdown_prompts and not args.no_publish_github:
             try:
                 from scripts.publish_prompts_github import publish as _publish_prompts
 

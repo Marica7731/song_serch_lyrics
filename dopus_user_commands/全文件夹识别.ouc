@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件夹识别</label>
-	<tip>按 ALE/EDL 全量生成外部 WAV；Windows 与 Mac 默认协同 ASR，支持中断后只续跑缺口</tip>
+	<tip>按 ALE/EDL 全量生成外部 WAV；ASR 后生成 Biliup V3 歌单命名提示词</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
@@ -64,10 +64,11 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
 		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
-		<instruction>    asrModeArg = &quot; --asr-mode all --asr-source audio_first --asr-audio-format wav&quot;</instruction>
+		<instruction>    asrModeArg = &quot; --asr-mode all --asr-source audio_first --asr-audio-format wav --biliup-title-v3&quot;</instruction>
 		<instruction>    DOpus.Output &quot;全量音频优先模式：按 ALE/EDL 一次性生成全部外部 WAV，所有匹配切片都会进入 ASR 队列，不等待达芬奇视频切片。&quot;</instruction>
 		<instruction>    DOpus.Output &quot;双机续跑：Windows 与 Mac 按待处理音频时长协同；Mac 不可用时回退 Windows，回传 SRT/提示词后清理本次远端目录。&quot;</instruction>
 		<instruction>    DOpus.Output &quot;评论证据：raw JSON 写入 youtube_comment_raw；原文、代码解析候选与 ALE/EDL 逐段对照写入 comment_audit。&quot;</instruction>
+		<instruction>    DOpus.Output &quot;Biliup V3：预检 ALE/EDL、VTUBER 来源资料与 APP 模板；提示词保留搜歌/ASR，并要求在歌单 Markdown 末尾嵌入命名 JSON。&quot;</instruction>
 		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>

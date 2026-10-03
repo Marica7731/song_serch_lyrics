@@ -20,6 +20,7 @@ from app.cli import (
     _default_asr_work_root,
     _assert_comment_complete_not_queued,
     _balanced_prompt_entry_groups,
+    _build_biliup_v3_context,
     _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
     _deleted_event_indices_by_video_id,
@@ -42,18 +43,71 @@ from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
-    def test_merged_gpt_prompt_requires_single_ascii_markdown_payload(self):
+    def test_merged_gpt_prompt_preserves_songlist_and_uses_biliup_context_for_v3_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
             prompt.write_text("ASR prompt\n", encoding="utf-8")
-            text = _build_merged_gpt_prompt([prompt])
+            biliup_context = {
+                "items": [{
+                    "video_id": "djQmHDF960c",
+                    "submission_url": "",
+                    "source_url": "https://www.youtube.com/watch?v=djQmHDF960c",
+                    "original_title": "歌枠 お披露目",
+                    "template_name": "测试模板",
+                    "app_template": "${template_title}${index}[${date}]${translated_title}",
+                    "resolved_title_skeleton": "【歌切】[2026-09-27]<translated_title>",
+                    "part_count": 1,
+                    "part_titles": [],
+                }],
+                "naming_prompt": (
+                    "待命名稿件：\nvideo_id: djQmHDF960c\n"
+                    "来源直播链接（仅供核对）：https://www.youtube.com/watch?v=djQmHDF960c\n"
+                    "稿件链接：（尚未投稿）\n原标题：歌枠 お披露目\n"
+                    "APP 模板：${template_title}${index}[${date}]${translated_title}\n"
+                    "变量已展开的完整标题骨架：【歌切】[2026-09-27]<translated_title>\n"
+                    "当前分 P 数：1\n"
+                ),
+            }
+            text = _build_merged_gpt_prompt([prompt], biliup_context=biliup_context)
 
-        self.assertIn("ASCII 英文文件名", text)
-        self.assertIn("songlist_vtuber_group01_merged.md", text)
-        self.assertIn("唯一一个四反引号外层", text)
+        self.assertIn("始终只生成一个完整标准歌单 Markdown 文件", text)
         self.assertIn("正文内部仍按标准保留三个", text)
         self.assertIn("不得输出不可复制的富文本", text)
         self.assertIn("英文文件名不等于英文翻译", text)
+        self.assertIn("唯一的 `biliup-title-naming/v3` JSON 代码块必须放在同一个 Markdown 文件末尾", text)
+        self.assertIn("不得另附 JSON 文件、不得只返回 JSON", text)
+        self.assertIn("原样使用其中的 `video_id`、`submission_url`、原标题、APP 模板", text)
+        self.assertIn("APP 模板：${template_title}${index}[${date}]${translated_title}", text)
+        self.assertIn("来源直播链接（仅供核对）", text)
+        self.assertIn("`NN. 歌名 - 歌手` 行按顺序逐行一对一原样复制", text)
+        self.assertIn("不得翻译歌曲名、使用时间索引格式", text)
+        self.assertIn("或把直播原标题拆成句子/短语作为分 P", text)
+        self.assertIn("完成正常歌单 Markdown，但不要输出可导入的部分 JSON", text)
+        self.assertIn("## 主歌单", text)
+        self.assertIn("## 开始时间版索引", text)
+        self.assertIn("## 起止时间版索引", text)
+        self.assertNotIn(str(prompt.parent), text)
+
+    def test_build_biliup_v3_context_uses_clip_date_without_misusing_edl_event_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "[2026-10-03][djQmHDF960c] sample"
+            folder.mkdir()
+            client = mock.Mock()
+            client.call_tool.return_value = {
+                "items": [{"video_id": "djQmHDF960c"}],
+                "naming_prompt": "v3 prompt",
+            }
+            with mock.patch("app.cli._folder_by_video_id", return_value={"djQmHDF960c": folder}), \
+                    mock.patch("app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client):
+                result = _build_biliup_v3_context(
+                    Path(tmp), ["djQmHDF960c"], uid=12345
+                )
+
+        self.assertEqual(result["naming_prompt"], "v3 prompt")
+        client.call_tool.assert_called_once_with(
+            "get_batch_title_context",
+            {"items": [{"videoId": "djQmHDF960c", "clipDate": "2026-10-03"}], "uid": 12345},
+        )
 
     def test_selected_file_transcription_accepts_external_wav_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

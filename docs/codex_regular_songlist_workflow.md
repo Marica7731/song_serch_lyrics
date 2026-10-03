@@ -112,6 +112,7 @@ EDL:
    用户明确要求并行时，可把不重叠的事件批次交给用户可见的独立分控对话；分控只返回规范歌名/歌手，不返回 URL、查询账本或证据散文，也不得直接修改仓库、提交或发布。冲突项回到待处理队列，不阻塞其他视频。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 14. 最终歌单与两段时间戳索引都不写作品、动画、电影、游戏、角色或版本“歌曲来源”尾注。术力口/UTAU/CeVIO 原曲的歌手栏必须统一为 `P主 feat.音源`，`feat.` 后不留空格；翻唱者不能替代原曲作者和原始音源。
+15. 全文件夹识别的生产 DOpus 命令默认启用 `--biliup-title-v3`。启动 ASR 前先从 ALE/EDL 确认视频 ID、日期，并用本机 Biliup MCP 读取 VTUBER 匹配资料与 APP 模板；Biliup 未运行或模板/来源未匹配时预检会失败，不消耗 ASR。ALE/EDL 事件数不是投稿稿件分 P 数：只有匹配到打开的稿件标签页时才使用其真实 P 数，否则按核实后主歌单行数生成，最终由 Biliup 导入预览校验。大搜歌任务保留原有 ASR、评论候选、联网歌词核实和三段 Markdown；同一 Markdown 文件末尾附唯一 v3 JSON。`part_titles` 按已核实 `主歌单` 的 `NN. 歌名 - 歌手` 行一对一原样映射，让 Biliup 能提取歌曲标签；禁止拆分直播标题或凭空补分 P。条数不匹配时保留歌单但不生成部分 JSON。隔离测试可额外传 `--no-publish-github`，避免归档测试产物。
 
 ASR + 独立分控对话识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 
