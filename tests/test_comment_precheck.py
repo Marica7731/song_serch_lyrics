@@ -1398,9 +1398,11 @@ class CommentSourceDriftTests(unittest.TestCase):
         )
 
         self.assertIn("第 2/3 组", text)
-        self.assertIn("最终也只输出一个完整的合并 Markdown 文件", text)
+        self.assertIn("最终也只生成一个完整的合并 Markdown 文件", text)
+        self.assertIn("可下载附件", text)
         self.assertIn("songlist_vtuber_group01_merged.md", text)
-        self.assertIn("唯一一个四反引号外层", text)
+        self.assertIn("只返回单行 `ATTACHMENT_UNAVAILABLE`", text)
+        self.assertNotIn("四反引号外层", text)
         self.assertIn("合并文件第一行写 `文件名：歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md`", text)
         self.assertIn("每个视频 section 仍必须从行首重复写 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`", text)
         self.assertIn("前面禁止加 `#`、`##`、列表符号、引用符或代码块标记", text)

@@ -201,7 +201,7 @@ py -3.11 scripts\materialize_edl_audio_slices.py E:\clip\a `
 
 每个完整歌单 Markdown 固定只包含：
 
-- 网页 GPT 输出载荷：附件优先使用短 ASCII 英文文件名（例如 `songlist_vtuber_group01_merged.md`）；界面不能创建附件时，只允许用一个四反引号外层 `markdown` 代码块传递完整文件，代码块外不得有聊天说明。四反引号只是容器，正文内部的三个 `text` 代码块必须原样保留；英文文件名不代表把日文歌名翻译成英文。
+- 网页 GPT 输出载荷：将完整文件保存为可下载 `.md` 附件，附件使用短 ASCII 英文名；正文仍保留标准中文文件名行、日文歌名和原有代码块结构。若当前环境无法创建附件且没有可访问的私库上传目标，只返回短状态，不得把大文件以内联文本展开。
 - 标准文件名行：`文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`
 - 一级标题：`# [YYYY-MM-DD][VIDEO_ID] VTuber`
 - `## 主歌单` 与第一个 `text` 代码块：只放 `NN. 歌名 - 歌手`
