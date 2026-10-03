@@ -1,0 +1,637 @@
+{
+  "schema": "independent-vs-reference-blind-comparison-v1",
+  "reference": "songlists/2026-10-02",
+  "independent": "songlists/2026-10-02-independent",
+  "video_count": 17,
+  "song_count": 328,
+  "difference_count": 51,
+  "per_video": {
+    "0glJS2YcY4s": 1,
+    "9FGofxKmUw8": 2,
+    "FERqDuaWvNQ": 2,
+    "X4hbVfD-FrA": 1,
+    "YXBlZDkoM6w": 1,
+    "ewSUkz6A5mU": 1,
+    "f7tAdg7uzxY": 1,
+    "iG6Xba3joQ0": 2,
+    "n-0oT8WOzFY": 4,
+    "r7VW5yo2YLc": 4,
+    "rFkUx21bTxU": 21,
+    "vKmq9iTpdz8": 7,
+    "xP8v0rrZP_s": 4
+  },
+  "differences": [
+    {
+      "video_id": "YXBlZDkoM6w",
+      "index": 2,
+      "reference": {
+        "song": "HAPPY BIRTHDAY to me",
+        "artist": "hy4_4yh"
+      },
+      "independent": {
+        "song": "HAPPY BIRTHDAY TO ME",
+        "artist": "こゑだ"
+      }
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "index": 14,
+      "reference": {
+        "song": "M.K.O",
+        "artist": "supercell"
+      },
+      "independent": {
+        "song": "笑ウ二重人格",
+        "artist": "ryo(supercell) feat.yoei."
+      }
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "index": 12,
+      "reference": {
+        "song": "Ex-Otogibanashi",
+        "artist": "ryo (supercell), かぐや(cv.夏吉ゆうこ) & 月見ヤチヨ(cv.早見沙織)"
+      },
+      "independent": {
+        "song": "Ex-Otogibanashi",
+        "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)"
+      }
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "index": 13,
+      "reference": {
+        "song": "ワールドイズマイン",
+        "artist": "ryo(supercell) feat.初音ミク"
+      },
+      "independent": {
+        "song": "ワールドイズマイン CPK! Remix",
+        "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)"
+      }
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "index": 14,
+      "reference": {
+        "song": "ハッピーシンセサイザ",
+        "artist": "EasyPop feat.巡音ルカ・GUMI"
+      },
+      "independent": {
+        "song": "ハッピーシンセサイザ",
+        "artist": "かぐや(cv.夏吉ゆうこ)"
+      }
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "index": 25,
+      "reference": {
+        "song": "ray",
+        "artist": "BUMP OF CHICKEN"
+      },
+      "independent": {
+        "song": "ray (超かぐや姫！ Version)",
+        "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)"
+      }
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "index": 6,
+      "reference": {
+        "song": "ふわふわ時間",
+        "artist": "桜高軽音部"
+      },
+      "independent": {
+        "song": "ふわふわ時間",
+        "artist": "放課後ティータイム"
+      }
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "index": 7,
+      "reference": {
+        "song": "Never Ending Story",
+        "artist": "부활"
+      },
+      "independent": {
+        "song": "Never Ending Story",
+        "artist": "IU"
+      }
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "index": 9,
+      "reference": {
+        "song": "チキチキバンバン",
+        "artist": "QUEENDOM"
+      },
+      "independent": {
+        "song": "ビビデバ",
+        "artist": "星街すいせい"
+      }
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "index": 11,
+      "reference": {
+        "song": "ハレ晴レユカイ",
+        "artist": "涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)"
+      },
+      "independent": {
+        "song": "ハレ晴レユカイ",
+        "artist": "涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)"
+      }
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 1,
+      "reference": {
+        "song": "渡月橋 ～君 想ふ～",
+        "artist": "倉木麻衣"
+      },
+      "independent": {
+        "song": "渡月橋 〜君 想ふ〜",
+        "artist": "倉木麻衣"
+      }
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 6,
+      "reference": {
+        "song": "千本桜",
+        "artist": "黒うさP feat.初音ミク"
+      },
+      "independent": {
+        "song": "千本(秋)桜",
+        "artist": "黒うさP feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "index": 9,
+      "reference": {
+        "song": "mosi mosi?",
+        "artist": "楽音"
+      },
+      "independent": {
+        "song": "命に嫌われている。",
+        "artist": "カンザキイオリ feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "index": 13,
+      "reference": {
+        "song": "sleep sleep feat.さとうもか",
+        "artist": "ぜったくん"
+      },
+      "independent": {
+        "song": "sleep sleep",
+        "artist": "ぜったくん feat.さとうもか"
+      }
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 3,
+      "reference": {
+        "song": "ドーナツホール",
+        "artist": "ハチ feat.GUMI"
+      },
+      "independent": {
+        "song": "ドーナツホール",
+        "artist": "ハチ feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 6,
+      "reference": {
+        "song": "ファンサ",
+        "artist": "mona(CV:夏川椎菜)"
+      },
+      "independent": {
+        "song": "ひとりごつ",
+        "artist": "ハチワレ(CV:田中誠人)"
+      }
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 13,
+      "reference": {
+        "song": "魔法って言っていいかな？",
+        "artist": "平井堅"
+      },
+      "independent": {
+        "song": "魔法って言っていいかな?",
+        "artist": "平井堅"
+      }
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "index": 3,
+      "reference": {
+        "song": "うそつき",
+        "artist": "めざめP feat.初音ミク"
+      },
+      "independent": {
+        "song": "うそつき",
+        "artist": "つなまる(めざめP) feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "index": 4,
+      "reference": {
+        "song": "またフタリ恋をする",
+        "artist": "綾野薫, 海賊王, Meat Goodbye feat.IA"
+      },
+      "independent": {
+        "song": "またフタリ恋をする",
+        "artist": "Meat Goodbye feat.IA"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 7,
+      "reference": {
+        "song": "ワールドイズマイン",
+        "artist": "ryo(supercell) feat.初音ミク"
+      },
+      "independent": {
+        "song": "ワールドイズマイン",
+        "artist": "supercell feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 14,
+      "reference": {
+        "song": "vestige -ヴェスティージ-",
+        "artist": "T.M.Revolution"
+      },
+      "independent": {
+        "song": "vestige-ヴェスティージ",
+        "artist": "T.M.Revolution"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 15,
+      "reference": {
+        "song": "ignited -イグナイテッド-",
+        "artist": "T.M.Revolution"
+      },
+      "independent": {
+        "song": "ignited イグナイテッド",
+        "artist": "T.M.Revolution"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 17,
+      "reference": {
+        "song": "ハレ晴レユカイ",
+        "artist": "涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)"
+      },
+      "independent": {
+        "song": "ハレ晴レユカイ",
+        "artist": "涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 18,
+      "reference": {
+        "song": "島のうた",
+        "artist": "セイレーン(CV.鈴木みのり)"
+      },
+      "independent": {
+        "song": "島のうた (セイレーンver.)",
+        "artist": "セイレーン (CV.鈴木みのり)"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 27,
+      "reference": {
+        "song": "星降る海",
+        "artist": "Aqu3ra・月見ヤチヨ(CV:早見沙織)"
+      },
+      "independent": {
+        "song": "星降る海",
+        "artist": "Aqu3ra,月見ヤチヨ(CV.早見沙織)"
+      }
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 29,
+      "reference": {
+        "song": "JANE DOE",
+        "artist": "米津玄師 & 宇多田ヒカル"
+      },
+      "independent": {
+        "song": "JANE DOE",
+        "artist": "米津玄師&宇多田ヒカル"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 3,
+      "reference": {
+        "song": "都落ち",
+        "artist": "ヨルシカ"
+      },
+      "independent": {
+        "song": "航海の唄",
+        "artist": "さユり"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 14,
+      "reference": {
+        "song": "深昏睡",
+        "artist": "春野 feat.初音ミク"
+      },
+      "independent": {
+        "song": "それを愛と呼ぶなら",
+        "artist": "Uru"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 19,
+      "reference": {
+        "song": "テオ",
+        "artist": "Omoi feat.初音ミク"
+      },
+      "independent": {
+        "song": "Dreamer",
+        "artist": "SelujNow"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 24,
+      "reference": {
+        "song": "テレキャスタービーボーイ",
+        "artist": "すりぃ feat.鏡音レン"
+      },
+      "independent": {
+        "song": "ロキ",
+        "artist": "みきとP feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 27,
+      "reference": {
+        "song": "なんでもないや",
+        "artist": "RADWIMPS"
+      },
+      "independent": {
+        "song": "高嶺の花子さん",
+        "artist": "back number"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 29,
+      "reference": {
+        "song": "奏",
+        "artist": "スキマスイッチ"
+      },
+      "independent": {
+        "song": "奏(かなで)",
+        "artist": "スキマスイッチ"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 31,
+      "reference": {
+        "song": "Arrietty's Song",
+        "artist": "セシル・コルベル"
+      },
+      "independent": {
+        "song": "Arrietty's Song",
+        "artist": "Cécile Corbel"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 33,
+      "reference": {
+        "song": "さよならの夏~コクリコ坂から~",
+        "artist": "手嶌葵"
+      },
+      "independent": {
+        "song": "さよならの夏〜コクリコ坂から〜",
+        "artist": "手嶌葵"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 46,
+      "reference": {
+        "song": "裸の心",
+        "artist": "あいみょん"
+      },
+      "independent": {
+        "song": "恋をして",
+        "artist": "HY"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 52,
+      "reference": {
+        "song": "月のワルツ",
+        "artist": "諫山実生"
+      },
+      "independent": {
+        "song": "祝福",
+        "artist": "YOASOBI"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 54,
+      "reference": {
+        "song": "すずめ feat.十明",
+        "artist": "RADWIMPS"
+      },
+      "independent": {
+        "song": "Ginger",
+        "artist": "TOMOO"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 57,
+      "reference": {
+        "song": "贖罪",
+        "artist": "傘村トータ feat.IA・結月ゆかり・初音ミク・Fukase・Ken"
+      },
+      "independent": {
+        "song": "贖罪",
+        "artist": "傘村トータ"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 60,
+      "reference": {
+        "song": "靴の花火",
+        "artist": "ヨルシカ"
+      },
+      "independent": {
+        "song": "夜明けと蛍",
+        "artist": "n-buna feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 63,
+      "reference": {
+        "song": "JANE DOE",
+        "artist": "米津玄師 & 宇多田ヒカル"
+      },
+      "independent": {
+        "song": "JANE DOE",
+        "artist": "米津玄師&宇多田ヒカル"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 64,
+      "reference": {
+        "song": "モザイクロール",
+        "artist": "DECO*27 feat.GUMI"
+      },
+      "independent": {
+        "song": "モザイクロール",
+        "artist": "DECO*27 feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 69,
+      "reference": {
+        "song": "inside you",
+        "artist": "milet"
+      },
+      "independent": {
+        "song": "MAYBE",
+        "artist": "西野カナ"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 71,
+      "reference": {
+        "song": "ninelie",
+        "artist": "Aimer with chelly (EGOIST)"
+      },
+      "independent": {
+        "song": "サルビア",
+        "artist": "Auauo feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 73,
+      "reference": {
+        "song": "レクイエム",
+        "artist": "Kanaria feat.星街すいせい"
+      },
+      "independent": {
+        "song": "unreplica",
+        "artist": "yumegui"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 77,
+      "reference": {
+        "song": "手紙 ～拝啓 十五の君へ～",
+        "artist": "アンジェラ・アキ"
+      },
+      "independent": {
+        "song": "手紙〜拝啓 十五の君へ〜",
+        "artist": "アンジェラ・アキ"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 83,
+      "reference": {
+        "song": "渡月橋 ～君 想ふ～",
+        "artist": "倉木麻衣"
+      },
+      "independent": {
+        "song": "渡月橋 〜君 想ふ〜",
+        "artist": "倉木麻衣"
+      }
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "index": 87,
+      "reference": {
+        "song": "六兆年と一夜物語",
+        "artist": "kemu feat.IA"
+      },
+      "independent": {
+        "song": "再教育",
+        "artist": "Neru feat.初音ミク"
+      }
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 7,
+      "reference": {
+        "song": "ニホンノミカタ -ネバダカラキマシタ-",
+        "artist": "矢島美容室"
+      },
+      "independent": {
+        "song": "ニホンノミカタ －ネバダカラキマシタ－",
+        "artist": "矢島美容室"
+      }
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 10,
+      "reference": {
+        "song": "Falco-ファルコ-",
+        "artist": "島谷ひとみ"
+      },
+      "independent": {
+        "song": "Falco -ファルコ-",
+        "artist": "島谷ひとみ"
+      }
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 15,
+      "reference": {
+        "song": "渡月橋 ～君 想ふ～",
+        "artist": "倉木麻衣"
+      },
+      "independent": {
+        "song": "渡月橋 〜君 想ふ〜",
+        "artist": "倉木麻衣"
+      }
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 27,
+      "reference": {
+        "song": "螺旋 - RASEN",
+        "artist": "9Lana"
+      },
+      "independent": {
+        "song": "螺旋 - RASEN - Acoustic Ver.",
+        "artist": "9Lana"
+      }
+    }
+  ]
+}

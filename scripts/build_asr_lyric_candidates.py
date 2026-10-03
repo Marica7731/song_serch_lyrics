@@ -45,6 +45,18 @@ def _srt_texts(path: str, fallback: str) -> list[tuple[int, str]]:
 
 def _phrases(item: dict[str, Any]) -> list[str]:
     texts = _srt_texts(str(item.get("srt") or ""), str(item.get("text") or ""))
+    if len(texts) == 1 and len(texts[0][1]) >= 60:
+        long_text = texts[0][1]
+        window = 28
+        phrases: list[str] = []
+        for ratio in (0.30, 0.55, 0.80):
+            start = min(len(long_text) - window, max(0, int(len(long_text) * ratio)))
+            phrase = long_text[start : start + window].strip()
+            if len(phrase) >= 16 and phrase not in phrases:
+                phrases.append(phrase)
+        if phrases:
+            return phrases
+
     candidates: list[tuple[int, str]] = []
     for pos, (cue, text) in enumerate(texts):
         if len(text) >= 12:
@@ -153,7 +165,12 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=15)
     args = parser.parse_args()
 
-    inventory = _load(args.inventory_json)
+    inventory_payload = _load(args.inventory_json)
+    inventory = (
+        inventory_payload.get("records", [])
+        if isinstance(inventory_payload, dict)
+        else inventory_payload
+    )
     working = _load(args.working_json)
     skip = {(str(row.get("video_id")), int(row.get("event_number"))) for row in working.get("records", [])}
     targets = [

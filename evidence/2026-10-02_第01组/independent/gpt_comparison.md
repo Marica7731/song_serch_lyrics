@@ -1,0 +1,71 @@
+# 独立结果 vs 历史结果一次性盲对比
+
+- 视频数：17
+- 歌曲数：328
+- 差异行数：51
+
+- `0glJS2YcY4s`: 1
+- `9FGofxKmUw8`: 2
+- `FERqDuaWvNQ`: 2
+- `X4hbVfD-FrA`: 1
+- `YXBlZDkoM6w`: 1
+- `ewSUkz6A5mU`: 1
+- `f7tAdg7uzxY`: 1
+- `iG6Xba3joQ0`: 2
+- `n-0oT8WOzFY`: 4
+- `r7VW5yo2YLc`: 4
+- `rFkUx21bTxU`: 21
+- `vKmq9iTpdz8`: 7
+- `xP8v0rrZP_s`: 4
+
+- `YXBlZDkoM6w` #02: reference `HAPPY BIRTHDAY to me - hy4_4yh`; independent `HAPPY BIRTHDAY TO ME - こゑだ`
+- `X4hbVfD-FrA` #14: reference `M.K.O - supercell`; independent `笑ウ二重人格 - ryo(supercell) feat.yoei.`
+- `r7VW5yo2YLc` #12: reference `Ex-Otogibanashi - ryo (supercell), かぐや(cv.夏吉ゆうこ) & 月見ヤチヨ(cv.早見沙織)`; independent `Ex-Otogibanashi - かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)`
+- `r7VW5yo2YLc` #13: reference `ワールドイズマイン - ryo(supercell) feat.初音ミク`; independent `ワールドイズマイン CPK! Remix - かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)`
+- `r7VW5yo2YLc` #14: reference `ハッピーシンセサイザ - EasyPop feat.巡音ルカ・GUMI`; independent `ハッピーシンセサイザ - かぐや(cv.夏吉ゆうこ)`
+- `r7VW5yo2YLc` #25: reference `ray - BUMP OF CHICKEN`; independent `ray (超かぐや姫！ Version) - かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)`
+- `n-0oT8WOzFY` #06: reference `ふわふわ時間 - 桜高軽音部`; independent `ふわふわ時間 - 放課後ティータイム`
+- `n-0oT8WOzFY` #07: reference `Never Ending Story - 부활`; independent `Never Ending Story - IU`
+- `n-0oT8WOzFY` #09: reference `チキチキバンバン - QUEENDOM`; independent `ビビデバ - 星街すいせい`
+- `n-0oT8WOzFY` #11: reference `ハレ晴レユカイ - 涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)`; independent `ハレ晴レユカイ - 涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)`
+- `iG6Xba3joQ0` #01: reference `渡月橋 ～君 想ふ～ - 倉木麻衣`; independent `渡月橋 〜君 想ふ〜 - 倉木麻衣`
+- `iG6Xba3joQ0` #06: reference `千本桜 - 黒うさP feat.初音ミク`; independent `千本(秋)桜 - 黒うさP feat.初音ミク`
+- `FERqDuaWvNQ` #09: reference `mosi mosi? - 楽音`; independent `命に嫌われている。 - カンザキイオリ feat.初音ミク`
+- `FERqDuaWvNQ` #13: reference `sleep sleep feat.さとうもか - ぜったくん`; independent `sleep sleep - ぜったくん feat.さとうもか`
+- `ewSUkz6A5mU` #03: reference `ドーナツホール - ハチ feat.GUMI`; independent `ドーナツホール - ハチ feat.初音ミク`
+- `0glJS2YcY4s` #06: reference `ファンサ - mona(CV:夏川椎菜)`; independent `ひとりごつ - ハチワレ(CV:田中誠人)`
+- `f7tAdg7uzxY` #13: reference `魔法って言っていいかな？ - 平井堅`; independent `魔法って言っていいかな? - 平井堅`
+- `9FGofxKmUw8` #03: reference `うそつき - めざめP feat.初音ミク`; independent `うそつき - つなまる(めざめP) feat.初音ミク`
+- `9FGofxKmUw8` #04: reference `またフタリ恋をする - 綾野薫, 海賊王, Meat Goodbye feat.IA`; independent `またフタリ恋をする - Meat Goodbye feat.IA`
+- `vKmq9iTpdz8` #07: reference `ワールドイズマイン - ryo(supercell) feat.初音ミク`; independent `ワールドイズマイン - supercell feat.初音ミク`
+- `vKmq9iTpdz8` #14: reference `vestige -ヴェスティージ- - T.M.Revolution`; independent `vestige-ヴェスティージ - T.M.Revolution`
+- `vKmq9iTpdz8` #15: reference `ignited -イグナイテッド- - T.M.Revolution`; independent `ignited イグナイテッド - T.M.Revolution`
+- `vKmq9iTpdz8` #17: reference `ハレ晴レユカイ - 涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)`; independent `ハレ晴レユカイ - 涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)`
+- `vKmq9iTpdz8` #18: reference `島のうた - セイレーン(CV.鈴木みのり)`; independent `島のうた (セイレーンver.) - セイレーン (CV.鈴木みのり)`
+- `vKmq9iTpdz8` #27: reference `星降る海 - Aqu3ra・月見ヤチヨ(CV:早見沙織)`; independent `星降る海 - Aqu3ra,月見ヤチヨ(CV.早見沙織)`
+- `vKmq9iTpdz8` #29: reference `JANE DOE - 米津玄師 & 宇多田ヒカル`; independent `JANE DOE - 米津玄師&宇多田ヒカル`
+- `rFkUx21bTxU` #03: reference `都落ち - ヨルシカ`; independent `航海の唄 - さユり`
+- `rFkUx21bTxU` #14: reference `深昏睡 - 春野 feat.初音ミク`; independent `それを愛と呼ぶなら - Uru`
+- `rFkUx21bTxU` #19: reference `テオ - Omoi feat.初音ミク`; independent `Dreamer - SelujNow`
+- `rFkUx21bTxU` #24: reference `テレキャスタービーボーイ - すりぃ feat.鏡音レン`; independent `ロキ - みきとP feat.初音ミク`
+- `rFkUx21bTxU` #27: reference `なんでもないや - RADWIMPS`; independent `高嶺の花子さん - back number`
+- `rFkUx21bTxU` #29: reference `奏 - スキマスイッチ`; independent `奏(かなで) - スキマスイッチ`
+- `rFkUx21bTxU` #31: reference `Arrietty's Song - セシル・コルベル`; independent `Arrietty's Song - Cécile Corbel`
+- `rFkUx21bTxU` #33: reference `さよならの夏~コクリコ坂から~ - 手嶌葵`; independent `さよならの夏〜コクリコ坂から〜 - 手嶌葵`
+- `rFkUx21bTxU` #46: reference `裸の心 - あいみょん`; independent `恋をして - HY`
+- `rFkUx21bTxU` #52: reference `月のワルツ - 諫山実生`; independent `祝福 - YOASOBI`
+- `rFkUx21bTxU` #54: reference `すずめ feat.十明 - RADWIMPS`; independent `Ginger - TOMOO`
+- `rFkUx21bTxU` #57: reference `贖罪 - 傘村トータ feat.IA・結月ゆかり・初音ミク・Fukase・Ken`; independent `贖罪 - 傘村トータ`
+- `rFkUx21bTxU` #60: reference `靴の花火 - ヨルシカ`; independent `夜明けと蛍 - n-buna feat.初音ミク`
+- `rFkUx21bTxU` #63: reference `JANE DOE - 米津玄師 & 宇多田ヒカル`; independent `JANE DOE - 米津玄師&宇多田ヒカル`
+- `rFkUx21bTxU` #64: reference `モザイクロール - DECO*27 feat.GUMI`; independent `モザイクロール - DECO*27 feat.初音ミク`
+- `rFkUx21bTxU` #69: reference `inside you - milet`; independent `MAYBE - 西野カナ`
+- `rFkUx21bTxU` #71: reference `ninelie - Aimer with chelly (EGOIST)`; independent `サルビア - Auauo feat.初音ミク`
+- `rFkUx21bTxU` #73: reference `レクイエム - Kanaria feat.星街すいせい`; independent `unreplica - yumegui`
+- `rFkUx21bTxU` #77: reference `手紙 ～拝啓 十五の君へ～ - アンジェラ・アキ`; independent `手紙〜拝啓 十五の君へ〜 - アンジェラ・アキ`
+- `rFkUx21bTxU` #83: reference `渡月橋 ～君 想ふ～ - 倉木麻衣`; independent `渡月橋 〜君 想ふ〜 - 倉木麻衣`
+- `rFkUx21bTxU` #87: reference `六兆年と一夜物語 - kemu feat.IA`; independent `再教育 - Neru feat.初音ミク`
+- `xP8v0rrZP_s` #07: reference `ニホンノミカタ -ネバダカラキマシタ- - 矢島美容室`; independent `ニホンノミカタ －ネバダカラキマシタ－ - 矢島美容室`
+- `xP8v0rrZP_s` #10: reference `Falco-ファルコ- - 島谷ひとみ`; independent `Falco -ファルコ- - 島谷ひとみ`
+- `xP8v0rrZP_s` #15: reference `渡月橋 ～君 想ふ～ - 倉木麻衣`; independent `渡月橋 〜君 想ふ〜 - 倉木麻衣`
+- `xP8v0rrZP_s` #27: reference `螺旋 - RASEN - 9Lana`; independent `螺旋 - RASEN - Acoustic Ver. - 9Lana`

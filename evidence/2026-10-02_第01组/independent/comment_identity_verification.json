@@ -1,0 +1,4386 @@
+{
+  "schema": "comment-identity-ytsearch-override-v1",
+  "source_precheck": "evidence/2026-10-02_第01组/independent/comment_candidate_precheck.json",
+  "tool": "yt-dlp",
+  "yt_dlp_version": "2025.10.14",
+  "query_count": 160,
+  "verified_source_count": 138,
+  "needs_review_count": 22,
+  "results": [
+    {
+      "key": "10月無口な君を忘れる\tあたらよ",
+      "song": "10月無口な君を忘れる",
+      "artist": "あたらよ",
+      "query": "ytsearch1:\"10月無口な君を忘れる\" \"あたらよ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=zO8yNYEsYTc",
+      "result": {
+        "id": "zO8yNYEsYTc",
+        "title": "あたらよ-10月無口な君を忘れる(Music Video)",
+        "channel": "あたらよ - Atarayo",
+        "uploader": "あたらよ - Atarayo",
+        "channel_url": "https://www.youtube.com/channel/UCgrtbLQsox2EYtF0iVclZjA",
+        "duration": 330.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.426
+    },
+    {
+      "key": "1・2・3\tそらるまふまふ",
+      "song": "1・2・3",
+      "artist": "そらる×まふまふ",
+      "query": "ytsearch1:\"1・2・3\" \"そらる×まふまふ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ajjN7eAnyZE",
+      "result": {
+        "id": "ajjN7eAnyZE",
+        "title": "[ポケットモンスターOP]１・２・３／After the Rain（そらる×まふまふ）",
+        "channel": "まふまふちゃんねる",
+        "uploader": "まふまふちゃんねる",
+        "channel_url": "https://www.youtube.com/channel/UCOTR1tcOAhjgi6YukrPpZxg",
+        "duration": 301.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.499
+    },
+    {
+      "key": "angelusアンジェラス\t島谷ひとみ",
+      "song": "ANGELUS -アンジェラス",
+      "artist": "島谷ひとみ",
+      "query": "ytsearch1:\"ANGELUS -アンジェラス\" \"島谷ひとみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=RVxPNDFFc74",
+      "result": {
+        "id": "RVxPNDFFc74",
+        "title": "島谷ひとみ / 「ANGELUS -アンジェラス-」【OFFICIAL  MV FULL SIZE】",
+        "channel": "avex",
+        "uploader": "avex",
+        "channel_url": "https://www.youtube.com/channel/UC1oPBUWifc0QOOY8DEKhLuQ",
+        "duration": 269.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.694
+    },
+    {
+      "key": "beautifulworld\t宇多田ヒカル",
+      "song": "Beautiful World",
+      "artist": "宇多田ヒカル",
+      "query": "ytsearch5:\"Beautiful World\" \"宇多田ヒカル\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=4g-xa8fPKLw",
+      "result": {
+        "id": "4g-xa8fPKLw",
+        "title": "Beautiful World－宇多田ヒカル【中日字幕】",
+        "channel": "mj",
+        "uploader": "mj",
+        "channel_url": "https://www.youtube.com/channel/UClNPVmQbgacKJLbZ9RTNWrg",
+        "duration": 301.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.139
+    },
+    {
+      "key": "butterfly\t和田光司",
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "query": "ytsearch5:\"Butter-Fly\" \"和田光司\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=YAxNwRb93xk",
+      "result": {
+        "id": "YAxNwRb93xk",
+        "title": "Butter-Fly / 和田光司【Animelo Summer Live 2014 -ONENESS- Day1】",
+        "channel": "AnimeloSummerLive",
+        "uploader": "AnimeloSummerLive",
+        "channel_url": "https://www.youtube.com/channel/UCF7JaqjycnRIdV9erXp2eyg",
+        "duration": 281.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.404
+    },
+    {
+      "key": "byyourside\t小川大輝",
+      "song": "by your side",
+      "artist": "小川大輝",
+      "query": "ytsearch1:\"by your side\" \"小川大輝\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=7hdMJZ7wpP0",
+      "result": {
+        "id": "7hdMJZ7wpP0",
+        "title": "by your side - 小川大輝 feat.初音ミク",
+        "channel": "小川大輝",
+        "uploader": "小川大輝",
+        "channel_url": "https://www.youtube.com/channel/UCMI69LsSJi8-qv8qO77Xtkw",
+        "duration": 253.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.403
+    },
+    {
+      "key": "calc\tジミーサムp初音ミク",
+      "song": "Calc.",
+      "artist": "ジミーサムP feat.初音ミク",
+      "query": "ytsearch1:\"Calc.\" \"ジミーサムP feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=bJBwI1Uh2_c",
+      "result": {
+        "id": "bJBwI1Uh2_c",
+        "title": "[Aviutl Only] ジミーサムP feat.初音ミク『Calc.』",
+        "channel": "スタジオjin",
+        "uploader": "スタジオjin",
+        "channel_url": "https://www.youtube.com/channel/UChOQUn0YNN-MkU2GFOLSpsg",
+        "duration": 236.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.399
+    },
+    {
+      "key": "closer\t井上ジョー",
+      "song": "CLOSER",
+      "artist": "井上ジョー",
+      "query": "ytsearch5:\"CLOSER\" \"井上ジョー\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=p8Ph5VPBJcg",
+      "result": {
+        "id": "p8Ph5VPBJcg",
+        "title": "【カラオケOn Vocal】 CLOSER / 歌詞付きMAD『NARUTO疾風伝 OP』井上ジョー｜Naruto Shippuden OP 4【MAD/AMV】",
+        "channel": "ゆりぴょんChannel🎵",
+        "uploader": "ゆりぴょんChannel🎵",
+        "channel_url": "https://www.youtube.com/channel/UCiscnNzOe1lf8gL-b0yaNnA",
+        "duration": 189.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.272
+    },
+    {
+      "key": "dontsaylazy\t桜高軽音部",
+      "song": "Don't say \"lazy\"",
+      "artist": "桜高軽音部",
+      "query": "ytsearch1:\"Don't say \"lazy\"\" \"桜高軽音部\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Jc6mkHXC8Z4",
+      "result": {
+        "id": "Jc6mkHXC8Z4",
+        "title": "Don't say lazy - 桜高軽音部 (Cover) / VESPERBELL カスカ",
+        "channel": "VESPERBELL",
+        "uploader": "VESPERBELL",
+        "channel_url": "https://www.youtube.com/channel/UCPd0Z22gF43dUidPYEQO5-w",
+        "duration": 265.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.456
+    },
+    {
+      "key": "eternalsnow\tchanginmylife",
+      "song": "Eternal Snow",
+      "artist": "Changin' My Life",
+      "query": "ytsearch1:\"Eternal Snow\" \"Changin' My Life\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=bdjTV0hLFeQ",
+      "result": {
+        "id": "bdjTV0hLFeQ",
+        "title": "Eternal Snow - Changin' My Life (official music video with subs)",
+        "channel": "hinatasama007",
+        "uploader": "hinatasama007",
+        "channel_url": "https://www.youtube.com/channel/UCMSDP0l_bPpSDsfvB4qajpA",
+        "duration": 291.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.855
+    },
+    {
+      "key": "falcoファルコ\t島谷ひとみ",
+      "song": "Falco-ファルコ",
+      "artist": "島谷ひとみ",
+      "query": "ytsearch1:\"Falco-ファルコ\" \"島谷ひとみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=wmWCZ85R3sI",
+      "result": {
+        "id": "wmWCZ85R3sI",
+        "title": "島谷ひとみ / 「Falco -ファルコ-」【OFFICIAL  MV FULL SIZE】",
+        "channel": "avex",
+        "uploader": "avex",
+        "channel_url": "https://www.youtube.com/channel/UC1oPBUWifc0QOOY8DEKhLuQ",
+        "duration": 219.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.245
+    },
+    {
+      "key": "go\tflow",
+      "song": "Go!!!",
+      "artist": "FLOW",
+      "query": "ytsearch1:\"Go!!!\" \"FLOW\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=AE4b9jO1uB4",
+      "result": {
+        "id": "AE4b9jO1uB4",
+        "title": "FLOW - Go!!! (Music Video)",
+        "channel": "FLOW Official YouTube Channel",
+        "uploader": "FLOW Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UCLakaKEelmUdqQISLjwIRmg",
+        "duration": 266.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.171
+    },
+    {
+      "key": "goodbyedays\tyui",
+      "song": "Good-bye days",
+      "artist": "YUI",
+      "query": "ytsearch1:\"Good-bye days\" \"YUI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=S-FPpuII6gA",
+      "result": {
+        "id": "S-FPpuII6gA",
+        "title": "YUI - Good bye Days (Subtitle)",
+        "channel": "diLa DigaZ",
+        "uploader": "diLa DigaZ",
+        "channel_url": "https://www.youtube.com/channel/UCrroXPiGEfDgfqjw17LqhyQ",
+        "duration": 275.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.398
+    },
+    {
+      "key": "hotlimit\ttmrevolution",
+      "song": "HOT LIMIT",
+      "artist": "T.M.Revolution",
+      "query": "ytsearch1:\"HOT LIMIT\" \"T.M.Revolution\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=vBmU5v2EyxM",
+      "result": {
+        "id": "vBmU5v2EyxM",
+        "title": "T.M.Revolution  - HOT LIMIT｜Official Music Video",
+        "channel": "T.M.Revolution",
+        "uploader": "T.M.Revolution",
+        "channel_url": "https://www.youtube.com/channel/UCq1xU8DeDDRqu2q618RDvhQ",
+        "duration": 227.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.494
+    },
+    {
+      "key": "ignitedイグナイテッド\ttmrevolution",
+      "song": "ignited イグナイテッド",
+      "artist": "T.M.Revolution",
+      "query": "ytsearch5:\"ignited イグナイテッド\" \"T.M.Revolution\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=my7Rtb6ToZ4",
+      "result": {
+        "id": "my7Rtb6ToZ4",
+        "title": "T.M.Revolution  - ignited -イグナイテッド-｜Official Music Video (TVアニメ『機動戦士ガンダムSEED DESTINY』OPテーマソング)",
+        "channel": "T.M.Revolution",
+        "uploader": "T.M.Revolution",
+        "channel_url": "https://www.youtube.com/channel/UCq1xU8DeDDRqu2q618RDvhQ",
+        "duration": 190.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.294
+    },
+    {
+      "key": "janedoe\t米津玄師宇多田ヒカル",
+      "song": "JANE DOE",
+      "artist": "米津玄師&宇多田ヒカル",
+      "query": "ytsearch1:\"JANE DOE\" \"米津玄師&宇多田ヒカル\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Xe5CxItlthg",
+      "result": {
+        "id": "Xe5CxItlthg",
+        "title": "勇太 / YUTA 『JANE DOE - 米津玄師 & 宇多田ヒカル』 踊ってみた | Freestyle Dance.",
+        "channel": "勇太 / YUTA",
+        "uploader": "勇太 / YUTA",
+        "channel_url": "https://www.youtube.com/channel/UC5A2w-bWH2t5GrIHWAYfhVw",
+        "duration": 239.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.972
+    },
+    {
+      "key": "kickback\t米津玄師",
+      "song": "KICK BACK",
+      "artist": "米津玄師",
+      "query": "ytsearch1:\"KICK BACK\" \"米津玄師\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=M2cckDmNLMI",
+      "result": {
+        "id": "M2cckDmNLMI",
+        "title": "米津玄師 Kenshi Yonezu - KICKBACK",
+        "channel": "Kenshi Yonezu  米津玄師",
+        "uploader": "Kenshi Yonezu  米津玄師",
+        "channel_url": "https://www.youtube.com/channel/UCUCeZaZeJbEYAAzvMgrKOPQ",
+        "duration": 228.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.626
+    },
+    {
+      "key": "mainactor\t美波",
+      "song": "main actor",
+      "artist": "美波",
+      "query": "ytsearch1:\"main actor\" \"美波\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=jb4ybTQwcdw",
+      "result": {
+        "id": "jb4ybTQwcdw",
+        "title": "\"main actor\" - 美波 (Minami) MV",
+        "channel": "Minami",
+        "uploader": "Minami",
+        "channel_url": "https://www.youtube.com/channel/UC2JzylaIF8qeowc7-5VwwmA",
+        "duration": 337.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.052
+    },
+    {
+      "key": "memeshe\tradwimps",
+      "song": "me me she",
+      "artist": "RADWIMPS",
+      "query": "ytsearch1:\"me me she\" \"RADWIMPS\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=wvvItrHEfRA",
+      "result": {
+        "id": "wvvItrHEfRA",
+        "title": "RADWIMPS - me me she [Official Music Video]",
+        "channel": "RADWIMPS",
+        "uploader": "RADWIMPS",
+        "channel_url": "https://www.youtube.com/channel/UCIVqvhyo8ttjYOmMJuhq_YQ",
+        "duration": 347.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.426
+    },
+    {
+      "key": "morethanwords\t羊文学",
+      "song": "more than words",
+      "artist": "羊文学",
+      "query": "ytsearch5:\"more than words\" \"羊文学\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=veCyzo3FKdc",
+      "result": {
+        "id": "veCyzo3FKdc",
+        "title": "羊文学 - more than words | Spotify On Stage Tokyo 2025",
+        "channel": "Hitsujibungaku",
+        "uploader": "Hitsujibungaku",
+        "channel_url": "https://www.youtube.com/channel/UCm0qsuAG6RN2FYKZ_r1nPyg",
+        "duration": 296.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.659
+    },
+    {
+      "key": "myself\tchanginmylife",
+      "song": "Myself",
+      "artist": "Changin' My Life",
+      "query": "ytsearch1:\"Myself\" \"Changin' My Life\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=NK_gZ4HQpb8",
+      "result": {
+        "id": "NK_gZ4HQpb8",
+        "title": "Changin' My Life『Myself』MV",
+        "channel": "n4ritai",
+        "uploader": "n4ritai",
+        "channel_url": "https://www.youtube.com/channel/UCYb0Y4Lkrtt8tysWQ_56Q5A",
+        "duration": 309.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.183
+    },
+    {
+      "key": "northernlights\t林原めぐみ",
+      "song": "Northern Lights",
+      "artist": "林原めぐみ",
+      "query": "ytsearch5:\"Northern Lights\" \"林原めぐみ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=VVb2k7QzY_U",
+      "result": {
+        "id": "VVb2k7QzY_U",
+        "title": "林原めぐみ_Northern lights_シャーマンキング OP【歌詞付き】",
+        "channel": "ふらっ2",
+        "uploader": "ふらっ2",
+        "channel_url": "https://www.youtube.com/channel/UCfB1JOVVrskNABEJE8H3Kbg",
+        "duration": 208.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.03
+    },
+    {
+      "key": "passon\t宇多田ヒカル",
+      "song": "Passon",
+      "artist": "宇多田ヒカル",
+      "query": "ytsearch1:\"Passon\" \"宇多田ヒカル\" official",
+      "status": "needs_review",
+      "reason": "support check failed: title=True, artist=False, url=True",
+      "url": "https://www.youtube.com/watch?v=ZkhylN-o2yQ",
+      "result": {
+        "id": "ZkhylN-o2yQ",
+        "title": "kingdom hearts passon by uta  hikaru",
+        "channel": "eekas1",
+        "uploader": "eekas1",
+        "channel_url": "https://www.youtube.com/channel/UCxWQrMfNhBk3kVohQpCwkfQ",
+        "duration": 280.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.727
+    },
+    {
+      "key": "planetes\tegoist",
+      "song": "Planetes",
+      "artist": "EGOIST",
+      "query": "ytsearch1:\"Planetes\" \"EGOIST\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=q2dbhaEEpiw",
+      "result": {
+        "id": "q2dbhaEEpiw",
+        "title": "EGOIST『Planetes』Music Video（OVA『Guilty Crown』Theme song）",
+        "channel": "EGOIST Official YouTube Channel",
+        "uploader": "EGOIST Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UCchlf66z1NueAv8xY117Lmw",
+        "duration": 366.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.358
+    },
+    {
+      "key": "pray\ttommyheavenly6",
+      "song": "Pray",
+      "artist": "Tommy heavenly6",
+      "query": "ytsearch1:\"Pray\" \"Tommy heavenly6\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=HY1rLlmrilI",
+      "result": {
+        "id": "HY1rLlmrilI",
+        "title": "[HD] Tommy heavenly6 - pray",
+        "channel": "Tommy february6 / Tommy heavenly6",
+        "uploader": "Tommy february6 / Tommy heavenly6",
+        "channel_url": "https://www.youtube.com/channel/UC0HxSOdO3O67nfy-11kcFJw",
+        "duration": 297.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.664
+    },
+    {
+      "key": "rainstopsgoodbye\tにおp初音ミク",
+      "song": "rain stops, good-bye",
+      "artist": "におP feat.初音ミク",
+      "query": "ytsearch1:\"rain stops, good-bye\" \"におP feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=oAY_zw7xpwg",
+      "result": {
+        "id": "oAY_zw7xpwg",
+        "title": "rain stops,good-bye（におP feat.初音ミク）みるてぃん",
+        "channel": "Miltin Official Channel",
+        "uploader": "Miltin Official Channel",
+        "channel_url": "https://www.youtube.com/channel/UCaHYJMVe6EYHbH-6UrwTYZg",
+        "duration": 102.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.446
+    },
+    {
+      "key": "ray\tbumpofchicken",
+      "song": "ray",
+      "artist": "BUMP OF CHICKEN",
+      "query": "ytsearch1:\"ray\" \"BUMP OF CHICKEN\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=_4BLiOP1aaY",
+      "result": {
+        "id": "_4BLiOP1aaY",
+        "title": "BUMP OF CHICKEN「ray」",
+        "channel": "BUMP OF CHICKEN",
+        "uploader": "BUMP OF CHICKEN",
+        "channel_url": "https://www.youtube.com/channel/UCOfESRUR5duQ2hMnTQ4oqhA",
+        "duration": 306.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.264
+    },
+    {
+      "key": "risinghope\tlisa",
+      "song": "Rising Hope",
+      "artist": "LiSA",
+      "query": "ytsearch1:\"Rising Hope\" \"LiSA\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IzhMzY5avLI",
+      "result": {
+        "id": "IzhMzY5avLI",
+        "title": "LiSA - Rising Hope",
+        "channel": "LiSA Official YouTube",
+        "uploader": "LiSA Official YouTube",
+        "channel_url": "https://www.youtube.com/channel/UCqEfdEvLG5oQWNYlDQrGlKw",
+        "duration": 249.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.357
+    },
+    {
+      "key": "rollingstar\tyui",
+      "song": "Rolling star",
+      "artist": "YUI",
+      "query": "ytsearch1:\"Rolling star\" \"YUI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=I3tkHg6SbrM",
+      "result": {
+        "id": "I3tkHg6SbrM",
+        "title": "Rolling star - YUI",
+        "channel": "YUI OFFICIAL YouTube CHANNEL",
+        "uploader": "YUI OFFICIAL YouTube CHANNEL",
+        "channel_url": "https://www.youtube.com/channel/UC9lr5wgAr16IwpYWhpySCgQ",
+        "duration": 203.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.058
+    },
+    {
+      "key": "sincerely\ttrue",
+      "song": "Sincerely",
+      "artist": "TRUE",
+      "query": "ytsearch1:\"Sincerely\" \"TRUE\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=uwph0dv9E6U",
+      "result": {
+        "id": "uwph0dv9E6U",
+        "title": "TRUE「Sincerely」 MV Full Size 『ヴァイオレット・エヴァーガーデン』OP主題歌/\"violet-evergarden\" Opning Theme「Sincerely」",
+        "channel": "Lantis Channel",
+        "uploader": "Lantis Channel",
+        "channel_url": "https://www.youtube.com/channel/UCpRh2xmGtaVhFVuyCB271pw",
+        "duration": 283.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.381
+    },
+    {
+      "key": "snowfairy\tfunkist",
+      "song": "snow fairy",
+      "artist": "FUNKIST",
+      "query": "ytsearch1:\"snow fairy\" \"FUNKIST\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=sCxyiE1pI0k",
+      "result": {
+        "id": "sCxyiE1pI0k",
+        "title": "FUNKIST [ Snow fairy ] OFFICIAL MUSIC VIDEO",
+        "channel": "FUNKIST official",
+        "uploader": "FUNKIST official",
+        "channel_url": "https://www.youtube.com/channel/UCsS4GcdzUm2wR-gKJomPcIQ",
+        "duration": 219.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.386
+    },
+    {
+      "key": "subtitle\tofficial髭男dism",
+      "song": "Subtitle",
+      "artist": "Official髭男dism",
+      "query": "ytsearch1:\"Subtitle\" \"Official髭男dism\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=hN5MBlGv2Ac",
+      "result": {
+        "id": "hN5MBlGv2Ac",
+        "title": "Official髭男dism - Subtitle [Official Video]",
+        "channel": "OFFICIAL HIGE DANDISM",
+        "uploader": "OFFICIAL HIGE DANDISM",
+        "channel_url": "https://www.youtube.com/channel/UC3vg17IZ1IV73xx069jG44w",
+        "duration": 322.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.363
+    },
+    {
+      "key": "sun\t星野源",
+      "song": "SUN",
+      "artist": "星野源",
+      "query": "ytsearch1:\"SUN\" \"星野源\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=7gcCRAl58u4",
+      "result": {
+        "id": "7gcCRAl58u4",
+        "title": "Gen Hoshino - SUN (Official Video)",
+        "channel": "星野源 Gen Hoshino",
+        "uploader": "星野源 Gen Hoshino",
+        "channel_url": "https://www.youtube.com/channel/UCPKlrgZXnnb89nSeITvTdGA",
+        "duration": 283.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.481
+    },
+    {
+      "key": "taidada\tずっと真夜中でいいのに",
+      "song": "TAIDADA",
+      "artist": "ずっと真夜中でいいのに。",
+      "query": "ytsearch1:\"TAIDADA\" \"ずっと真夜中でいいのに。\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IeyCdm9WwXM",
+      "result": {
+        "id": "IeyCdm9WwXM",
+        "title": "ZUTOMAYO – TAIDADA (Music Video)【Dandadan MAD】",
+        "channel": "ずっと真夜中でいいのに。 ZUTOMAYO",
+        "uploader": "ずっと真夜中でいいのに。 ZUTOMAYO",
+        "channel_url": "https://www.youtube.com/channel/UCv6P5nsS9rP4tDtFlqLU_QQ",
+        "duration": 226.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.416
+    },
+    {
+      "key": "testme\tちゃんみな",
+      "song": "TEST ME",
+      "artist": "ちゃんみな",
+      "query": "ytsearch1:\"TEST ME\" \"ちゃんみな\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=hQ4-H-nNNz4",
+      "result": {
+        "id": "hQ4-H-nNNz4",
+        "title": "CHANMINA - TEST ME (Official Music Video)",
+        "channel": "ちゃんみな [CHANMINA]",
+        "uploader": "ちゃんみな [CHANMINA]",
+        "channel_url": "https://www.youtube.com/channel/UConh1BwKagscq7EAP2Vng-g",
+        "duration": 213.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.362
+    },
+    {
+      "key": "together\tあきよしふみえ",
+      "song": "Together",
+      "artist": "あきよしふみえ",
+      "query": "ytsearch5:\"Together\" \"あきよしふみえ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=AZXD_fcU9XQ",
+      "result": {
+        "id": "AZXD_fcU9XQ",
+        "title": "アニメポケットモンスター音楽祭 あきよしふみえ - Together",
+        "channel": "Ouran",
+        "uploader": "Ouran",
+        "channel_url": "https://www.youtube.com/channel/UC0Vc0SL_La33mkjCp8araNQ",
+        "duration": 88.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.633
+    },
+    {
+      "key": "tomorrow\t岡本真夜",
+      "song": "TOMORROW",
+      "artist": "岡本真夜",
+      "query": "ytsearch1:\"TOMORROW\" \"岡本真夜\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IxN5s8YipbI",
+      "result": {
+        "id": "IxN5s8YipbI",
+        "title": "岡本真夜「TOMORROW」Music Video",
+        "channel": "TOKUMAJAPAN",
+        "uploader": "TOKUMAJAPAN",
+        "channel_url": "https://www.youtube.com/channel/UCAtDg_mnvPE7BLkCTuce47g",
+        "duration": 309.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.476
+    },
+    {
+      "key": "venus\tタッキー翼",
+      "song": "Venus",
+      "artist": "タッキー&翼",
+      "query": "ytsearch1:\"Venus\" \"タッキー&翼\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=DGV-0Lozr64",
+      "result": {
+        "id": "DGV-0Lozr64",
+        "title": "タッキー&翼 / 「Venus」 Music Video",
+        "channel": "avex",
+        "uploader": "avex",
+        "channel_url": "https://www.youtube.com/channel/UC1oPBUWifc0QOOY8DEKhLuQ",
+        "duration": 61.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.088
+    },
+    {
+      "key": "vestigeヴェスティージ\ttmrevolution",
+      "song": "vestige-ヴェスティージ",
+      "artist": "T.M.Revolution",
+      "query": "ytsearch1:\"vestige-ヴェスティージ\" \"T.M.Revolution\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=PHclD2joubc",
+      "result": {
+        "id": "PHclD2joubc",
+        "title": "T.M.Revolution  - vestige -ヴェスティージ-｜Official Music Video (TVアニメ『機動戦士ガンダムSEED DESTINY』OPテーマソング)",
+        "channel": "T.M.Revolution",
+        "uploader": "T.M.Revolution",
+        "channel_url": "https://www.youtube.com/channel/UCq1xU8DeDDRqu2q618RDvhQ",
+        "duration": 331.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.417
+    },
+    {
+      "key": "wxy\ttaniyuuki",
+      "song": "W/X/Y",
+      "artist": "Tani Yuuki",
+      "query": "ytsearch1:\"W/X/Y\" \"Tani Yuuki\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=mp2-w15SXms",
+      "result": {
+        "id": "mp2-w15SXms",
+        "title": "W/X/Y - Tani Yuuki (Official Lyric Video)",
+        "channel": "Tani Yuuki",
+        "uploader": "Tani Yuuki",
+        "channel_url": "https://www.youtube.com/channel/UCkPhQEwdob-Dc539qnJASvg",
+        "duration": 280.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.443
+    },
+    {
+      "key": "yume日和\t島谷ひとみ",
+      "song": "YUME日和",
+      "artist": "島谷ひとみ",
+      "query": "ytsearch1:\"YUME日和\" \"島谷ひとみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=LuNmfDmeCTc",
+      "result": {
+        "id": "LuNmfDmeCTc",
+        "title": "島谷ひとみ / 「YUME日和」【OFFICIAL  MV FULL SIZE】",
+        "channel": "avex",
+        "uploader": "avex",
+        "channel_url": "https://www.youtube.com/channel/UC1oPBUWifc0QOOY8DEKhLuQ",
+        "duration": 252.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.475
+    },
+    {
+      "key": "zips\ttmrevolution",
+      "song": "Zips",
+      "artist": "T.M.Revolution",
+      "query": "ytsearch1:\"Zips\" \"T.M.Revolution\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ZVHQa-d0vZI",
+      "result": {
+        "id": "ZVHQa-d0vZI",
+        "title": "T.M.Revolution - Zips｜Official Music Video",
+        "channel": "T.M.Revolution",
+        "uploader": "T.M.Revolution",
+        "channel_url": "https://www.youtube.com/channel/UCq1xU8DeDDRqu2q618RDvhQ",
+        "duration": 235.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.439
+    },
+    {
+      "key": "あのバンド\t結束バンド",
+      "song": "あのバンド",
+      "artist": "結束バンド",
+      "query": "ytsearch1:\"あのバンド\" \"結束バンド\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=5tc14WHUoMw",
+      "result": {
+        "id": "5tc14WHUoMw",
+        "title": "【LIVE映像】結束バンド「あのバンド」LIVE at STARRY / 「ぼっち・ざ・ろっく！」劇中曲",
+        "channel": "アニプレックス チャンネル",
+        "uploader": "アニプレックス チャンネル",
+        "channel_url": "https://www.youtube.com/channel/UC14QT5j2nQI8lKBCGtrrBQA",
+        "duration": 124.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.445
+    },
+    {
+      "key": "あぶく\tヨルシカ",
+      "song": "あぶく",
+      "artist": "ヨルシカ",
+      "query": "ytsearch1:\"あぶく\" \"ヨルシカ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=OHAjc-ayhus",
+      "result": {
+        "id": "OHAjc-ayhus",
+        "title": "ヨルシカ - あぶく（OFFICIAL VIDEO）",
+        "channel": "ヨルシカ / n-buna Official",
+        "uploader": "ヨルシカ / n-buna Official",
+        "channel_url": "https://www.youtube.com/channel/UCRIgIJQWuBJ0Cv_VlU3USNA",
+        "duration": 235.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.026
+    },
+    {
+      "key": "いってらっしゃい\tヒグチアイ",
+      "song": "いってらっしゃい",
+      "artist": "ヒグチアイ",
+      "query": "ytsearch5:\"いってらっしゃい\" \"ヒグチアイ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=DU2KGyQgso4",
+      "result": {
+        "id": "DU2KGyQgso4",
+        "title": "「進撃の巨人」The Final Season完結編（各話版）ノンクレジットED｜ヒグチアイ「いってらっしゃい」",
+        "channel": "ぽにきゃん-Anime PONY CANYON",
+        "uploader": "ぽにきゃん-Anime PONY CANYON",
+        "channel_url": "https://www.youtube.com/channel/UCb-ekPowbBlQhyt7ZXPiu5Q",
+        "duration": 92.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.05
+    },
+    {
+      "key": "いのちの名前\t木村弓",
+      "song": "いのちの名前",
+      "artist": "木村弓",
+      "query": "ytsearch1:\"いのちの名前\" \"木村弓\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=dUeIAvmN45M",
+      "result": {
+        "id": "dUeIAvmN45M",
+        "title": "いのちの名前 (木村弓) arranged 2021ver.／ダズビー COVER",
+        "channel": "DAZBEE official",
+        "uploader": "DAZBEE official",
+        "channel_url": "https://www.youtube.com/channel/UCUEvXLdpCtbzzDkcMI96llg",
+        "duration": 231.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.394
+    },
+    {
+      "key": "いろは唄\t未記載歌名已对齐歌手待联网核对",
+      "song": "いろは唄",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"いろは唄\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.093
+    },
+    {
+      "key": "おやすみ泣き声さよなら歌姫\tクリープハイプ",
+      "song": "おやすみ泣き声、さよなら歌姫",
+      "artist": "クリープハイプ",
+      "query": "ytsearch1:\"おやすみ泣き声、さよなら歌姫\" \"クリープハイプ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=GpADSdd68UI",
+      "result": {
+        "id": "GpADSdd68UI",
+        "title": "クリープハイプ「おやすみ泣き声、さよなら歌姫」",
+        "channel": "Victor Entertainment",
+        "uploader": "Victor Entertainment",
+        "channel_url": "https://www.youtube.com/channel/UC4YT50DP7hbMsor8FmyEPMw",
+        "duration": 293.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.443
+    },
+    {
+      "key": "かさなる影\theartsgrow",
+      "song": "かさなる影",
+      "artist": "Hearts Grow",
+      "query": "ytsearch1:\"かさなる影\" \"Hearts Grow\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=lzfp7Lnz6Ow",
+      "result": {
+        "id": "lzfp7Lnz6Ow",
+        "title": "銀魂 OP 4 Hearts Grow - かさなる影",
+        "channel": "Terrance Wong",
+        "uploader": "Terrance Wong",
+        "channel_url": "https://www.youtube.com/channel/UCCdug0FIOM1jzoZSKSyHPog",
+        "duration": 285.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.589
+    },
+    {
+      "key": "さようなら花泥棒さん\tメル初音ミク",
+      "song": "さようなら、花泥棒さん",
+      "artist": "メル feat.初音ミク",
+      "query": "ytsearch1:\"さようなら、花泥棒さん\" \"メル feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=C2MT8H2C2Nc",
+      "result": {
+        "id": "C2MT8H2C2Nc",
+        "title": "【弾き語り】さようなら、花泥棒さん／初音ミク(メル)　キー下げ(−3)　アコギ　cover",
+        "channel": "佑月",
+        "uploader": "佑月",
+        "channel_url": "https://www.youtube.com/channel/UCkuSXzLJrGjYtyhHMe6IhoQ",
+        "duration": 275.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.389
+    },
+    {
+      "key": "さんぽ\t井上あずみ",
+      "song": "さんぽ",
+      "artist": "井上あずみ",
+      "query": "ytsearch1:\"さんぽ\" \"井上あずみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=un5TduaacW8",
+      "result": {
+        "id": "un5TduaacW8",
+        "title": "[となりのトトロ] 　♪さんぽ/井上あずみ",
+        "channel": "D.C.J",
+        "uploader": "D.C.J",
+        "channel_url": "https://www.youtube.com/channel/UCAKkhRC1Mxgt5DEv3kCRijw",
+        "duration": 229.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.011
+    },
+    {
+      "key": "ずうっといっしょ\tキタニタツヤ",
+      "song": "ずうっといっしょ!",
+      "artist": "キタニタツヤ",
+      "query": "ytsearch1:\"ずうっといっしょ!\" \"キタニタツヤ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=pdkXf2Ztunk",
+      "result": {
+        "id": "pdkXf2Ztunk",
+        "title": "ずうっといっしょ！ / キタニタツヤ - ALWAYS BE WITH YOU XD / Tatsuya Kitani",
+        "channel": "キタニタツヤ / Tatsuya Kitani",
+        "uploader": "キタニタツヤ / Tatsuya Kitani",
+        "channel_url": "https://www.youtube.com/channel/UCgP3GbgbuVzAhlctGU5yuPA",
+        "duration": 181.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.398
+    },
+    {
+      "key": "それがあなたの幸せとしても\theavenz",
+      "song": "それがあなたの幸せとしても",
+      "artist": "Heavenz",
+      "query": "ytsearch1:\"それがあなたの幸せとしても\" \"Heavenz\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=2xEQOoFT4_8",
+      "result": {
+        "id": "2xEQOoFT4_8",
+        "title": "『それがあなたの幸せとしても』 - Heavenz feat. 巡音ルカ",
+        "channel": "Heavenz / Experimental Groove",
+        "uploader": "Heavenz / Experimental Groove",
+        "channel_url": "https://www.youtube.com/channel/UCPo-rSBkHv1DaQhqwibdYmg",
+        "duration": 269.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.468
+    },
+    {
+      "key": "それは小さな光のような\tさユり",
+      "song": "それは小さな光のような",
+      "artist": "さユり",
+      "query": "ytsearch1:\"それは小さな光のような\" \"さユり\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=M1ajQuujwKk",
+      "result": {
+        "id": "M1ajQuujwKk",
+        "title": "酸欠少女さユり『それは小さな光のような』MV(フルver)アニメ「僕だけがいない街」EDテーマ。『来世で会おう』MV（フル）とタイムリープしたMV",
+        "channel": "酸欠少女 さユり(Sanketsu-girl Sayuri)",
+        "uploader": "酸欠少女 さユり(Sanketsu-girl Sayuri)",
+        "channel_url": "https://www.youtube.com/channel/UC1wLdD1RVGp_rLH1NRJnD0A",
+        "duration": 282.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.731
+    },
+    {
+      "key": "たぶん\tyoasobi",
+      "song": "たぶん",
+      "artist": "YOASOBI",
+      "query": "ytsearch1:\"たぶん\" \"YOASOBI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=8iuLXODzL04",
+      "result": {
+        "id": "8iuLXODzL04",
+        "title": "YOASOBI「たぶん」Official Music  Video",
+        "channel": "YOASOBI and Echoes",
+        "uploader": "YOASOBI and Echoes",
+        "channel_url": "",
+        "duration": 264.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.453
+    },
+    {
+      "key": "とんぼのめがね\t未記載歌名已对齐歌手待联网核对",
+      "song": "とんぼのめがね",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"とんぼのめがね\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.134
+    },
+    {
+      "key": "どんぐりころころ\t未記載歌名已对齐歌手待联网核对",
+      "song": "どんぐりころころ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"どんぐりころころ\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.07
+    },
+    {
+      "key": "ひゅるりらぱっぱ\t未記載歌名已对齐歌手待联网核对",
+      "song": "ひゅるりらぱっぱ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"ひゅるりらぱっぱ\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.27
+    },
+    {
+      "key": "めざせポケモンマスター\t松本梨香",
+      "song": "めざせポケモンマスター",
+      "artist": "松本梨香",
+      "query": "ytsearch5:\"めざせポケモンマスター\" \"松本梨香\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=hMKf5mE3sdo",
+      "result": {
+        "id": "hMKf5mE3sdo",
+        "title": "サトシ（CV:松本梨香）- めざせポケモンマスター -with my friends- / THE FIRST TAKE",
+        "channel": "THE FIRST TAKE",
+        "uploader": "THE FIRST TAKE",
+        "channel_url": "https://www.youtube.com/channel/UC9zY_E8mcAo_Oq772LEZq8Q",
+        "duration": 294.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.421
+    },
+    {
+      "key": "やさしさに包まれたなら\t松任谷由実",
+      "song": "やさしさに包まれたなら",
+      "artist": "松任谷由実",
+      "query": "ytsearch5:\"やさしさに包まれたなら\" \"松任谷由実\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=N-uCT3jGEMs",
+      "result": {
+        "id": "N-uCT3jGEMs",
+        "title": "やさしさに包まれたなら - 荒井由実（松任谷由実）",
+        "channel": "high_note Music Lounge",
+        "uploader": "high_note Music Lounge",
+        "channel_url": "https://www.youtube.com/channel/UC88KSXMWdkv50V1Wm8CAYWg",
+        "duration": 190.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.251
+    },
+    {
+      "key": "アイドル\tyoasobi",
+      "song": "アイドル",
+      "artist": "YOASOBI",
+      "query": "ytsearch1:\"アイドル\" \"YOASOBI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ZRtdQ81jPUQ",
+      "result": {
+        "id": "ZRtdQ81jPUQ",
+        "title": "YOASOBI「アイドル」 Official Music Video",
+        "channel": "YOASOBI and Echoes",
+        "uploader": "YOASOBI and Echoes",
+        "channel_url": "",
+        "duration": 226.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.085
+    },
+    {
+      "key": "アイネクライネ\t米津玄師",
+      "song": "アイネクライネ",
+      "artist": "米津玄師",
+      "query": "ytsearch1:\"アイネクライネ\" \"米津玄師\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=-EKxzId_Sj4",
+      "result": {
+        "id": "-EKxzId_Sj4",
+        "title": "米津玄師  - アイネクライネ , Kenshi Yonezu - Eine Kleine",
+        "channel": "Kenshi Yonezu  米津玄師",
+        "uploader": "Kenshi Yonezu  米津玄師",
+        "channel_url": "https://www.youtube.com/channel/UCUCeZaZeJbEYAAzvMgrKOPQ",
+        "duration": 296.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.491
+    },
+    {
+      "key": "オツキミリサイタル\t未記載歌名已对齐歌手待联网核对",
+      "song": "オツキミリサイタル",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"オツキミリサイタル\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.053
+    },
+    {
+      "key": "オリオンをなぞる\tunisonsquaregarden",
+      "song": "オリオンをなぞる",
+      "artist": "UNISON SQUARE GARDEN",
+      "query": "ytsearch1:\"オリオンをなぞる\" \"UNISON SQUARE GARDEN\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Lw5o2pSrVbQ",
+      "result": {
+        "id": "Lw5o2pSrVbQ",
+        "title": "UNISON SQUARE GARDEN「オリオンをなぞる」MV",
+        "channel": "unisonsgofficial",
+        "uploader": "unisonsgofficial",
+        "channel_url": "https://www.youtube.com/channel/UC1uZYgOfncA-Gnk0GsLVK5A",
+        "duration": 267.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.43
+    },
+    {
+      "key": "キミに100パーセント\tきゃりーぱみゅぱみゅ",
+      "song": "キミに100パーセント",
+      "artist": "きゃりーぱみゅぱみゅ",
+      "query": "ytsearch5:\"キミに100パーセント\" \"きゃりーぱみゅぱみゅ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=cGI7wuHl5sg",
+      "result": {
+        "id": "cGI7wuHl5sg",
+        "title": "きゃりーぱみゅぱみゅ - キミに100パーセント (2012 in キラキラ武道館), Kyary Pamyu Pamyu - Kimi Ni 100 Percent (Live)",
+        "channel": "Warner Music Japan",
+        "uploader": "Warner Music Japan",
+        "channel_url": "https://www.youtube.com/channel/UCfb-Ly0RXaUGxglFJmPji1g",
+        "duration": 205.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.341
+    },
+    {
+      "key": "ギターと孤独と蒼い惑星\t結束バンド",
+      "song": "ギターと孤独と蒼い惑星",
+      "artist": "結束バンド",
+      "query": "ytsearch1:\"ギターと孤独と蒼い惑星\" \"結束バンド\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=B7BxrAAXl94",
+      "result": {
+        "id": "B7BxrAAXl94",
+        "title": "【Lyric Video】結束バンド「ギターと孤独と蒼い惑星」／ TVアニメ「ぼっち・ざ・ろっく！」第5話劇中曲",
+        "channel": "アニプレックス チャンネル",
+        "uploader": "アニプレックス チャンネル",
+        "channel_url": "https://www.youtube.com/channel/UC14QT5j2nQI8lKBCGtrrBQA",
+        "duration": 234.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.361
+    },
+    {
+      "key": "クラクラ\tado",
+      "song": "クラクラ",
+      "artist": "Ado",
+      "query": "ytsearch1:\"クラクラ\" \"Ado\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=W_fHWaoQwkw",
+      "result": {
+        "id": "W_fHWaoQwkw",
+        "title": "【Ado】クラクラ",
+        "channel": "Ado",
+        "uploader": "Ado",
+        "channel_url": "https://www.youtube.com/channel/UCln9P4Qm3-EAY4aiEPmRwEA",
+        "duration": 191.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.711
+    },
+    {
+      "key": "グレゴリオ\t古川本舗",
+      "song": "グレゴリオ",
+      "artist": "古川本舗",
+      "query": "ytsearch1:\"グレゴリオ\" \"古川本舗\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=a5WX1J8YL_c",
+      "result": {
+        "id": "a5WX1J8YL_c",
+        "title": "古川本舗 \"グレゴリオ feat.ちびた\" (Official Music Video)",
+        "channel": "古川本舗",
+        "uploader": "古川本舗",
+        "channel_url": "https://www.youtube.com/channel/UCGkrmvTw66Lo8feYb0IqtPw",
+        "duration": 321.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.378
+    },
+    {
+      "key": "サインはb\tb小町",
+      "song": "サインはB",
+      "artist": "B小町",
+      "query": "ytsearch1:\"サインはB\" \"B小町\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=oP2ankDgCbU",
+      "result": {
+        "id": "oP2ankDgCbU",
+        "title": "【フルバージョン】B小町「サインはB(ドラマver.)」ライブパフォーマンス映像",
+        "channel": "【推しの子】ドラマ&映画公式",
+        "uploader": "【推しの子】ドラマ&映画公式",
+        "channel_url": "https://www.youtube.com/channel/UCOg6J99CiUeh_LcETWRFxoA",
+        "duration": 245.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.582
+    },
+    {
+      "key": "サマータイムレコード\tじんia",
+      "song": "サマータイムレコード",
+      "artist": "じん feat.IA",
+      "query": "ytsearch5:\"サマータイムレコード\" \"じん feat.IA\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=qB4xRKllyeI",
+      "result": {
+        "id": "qB4xRKllyeI",
+        "title": "じん / サマータイムレコード (IA)【OFFICIAL MUSIC VIDEO】",
+        "channel": "IA PROJECT",
+        "uploader": "IA PROJECT",
+        "channel_url": "https://www.youtube.com/channel/UCu33JdVED-0vqaNyw_bCTKg",
+        "duration": 271.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.261
+    },
+    {
+      "key": "シザーハンズ\tnem歌名已对齐歌手待联网核对",
+      "song": "シザーハンズ",
+      "artist": "Nem（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"シザーハンズ\" \"Nem（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.046
+    },
+    {
+      "key": "シルエット\tkanaboon",
+      "song": "シルエット",
+      "artist": "KANA-BOON",
+      "query": "ytsearch5:\"シルエット\" \"KANA-BOON\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ZFoJYI7Q4iA",
+      "result": {
+        "id": "ZFoJYI7Q4iA",
+        "title": "KANA-BOON 『シルエット』Music Video",
+        "channel": "KANA-BOON Official YouTube Channel",
+        "uploader": "KANA-BOON Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UCGZcFTKIVXJLt1uo1dHfjAQ",
+        "duration": 266.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.422
+    },
+    {
+      "key": "セーラースターソング\t花沢加絵",
+      "song": "セーラースターソング",
+      "artist": "花沢加絵",
+      "query": "ytsearch1:\"セーラースターソング\" \"花沢加絵\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=0mN4J8iew6E",
+      "result": {
+        "id": "0mN4J8iew6E",
+        "title": "美少女戦士セーラームーン　セーラースターズ　セーラースターソング　花沢加絵　アニメ　初期版",
+        "channel": "美少女戦士セーラームーンRSSuperSセーラースターズ",
+        "uploader": "美少女戦士セーラームーンRSSuperSセーラースターズ",
+        "channel_url": "https://www.youtube.com/channel/UCCfEMgLCpcG_KXimII7iYMg",
+        "duration": 97.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.815
+    },
+    {
+      "key": "ソラニン\tasiankungfugeneration",
+      "song": "ソラニン",
+      "artist": "ASIAN KUNG-FU GENERATION",
+      "query": "ytsearch1:\"ソラニン\" \"ASIAN KUNG-FU GENERATION\" official",
+      "status": "needs_review",
+      "reason": "support check failed: title=False, artist=True, url=True",
+      "url": "https://www.youtube.com/watch?v=xZD1B1TskXs",
+      "result": {
+        "id": "xZD1B1TskXs",
+        "title": "ASIAN KUNG-FU GENERATION - Soranin",
+        "channel": "ASIAN KUNG-FU GENERATION Official YouTube Channel",
+        "uploader": "ASIAN KUNG-FU GENERATION Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UC3J-txytRWiRtNXrLS95eEw",
+        "duration": 280.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.611
+    },
+    {
+      "key": "ダーリン\tmrsgreenapple",
+      "song": "ダーリン",
+      "artist": "Mrs. GREEN APPLE",
+      "query": "ytsearch1:\"ダーリン\" \"Mrs. GREEN APPLE\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=L262NKlSl4s",
+      "result": {
+        "id": "L262NKlSl4s",
+        "title": "Mrs. GREEN APPLE「ダーリン」Official Music Video",
+        "channel": "Mrs. GREEN APPLE",
+        "uploader": "Mrs. GREEN APPLE",
+        "channel_url": "https://www.youtube.com/channel/UCpFgmZm65yOU5X-hmWkWjuw",
+        "duration": 298.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.496
+    },
+    {
+      "key": "ツキミソウ\tnovelbright",
+      "song": "ツキミソウ",
+      "artist": "Novelbright",
+      "query": "ytsearch1:\"ツキミソウ\" \"Novelbright\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=WAMxwRtNrPY",
+      "result": {
+        "id": "WAMxwRtNrPY",
+        "title": "Novelbright - ツキミソウ [Official Music Video]",
+        "channel": "Novelbright",
+        "uploader": "Novelbright",
+        "channel_url": "https://www.youtube.com/channel/UCIJAlAYCNN8RACtDDsy9K6g",
+        "duration": 317.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.506
+    },
+    {
+      "key": "テルーの唄\t手嶌葵",
+      "song": "テルーの唄",
+      "artist": "手嶌葵",
+      "query": "ytsearch1:\"テルーの唄\" \"手嶌葵\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=zvqpVeXgNlY",
+      "result": {
+        "id": "zvqpVeXgNlY",
+        "title": "[テルーの唄 ]  手嶌葵 【歌詞】",
+        "channel": "TONY PINEAPPLE",
+        "uploader": "TONY PINEAPPLE",
+        "channel_url": "https://www.youtube.com/channel/UCLCiCAnGRIlY3r8NfnqvKbw",
+        "duration": 259.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.392
+    },
+    {
+      "key": "トレモロ\tradwimps",
+      "song": "トレモロ",
+      "artist": "RADWIMPS",
+      "query": "ytsearch5:\"トレモロ\" \"RADWIMPS\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=pwPpqgn-3lw",
+      "result": {
+        "id": "pwPpqgn-3lw",
+        "title": "米津玄師 / Kenshi Yonezu - トレモロ / Tremolo [Audio]",
+        "channel": "RADWIMPS",
+        "uploader": "RADWIMPS",
+        "channel_url": "https://www.youtube.com/channel/UCIVqvhyo8ttjYOmMJuhq_YQ",
+        "duration": 200.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.19
+    },
+    {
+      "key": "ドーナツホール\tハチ歌名已对齐歌手待联网核对",
+      "song": "ドーナツホール",
+      "artist": "ハチ（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"ドーナツホール\" \"ハチ（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.172
+    },
+    {
+      "key": "ナイショの話\tclaris",
+      "song": "ナイショの話",
+      "artist": "ClariS",
+      "query": "ytsearch5:\"ナイショの話\" \"ClariS\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ytcMLL-pjzQ",
+      "result": {
+        "id": "ytcMLL-pjzQ",
+        "title": "【オリジナルMV】「ナイショの話／ClariS」【神楽めあ/湊あくあ】",
+        "channel": "神楽めあ / KaguraMea",
+        "uploader": "神楽めあ / KaguraMea",
+        "channel_url": "https://www.youtube.com/channel/UCWCc8tO-uUl_7SJXIKJACMw",
+        "duration": 260.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 4.041
+    },
+    {
+      "key": "ナハトムジーク\tmrsgreenapple",
+      "song": "ナハトムジーク",
+      "artist": "Mrs. GREEN APPLE",
+      "query": "ytsearch1:\"ナハトムジーク\" \"Mrs. GREEN APPLE\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Dsylo684yWA",
+      "result": {
+        "id": "Dsylo684yWA",
+        "title": "Mrs. GREEN APPLE「ナハトムジーク」Official Music Video",
+        "channel": "Mrs. GREEN APPLE",
+        "uploader": "Mrs. GREEN APPLE",
+        "channel_url": "https://www.youtube.com/channel/UCpFgmZm65yOU5X-hmWkWjuw",
+        "duration": 273.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.43
+    },
+    {
+      "key": "ニホンノミカタネバダカラキマシタ\t矢島美容室",
+      "song": "ニホンノミカタ -ネバダカラキマシタ",
+      "artist": "矢島美容室",
+      "query": "ytsearch1:\"ニホンノミカタ -ネバダカラキマシタ\" \"矢島美容室\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=-tYi4cNhQZw",
+      "result": {
+        "id": "-tYi4cNhQZw",
+        "title": "矢島美容室 / ニホンノミカタ －ネバダカラキマシタ－",
+        "channel": "avex",
+        "uploader": "avex",
+        "channel_url": "https://www.youtube.com/channel/UC1oPBUWifc0QOOY8DEKhLuQ",
+        "duration": 296.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.261
+    },
+    {
+      "key": "ハレ晴レユカイ\t涼宮ハルヒcv平野綾長門有希cv茅原実里朝比奈みくるcv後藤邑子",
+      "song": "ハレ晴レユカイ",
+      "artist": "涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)",
+      "query": "ytsearch5:\"ハレ晴レユカイ\" \"涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.715
+    },
+    {
+      "key": "ハロハワユ\tナノウ初音ミク",
+      "song": "ハロ/ハワユ",
+      "artist": "ナノウ feat.初音ミク",
+      "query": "ytsearch5:\"ハロ/ハワユ\" \"ナノウ feat.初音ミク\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=kuPOgVNH8K0",
+      "result": {
+        "id": "kuPOgVNH8K0",
+        "title": "ハロ/ハワユ/ナノウ様(歌詞動画)",
+        "channel": "sumika 117",
+        "uploader": "sumika 117",
+        "channel_url": "https://www.youtube.com/channel/UCaVajKqHjkc_VNZk2rhoY0A",
+        "duration": 282.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.693
+    },
+    {
+      "key": "バラライカ\t月島きらりstarring久住小春モーニング娘",
+      "song": "バラライカ",
+      "artist": "月島きらり starring 久住小春(モーニング娘。)",
+      "query": "ytsearch5:\"バラライカ\" \"月島きらり starring 久住小春(モーニング娘。)\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=bTuywaQVQ7I",
+      "result": {
+        "id": "bTuywaQVQ7I",
+        "title": "月島きらりstarring久住小春(モーニング娘。) - Balalaika (バラライカ)  Lyrics (Color Coded JPN/ROM/ENG)",
+        "channel": "Reinachan",
+        "uploader": "Reinachan",
+        "channel_url": "https://www.youtube.com/channel/UCVp6El0XAQjRVldPJBw1foA",
+        "duration": 215.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 4.171
+    },
+    {
+      "key": "パドドゥ\tヨルシカ",
+      "song": "パドドゥ",
+      "artist": "ヨルシカ",
+      "query": "ytsearch5:\"パドドゥ\" \"ヨルシカ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=3vcpyblg6Bw",
+      "result": {
+        "id": "3vcpyblg6Bw",
+        "title": "パドドゥ / ヨルシカ（cover）",
+        "channel": "梨桜",
+        "uploader": "梨桜",
+        "channel_url": "https://www.youtube.com/channel/UCZiH54LLX8Zd4bFd1acYRFA",
+        "duration": 267.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.352
+    },
+    {
+      "key": "フリージア\turu",
+      "song": "フリージア",
+      "artist": "Uru",
+      "query": "ytsearch1:\"フリージア\" \"Uru\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Sqx2KT2hbOc",
+      "result": {
+        "id": "Sqx2KT2hbOc",
+        "title": "フリージア　MUSIC VIDEO",
+        "channel": "Uru Official YouTube Channel",
+        "uploader": "Uru Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UCdPCarwi28K5Z7s5l2nMiLw",
+        "duration": 341.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.412
+    },
+    {
+      "key": "プラチナ\t坂本真綾",
+      "song": "プラチナ",
+      "artist": "坂本真綾",
+      "query": "ytsearch5:\"プラチナ\" \"坂本真綾\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IV1UKpNXHhk",
+      "result": {
+        "id": "IV1UKpNXHhk",
+        "title": "사카모토 마아야(坂本真綾) - 플라티나(プラチナ) 2021 가수 데뷔 25주년 Live / TVA 카드캡터 사쿠라 OP 3",
+        "channel": "성우라이브채널-Voice actor Live ch",
+        "uploader": "성우라이브채널-Voice actor Live ch",
+        "channel_url": "https://www.youtube.com/channel/UCX6Z0OIYd60QnXlU8f7GNsA",
+        "duration": 289.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.854
+    },
+    {
+      "key": "マツケンサンバii\t松平健",
+      "song": "マツケンサンバII",
+      "artist": "松平健",
+      "query": "ytsearch1:\"マツケンサンバII\" \"松平健\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=XazyhnymUQo",
+      "result": {
+        "id": "XazyhnymUQo",
+        "title": "【公式】松平健「マツケンサンバⅡ」 MV",
+        "channel": "マツケンTube",
+        "uploader": "マツケンTube",
+        "channel_url": "https://www.youtube.com/channel/UCIljccFeDpFj5SmabJrXEzw",
+        "duration": 303.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.852
+    },
+    {
+      "key": "ミカヅキ\tさユり",
+      "song": "ミカヅキ",
+      "artist": "さユり",
+      "query": "ytsearch1:\"ミカヅキ\" \"さユり\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=0q6c0AKDKU4",
+      "result": {
+        "id": "0q6c0AKDKU4",
+        "title": "酸欠少女さユり『ミカヅキ』MV(フルver)アニメ「乱歩奇譚 Game of Laplace」EDテーマ",
+        "channel": "酸欠少女 さユり(Sanketsu-girl Sayuri)",
+        "uploader": "酸欠少女 さユり(Sanketsu-girl Sayuri)",
+        "channel_url": "https://www.youtube.com/channel/UC1wLdD1RVGp_rLH1NRJnD0A",
+        "duration": 270.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.365
+    },
+    {
+      "key": "ミックスナッツ\tofficial髭男dism",
+      "song": "ミックスナッツ",
+      "artist": "Official髭男dism",
+      "query": "ytsearch1:\"ミックスナッツ\" \"Official髭男dism\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=CbH2F0kXgTY",
+      "result": {
+        "id": "CbH2F0kXgTY",
+        "title": "Official髭男dism - ミックスナッツ ［Official Video］",
+        "channel": "OFFICIAL HIGE DANDISM",
+        "uploader": "OFFICIAL HIGE DANDISM",
+        "channel_url": "https://www.youtube.com/channel/UC3vg17IZ1IV73xx069jG44w",
+        "duration": 230.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.36
+    },
+    {
+      "key": "ムーンライト伝説\tdali",
+      "song": "ムーンライト伝説",
+      "artist": "DALI",
+      "query": "ytsearch5:\"ムーンライト伝説\" \"DALI\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=rqzJ7QkGb28",
+      "result": {
+        "id": "rqzJ7QkGb28",
+        "title": "ムーンライト伝説　DALI  歌詞付き",
+        "channel": "安本太郎",
+        "uploader": "安本太郎",
+        "channel_url": "https://www.youtube.com/channel/UCPUQ_x4scyo_Obyxofds_8g",
+        "duration": 174.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.261
+    },
+    {
+      "key": "メリッサ\tポルノグラフィティ",
+      "song": "メリッサ",
+      "artist": "ポルノグラフィティ",
+      "query": "ytsearch5:\"メリッサ\" \"ポルノグラフィティ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=kImVmbgVJow",
+      "result": {
+        "id": "kImVmbgVJow",
+        "title": "ポルノグラフィティ『メリッサ』(ROMANCE PORNO'08 ~10 YEARS GIFT~)/ PORNOGRAFFITTI『Melissa (Live Ver.)』",
+        "channel": "PORNOGRAFFITTI Official YouTube Channel",
+        "uploader": "PORNOGRAFFITTI Official YouTube Channel",
+        "channel_url": "https://www.youtube.com/channel/UCJeCKqR6uqrdCw6021WuWlA",
+        "duration": 289.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.356
+    },
+    {
+      "key": "メロンソーダ\taiko",
+      "song": "メロンソーダ",
+      "artist": "aiko",
+      "query": "ytsearch1:\"メロンソーダ\" \"aiko\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=1Pc1RRKdkOg",
+      "result": {
+        "id": "1Pc1RRKdkOg",
+        "title": "メロンソーダ　aiko はっとり　谷口鮪　藤原聡",
+        "channel": "壬生＊",
+        "uploader": "壬生＊",
+        "channel_url": "https://www.youtube.com/channel/UCb7fRrjPfCncHoEufdWKrsg",
+        "duration": 265.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.415
+    },
+    {
+      "key": "モザイクカケラ\tsunsetswish",
+      "song": "モザイクカケラ",
+      "artist": "SunSet Swish",
+      "query": "ytsearch1:\"モザイクカケラ\" \"SunSet Swish\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=ked9t2AlGTA",
+      "result": {
+        "id": "ked9t2AlGTA",
+        "title": "SunSet Swish - モザイクカケラ (Mozaiku Kakera)【Official Video】",
+        "channel": "SunSet Swish Official",
+        "uploader": "SunSet Swish Official",
+        "channel_url": "https://www.youtube.com/channel/UCrrqlyCcBfc2eyHGDBiIMeQ",
+        "duration": 289.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.362
+    },
+    {
+      "key": "ラプンツェル\tnbuna初音ミク",
+      "song": "ラプンツェル",
+      "artist": "n-buna feat.初音ミク",
+      "query": "ytsearch1:\"ラプンツェル\" \"n-buna feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=1okLHuZUftU",
+      "result": {
+        "id": "1okLHuZUftU",
+        "title": "ラプンツェル Rapunzel / 初音ミク",
+        "channel": "ヨルシカ / n-buna Official",
+        "uploader": "ヨルシカ / n-buna Official",
+        "channel_url": "https://www.youtube.com/channel/UCRIgIJQWuBJ0Cv_VlU3USNA",
+        "duration": 269.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.428
+    },
+    {
+      "key": "ロビンソン\tスピッツ",
+      "song": "ロビンソン",
+      "artist": "スピッツ",
+      "query": "ytsearch5:\"ロビンソン\" \"スピッツ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=qXXpsDxrsjM",
+      "result": {
+        "id": "qXXpsDxrsjM",
+        "title": "ロビンソン / スピッツ (歌詞入り)",
+        "channel": "Nori Chan",
+        "uploader": "Nori Chan",
+        "channel_url": "https://www.youtube.com/channel/UC1H83LBfKZEUSvnnjYcVCng",
+        "duration": 263.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.443
+    },
+    {
+      "key": "ワンダー\ttayori",
+      "song": "ワンダー",
+      "artist": "tayori",
+      "query": "ytsearch5:\"ワンダー\" \"tayori\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=njwljg8ps64",
+      "result": {
+        "id": "njwljg8ps64",
+        "title": "tayori - ワンダー / 夢遊 / 月の唄 / 深夜特急 from Live \"Filament\"",
+        "channel": "tayori",
+        "uploader": "tayori",
+        "channel_url": "https://www.youtube.com/channel/UCALtXLUFzrKvXnldcuex01w",
+        "duration": 1140.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.185
+    },
+    {
+      "key": "ワールドイズマイン\tsupercell初音ミク",
+      "song": "ワールドイズマイン",
+      "artist": "supercell feat.初音ミク",
+      "query": "ytsearch1:\"ワールドイズマイン\" \"supercell feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=YGYaOLTVDR8",
+      "result": {
+        "id": "YGYaOLTVDR8",
+        "title": "[ワールドイズマイン - supercell]",
+        "channel": "VocaloidAlbums",
+        "uploader": "VocaloidAlbums",
+        "channel_url": "https://www.youtube.com/channel/UC4AO9I_0mXZZNecD71EwlCA",
+        "duration": 254.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.413
+    },
+    {
+      "key": "一度だけの恋なら\tワルキューレ",
+      "song": "一度だけの恋なら",
+      "artist": "ワルキューレ",
+      "query": "ytsearch5:\"一度だけの恋なら\" \"ワルキューレ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=hH1L63zSaOw",
+      "result": {
+        "id": "hH1L63zSaOw",
+        "title": "一度だけの恋なら ワルキューレ",
+        "channel": "Felix Milerivan Marcel",
+        "uploader": "Felix Milerivan Marcel",
+        "channel_url": "https://www.youtube.com/channel/UCxjR5nXGFRo4qsn8KnC6JYg",
+        "duration": 253.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.31
+    },
+    {
+      "key": "三日月\t未記載歌名已对齐歌手待联网核对",
+      "song": "三日月",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"三日月\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.04
+    },
+    {
+      "key": "優しい彗星\tyoasobi",
+      "song": "優しい彗星",
+      "artist": "YOASOBI",
+      "query": "ytsearch1:\"優しい彗星\" \"YOASOBI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=VyvhvlYvRnc",
+      "result": {
+        "id": "VyvhvlYvRnc",
+        "title": "YOASOBI「優しい彗星」Official Music Video　(YOASOBI - Comet)",
+        "channel": "YOASOBI and Echoes",
+        "uploader": "YOASOBI and Echoes",
+        "channel_url": "",
+        "duration": 220.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.451
+    },
+    {
+      "key": "六兆年と一夜物語\t未記載歌名已对齐歌手待联网核对",
+      "song": "六兆年と一夜物語",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"六兆年と一夜物語\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.134
+    },
+    {
+      "key": "六等星rokutōsei\tざらめ",
+      "song": "六等星[Rokutōsei]",
+      "artist": "ざらめ",
+      "query": "ytsearch1:\"六等星[Rokutōsei]\" \"ざらめ\" official",
+      "status": "needs_review",
+      "reason": "support check failed: title=False, artist=True, url=True",
+      "url": "https://www.youtube.com/watch?v=7EqdN8jppSo",
+      "result": {
+        "id": "7EqdN8jppSo",
+        "title": "Sixth Magnitude Star",
+        "channel": "ざらめ",
+        "uploader": "ざらめ",
+        "channel_url": "https://www.youtube.com/channel/UCyPg3YfgEverbtTIWdYRy2Q",
+        "duration": 255.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.363
+    },
+    {
+      "key": "初めての恋が終わる時\tsupercell初音ミク",
+      "song": "初めての恋が終わる時",
+      "artist": "supercell feat.初音ミク",
+      "query": "ytsearch1:\"初めての恋が終わる時\" \"supercell feat.初音ミク\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=_b-aLy9wES4",
+      "result": {
+        "id": "_b-aLy9wES4",
+        "title": "[初めての恋が終わる時 - supercell]",
+        "channel": "VocaloidAlbums",
+        "uploader": "VocaloidAlbums",
+        "channel_url": "https://www.youtube.com/channel/UC4AO9I_0mXZZNecD71EwlCA",
+        "duration": 316.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.792
+    },
+    {
+      "key": "創聖のアクエリオン\takino",
+      "song": "創聖のアクエリオン",
+      "artist": "AKINO",
+      "query": "ytsearch1:\"創聖のアクエリオン\" \"AKINO\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=W6DOkcLlIgE",
+      "result": {
+        "id": "W6DOkcLlIgE",
+        "title": "AKINO「創聖のアクエリオン」Music Video",
+        "channel": "FlyingDog",
+        "uploader": "FlyingDog",
+        "channel_url": "https://www.youtube.com/channel/UC_A_w2KhC3emxNZWQ3pYpfQ",
+        "duration": 292.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.365
+    },
+    {
+      "key": "勘冴えて悔しいわ\tずっと真夜中でいいのに",
+      "song": "勘冴えて悔しいわ",
+      "artist": "ずっと真夜中でいいのに。",
+      "query": "ytsearch5:\"勘冴えて悔しいわ\" \"ずっと真夜中でいいのに。\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=JMImwBjNC2E",
+      "result": {
+        "id": "JMImwBjNC2E",
+        "title": "ずっと真夜中でいいのに 『ヒューマノイド/勘冴えて悔しいわ』 (LIVE 2023) 鷹は飢えても踊り忘れず SAITAMA SUPER ARENA ライブ",
+        "channel": "ROCK IN JAPAN",
+        "uploader": "ROCK IN JAPAN",
+        "channel_url": "https://www.youtube.com/channel/UCFi6IrdxcFFft2ec9i-wIrQ",
+        "duration": 253.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.386
+    },
+    {
+      "key": "千本秋桜\t未記載歌名已对齐歌手待联网核对",
+      "song": "千本(秋)桜",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"千本(秋)桜\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.136
+    },
+    {
+      "key": "友達の唄\tbumpofchicken",
+      "song": "友達の唄",
+      "artist": "BUMP OF CHICKEN",
+      "query": "ytsearch1:\"友達の唄\" \"BUMP OF CHICKEN\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=WfB79A7EKxo",
+      "result": {
+        "id": "WfB79A7EKxo",
+        "title": "BUMP OF CHICKEN『友達の唄』",
+        "channel": "BUMP OF CHICKEN",
+        "uploader": "BUMP OF CHICKEN",
+        "channel_url": "https://www.youtube.com/channel/UCOfESRUR5duQ2hMnTQ4oqhA",
+        "duration": 387.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.541
+    },
+    {
+      "key": "名前のない怪物\tegoist",
+      "song": "名前のない怪物",
+      "artist": "EGOIST",
+      "query": "ytsearch5:\"名前のない怪物\" \"EGOIST\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=NuZj7C-UkVk",
+      "result": {
+        "id": "NuZj7C-UkVk",
+        "title": "「名前のない怪物」／ EGOIST | PSYCHO-PASS心靈判官 ED 【中日歌詞】",
+        "channel": "Aile Music Ch.",
+        "uploader": "Aile Music Ch.",
+        "channel_url": "https://www.youtube.com/channel/UCVCKeWEif7bTLglCXdLcd9Q",
+        "duration": 316.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.389
+    },
+    {
+      "key": "君の知らない物語\tsupercell",
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "query": "ytsearch1:\"君の知らない物語\" \"supercell\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=jpV5jeFlt_E",
+      "result": {
+        "id": "jpV5jeFlt_E",
+        "title": "supercell / 君の知らない物語",
+        "channel": "ryo (supercell)",
+        "uploader": "ryo (supercell)",
+        "channel_url": "https://www.youtube.com/channel/UCy9UVm-UjHqcktvxg-sS4qQ",
+        "duration": 356.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.417
+    },
+    {
+      "key": "君をのせて\t井上あずみ",
+      "song": "君をのせて",
+      "artist": "井上あずみ",
+      "query": "ytsearch1:\"君をのせて\" \"井上あずみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=N8E8N1ePoOk",
+      "result": {
+        "id": "N8E8N1ePoOk",
+        "title": "【ジブリ】天空の城ラピュタ / 君をのせて・井上あずみ (フルVer.) Studio Ghibli Cover",
+        "channel": "SeanNorth公式",
+        "uploader": "SeanNorth公式",
+        "channel_url": "https://www.youtube.com/channel/UCiQvv7FFjH3RenUJDW-XqAg",
+        "duration": 296.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.706
+    },
+    {
+      "key": "嘘月\tヨルシカ",
+      "song": "嘘月",
+      "artist": "ヨルシカ",
+      "query": "ytsearch5:\"嘘月\" \"ヨルシカ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=6elZkJtv0yM",
+      "result": {
+        "id": "6elZkJtv0yM",
+        "title": "『泣きたい私は猫をかぶる』x 「嘘月」ヨルシカ | Promotion Video | Netflix Anime",
+        "channel": "Netflix Anime",
+        "uploader": "Netflix Anime",
+        "channel_url": "https://www.youtube.com/channel/UCBSs9x2KzSLhyyA9IKyt4YA",
+        "duration": 313.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.334
+    },
+    {
+      "key": "回る空うさぎ\t未記載歌名已对齐歌手待联网核对",
+      "song": "回る空うさぎ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"回る空うさぎ\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.134
+    },
+    {
+      "key": "夏の半券\tみきとp歌名已对齐歌手待联网核对",
+      "song": "夏の半券",
+      "artist": "みきとP（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"夏の半券\" \"みきとP（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.138
+    },
+    {
+      "key": "夢であるように\tdeen",
+      "song": "夢であるように",
+      "artist": "DEEN",
+      "query": "ytsearch1:\"夢であるように\" \"DEEN\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=qRzcEts_PM0",
+      "result": {
+        "id": "qRzcEts_PM0",
+        "title": "DEEN - 夢であるように",
+        "channel": "DEEN LIVE BEST",
+        "uploader": "DEEN LIVE BEST",
+        "channel_url": "https://www.youtube.com/channel/UCDXiZY6vm1z6NIkBOKKNbpA",
+        "duration": 296.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.499
+    },
+    {
+      "key": "太陽の楽園promisedland\t神戸みゆき",
+      "song": "太陽の楽園~Promised Land",
+      "artist": "神戸みゆき",
+      "query": "ytsearch5:\"太陽の楽園~Promised Land\" \"神戸みゆき\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=R4pp3NvRbl8",
+      "result": {
+        "id": "R4pp3NvRbl8",
+        "title": "【ぴちぴちピッチOP】「太陽の楽園〜Promised Land〜」神戸みゆき/covered by Mia Muse（ミア・ミューズ）【歌ってみた】",
+        "channel": "Mia Muse Channel（ミアちゃんねる）",
+        "uploader": "Mia Muse Channel（ミアちゃんねる）",
+        "channel_url": "https://www.youtube.com/channel/UCfxjFAFhGtXcYMDDBGRohmA",
+        "duration": 276.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.556
+    },
+    {
+      "key": "小夜子\tみきとp歌名已对齐歌手待联网核对",
+      "song": "小夜子",
+      "artist": "みきとP（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"小夜子\" \"みきとP（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.278
+    },
+    {
+      "key": "島のうたセイレーンver\tセイレーンcv鈴木みのり",
+      "song": "島のうた (セイレーンver.)",
+      "artist": "セイレーン (CV.鈴木みのり)",
+      "query": "ytsearch5:\"島のうた (セイレーンver.)\" \"セイレーン (CV.鈴木みのり)\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=5Yrd6fcNBgE",
+      "result": {
+        "id": "5Yrd6fcNBgE",
+        "title": "【ニコカラ】島のうた(セイレーンver.)/セイレーン(CV:鈴木みのり)　人魚(CV:大木咲絵子)　人魚(CV:七瀬彩夏)",
+        "channel": "ひなぼん",
+        "uploader": "ひなぼん",
+        "channel_url": "https://www.youtube.com/channel/UCtt6-Zh4w55DDwK0kbrroiA",
+        "duration": 83.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.232
+    },
+    {
+      "key": "崖の上のポニョ\t大橋のぞみ",
+      "song": "崖の上のポニョ",
+      "artist": "大橋のぞみ",
+      "query": "ytsearch1:\"崖の上のポニョ\" \"大橋のぞみ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Q77ix2ntujQ",
+      "result": {
+        "id": "Q77ix2ntujQ",
+        "title": "崖の上のポニョ  大橋 のぞみ",
+        "channel": " hideo takahashi",
+        "uploader": " hideo takahashi",
+        "channel_url": "https://www.youtube.com/channel/UCZ-kMjk6v_E3YcEZ_4eGatQ",
+        "duration": 182.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.117
+    },
+    {
+      "key": "悪魔の子\tヒグチアイ",
+      "song": "悪魔の子",
+      "artist": "ヒグチアイ",
+      "query": "ytsearch5:\"悪魔の子\" \"ヒグチアイ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=WPl10ZrhCtk",
+      "result": {
+        "id": "WPl10ZrhCtk",
+        "title": "ヒグチアイ / 悪魔の子 (アニメスペシャルVer.) | Ai Higuchi “Akuma no Ko” Anime Special Ver.",
+        "channel": "Ai Higuchi",
+        "uploader": "Ai Higuchi",
+        "channel_url": "https://www.youtube.com/channel/UCaw0rNYSe89OPzix05flcsg",
+        "duration": 230.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.872
+    },
+    {
+      "key": "愛を伝えたいだとか\tあいみょん",
+      "song": "愛を伝えたいだとか",
+      "artist": "あいみょん",
+      "query": "ytsearch1:\"愛を伝えたいだとか\" \"あいみょん\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=9qRCARM_LfE",
+      "result": {
+        "id": "9qRCARM_LfE",
+        "title": "あいみょん - 愛を伝えたいだとか 【OFFICIAL MUSIC VIDEO】",
+        "channel": "あいみょん",
+        "uploader": "あいみょん",
+        "channel_url": "https://www.youtube.com/channel/UCQVhrypJhw1HxuRV4gX6hoQ",
+        "duration": 256.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.743
+    },
+    {
+      "key": "懐かしい未来\t上白石萌音",
+      "song": "懐かしい未来",
+      "artist": "上白石萌音",
+      "query": "ytsearch1:\"懐かしい未来\" \"上白石萌音\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=7NHagtFrp6Y",
+      "result": {
+        "id": "7NHagtFrp6Y",
+        "title": "上白石萌音「懐かしい未来」（作詞・作曲：森山直太朗）Music Video",
+        "channel": "UNIVERSAL MUSIC JAPAN",
+        "uploader": "UNIVERSAL MUSIC JAPAN",
+        "channel_url": "https://www.youtube.com/channel/UCl2aT0nRejTCQO_LHZAftBw",
+        "duration": 307.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.888
+    },
+    {
+      "key": "打上花火\tdaoko米津玄師",
+      "song": "打上花火",
+      "artist": "DAOKO × 米津玄師",
+      "query": "ytsearch1:\"打上花火\" \"DAOKO × 米津玄師\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=-tKVN2mAKRI",
+      "result": {
+        "id": "-tKVN2mAKRI",
+        "title": "DAOKO × 米津玄師『打上花火』MUSIC VIDEO",
+        "channel": "Daoko",
+        "uploader": "Daoko",
+        "channel_url": "https://www.youtube.com/channel/UChZvE2JzSafBDeAJNmwNGGA",
+        "duration": 293.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.485
+    },
+    {
+      "key": "星屑ビーナス\taimer",
+      "song": "星屑ビーナス",
+      "artist": "Aimer",
+      "query": "ytsearch5:\"星屑ビーナス\" \"Aimer\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Fcct6TAB27E",
+      "result": {
+        "id": "Fcct6TAB27E",
+        "title": "星屑ビーナス(Lyrics) | Aimer",
+        "channel": "PerFS",
+        "uploader": "PerFS",
+        "channel_url": "https://www.youtube.com/channel/UC0psUxwkQ1YfViIk0JalVvw",
+        "duration": 259.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.322
+    },
+    {
+      "key": "星座になれたら\t結束バンド",
+      "song": "星座になれたら",
+      "artist": "結束バンド",
+      "query": "ytsearch1:\"星座になれたら\" \"結束バンド\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=wSTbdqo-j74",
+      "result": {
+        "id": "wSTbdqo-j74",
+        "title": "【Lyric Video】結束バンド「星座になれたら」／ TVアニメ「ぼっち・ざ・ろっく！」第12話劇中曲",
+        "channel": "アニプレックス チャンネル",
+        "uploader": "アニプレックス チャンネル",
+        "channel_url": "https://www.youtube.com/channel/UC14QT5j2nQI8lKBCGtrrBQA",
+        "duration": 255.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.4
+    },
+    {
+      "key": "星空のディスタンス\tthealfee",
+      "song": "星空のディスタンス",
+      "artist": "THE ALFEE",
+      "query": "ytsearch1:\"星空のディスタンス\" \"THE ALFEE\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=JWlQzSkV-Lg",
+      "result": {
+        "id": "JWlQzSkV-Lg",
+        "title": "星空のディスタンス",
+        "channel": "The Alfee - Topic",
+        "uploader": "The Alfee - Topic",
+        "channel_url": "https://www.youtube.com/channel/UC3112SvQneFIBQiwI3wqAQA",
+        "duration": 254.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.117
+    },
+    {
+      "key": "星降る海\taqu3ra月見ヤチヨcv早見沙織",
+      "song": "星降る海",
+      "artist": "Aqu3ra,月見ヤチヨ(CV.早見沙織)",
+      "query": "ytsearch1:\"星降る海\" \"Aqu3ra,月見ヤチヨ(CV.早見沙織)\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=h5XQqKuek5A",
+      "result": {
+        "id": "h5XQqKuek5A",
+        "title": "【Official MV】星降る海 – Aqu3ra / 月見ヤチヨ(cv.早見沙織) from 超かぐや姫！",
+        "channel": "‘Cosmic Princess Kaguya!’ OFFICIAL and Aqu3ra",
+        "uploader": "‘Cosmic Princess Kaguya!’ OFFICIAL and Aqu3ra",
+        "channel_url": "",
+        "duration": 252.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.172
+    },
+    {
+      "key": "晩餐歌\ttuki",
+      "song": "晩餐歌",
+      "artist": "tuki",
+      "query": "ytsearch5:\"晩餐歌\" \"tuki\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=r93rVW--5ZU",
+      "result": {
+        "id": "r93rVW--5ZU",
+        "title": "『晩餐歌』 acoustic ver. tuki.×優里",
+        "channel": "優里ちゃんねる【公式】",
+        "uploader": "優里ちゃんねる【公式】",
+        "channel_url": "https://www.youtube.com/channel/UC7MvTslTWkE1HKNYkXiGv1Q",
+        "duration": 231.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.355
+    },
+    {
+      "key": "晩餐歌\t未記載歌名已对齐歌手待联网核对",
+      "song": "晩餐歌",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch1:\"晩餐歌\" \"未記載（歌名已对齐，歌手待联网核对）\" official",
+      "status": "needs_review",
+      "reason": "support check failed: title=False, artist=False, url=True",
+      "url": "https://www.youtube.com/watch?v=oZpYEEcvu5I",
+      "result": {
+        "id": "oZpYEEcvu5I",
+        "title": "tuki.『Bansanka』Official Music Video",
+        "channel": "tuki.(17)",
+        "uploader": "tuki.(17)",
+        "channel_url": "https://www.youtube.com/channel/UCp74ruKv2sUiI2HqEhH8pRw",
+        "duration": 220.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.167
+    },
+    {
+      "key": "最後の雨\taimer",
+      "song": "最後の雨",
+      "artist": "Aimer",
+      "query": "ytsearch5:\"最後の雨\" \"Aimer\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=REDFrDvqVUQ",
+      "result": {
+        "id": "REDFrDvqVUQ",
+        "title": "😭💔「最後の雨、君の声。」米津玄師 × Aimer 🌧️🎤涙が止まらない最後のラブソング…🥀",
+        "channel": "日本エモーショナルソング",
+        "uploader": "日本エモーショナルソング",
+        "channel_url": "https://www.youtube.com/channel/UCMhHYG6FkHElTiOcDHmFhUQ",
+        "duration": 477.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.43
+    },
+    {
+      "key": "月と花束\tさユり",
+      "song": "月と花束",
+      "artist": "さユり",
+      "query": "ytsearch5:\"月と花束\" \"さユり\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=-QCIWvbt-b4",
+      "result": {
+        "id": "-QCIWvbt-b4",
+        "title": "Fate/EXTRA Last Encore ED 「月と花束」／さユり Sayuri",
+        "channel": "Leiter Chin (萊特)",
+        "uploader": "Leiter Chin (萊特)",
+        "channel_url": "https://www.youtube.com/channel/UC-hRRqbUAk-_v_ocSoI66Aw",
+        "duration": 278.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.472
+    },
+    {
+      "key": "残酷な天使のテーゼ\t高橋洋子",
+      "song": "残酷な天使のテーゼ",
+      "artist": "高橋洋子",
+      "query": "ytsearch1:\"残酷な天使のテーゼ\" \"高橋洋子\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=M37FeC4iUAw",
+      "result": {
+        "id": "M37FeC4iUAw",
+        "title": "【MUSIC】- 残酷な天使のテーゼ  - 高橋洋子 - 新世紀福音戰士 - 中日字幕",
+        "channel": "MUSIC STUDIO 80's",
+        "uploader": "MUSIC STUDIO 80's",
+        "channel_url": "https://www.youtube.com/channel/UCs31YOrZvSVG_uEzQo3p8yw",
+        "duration": 241.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.829
+    },
+    {
+      "key": "渡月橋君想ふ\t倉木麻衣",
+      "song": "渡月橋~君想ふ~",
+      "artist": "倉木麻衣",
+      "query": "ytsearch1:\"渡月橋~君想ふ~\" \"倉木麻衣\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=sG0QEILgqHA",
+      "result": {
+        "id": "sG0QEILgqHA",
+        "title": "渡月橋 ～君 想ふ～ 倉木麻衣（フル）",
+        "channel": "high_note Music Lounge",
+        "uploader": "high_note Music Lounge",
+        "channel_url": "https://www.youtube.com/channel/UC88KSXMWdkv50V1Wm8CAYWg",
+        "duration": 247.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.648
+    },
+    {
+      "key": "渡月橋君想ふ\t未記載歌名已对齐歌手待联网核对",
+      "song": "渡月橋 〜君 想ふ〜",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"渡月橋 〜君 想ふ〜\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.107
+    },
+    {
+      "key": "盛れミ・アモーレ\tjuicejuice",
+      "song": "盛れ!ミ・アモーレ",
+      "artist": "Juice=Juice",
+      "query": "ytsearch1:\"盛れ!ミ・アモーレ\" \"Juice=Juice\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=G36amiUCkXU",
+      "result": {
+        "id": "G36amiUCkXU",
+        "title": "Juice=Juice『盛れ！ミ・アモーレ』(Concert 2025 Queen of Hearts Special Flush)",
+        "channel": "Juice=Juice",
+        "uploader": "Juice=Juice",
+        "channel_url": "https://www.youtube.com/channel/UC6FadPgGviUcq6VQ0CEJqdQ",
+        "duration": 231.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.544
+    },
+    {
+      "key": "祝福\tyoasobi",
+      "song": "祝福",
+      "artist": "YOASOBI",
+      "query": "ytsearch1:\"祝福\" \"YOASOBI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=3eytpBOkOFA",
+      "result": {
+        "id": "3eytpBOkOFA",
+        "title": "YOASOBI「祝福」Official Music Video (『機動戦士ガンダム 水星の魔女』オープニングテーマ)",
+        "channel": "YOASOBI and Echoes",
+        "uploader": "YOASOBI and Echoes",
+        "channel_url": "",
+        "duration": 198.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.547
+    },
+    {
+      "key": "神のまにまに\t未記載歌名已对齐歌手待联网核对",
+      "song": "神のまにまに",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"神のまにまに\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.092
+    },
+    {
+      "key": "私は最強\tado",
+      "song": "私は最強",
+      "artist": "Ado",
+      "query": "ytsearch1:\"私は最強\" \"Ado\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=sk1Z-Hqwwog",
+      "result": {
+        "id": "sk1Z-Hqwwog",
+        "title": "【Ado】私は最強 (ウタ from ONE PIECE FILM RED)",
+        "channel": "Ado",
+        "uploader": "Ado",
+        "channel_url": "https://www.youtube.com/channel/UCln9P4Qm3-EAY4aiEPmRwEA",
+        "duration": 270.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.467
+    },
+    {
+      "key": "空も飛べるはず\tスピッツ",
+      "song": "空も飛べるはず",
+      "artist": "スピッツ",
+      "query": "ytsearch5:\"空も飛べるはず\" \"スピッツ\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IcAj-LwPiHQ",
+      "result": {
+        "id": "IcAj-LwPiHQ",
+        "title": "空も飛べるはず / スピッツ  (歌詞入り)",
+        "channel": "Nori Chan",
+        "uploader": "Nori Chan",
+        "channel_url": "https://www.youtube.com/channel/UC1H83LBfKZEUSvnnjYcVCng",
+        "duration": 272.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.432
+    },
+    {
+      "key": "紅蓮華\tlisa",
+      "song": "紅蓮華",
+      "artist": "LiSA",
+      "query": "ytsearch1:\"紅蓮華\" \"LiSA\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=x1FV6IrjZCY",
+      "result": {
+        "id": "x1FV6IrjZCY",
+        "title": "LiSA『紅蓮華』-MUSiC CLiP-（テレビアニメ「鬼滅の刃」竈門炭治郎 立志編 オープニングテーマ）",
+        "channel": "LiSA Official YouTube",
+        "uploader": "LiSA Official YouTube",
+        "channel_url": "https://www.youtube.com/channel/UCqEfdEvLG5oQWNYlDQrGlKw",
+        "duration": 236.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.446
+    },
+    {
+      "key": "素敵だね\trikki",
+      "song": "素敵だね",
+      "artist": "RIKKI",
+      "query": "ytsearch1:\"素敵だね\" \"RIKKI\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=oVqdYUlg68I",
+      "result": {
+        "id": "oVqdYUlg68I",
+        "title": "素敵だね",
+        "channel": "RIKKI - Topic",
+        "uploader": "RIKKI - Topic",
+        "channel_url": "https://www.youtube.com/channel/UCbLrAl6yDyMfcTXF-qer47w",
+        "duration": 335.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.982
+    },
+    {
+      "key": "紡唄\t未記載歌名已对齐歌手待联网核对",
+      "song": "紡唄",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "query": "ytsearch5:\"紡唄\" \"未記載（歌名已对齐，歌手待联网核对）\"",
+      "status": "not_found",
+      "reason": "ytsearch1/ytsearch5 returned no entry",
+      "elapsed_seconds": 2.197
+    },
+    {
+      "key": "花になって\t緑黄色社会",
+      "song": "花になって",
+      "artist": "緑黄色社会",
+      "query": "ytsearch5:\"花になって\" \"緑黄色社会\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=z9JZB08qy44",
+      "result": {
+        "id": "z9JZB08qy44",
+        "title": "『薬屋のひとりごと』ノンクレジットOP：緑黄色社会『花になって』【毎週土曜24：55～ 日本テレビ系にて全国放送中！ 】",
+        "channel": "TOHO animation チャンネル",
+        "uploader": "TOHO animation チャンネル",
+        "channel_url": "https://www.youtube.com/channel/UC14Yc2Qv92DMuyNRlHvpo2Q",
+        "duration": 91.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.409
+    },
+    {
+      "key": "花人局\tヨルシカ",
+      "song": "花人局",
+      "artist": "ヨルシカ",
+      "query": "ytsearch1:\"花人局\" \"ヨルシカ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=Ht6lcYg9Zfo",
+      "result": {
+        "id": "Ht6lcYg9Zfo",
+        "title": "ヨルシカ Live「花人局 / 春泥棒」",
+        "channel": "ヨルシカ / n-buna Official",
+        "uploader": "ヨルシカ / n-buna Official",
+        "channel_url": "https://www.youtube.com/channel/UCRIgIJQWuBJ0Cv_VlU3USNA",
+        "duration": 656.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.344
+    },
+    {
+      "key": "虹の彼方に\treona",
+      "song": "虹の彼方に",
+      "artist": "ReoNa",
+      "query": "ytsearch1:\"虹の彼方に\" \"ReoNa\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=QtXNvoPfO84",
+      "result": {
+        "id": "QtXNvoPfO84",
+        "title": "ReoNa - 虹の彼方に / THE FIRST TAKE",
+        "channel": "THE FIRST TAKE and ReoNa official YouTube channel",
+        "uploader": "THE FIRST TAKE and ReoNa official YouTube channel",
+        "channel_url": "",
+        "duration": 374.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.389
+    },
+    {
+      "key": "螺旋rasenacousticver\t9lana",
+      "song": "螺旋 - RASEN - Acoustic Ver.",
+      "artist": "9Lana",
+      "query": "ytsearch5:\"螺旋 - RASEN - Acoustic Ver.\" \"9Lana\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=sYc8qa7pOfE",
+      "result": {
+        "id": "sYc8qa7pOfE",
+        "title": "【名曲教學】9Lana〈螺旋 - RASEN - Acoustic Ver.〉｜BLEACH 千年血戰篇ED・完整中日歌詞・Furigana・羅馬拼音・逐句文法解析",
+        "channel": "⚔️勇者日語",
+        "uploader": "⚔️勇者日語",
+        "channel_url": "https://www.youtube.com/channel/UC6hSpwS6PVtP6zBEK1PVRkA",
+        "duration": 234.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.363
+    },
+    {
+      "key": "裸の心\tあいみょん",
+      "song": "裸の心",
+      "artist": "あいみょん",
+      "query": "ytsearch5:\"裸の心\" \"あいみょん\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=IIRjxadxoxI",
+      "result": {
+        "id": "IIRjxadxoxI",
+        "title": "あいみょん - 裸の心 from AIMYON TOUR 2023 マジカル・バスルーム  IN TOKYO GARDEN THEATER",
+        "channel": "あいみょん",
+        "uploader": "あいみょん",
+        "channel_url": "https://www.youtube.com/channel/UCQVhrypJhw1HxuRV4gX6hoQ",
+        "duration": 294.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.558
+    },
+    {
+      "key": "輝いた\tシギ",
+      "song": "輝いた",
+      "artist": "シギ",
+      "query": "ytsearch1:\"輝いた\" \"シギ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=TMlFu8MsCvc",
+      "result": {
+        "id": "TMlFu8MsCvc",
+        "title": "シギ「輝いた」Official Music Video",
+        "channel": "MUSIC Liverary",
+        "uploader": "MUSIC Liverary",
+        "channel_url": "https://www.youtube.com/channel/UCcTueFdDQqmC_q8O8myVHXA",
+        "duration": 248.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.791
+    },
+    {
+      "key": "透影\t深影",
+      "song": "透影",
+      "artist": "深影",
+      "query": "ytsearch1:\"透影\" \"深影\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=K9rYQ0ne6gE",
+      "result": {
+        "id": "K9rYQ0ne6gE",
+        "title": "透影 / 深影【Official MV】",
+        "channel": "Mikage",
+        "uploader": "Mikage",
+        "channel_url": "https://www.youtube.com/channel/UC2daHxnuJJBM5NWci1RRkeA",
+        "duration": 228.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.392
+    },
+    {
+      "key": "遺書\tキタニタツヤ",
+      "song": "遺書",
+      "artist": "キタニタツヤ",
+      "query": "ytsearch1:\"遺書\" \"キタニタツヤ\" official",
+      "status": "needs_review",
+      "reason": "support check failed: title=False, artist=False, url=True",
+      "url": "https://www.youtube.com/watch?v=AAw-rKQz52s",
+      "result": {
+        "id": "AAw-rKQz52s",
+        "title": "TV Anime \"Draw This and Die\" Official PV ① / Opening Theme: Kitani Tatsuya \"Last Will and Testame...",
+        "channel": "VAP Official",
+        "uploader": "VAP Official",
+        "channel_url": "https://www.youtube.com/channel/UCazjJ6udlwl6cP_om1zqTQQ",
+        "duration": 105.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.339
+    },
+    {
+      "key": "雪解け\tislettayori",
+      "song": "雪解け",
+      "artist": "Islet(tayori)",
+      "query": "ytsearch5:\"雪解け\" \"Islet(tayori)\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=aoVCdZX8cfg",
+      "result": {
+        "id": "aoVCdZX8cfg",
+        "title": "[明日夢かなえ] 雪解け／Islet(tayori)",
+        "channel": "An - DD大推計畫",
+        "uploader": "An - DD大推計畫",
+        "channel_url": "https://www.youtube.com/channel/UC6eFfBUXvq3QShsKeGWldNg",
+        "duration": 267.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.178
+    },
+    {
+      "key": "革命道中\tアイナ・ジ・エンド",
+      "song": "革命道中",
+      "artist": "アイナ・ジ・エンド",
+      "query": "ytsearch1:\"革命道中\" \"アイナ・ジ・エンド\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=NLIGDjKBLY0",
+      "result": {
+        "id": "NLIGDjKBLY0",
+        "title": "アイナ・ジ・エンド / 革命道中 - On The Way [Official Music Video]（TVアニメ『ダンダダン』第2期オープニングテーマ）",
+        "channel": "AiNA THE END Official",
+        "uploader": "AiNA THE END Official",
+        "channel_url": "https://www.youtube.com/channel/UCFPb0Vc0Cjd3MpDOlHPQoPQ",
+        "duration": 218.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.496
+    },
+    {
+      "key": "風を食む\tヨルシカ",
+      "song": "風を食む",
+      "artist": "ヨルシカ",
+      "query": "ytsearch1:\"風を食む\" \"ヨルシカ\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=GVrRXhS0mLs",
+      "result": {
+        "id": "GVrRXhS0mLs",
+        "title": "ヨルシカ - 風を食む（OFFICIAL VIDEO）",
+        "channel": "ヨルシカ / n-buna Official",
+        "uploader": "ヨルシカ / n-buna Official",
+        "channel_url": "https://www.youtube.com/channel/UCRIgIJQWuBJ0Cv_VlU3USNA",
+        "duration": 287.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.438
+    },
+    {
+      "key": "飛ぶ時\tvaundy",
+      "song": "飛ぶ時",
+      "artist": "Vaundy",
+      "query": "ytsearch5:\"飛ぶ時\" \"Vaundy\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=E1fSjs1bA04",
+      "result": {
+        "id": "E1fSjs1bA04",
+        "title": "TVアニメ「黄泉のツガイ」ノンクレジットオープニングムービー｜Vaundy「飛ぶ時」",
+        "channel": "アニプレックス チャンネル and Vaundy",
+        "uploader": "アニプレックス チャンネル and Vaundy",
+        "channel_url": "",
+        "duration": 91.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.591
+    },
+    {
+      "key": "鬼ノ宴\t友成空",
+      "song": "鬼ノ宴",
+      "artist": "友成空",
+      "query": "ytsearch1:\"鬼ノ宴\" \"友成空\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=NFzyrPK9rtM",
+      "result": {
+        "id": "NFzyrPK9rtM",
+        "title": "友成空(TOMONARI SORA) - \"鬼ノ宴\" ［Lyric Video］",
+        "channel": "友成空 (TOMONARI SORA)",
+        "uploader": "友成空 (TOMONARI SORA)",
+        "channel_url": "https://www.youtube.com/channel/UCt2gFIG9PKi7Nqvl8oNH5rA",
+        "duration": 184.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.368
+    },
+    {
+      "key": "魂のルフラン\t高橋洋子",
+      "song": "魂のルフラン",
+      "artist": "高橋洋子",
+      "query": "ytsearch5:\"魂のルフラン\" \"高橋洋子\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=bs6WJWTC16g",
+      "result": {
+        "id": "bs6WJWTC16g",
+        "title": "魂のルフラン (高橋洋子) 歌詞付き オープニング 主題歌【新世紀エヴァンゲリオン】OP MV PV",
+        "channel": "どろんぼーの倉庫",
+        "uploader": "どろんぼーの倉庫",
+        "channel_url": "https://www.youtube.com/channel/UC5c-Y6oEzT4LwUcCoZoTciw",
+        "duration": 315.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.068
+    },
+    {
+      "key": "魔法\ttayori",
+      "song": "魔法",
+      "artist": "tayori",
+      "query": "ytsearch5:\"魔法\" \"tayori\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=SdQTiUEv3YQ",
+      "result": {
+        "id": "SdQTiUEv3YQ",
+        "title": "tayori - 魔法 / ゴースト from LIVE TOUR \"magic\"",
+        "channel": "tayori",
+        "uploader": "tayori",
+        "channel_url": "https://www.youtube.com/channel/UCALtXLUFzrKvXnldcuex01w",
+        "duration": 507.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 2.371
+    },
+    {
+      "key": "魔法って言っていいかな\t平井堅",
+      "song": "魔法って言っていいかな?",
+      "artist": "平井堅",
+      "query": "ytsearch1:\"魔法って言っていいかな?\" \"平井堅\" official",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=fGmO-i_t2Ok",
+      "result": {
+        "id": "fGmO-i_t2Ok",
+        "title": "平井 堅 『魔法って言っていいかな?』 MUSIC VIDEO",
+        "channel": "平井 堅 YouTube Official Channel",
+        "uploader": "平井 堅 YouTube Official Channel",
+        "channel_url": "https://www.youtube.com/channel/UCtwtMDxG0n0Yd0qds38ff0Q",
+        "duration": 247.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 1.476
+    },
+    {
+      "key": "鯨\tbuzy",
+      "song": "鯨",
+      "artist": "Buzy",
+      "query": "ytsearch5:\"鯨\" \"Buzy\"",
+      "status": "verified_source",
+      "reason": "result title contains candidate song and title/channel contains principal artist",
+      "url": "https://www.youtube.com/watch?v=LWrW30xqpcA",
+      "result": {
+        "id": "LWrW30xqpcA",
+        "title": "鯨　Buzy",
+        "channel": "Chun Chun Anison",
+        "uploader": "Chun Chun Anison",
+        "channel_url": "https://www.youtube.com/channel/UCuZ5iF64qg6b4SaVVpDFnrg",
+        "duration": 287.0,
+        "live_status": null
+      },
+      "elapsed_seconds": 3.041
+    }
+  ],
+  "row_overrides": [
+    {
+      "video_id": "YXBlZDkoM6w",
+      "index": 1,
+      "song": "Venus",
+      "artist": "タッキー&翼",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: タッキー&翼 / 「Venus」 Music Video | channel=avex | https://www.youtube.com/watch?v=DGV-0Lozr64",
+      "search_key": "venus\tタッキー翼"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "index": 3,
+      "song": "素敵だね",
+      "artist": "RIKKI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 素敵だね | channel=RIKKI - Topic | https://www.youtube.com/watch?v=oVqdYUlg68I",
+      "search_key": "素敵だね\trikki"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "index": 4,
+      "song": "Passon",
+      "artist": "宇多田ヒカル",
+      "status": "needs_review",
+      "evidence": "",
+      "search_key": "passon\t宇多田ヒカル"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "index": 5,
+      "song": "星空のディスタンス",
+      "artist": "THE ALFEE",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 星空のディスタンス | channel=The Alfee - Topic | https://www.youtube.com/watch?v=JWlQzSkV-Lg",
+      "search_key": "星空のディスタンス\tthealfee"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 1,
+      "song": "Rolling star",
+      "artist": "YUI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Rolling star - YUI | channel=YUI OFFICIAL YouTube CHANNEL | https://www.youtube.com/watch?v=I3tkHg6SbrM",
+      "search_key": "rollingstar\tyui"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 2,
+      "song": "あぶく",
+      "artist": "ヨルシカ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ヨルシカ - あぶく（OFFICIAL VIDEO） | channel=ヨルシカ / n-buna Official | https://www.youtube.com/watch?v=OHAjc-ayhus",
+      "search_key": "あぶく\tヨルシカ"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 3,
+      "song": "プラチナ",
+      "artist": "坂本真綾",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 사카모토 마아야(坂本真綾) - 플라티나(プラチナ) 2021 가수 데뷔 25주년 Live / TVA 카드캡터 사쿠라 OP 3 | channel=성우라이브채널-Voice actor Live ch | https://www.youtube.com/watch?v=IV1UKpNXHhk",
+      "search_key": "プラチナ\t坂本真綾"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 4,
+      "song": "ナイショの話",
+      "artist": "ClariS",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【オリジナルMV】「ナイショの話／ClariS」【神楽めあ/湊あくあ】 | channel=神楽めあ / KaguraMea | https://www.youtube.com/watch?v=ytcMLL-pjzQ",
+      "search_key": "ナイショの話\tclaris"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 5,
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: supercell / 君の知らない物語 | channel=ryo (supercell) | https://www.youtube.com/watch?v=jpV5jeFlt_E",
+      "search_key": "君の知らない物語\tsupercell"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 6,
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Butter-Fly / 和田光司【Animelo Summer Live 2014 -ONENESS- Day1】 | channel=AnimeloSummerLive | https://www.youtube.com/watch?v=YAxNwRb93xk",
+      "search_key": "butterfly\t和田光司"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 7,
+      "song": "snow fairy",
+      "artist": "FUNKIST",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: FUNKIST [ Snow fairy ] OFFICIAL MUSIC VIDEO | channel=FUNKIST official | https://www.youtube.com/watch?v=sCxyiE1pI0k",
+      "search_key": "snowfairy\tfunkist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 8,
+      "song": "CLOSER",
+      "artist": "井上ジョー",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【カラオケOn Vocal】 CLOSER / 歌詞付きMAD『NARUTO疾風伝 OP』井上ジョー｜Naruto Shippuden OP 4【MAD/AMV】 | channel=ゆりぴょんChannel🎵 | https://www.youtube.com/watch?v=p8Ph5VPBJcg",
+      "search_key": "closer\t井上ジョー"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 9,
+      "song": "ミカヅキ",
+      "artist": "さユり",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 酸欠少女さユり『ミカヅキ』MV(フルver)アニメ「乱歩奇譚 Game of Laplace」EDテーマ | channel=酸欠少女 さユり(Sanketsu-girl Sayuri) | https://www.youtube.com/watch?v=0q6c0AKDKU4",
+      "search_key": "ミカヅキ\tさユり"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 10,
+      "song": "ずうっといっしょ!",
+      "artist": "キタニタツヤ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ずうっといっしょ！ / キタニタツヤ - ALWAYS BE WITH YOU XD / Tatsuya Kitani | channel=キタニタツヤ / Tatsuya Kitani | https://www.youtube.com/watch?v=pdkXf2Ztunk",
+      "search_key": "ずうっといっしょ\tキタニタツヤ"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 11,
+      "song": "私は最強",
+      "artist": "Ado",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【Ado】私は最強 (ウタ from ONE PIECE FILM RED) | channel=Ado | https://www.youtube.com/watch?v=sk1Z-Hqwwog",
+      "search_key": "私は最強\tado"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 12,
+      "song": "ムーンライト伝説",
+      "artist": "DALI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ムーンライト伝説　DALI  歌詞付き | channel=安本太郎 | https://www.youtube.com/watch?v=rqzJ7QkGb28",
+      "search_key": "ムーンライト伝説\tdali"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 13,
+      "song": "創聖のアクエリオン",
+      "artist": "AKINO",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: AKINO「創聖のアクエリオン」Music Video | channel=FlyingDog | https://www.youtube.com/watch?v=W6DOkcLlIgE",
+      "search_key": "創聖のアクエリオン\takino"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "index": 14,
+      "song": "名前のない怪物",
+      "artist": "EGOIST",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 「名前のない怪物」／ EGOIST | PSYCHO-PASS心靈判官 ED 【中日歌詞】 | channel=Aile Music Ch. | https://www.youtube.com/watch?v=NuZj7C-UkVk",
+      "search_key": "名前のない怪物\tegoist"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 1,
+      "song": "渡月橋 〜君 想ふ〜",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "渡月橋君想ふ\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 2,
+      "song": "晩餐歌",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "needs_review",
+      "evidence": "",
+      "search_key": "晩餐歌\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 3,
+      "song": "ひゅるりらぱっぱ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "ひゅるりらぱっぱ\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 4,
+      "song": "紡唄",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "紡唄\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 5,
+      "song": "三日月",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "三日月\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 6,
+      "song": "千本(秋)桜",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "千本秋桜\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 7,
+      "song": "とんぼのめがね",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "とんぼのめがね\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 8,
+      "song": "どんぐりころころ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "どんぐりころころ\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 9,
+      "song": "いろは唄",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "いろは唄\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 10,
+      "song": "オツキミリサイタル",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "オツキミリサイタル\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 11,
+      "song": "神のまにまに",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "神のまにまに\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 12,
+      "song": "回る空うさぎ",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "回る空うさぎ\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "index": 13,
+      "song": "六兆年と一夜物語",
+      "artist": "未記載（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "六兆年と一夜物語\t未記載歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 1,
+      "song": "風を食む",
+      "artist": "ヨルシカ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ヨルシカ - 風を食む（OFFICIAL VIDEO） | channel=ヨルシカ / n-buna Official | https://www.youtube.com/watch?v=GVrRXhS0mLs",
+      "search_key": "風を食む\tヨルシカ"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 2,
+      "song": "トレモロ",
+      "artist": "RADWIMPS",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 米津玄師 / Kenshi Yonezu - トレモロ / Tremolo [Audio] | channel=RADWIMPS | https://www.youtube.com/watch?v=pwPpqgn-3lw",
+      "search_key": "トレモロ\tradwimps"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 3,
+      "song": "ドーナツホール",
+      "artist": "ハチ（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "ドーナツホール\tハチ歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 4,
+      "song": "それがあなたの幸せとしても",
+      "artist": "Heavenz",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『それがあなたの幸せとしても』 - Heavenz feat. 巡音ルカ | channel=Heavenz / Experimental Groove | https://www.youtube.com/watch?v=2xEQOoFT4_8",
+      "search_key": "それがあなたの幸せとしても\theavenz"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 5,
+      "song": "by your side",
+      "artist": "小川大輝",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: by your side - 小川大輝 feat.初音ミク | channel=小川大輝 | https://www.youtube.com/watch?v=7hdMJZ7wpP0",
+      "search_key": "byyourside\t小川大輝"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 6,
+      "song": "Good-bye days",
+      "artist": "YUI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: YUI - Good bye Days (Subtitle) | channel=diLa DigaZ | https://www.youtube.com/watch?v=S-FPpuII6gA",
+      "search_key": "goodbyedays\tyui"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 7,
+      "song": "グレゴリオ",
+      "artist": "古川本舗",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 古川本舗 \"グレゴリオ feat.ちびた\" (Official Music Video) | channel=古川本舗 | https://www.youtube.com/watch?v=a5WX1J8YL_c",
+      "search_key": "グレゴリオ\t古川本舗"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 8,
+      "song": "テルーの唄",
+      "artist": "手嶌葵",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [テルーの唄 ]  手嶌葵 【歌詞】 | channel=TONY PINEAPPLE | https://www.youtube.com/watch?v=zvqpVeXgNlY",
+      "search_key": "テルーの唄\t手嶌葵"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 9,
+      "song": "やさしさに包まれたなら",
+      "artist": "松任谷由実",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: やさしさに包まれたなら - 荒井由実（松任谷由実） | channel=high_note Music Lounge | https://www.youtube.com/watch?v=N-uCT3jGEMs",
+      "search_key": "やさしさに包まれたなら\t松任谷由実"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "index": 10,
+      "song": "晩餐歌",
+      "artist": "tuki",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『晩餐歌』 acoustic ver. tuki.×優里 | channel=優里ちゃんねる【公式】 | https://www.youtube.com/watch?v=r93rVW--5ZU",
+      "search_key": "晩餐歌\ttuki"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 1,
+      "song": "ラプンツェル",
+      "artist": "n-buna feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ラプンツェル Rapunzel / 初音ミク | channel=ヨルシカ / n-buna Official | https://www.youtube.com/watch?v=1okLHuZUftU",
+      "search_key": "ラプンツェル\tnbuna初音ミク"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 2,
+      "song": "Planetes",
+      "artist": "EGOIST",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: EGOIST『Planetes』Music Video（OVA『Guilty Crown』Theme song） | channel=EGOIST Official YouTube Channel | https://www.youtube.com/watch?v=q2dbhaEEpiw",
+      "search_key": "planetes\tegoist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 3,
+      "song": "たぶん",
+      "artist": "YOASOBI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: YOASOBI「たぶん」Official Music  Video | channel=YOASOBI and Echoes | https://www.youtube.com/watch?v=8iuLXODzL04",
+      "search_key": "たぶん\tyoasobi"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 4,
+      "song": "優しい彗星",
+      "artist": "YOASOBI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: YOASOBI「優しい彗星」Official Music Video　(YOASOBI - Comet) | channel=YOASOBI and Echoes | https://www.youtube.com/watch?v=VyvhvlYvRnc",
+      "search_key": "優しい彗星\tyoasobi"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 5,
+      "song": "ダーリン",
+      "artist": "Mrs. GREEN APPLE",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Mrs. GREEN APPLE「ダーリン」Official Music Video | channel=Mrs. GREEN APPLE | https://www.youtube.com/watch?v=L262NKlSl4s",
+      "search_key": "ダーリン\tmrsgreenapple"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 6,
+      "song": "ナハトムジーク",
+      "artist": "Mrs. GREEN APPLE",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Mrs. GREEN APPLE「ナハトムジーク」Official Music Video | channel=Mrs. GREEN APPLE | https://www.youtube.com/watch?v=Dsylo684yWA",
+      "search_key": "ナハトムジーク\tmrsgreenapple"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 7,
+      "song": "夏の半券",
+      "artist": "みきとP（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "夏の半券\tみきとp歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 8,
+      "song": "サマータイムレコード",
+      "artist": "じん feat.IA",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: じん / サマータイムレコード (IA)【OFFICIAL MUSIC VIDEO】 | channel=IA PROJECT | https://www.youtube.com/watch?v=qB4xRKllyeI",
+      "search_key": "サマータイムレコード\tじんia"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 9,
+      "song": "rain stops, good-bye",
+      "artist": "におP feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: rain stops,good-bye（におP feat.初音ミク）みるてぃん | channel=Miltin Official Channel | https://www.youtube.com/watch?v=oAY_zw7xpwg",
+      "search_key": "rainstopsgoodbye\tにおp初音ミク"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 10,
+      "song": "シザーハンズ",
+      "artist": "Nem（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "シザーハンズ\tnem歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 11,
+      "song": "Sincerely",
+      "artist": "TRUE",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: TRUE「Sincerely」 MV Full Size 『ヴァイオレット・エヴァーガーデン』OP主題歌/\"violet-evergarden\" Opning Theme「Sincerely」 | channel=Lantis Channel | https://www.youtube.com/watch?v=uwph0dv9E6U",
+      "search_key": "sincerely\ttrue"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 12,
+      "song": "me me she",
+      "artist": "RADWIMPS",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: RADWIMPS - me me she [Official Music Video] | channel=RADWIMPS | https://www.youtube.com/watch?v=wvvItrHEfRA",
+      "search_key": "memeshe\tradwimps"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 13,
+      "song": "花人局",
+      "artist": "ヨルシカ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ヨルシカ Live「花人局 / 春泥棒」 | channel=ヨルシカ / n-buna Official | https://www.youtube.com/watch?v=Ht6lcYg9Zfo",
+      "search_key": "花人局\tヨルシカ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 14,
+      "song": "嘘月",
+      "artist": "ヨルシカ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『泣きたい私は猫をかぶる』x 「嘘月」ヨルシカ | Promotion Video | Netflix Anime | channel=Netflix Anime | https://www.youtube.com/watch?v=6elZkJtv0yM",
+      "search_key": "嘘月\tヨルシカ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 15,
+      "song": "おやすみ泣き声、さよなら歌姫",
+      "artist": "クリープハイプ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: クリープハイプ「おやすみ泣き声、さよなら歌姫」 | channel=Victor Entertainment | https://www.youtube.com/watch?v=GpADSdd68UI",
+      "search_key": "おやすみ泣き声さよなら歌姫\tクリープハイプ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 16,
+      "song": "YUME日和",
+      "artist": "島谷ひとみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 島谷ひとみ / 「YUME日和」【OFFICIAL  MV FULL SIZE】 | channel=avex | https://www.youtube.com/watch?v=LuNmfDmeCTc",
+      "search_key": "yume日和\t島谷ひとみ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 17,
+      "song": "W/X/Y",
+      "artist": "Tani Yuuki",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: W/X/Y - Tani Yuuki (Official Lyric Video) | channel=Tani Yuuki | https://www.youtube.com/watch?v=mp2-w15SXms",
+      "search_key": "wxy\ttaniyuuki"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 18,
+      "song": "Subtitle",
+      "artist": "Official髭男dism",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Official髭男dism - Subtitle [Official Video] | channel=OFFICIAL HIGE DANDISM | https://www.youtube.com/watch?v=hN5MBlGv2Ac",
+      "search_key": "subtitle\tofficial髭男dism"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 19,
+      "song": "10月無口な君を忘れる",
+      "artist": "あたらよ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: あたらよ-10月無口な君を忘れる(Music Video) | channel=あたらよ - Atarayo | https://www.youtube.com/watch?v=zO8yNYEsYTc",
+      "search_key": "10月無口な君を忘れる\tあたらよ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 20,
+      "song": "ツキミソウ",
+      "artist": "Novelbright",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Novelbright - ツキミソウ [Official Music Video] | channel=Novelbright | https://www.youtube.com/watch?v=WAMxwRtNrPY",
+      "search_key": "ツキミソウ\tnovelbright"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 21,
+      "song": "六等星[Rokutōsei]",
+      "artist": "ざらめ",
+      "status": "needs_review",
+      "evidence": "",
+      "search_key": "六等星rokutōsei\tざらめ"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 22,
+      "song": "それがあなたの幸せとしても",
+      "artist": "Heavenz",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『それがあなたの幸せとしても』 - Heavenz feat. 巡音ルカ | channel=Heavenz / Experimental Groove | https://www.youtube.com/watch?v=2xEQOoFT4_8",
+      "search_key": "それがあなたの幸せとしても\theavenz"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 23,
+      "song": "フリージア",
+      "artist": "Uru",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: フリージア　MUSIC VIDEO | channel=Uru Official YouTube Channel | https://www.youtube.com/watch?v=Sqx2KT2hbOc",
+      "search_key": "フリージア\turu"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 24,
+      "song": "虹の彼方に",
+      "artist": "ReoNa",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ReoNa - 虹の彼方に / THE FIRST TAKE | channel=THE FIRST TAKE and ReoNa official YouTube channel | https://www.youtube.com/watch?v=QtXNvoPfO84",
+      "search_key": "虹の彼方に\treona"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 25,
+      "song": "夢であるように",
+      "artist": "DEEN",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: DEEN - 夢であるように | channel=DEEN LIVE BEST | https://www.youtube.com/watch?v=qRzcEts_PM0",
+      "search_key": "夢であるように\tdeen"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 26,
+      "song": "裸の心",
+      "artist": "あいみょん",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: あいみょん - 裸の心 from AIMYON TOUR 2023 マジカル・バスルーム  IN TOKYO GARDEN THEATER | channel=あいみょん | https://www.youtube.com/watch?v=IIRjxadxoxI",
+      "search_key": "裸の心\tあいみょん"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "index": 27,
+      "song": "鬼ノ宴",
+      "artist": "友成空",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 友成空(TOMONARI SORA) - \"鬼ノ宴\" ［Lyric Video］ | channel=友成空 (TOMONARI SORA) | https://www.youtube.com/watch?v=NFzyrPK9rtM",
+      "search_key": "鬼ノ宴\t友成空"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 1,
+      "song": "シルエット",
+      "artist": "KANA-BOON",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: KANA-BOON 『シルエット』Music Video | channel=KANA-BOON Official YouTube Channel | https://www.youtube.com/watch?v=ZFoJYI7Q4iA",
+      "search_key": "シルエット\tkanaboon"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 2,
+      "song": "ソラニン",
+      "artist": "ASIAN KUNG-FU GENERATION",
+      "status": "needs_review",
+      "evidence": "",
+      "search_key": "ソラニン\tasiankungfugeneration"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 3,
+      "song": "晩餐歌",
+      "artist": "tuki",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『晩餐歌』 acoustic ver. tuki.×優里 | channel=優里ちゃんねる【公式】 | https://www.youtube.com/watch?v=r93rVW--5ZU",
+      "search_key": "晩餐歌\ttuki"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 4,
+      "song": "メリッサ",
+      "artist": "ポルノグラフィティ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ポルノグラフィティ『メリッサ』(ROMANCE PORNO'08 ~10 YEARS GIFT~)/ PORNOGRAFFITTI『Melissa (Live Ver.)』 | channel=PORNOGRAFFITTI Official YouTube Channel | https://www.youtube.com/watch?v=kImVmbgVJow",
+      "search_key": "メリッサ\tポルノグラフィティ"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 5,
+      "song": "ハロ/ハワユ",
+      "artist": "ナノウ feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ハロ/ハワユ/ナノウ様(歌詞動画) | channel=sumika 117 | https://www.youtube.com/watch?v=kuPOgVNH8K0",
+      "search_key": "ハロハワユ\tナノウ初音ミク"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 7,
+      "song": "初めての恋が終わる時",
+      "artist": "supercell feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [初めての恋が終わる時 - supercell] | channel=VocaloidAlbums | https://www.youtube.com/watch?v=_b-aLy9wES4",
+      "search_key": "初めての恋が終わる時\tsupercell初音ミク"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 8,
+      "song": "more than words",
+      "artist": "羊文学",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 羊文学 - more than words | Spotify On Stage Tokyo 2025 | channel=Hitsujibungaku | https://www.youtube.com/watch?v=veCyzo3FKdc",
+      "search_key": "morethanwords\t羊文学"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 9,
+      "song": "飛ぶ時",
+      "artist": "Vaundy",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: TVアニメ「黄泉のツガイ」ノンクレジットオープニングムービー｜Vaundy「飛ぶ時」 | channel=アニプレックス チャンネル and Vaundy | https://www.youtube.com/watch?v=E1fSjs1bA04",
+      "search_key": "飛ぶ時\tvaundy"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 10,
+      "song": "めざせポケモンマスター",
+      "artist": "松本梨香",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: サトシ（CV:松本梨香）- めざせポケモンマスター -with my friends- / THE FIRST TAKE | channel=THE FIRST TAKE | https://www.youtube.com/watch?v=hMKf5mE3sdo",
+      "search_key": "めざせポケモンマスター\t松本梨香"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "index": 11,
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Butter-Fly / 和田光司【Animelo Summer Live 2014 -ONENESS- Day1】 | channel=AnimeloSummerLive | https://www.youtube.com/watch?v=YAxNwRb93xk",
+      "search_key": "butterfly\t和田光司"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "index": 1,
+      "song": "遺書",
+      "artist": "キタニタツヤ",
+      "status": "needs_review",
+      "evidence": "",
+      "search_key": "遺書\tキタニタツヤ"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "index": 2,
+      "song": "SUN",
+      "artist": "星野源",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Gen Hoshino - SUN (Official Video) | channel=星野源 Gen Hoshino | https://www.youtube.com/watch?v=7gcCRAl58u4",
+      "search_key": "sun\t星野源"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "index": 3,
+      "song": "HOT LIMIT",
+      "artist": "T.M.Revolution",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: T.M.Revolution  - HOT LIMIT｜Official Music Video | channel=T.M.Revolution | https://www.youtube.com/watch?v=vBmU5v2EyxM",
+      "search_key": "hotlimit\ttmrevolution"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 1,
+      "song": "空も飛べるはず",
+      "artist": "スピッツ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 空も飛べるはず / スピッツ  (歌詞入り) | channel=Nori Chan | https://www.youtube.com/watch?v=IcAj-LwPiHQ",
+      "search_key": "空も飛べるはず\tスピッツ"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 2,
+      "song": "ロビンソン",
+      "artist": "スピッツ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ロビンソン / スピッツ (歌詞入り) | channel=Nori Chan | https://www.youtube.com/watch?v=qXXpsDxrsjM",
+      "search_key": "ロビンソン\tスピッツ"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 3,
+      "song": "パドドゥ",
+      "artist": "ヨルシカ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: パドドゥ / ヨルシカ（cover） | channel=梨桜 | https://www.youtube.com/watch?v=3vcpyblg6Bw",
+      "search_key": "パドドゥ\tヨルシカ"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 4,
+      "song": "メロンソーダ",
+      "artist": "aiko",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: メロンソーダ　aiko はっとり　谷口鮪　藤原聡 | channel=壬生＊ | https://www.youtube.com/watch?v=1Pc1RRKdkOg",
+      "search_key": "メロンソーダ\taiko"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 5,
+      "song": "Calc.",
+      "artist": "ジミーサムP feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [Aviutl Only] ジミーサムP feat.初音ミク『Calc.』 | channel=スタジオjin | https://www.youtube.com/watch?v=bJBwI1Uh2_c",
+      "search_key": "calc\tジミーサムp初音ミク"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 6,
+      "song": "小夜子",
+      "artist": "みきとP（歌名已对齐，歌手待联网核对）",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "小夜子\tみきとp歌名已对齐歌手待联网核对"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 7,
+      "song": "さようなら、花泥棒さん",
+      "artist": "メル feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【弾き語り】さようなら、花泥棒さん／初音ミク(メル)　キー下げ(−3)　アコギ　cover | channel=佑月 | https://www.youtube.com/watch?v=C2MT8H2C2Nc",
+      "search_key": "さようなら花泥棒さん\tメル初音ミク"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 8,
+      "song": "いのちの名前",
+      "artist": "木村弓",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: いのちの名前 (木村弓) arranged 2021ver.／ダズビー COVER | channel=DAZBEE official | https://www.youtube.com/watch?v=dUeIAvmN45M",
+      "search_key": "いのちの名前\t木村弓"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 9,
+      "song": "雪解け",
+      "artist": "Islet(tayori)",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [明日夢かなえ] 雪解け／Islet(tayori) | channel=An - DD大推計畫 | https://www.youtube.com/watch?v=aoVCdZX8cfg",
+      "search_key": "雪解け\tislettayori"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 10,
+      "song": "魔法",
+      "artist": "tayori",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: tayori - 魔法 / ゴースト from LIVE TOUR \"magic\" | channel=tayori | https://www.youtube.com/watch?v=SdQTiUEv3YQ",
+      "search_key": "魔法\ttayori"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 11,
+      "song": "ワンダー",
+      "artist": "tayori",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: tayori - ワンダー / 夢遊 / 月の唄 / 深夜特急 from Live \"Filament\" | channel=tayori | https://www.youtube.com/watch?v=njwljg8ps64",
+      "search_key": "ワンダー\ttayori"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 12,
+      "song": "アイネクライネ",
+      "artist": "米津玄師",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 米津玄師  - アイネクライネ , Kenshi Yonezu - Eine Kleine | channel=Kenshi Yonezu  米津玄師 | https://www.youtube.com/watch?v=-EKxzId_Sj4",
+      "search_key": "アイネクライネ\t米津玄師"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "index": 13,
+      "song": "魔法って言っていいかな?",
+      "artist": "平井堅",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 平井 堅 『魔法って言っていいかな?』 MUSIC VIDEO | channel=平井 堅 YouTube Official Channel | https://www.youtube.com/watch?v=fGmO-i_t2Ok",
+      "search_key": "魔法って言っていいかな\t平井堅"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 1,
+      "song": "Rising Hope",
+      "artist": "LiSA",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: LiSA - Rising Hope | channel=LiSA Official YouTube | https://www.youtube.com/watch?v=IzhMzY5avLI",
+      "search_key": "risinghope\tlisa"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 2,
+      "song": "オリオンをなぞる",
+      "artist": "UNISON SQUARE GARDEN",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: UNISON SQUARE GARDEN「オリオンをなぞる」MV | channel=unisonsgofficial | https://www.youtube.com/watch?v=Lw5o2pSrVbQ",
+      "search_key": "オリオンをなぞる\tunisonsquaregarden"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 3,
+      "song": "花になって",
+      "artist": "緑黄色社会",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 『薬屋のひとりごと』ノンクレジットOP：緑黄色社会『花になって』【毎週土曜24：55～ 日本テレビ系にて全国放送中！ 】 | channel=TOHO animation チャンネル | https://www.youtube.com/watch?v=z9JZB08qy44",
+      "search_key": "花になって\t緑黄色社会"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 4,
+      "song": "ミックスナッツ",
+      "artist": "Official髭男dism",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Official髭男dism - ミックスナッツ ［Official Video］ | channel=OFFICIAL HIGE DANDISM | https://www.youtube.com/watch?v=CbH2F0kXgTY",
+      "search_key": "ミックスナッツ\tofficial髭男dism"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 5,
+      "song": "キミに100パーセント",
+      "artist": "きゃりーぱみゅぱみゅ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: きゃりーぱみゅぱみゅ - キミに100パーセント (2012 in キラキラ武道館), Kyary Pamyu Pamyu - Kimi Ni 100 Percent (Live) | channel=Warner Music Japan | https://www.youtube.com/watch?v=cGI7wuHl5sg",
+      "search_key": "キミに100パーセント\tきゃりーぱみゅぱみゅ"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 6,
+      "song": "TEST ME",
+      "artist": "ちゃんみな",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: CHANMINA - TEST ME (Official Music Video) | channel=ちゃんみな [CHANMINA] | https://www.youtube.com/watch?v=hQ4-H-nNNz4",
+      "search_key": "testme\tちゃんみな"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 7,
+      "song": "ワールドイズマイン",
+      "artist": "supercell feat.初音ミク",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [ワールドイズマイン - supercell] | channel=VocaloidAlbums | https://www.youtube.com/watch?v=YGYaOLTVDR8",
+      "search_key": "ワールドイズマイン\tsupercell初音ミク"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 8,
+      "song": "TAIDADA",
+      "artist": "ずっと真夜中でいいのに。",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ZUTOMAYO – TAIDADA (Music Video)【Dandadan MAD】 | channel=ずっと真夜中でいいのに。 ZUTOMAYO | https://www.youtube.com/watch?v=IeyCdm9WwXM",
+      "search_key": "taidada\tずっと真夜中でいいのに"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 9,
+      "song": "Don't say \"lazy\"",
+      "artist": "桜高軽音部",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Don't say lazy - 桜高軽音部 (Cover) / VESPERBELL カスカ | channel=VESPERBELL | https://www.youtube.com/watch?v=Jc6mkHXC8Z4",
+      "search_key": "dontsaylazy\t桜高軽音部"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 10,
+      "song": "ギターと孤独と蒼い惑星",
+      "artist": "結束バンド",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【Lyric Video】結束バンド「ギターと孤独と蒼い惑星」／ TVアニメ「ぼっち・ざ・ろっく！」第5話劇中曲 | channel=アニプレックス チャンネル | https://www.youtube.com/watch?v=B7BxrAAXl94",
+      "search_key": "ギターと孤独と蒼い惑星\t結束バンド"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 11,
+      "song": "あのバンド",
+      "artist": "結束バンド",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【LIVE映像】結束バンド「あのバンド」LIVE at STARRY / 「ぼっち・ざ・ろっく！」劇中曲 | channel=アニプレックス チャンネル | https://www.youtube.com/watch?v=5tc14WHUoMw",
+      "search_key": "あのバンド\t結束バンド"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 12,
+      "song": "星座になれたら",
+      "artist": "結束バンド",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【Lyric Video】結束バンド「星座になれたら」／ TVアニメ「ぼっち・ざ・ろっく！」第12話劇中曲 | channel=アニプレックス チャンネル | https://www.youtube.com/watch?v=wSTbdqo-j74",
+      "search_key": "星座になれたら\t結束バンド"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 13,
+      "song": "一度だけの恋なら",
+      "artist": "ワルキューレ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 一度だけの恋なら ワルキューレ | channel=Felix Milerivan Marcel | https://www.youtube.com/watch?v=hH1L63zSaOw",
+      "search_key": "一度だけの恋なら\tワルキューレ"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 14,
+      "song": "vestige-ヴェスティージ",
+      "artist": "T.M.Revolution",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: T.M.Revolution  - vestige -ヴェスティージ-｜Official Music Video (TVアニメ『機動戦士ガンダムSEED DESTINY』OPテーマソング) | channel=T.M.Revolution | https://www.youtube.com/watch?v=PHclD2joubc",
+      "search_key": "vestigeヴェスティージ\ttmrevolution"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 15,
+      "song": "ignited イグナイテッド",
+      "artist": "T.M.Revolution",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: T.M.Revolution  - ignited -イグナイテッド-｜Official Music Video (TVアニメ『機動戦士ガンダムSEED DESTINY』OPテーマソング) | channel=T.M.Revolution | https://www.youtube.com/watch?v=my7Rtb6ToZ4",
+      "search_key": "ignitedイグナイテッド\ttmrevolution"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 16,
+      "song": "Zips",
+      "artist": "T.M.Revolution",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: T.M.Revolution - Zips｜Official Music Video | channel=T.M.Revolution | https://www.youtube.com/watch?v=ZVHQa-d0vZI",
+      "search_key": "zips\ttmrevolution"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 17,
+      "song": "ハレ晴レユカイ",
+      "artist": "涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)",
+      "status": "not_found",
+      "evidence": "",
+      "search_key": "ハレ晴レユカイ\t涼宮ハルヒcv平野綾長門有希cv茅原実里朝比奈みくるcv後藤邑子"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 18,
+      "song": "島のうた (セイレーンver.)",
+      "artist": "セイレーン (CV.鈴木みのり)",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【ニコカラ】島のうた(セイレーンver.)/セイレーン(CV:鈴木みのり)　人魚(CV:大木咲絵子)　人魚(CV:七瀬彩夏) | channel=ひなぼん | https://www.youtube.com/watch?v=5Yrd6fcNBgE",
+      "search_key": "島のうたセイレーンver\tセイレーンcv鈴木みのり"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 19,
+      "song": "打上花火",
+      "artist": "DAOKO × 米津玄師",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: DAOKO × 米津玄師『打上花火』MUSIC VIDEO | channel=Daoko | https://www.youtube.com/watch?v=-tKVN2mAKRI",
+      "search_key": "打上花火\tdaoko米津玄師"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 20,
+      "song": "モザイクカケラ",
+      "artist": "SunSet Swish",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: SunSet Swish - モザイクカケラ (Mozaiku Kakera)【Official Video】 | channel=SunSet Swish Official | https://www.youtube.com/watch?v=ked9t2AlGTA",
+      "search_key": "モザイクカケラ\tsunsetswish"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 21,
+      "song": "紅蓮華",
+      "artist": "LiSA",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: LiSA『紅蓮華』-MUSiC CLiP-（テレビアニメ「鬼滅の刃」竈門炭治郎 立志編 オープニングテーマ） | channel=LiSA Official YouTube | https://www.youtube.com/watch?v=x1FV6IrjZCY",
+      "search_key": "紅蓮華\tlisa"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 22,
+      "song": "革命道中",
+      "artist": "アイナ・ジ・エンド",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: アイナ・ジ・エンド / 革命道中 - On The Way [Official Music Video]（TVアニメ『ダンダダン』第2期オープニングテーマ） | channel=AiNA THE END Official | https://www.youtube.com/watch?v=NLIGDjKBLY0",
+      "search_key": "革命道中\tアイナ・ジ・エンド"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 23,
+      "song": "クラクラ",
+      "artist": "Ado",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【Ado】クラクラ | channel=Ado | https://www.youtube.com/watch?v=W_fHWaoQwkw",
+      "search_key": "クラクラ\tado"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 24,
+      "song": "君をのせて",
+      "artist": "井上あずみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【ジブリ】天空の城ラピュタ / 君をのせて・井上あずみ (フルVer.) Studio Ghibli Cover | channel=SeanNorth公式 | https://www.youtube.com/watch?v=N8E8N1ePoOk",
+      "search_key": "君をのせて\t井上あずみ"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 25,
+      "song": "さんぽ",
+      "artist": "井上あずみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [となりのトトロ] 　♪さんぽ/井上あずみ | channel=D.C.J | https://www.youtube.com/watch?v=un5TduaacW8",
+      "search_key": "さんぽ\t井上あずみ"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 26,
+      "song": "ray",
+      "artist": "BUMP OF CHICKEN",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: BUMP OF CHICKEN「ray」 | channel=BUMP OF CHICKEN | https://www.youtube.com/watch?v=_4BLiOP1aaY",
+      "search_key": "ray\tbumpofchicken"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 27,
+      "song": "星降る海",
+      "artist": "Aqu3ra,月見ヤチヨ(CV.早見沙織)",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【Official MV】星降る海 – Aqu3ra / 月見ヤチヨ(cv.早見沙織) from 超かぐや姫！ | channel=‘Cosmic Princess Kaguya!’ OFFICIAL and Aqu3ra | https://www.youtube.com/watch?v=h5XQqKuek5A",
+      "search_key": "星降る海\taqu3ra月見ヤチヨcv早見沙織"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 28,
+      "song": "KICK BACK",
+      "artist": "米津玄師",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 米津玄師 Kenshi Yonezu - KICKBACK | channel=Kenshi Yonezu  米津玄師 | https://www.youtube.com/watch?v=M2cckDmNLMI",
+      "search_key": "kickback\t米津玄師"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 29,
+      "song": "JANE DOE",
+      "artist": "米津玄師&宇多田ヒカル",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 勇太 / YUTA 『JANE DOE - 米津玄師 & 宇多田ヒカル』 踊ってみた | Freestyle Dance. | channel=勇太 / YUTA | https://www.youtube.com/watch?v=Xe5CxItlthg",
+      "search_key": "janedoe\t米津玄師宇多田ヒカル"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 30,
+      "song": "それは小さな光のような",
+      "artist": "さユり",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 酸欠少女さユり『それは小さな光のような』MV(フルver)アニメ「僕だけがいない街」EDテーマ。『来世で会おう』MV（フル）とタイムリープしたMV | channel=酸欠少女 さユり(Sanketsu-girl Sayuri) | https://www.youtube.com/watch?v=M1ajQuujwKk",
+      "search_key": "それは小さな光のような\tさユり"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "index": 31,
+      "song": "月と花束",
+      "artist": "さユり",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Fate/EXTRA Last Encore ED 「月と花束」／さユり Sayuri | channel=Leiter Chin (萊特) | https://www.youtube.com/watch?v=-QCIWvbt-b4",
+      "search_key": "月と花束\tさユり"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 1,
+      "song": "バラライカ",
+      "artist": "月島きらり starring 久住小春(モーニング娘。)",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 月島きらりstarring久住小春(モーニング娘。) - Balalaika (バラライカ)  Lyrics (Color Coded JPN/ROM/ENG) | channel=Reinachan | https://www.youtube.com/watch?v=bTuywaQVQ7I",
+      "search_key": "バラライカ\t月島きらりstarring久住小春モーニング娘"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 2,
+      "song": "Together",
+      "artist": "あきよしふみえ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: アニメポケットモンスター音楽祭 あきよしふみえ - Together | channel=Ouran | https://www.youtube.com/watch?v=AZXD_fcU9XQ",
+      "search_key": "together\tあきよしふみえ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 3,
+      "song": "シルエット",
+      "artist": "KANA-BOON",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: KANA-BOON 『シルエット』Music Video | channel=KANA-BOON Official YouTube Channel | https://www.youtube.com/watch?v=ZFoJYI7Q4iA",
+      "search_key": "シルエット\tkanaboon"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 4,
+      "song": "Go!!!",
+      "artist": "FLOW",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: FLOW - Go!!! (Music Video) | channel=FLOW Official YouTube Channel | https://www.youtube.com/watch?v=AE4b9jO1uB4",
+      "search_key": "go\tflow"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 5,
+      "song": "1・2・3",
+      "artist": "そらる×まふまふ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [ポケットモンスターOP]１・２・３／After the Rain（そらる×まふまふ） | channel=まふまふちゃんねる | https://www.youtube.com/watch?v=ajjN7eAnyZE",
+      "search_key": "1・2・3\tそらるまふまふ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 6,
+      "song": "HOT LIMIT",
+      "artist": "T.M.Revolution",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: T.M.Revolution  - HOT LIMIT｜Official Music Video | channel=T.M.Revolution | https://www.youtube.com/watch?v=vBmU5v2EyxM",
+      "search_key": "hotlimit\ttmrevolution"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 7,
+      "song": "ニホンノミカタ -ネバダカラキマシタ",
+      "artist": "矢島美容室",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 矢島美容室 / ニホンノミカタ －ネバダカラキマシタ－ | channel=avex | https://www.youtube.com/watch?v=-tYi4cNhQZw",
+      "search_key": "ニホンノミカタネバダカラキマシタ\t矢島美容室"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 8,
+      "song": "崖の上のポニョ",
+      "artist": "大橋のぞみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 崖の上のポニョ  大橋 のぞみ | channel= hideo takahashi | https://www.youtube.com/watch?v=Q77ix2ntujQ",
+      "search_key": "崖の上のポニョ\t大橋のぞみ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 9,
+      "song": "TOMORROW",
+      "artist": "岡本真夜",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 岡本真夜「TOMORROW」Music Video | channel=TOKUMAJAPAN | https://www.youtube.com/watch?v=IxN5s8YipbI",
+      "search_key": "tomorrow\t岡本真夜"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 10,
+      "song": "Falco-ファルコ",
+      "artist": "島谷ひとみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 島谷ひとみ / 「Falco -ファルコ-」【OFFICIAL  MV FULL SIZE】 | channel=avex | https://www.youtube.com/watch?v=wmWCZ85R3sI",
+      "search_key": "falcoファルコ\t島谷ひとみ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 11,
+      "song": "Northern Lights",
+      "artist": "林原めぐみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 林原めぐみ_Northern lights_シャーマンキング OP【歌詞付き】 | channel=ふらっ2 | https://www.youtube.com/watch?v=VVb2k7QzY_U",
+      "search_key": "northernlights\t林原めぐみ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 12,
+      "song": "残酷な天使のテーゼ",
+      "artist": "高橋洋子",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【MUSIC】- 残酷な天使のテーゼ  - 高橋洋子 - 新世紀福音戰士 - 中日字幕 | channel=MUSIC STUDIO 80's | https://www.youtube.com/watch?v=M37FeC4iUAw",
+      "search_key": "残酷な天使のテーゼ\t高橋洋子"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 13,
+      "song": "魂のルフラン",
+      "artist": "高橋洋子",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 魂のルフラン (高橋洋子) 歌詞付き オープニング 主題歌【新世紀エヴァンゲリオン】OP MV PV | channel=どろんぼーの倉庫 | https://www.youtube.com/watch?v=bs6WJWTC16g",
+      "search_key": "魂のルフラン\t高橋洋子"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 14,
+      "song": "悪魔の子",
+      "artist": "ヒグチアイ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ヒグチアイ / 悪魔の子 (アニメスペシャルVer.) | Ai Higuchi “Akuma no Ko” Anime Special Ver. | channel=Ai Higuchi | https://www.youtube.com/watch?v=WPl10ZrhCtk",
+      "search_key": "悪魔の子\tヒグチアイ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 15,
+      "song": "渡月橋~君想ふ~",
+      "artist": "倉木麻衣",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 渡月橋 ～君 想ふ～ 倉木麻衣（フル） | channel=high_note Music Lounge | https://www.youtube.com/watch?v=sG0QEILgqHA",
+      "search_key": "渡月橋君想ふ\t倉木麻衣"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 16,
+      "song": "ANGELUS -アンジェラス",
+      "artist": "島谷ひとみ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 島谷ひとみ / 「ANGELUS -アンジェラス-」【OFFICIAL  MV FULL SIZE】 | channel=avex | https://www.youtube.com/watch?v=RVxPNDFFc74",
+      "search_key": "angelusアンジェラス\t島谷ひとみ"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 17,
+      "song": "祝福",
+      "artist": "YOASOBI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: YOASOBI「祝福」Official Music Video (『機動戦士ガンダム 水星の魔女』オープニングテーマ) | channel=YOASOBI and Echoes | https://www.youtube.com/watch?v=3eytpBOkOFA",
+      "search_key": "祝福\tyoasobi"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 18,
+      "song": "セーラースターソング",
+      "artist": "花沢加絵",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 美少女戦士セーラームーン　セーラースターズ　セーラースターソング　花沢加絵　アニメ　初期版 | channel=美少女戦士セーラームーンRSSuperSセーラースターズ | https://www.youtube.com/watch?v=0mN4J8iew6E",
+      "search_key": "セーラースターソング\t花沢加絵"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 19,
+      "song": "Pray",
+      "artist": "Tommy heavenly6",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: [HD] Tommy heavenly6 - pray | channel=Tommy february6 / Tommy heavenly6 | https://www.youtube.com/watch?v=HY1rLlmrilI",
+      "search_key": "pray\ttommyheavenly6"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 20,
+      "song": "かさなる影",
+      "artist": "Hearts Grow",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 銀魂 OP 4 Hearts Grow - かさなる影 | channel=Terrance Wong | https://www.youtube.com/watch?v=lzfp7Lnz6Ow",
+      "search_key": "かさなる影\theartsgrow"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 21,
+      "song": "盛れ!ミ・アモーレ",
+      "artist": "Juice=Juice",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Juice=Juice『盛れ！ミ・アモーレ』(Concert 2025 Queen of Hearts Special Flush) | channel=Juice=Juice | https://www.youtube.com/watch?v=G36amiUCkXU",
+      "search_key": "盛れミ・アモーレ\tjuicejuice"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 22,
+      "song": "太陽の楽園~Promised Land",
+      "artist": "神戸みゆき",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【ぴちぴちピッチOP】「太陽の楽園〜Promised Land〜」神戸みゆき/covered by Mia Muse（ミア・ミューズ）【歌ってみた】 | channel=Mia Muse Channel（ミアちゃんねる） | https://www.youtube.com/watch?v=R4pp3NvRbl8",
+      "search_key": "太陽の楽園promisedland\t神戸みゆき"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 23,
+      "song": "サインはB",
+      "artist": "B小町",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【フルバージョン】B小町「サインはB(ドラマver.)」ライブパフォーマンス映像 | channel=【推しの子】ドラマ&映画公式 | https://www.youtube.com/watch?v=oP2ankDgCbU",
+      "search_key": "サインはb\tb小町"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 24,
+      "song": "アイドル",
+      "artist": "YOASOBI",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: YOASOBI「アイドル」 Official Music Video | channel=YOASOBI and Echoes | https://www.youtube.com/watch?v=ZRtdQ81jPUQ",
+      "search_key": "アイドル\tyoasobi"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 25,
+      "song": "Eternal Snow",
+      "artist": "Changin' My Life",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Eternal Snow - Changin' My Life (official music video with subs) | channel=hinatasama007 | https://www.youtube.com/watch?v=bdjTV0hLFeQ",
+      "search_key": "eternalsnow\tchanginmylife"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 26,
+      "song": "Myself",
+      "artist": "Changin' My Life",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Changin' My Life『Myself』MV | channel=n4ritai | https://www.youtube.com/watch?v=NK_gZ4HQpb8",
+      "search_key": "myself\tchanginmylife"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 27,
+      "song": "螺旋 - RASEN - Acoustic Ver.",
+      "artist": "9Lana",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【名曲教學】9Lana〈螺旋 - RASEN - Acoustic Ver.〉｜BLEACH 千年血戰篇ED・完整中日歌詞・Furigana・羅馬拼音・逐句文法解析 | channel=⚔️勇者日語 | https://www.youtube.com/watch?v=sYc8qa7pOfE",
+      "search_key": "螺旋rasenacousticver\t9lana"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 28,
+      "song": "紅蓮華",
+      "artist": "LiSA",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: LiSA『紅蓮華』-MUSiC CLiP-（テレビアニメ「鬼滅の刃」竈門炭治郎 立志編 オープニングテーマ） | channel=LiSA Official YouTube | https://www.youtube.com/watch?v=x1FV6IrjZCY",
+      "search_key": "紅蓮華\tlisa"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 29,
+      "song": "鯨",
+      "artist": "Buzy",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 鯨　Buzy | channel=Chun Chun Anison | https://www.youtube.com/watch?v=LWrW30xqpcA",
+      "search_key": "鯨\tbuzy"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "index": 30,
+      "song": "マツケンサンバII",
+      "artist": "松平健",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 【公式】松平健「マツケンサンバⅡ」 MV | channel=マツケンTube | https://www.youtube.com/watch?v=XazyhnymUQo",
+      "search_key": "マツケンサンバii\t松平健"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 1,
+      "song": "いってらっしゃい",
+      "artist": "ヒグチアイ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 「進撃の巨人」The Final Season完結編（各話版）ノンクレジットED｜ヒグチアイ「いってらっしゃい」 | channel=ぽにきゃん-Anime PONY CANYON | https://www.youtube.com/watch?v=DU2KGyQgso4",
+      "search_key": "いってらっしゃい\tヒグチアイ"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 2,
+      "song": "勘冴えて悔しいわ",
+      "artist": "ずっと真夜中でいいのに。",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: ずっと真夜中でいいのに 『ヒューマノイド/勘冴えて悔しいわ』 (LIVE 2023) 鷹は飢えても踊り忘れず SAITAMA SUPER ARENA ライブ | channel=ROCK IN JAPAN | https://www.youtube.com/watch?v=JMImwBjNC2E",
+      "search_key": "勘冴えて悔しいわ\tずっと真夜中でいいのに"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 3,
+      "song": "懐かしい未来",
+      "artist": "上白石萌音",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 上白石萌音「懐かしい未来」（作詞・作曲：森山直太朗）Music Video | channel=UNIVERSAL MUSIC JAPAN | https://www.youtube.com/watch?v=7NHagtFrp6Y",
+      "search_key": "懐かしい未来\t上白石萌音"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 4,
+      "song": "輝いた",
+      "artist": "シギ",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: シギ「輝いた」Official Music Video | channel=MUSIC Liverary | https://www.youtube.com/watch?v=TMlFu8MsCvc",
+      "search_key": "輝いた\tシギ"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 5,
+      "song": "main actor",
+      "artist": "美波",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: \"main actor\" - 美波 (Minami) MV | channel=Minami | https://www.youtube.com/watch?v=jb4ybTQwcdw",
+      "search_key": "mainactor\t美波"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 6,
+      "song": "愛を伝えたいだとか",
+      "artist": "あいみょん",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: あいみょん - 愛を伝えたいだとか 【OFFICIAL MUSIC VIDEO】 | channel=あいみょん | https://www.youtube.com/watch?v=9qRCARM_LfE",
+      "search_key": "愛を伝えたいだとか\tあいみょん"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 7,
+      "song": "アイネクライネ",
+      "artist": "米津玄師",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 米津玄師  - アイネクライネ , Kenshi Yonezu - Eine Kleine | channel=Kenshi Yonezu  米津玄師 | https://www.youtube.com/watch?v=-EKxzId_Sj4",
+      "search_key": "アイネクライネ\t米津玄師"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 8,
+      "song": "最後の雨",
+      "artist": "Aimer",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 😭💔「最後の雨、君の声。」米津玄師 × Aimer 🌧️🎤涙が止まらない最後のラブソング…🥀 | channel=日本エモーショナルソング | https://www.youtube.com/watch?v=REDFrDvqVUQ",
+      "search_key": "最後の雨\taimer"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 9,
+      "song": "星屑ビーナス",
+      "artist": "Aimer",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 星屑ビーナス(Lyrics) | Aimer | channel=PerFS | https://www.youtube.com/watch?v=Fcct6TAB27E",
+      "search_key": "星屑ビーナス\taimer"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 10,
+      "song": "Beautiful World",
+      "artist": "宇多田ヒカル",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: Beautiful World－宇多田ヒカル【中日字幕】 | channel=mj | https://www.youtube.com/watch?v=4g-xa8fPKLw",
+      "search_key": "beautifulworld\t宇多田ヒカル"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 11,
+      "song": "友達の唄",
+      "artist": "BUMP OF CHICKEN",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: BUMP OF CHICKEN『友達の唄』 | channel=BUMP OF CHICKEN | https://www.youtube.com/watch?v=WfB79A7EKxo",
+      "search_key": "友達の唄\tbumpofchicken"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "index": 12,
+      "song": "透影",
+      "artist": "深影",
+      "status": "verified_source",
+      "evidence": "yt-dlp ytsearch1 result: 透影 / 深影【Official MV】 | channel=Mikage | https://www.youtube.com/watch?v=K9rYQ0ne6gE",
+      "search_key": "透影\t深影"
+    }
+  ]
+}

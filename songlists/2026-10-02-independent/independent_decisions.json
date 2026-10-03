@@ -1,0 +1,2966 @@
+{
+  "schema": "independent-songlist-decisions-v1",
+  "video_count": 17,
+  "song_count": 328,
+  "source_counts": {
+    "asr_primary": 147,
+    "asr_title_cross_checked_comment_artist": 66,
+    "comment_candidate_cross_checked": 63,
+    "comment_candidate_independently_verified": 21,
+    "independent_external_search_verified": 31
+  },
+  "rows": [
+    {
+      "video_id": "YXBlZDkoM6w",
+      "event_number": 1,
+      "source_in": "0:02:05",
+      "source_out": "0:06:09",
+      "song": "Venus",
+      "artist": "タッキー&翼",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "event_number": 2,
+      "source_in": "0:06:37",
+      "source_out": "0:08:41",
+      "song": "HAPPY BIRTHDAY TO ME",
+      "artist": "こゑだ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "event_number": 3,
+      "source_in": "0:13:05",
+      "source_out": "0:18:33",
+      "song": "素敵だね",
+      "artist": "RIKKI",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "event_number": 4,
+      "source_in": "0:24:22",
+      "source_out": "0:28:56",
+      "song": "Passion",
+      "artist": "宇多田ヒカル",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "YXBlZDkoM6w",
+      "event_number": 5,
+      "source_in": "0:46:29",
+      "source_out": "0:49:59",
+      "song": "星空のディスタンス",
+      "artist": "THE ALFEE",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 1,
+      "source_in": "0:00:34",
+      "source_out": "0:06:37",
+      "song": "The Bravery",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 2,
+      "source_in": "0:06:46",
+      "source_out": "0:11:30",
+      "song": "KABANERI OF THE IRON FORTRESS",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 3,
+      "source_in": "0:11:48",
+      "source_out": "0:16:13",
+      "song": "絶体絶命",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 4,
+      "source_in": "0:20:55",
+      "source_out": "0:24:05",
+      "song": "BANG!!!",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 5,
+      "source_in": "0:24:25",
+      "source_out": "0:30:03",
+      "song": "My Dearest",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 6,
+      "source_in": "0:32:18",
+      "source_out": "0:38:24",
+      "song": "さよならメモリーズ",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 7,
+      "source_in": "0:38:38",
+      "source_out": "0:44:17",
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 8,
+      "source_in": "0:44:23",
+      "source_out": "0:48:40",
+      "song": "メルト",
+      "artist": "ryo(supercell) feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 9,
+      "source_in": "0:48:54",
+      "source_out": "0:54:11",
+      "song": "初めての恋が終わる時",
+      "artist": "ryo(supercell) feat.初音ミク",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 10,
+      "source_in": "0:58:37",
+      "source_out": "1:02:29",
+      "song": "拍手喝采歌合",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 11,
+      "source_in": "1:05:52",
+      "source_out": "1:09:59",
+      "song": "Departures 〜あなたにおくるアイの歌〜",
+      "artist": "EGOIST",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 12,
+      "source_in": "1:10:15",
+      "source_out": "1:13:55",
+      "song": "エウテルペ",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 13,
+      "source_in": "1:15:28",
+      "source_out": "1:20:51",
+      "song": "The Everlasting Guilty Crown",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 14,
+      "source_in": "1:26:33",
+      "source_out": "1:30:03",
+      "song": "笑ウ二重人格",
+      "artist": "ryo(supercell) feat.yoei.",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "X4hbVfD-FrA",
+      "event_number": 15,
+      "source_in": "1:33:53",
+      "source_out": "1:39:57",
+      "song": "名前のない怪物",
+      "artist": "EGOIST",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 1,
+      "source_in": "0:09:51",
+      "source_out": "0:14:18",
+      "song": "星が瞬くこんな夜に",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 2,
+      "source_in": "0:16:33",
+      "source_out": "0:20:11",
+      "song": "ロックンロールなんですの",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 3,
+      "source_in": "0:22:57",
+      "source_out": "0:25:19",
+      "song": "不埒な喝采",
+      "artist": "ポリスピカデリー feat.可不",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 4,
+      "source_in": "0:27:07",
+      "source_out": "0:31:05",
+      "song": "レディメイド",
+      "artist": "Ado",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 5,
+      "source_in": "0:32:16",
+      "source_out": "0:35:22",
+      "song": "ごはんはおかず",
+      "artist": "放課後ティータイム",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 6,
+      "source_in": "0:39:16",
+      "source_out": "0:41:01",
+      "song": "唱",
+      "artist": "Ado",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 7,
+      "source_in": "0:45:29",
+      "source_out": "0:49:23",
+      "song": "負け犬にアンコールはいらない",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 8,
+      "source_in": "0:51:17",
+      "source_out": "0:54:56",
+      "song": "爆弾魔",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 9,
+      "source_in": "0:56:38",
+      "source_out": "1:01:22",
+      "song": "少女レイ",
+      "artist": "みきとP feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 10,
+      "source_in": "1:02:30",
+      "source_out": "1:06:16",
+      "song": "ゴースト",
+      "artist": "tayori",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 11,
+      "source_in": "1:10:16",
+      "source_out": "1:14:29",
+      "song": "優しさの理由",
+      "artist": "ChouCho",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 12,
+      "source_in": "1:16:44",
+      "source_out": "1:20:20",
+      "song": "Ex-Otogibanashi",
+      "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 13,
+      "source_in": "1:21:32",
+      "source_out": "1:25:20",
+      "song": "ワールドイズマイン CPK! Remix",
+      "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 14,
+      "source_in": "1:26:11",
+      "source_out": "1:27:55",
+      "song": "ハッピーシンセサイザ",
+      "artist": "かぐや(cv.夏吉ゆうこ)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 15,
+      "source_in": "1:31:28",
+      "source_out": "1:34:43",
+      "song": "ベノム",
+      "artist": "かいりきベア feat.flower",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 16,
+      "source_in": "1:37:22",
+      "source_out": "1:39:01",
+      "song": "Get Wild",
+      "artist": "TM NETWORK",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 17,
+      "source_in": "1:42:21",
+      "source_out": "1:43:53",
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 18,
+      "source_in": "1:45:25",
+      "source_out": "1:49:21",
+      "song": "GO!!!",
+      "artist": "FLOW",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 19,
+      "source_in": "1:54:45",
+      "source_out": "1:58:50",
+      "song": "ジェヘナ",
+      "artist": "wotaku feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 20,
+      "source_in": "1:59:27",
+      "source_out": "2:02:17",
+      "song": "回る空うさぎ",
+      "artist": "Orangestar feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 21,
+      "source_in": "2:04:53",
+      "source_out": "2:07:53",
+      "song": "U",
+      "artist": "millennium parade × Belle",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 22,
+      "source_in": "2:10:43",
+      "source_out": "2:14:58",
+      "song": "私は最強",
+      "artist": "Ado",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 23,
+      "source_in": "2:18:11",
+      "source_out": "2:21:45",
+      "song": "ALIVE",
+      "artist": "ClariS",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 24,
+      "source_in": "2:22:49",
+      "source_out": "2:27:23",
+      "song": "花の塔",
+      "artist": "さユり",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 25,
+      "source_in": "2:29:41",
+      "source_out": "2:34:38",
+      "song": "ray (超かぐや姫！ Version)",
+      "artist": "かぐや(cv.夏吉ゆうこ)、月見ヤチヨ(cv.早見沙織)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 26,
+      "source_in": "2:35:31",
+      "source_out": "2:38:37",
+      "song": "クスシキ",
+      "artist": "Mrs. GREEN APPLE",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 27,
+      "source_in": "2:41:16",
+      "source_out": "2:44:47",
+      "song": "StaRt",
+      "artist": "Mrs. GREEN APPLE",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 28,
+      "source_in": "2:47:15",
+      "source_out": "2:51:50",
+      "song": "いけないボーダーライン",
+      "artist": "ワルキューレ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r7VW5yo2YLc",
+      "event_number": 29,
+      "source_in": "2:56:09",
+      "source_out": "3:01:24",
+      "song": "ワルキューレがとまらない",
+      "artist": "ワルキューレ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 1,
+      "source_in": "0:09:33",
+      "source_out": "0:12:41",
+      "song": "Rolling star",
+      "artist": "YUI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 2,
+      "source_in": "0:20:54",
+      "source_out": "0:24:45",
+      "song": "あぶく",
+      "artist": "ヨルシカ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 3,
+      "source_in": "0:32:15",
+      "source_out": "0:36:20",
+      "song": "プラチナ",
+      "artist": "坂本真綾",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 4,
+      "source_in": "0:41:10",
+      "source_out": "0:45:26",
+      "song": "ナイショの話",
+      "artist": "ClariS",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 5,
+      "source_in": "0:48:43",
+      "source_out": "0:54:20",
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 6,
+      "source_in": "0:59:04",
+      "source_out": "1:03:18",
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 7,
+      "source_in": "1:06:19",
+      "source_out": "1:09:58",
+      "song": "snow fairy",
+      "artist": "FUNKIST",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 8,
+      "source_in": "1:12:01",
+      "source_out": "1:15:29",
+      "song": "CLOSER",
+      "artist": "井上ジョー",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 9,
+      "source_in": "1:18:22",
+      "source_out": "1:22:41",
+      "song": "ミカヅキ",
+      "artist": "さユり",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 10,
+      "source_in": "1:24:56",
+      "source_out": "1:27:53",
+      "song": "ずうっといっしょ!",
+      "artist": "キタニタツヤ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 11,
+      "source_in": "1:30:03",
+      "source_out": "1:34:22",
+      "song": "私は最強",
+      "artist": "Ado",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 12,
+      "source_in": "1:36:09",
+      "source_out": "1:38:55",
+      "song": "ムーンライト伝説",
+      "artist": "DALI",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 13,
+      "source_in": "1:41:41",
+      "source_out": "1:46:26",
+      "song": "創聖のアクエリオン",
+      "artist": "AKINO",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "event_number": 14,
+      "source_in": "1:49:41",
+      "source_out": "1:55:48",
+      "song": "名前のない怪物",
+      "artist": "EGOIST",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 1,
+      "source_in": "0:39:29",
+      "source_out": "0:42:43",
+      "song": "1925",
+      "artist": "T-POCKET feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 2,
+      "source_in": "0:46:29",
+      "source_out": "0:50:19",
+      "song": "The Biggest Dreamer",
+      "artist": "和田光司",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 3,
+      "source_in": "0:55:38",
+      "source_out": "0:59:45",
+      "song": "微笑みの爆弾",
+      "artist": "馬渡松子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 4,
+      "source_in": "1:04:57",
+      "source_out": "1:08:30",
+      "song": "DAN DAN 心魅かれてく",
+      "artist": "FIELD OF VIEW",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 5,
+      "source_in": "1:23:15",
+      "source_out": "1:27:16",
+      "song": "夢をかなえてドラえもん",
+      "artist": "mao",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 6,
+      "source_in": "1:40:30",
+      "source_out": "1:44:24",
+      "song": "ふわふわ時間",
+      "artist": "放課後ティータイム",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 7,
+      "source_in": "1:49:07",
+      "source_out": "1:52:48",
+      "song": "Never Ending Story",
+      "artist": "IU",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 8,
+      "source_in": "1:57:37",
+      "source_out": "2:03:14",
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 9,
+      "source_in": "2:13:21",
+      "source_out": "2:16:07",
+      "song": "ビビデバ",
+      "artist": "星街すいせい",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 10,
+      "source_in": "2:23:58",
+      "source_out": "2:28:27",
+      "song": "lulu.",
+      "artist": "Mrs. GREEN APPLE",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "n-0oT8WOzFY",
+      "event_number": 11,
+      "source_in": "2:35:36",
+      "source_out": "2:39:07",
+      "song": "ハレ晴レユカイ",
+      "artist": "涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 1,
+      "source_in": "0:08:06",
+      "source_out": "0:12:09",
+      "song": "渡月橋 〜君 想ふ〜",
+      "artist": "倉木麻衣",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 2,
+      "source_in": "0:13:47",
+      "source_out": "0:17:31",
+      "song": "晩餐歌",
+      "artist": "tuki.",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 3,
+      "source_in": "0:19:20",
+      "source_out": "0:22:36",
+      "song": "ひゅるりらぱっぱ",
+      "artist": "tuki.",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 4,
+      "source_in": "0:24:50",
+      "source_out": "0:30:01",
+      "song": "紡唄",
+      "artist": "DATEKEN feat.鏡音リン・鏡音レン",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 5,
+      "source_in": "0:30:51",
+      "source_out": "0:35:24",
+      "song": "三日月",
+      "artist": "絢香",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 6,
+      "source_in": "0:38:55",
+      "source_out": "0:42:54",
+      "song": "千本(秋)桜",
+      "artist": "黒うさP feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 7,
+      "source_in": "0:48:36",
+      "source_out": "0:50:24",
+      "song": "とんぼのめがね",
+      "artist": "童謡",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 8,
+      "source_in": "0:51:07",
+      "source_out": "0:52:14",
+      "song": "どんぐりころころ",
+      "artist": "童謡",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 9,
+      "source_in": "0:53:10",
+      "source_out": "0:57:10",
+      "song": "いろは唄",
+      "artist": "銀サク feat.鏡音リン",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 10,
+      "source_in": "0:57:57",
+      "source_out": "1:01:15",
+      "song": "オツキミリサイタル",
+      "artist": "じん feat.IA",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 11,
+      "source_in": "1:01:47",
+      "source_out": "1:05:57",
+      "song": "神のまにまに",
+      "artist": "れるりり feat.初音ミク・鏡音リン・GUMI",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 12,
+      "source_in": "1:15:37",
+      "source_out": "1:18:28",
+      "song": "回る空うさぎ",
+      "artist": "Orangestar feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "event_number": 13,
+      "source_in": "1:19:05",
+      "source_out": "1:22:39",
+      "song": "六兆年と一夜物語",
+      "artist": "kemu feat.IA",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 1,
+      "source_in": "0:09:53",
+      "source_out": "0:14:57",
+      "song": "セプテンバーさん",
+      "artist": "RADWIMPS",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 2,
+      "source_in": "0:17:09",
+      "source_out": "0:21:05",
+      "song": "カタオモイ",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 3,
+      "source_in": "0:23:56",
+      "source_out": "0:28:55",
+      "song": "明日晴れるかな",
+      "artist": "桑田佳祐",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 4,
+      "source_in": "0:33:57",
+      "source_out": "0:38:48",
+      "song": "点描の唄",
+      "artist": "Mrs. GREEN APPLE feat.井上苑子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 5,
+      "source_in": "0:42:24",
+      "source_out": "0:42:55",
+      "song": "大切な君へ",
+      "artist": "井上苑子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 6,
+      "source_in": "0:43:26",
+      "source_out": "0:45:48",
+      "song": "大切な君へ",
+      "artist": "井上苑子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 7,
+      "source_in": "0:52:09",
+      "source_out": "0:55:45",
+      "song": "夜行",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 8,
+      "source_in": "0:59:37",
+      "source_out": "1:04:00",
+      "song": "あんたなんて。",
+      "artist": "りりあ。",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 9,
+      "source_in": "1:08:23",
+      "source_out": "1:10:32",
+      "song": "命に嫌われている。",
+      "artist": "カンザキイオリ feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 10,
+      "source_in": "1:14:53",
+      "source_out": "1:19:12",
+      "song": "可愛くてごめん",
+      "artist": "HoneyWorks feat.ちゅーたん(CV:早見沙織)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 11,
+      "source_in": "1:21:21",
+      "source_out": "1:26:05",
+      "song": "猫",
+      "artist": "DISH//",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 12,
+      "source_in": "1:30:24",
+      "source_out": "1:35:00",
+      "song": "晴る",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "FERqDuaWvNQ",
+      "event_number": 13,
+      "source_in": "1:36:41",
+      "source_out": "1:39:05",
+      "song": "sleep sleep",
+      "artist": "ぜったくん feat.さとうもか",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 1,
+      "source_in": "0:06:55",
+      "source_out": "0:11:55",
+      "song": "風を食む",
+      "artist": "ヨルシカ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 2,
+      "source_in": "0:20:23",
+      "source_out": "0:24:07",
+      "song": "トレモロ",
+      "artist": "RADWIMPS",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 3,
+      "source_in": "0:29:09",
+      "source_out": "0:33:05",
+      "song": "ドーナツホール",
+      "artist": "ハチ feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 4,
+      "source_in": "0:37:30",
+      "source_out": "0:42:16",
+      "song": "それがあなたの幸せとしても",
+      "artist": "Heavenz feat.巡音ルカ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 5,
+      "source_in": "0:44:55",
+      "source_out": "0:49:34",
+      "song": "by your side",
+      "artist": "小川大輝 feat.初音ミク",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 6,
+      "source_in": "1:04:13",
+      "source_out": "1:08:42",
+      "song": "Good-bye days",
+      "artist": "YUI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 7,
+      "source_in": "1:11:04",
+      "source_out": "1:12:58",
+      "song": "グレゴリオ",
+      "artist": "古川本舗",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 8,
+      "source_in": "1:15:33",
+      "source_out": "1:19:48",
+      "song": "テルーの唄",
+      "artist": "手嶌葵",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 9,
+      "source_in": "1:22:33",
+      "source_out": "1:27:27",
+      "song": "やさしさに包まれたなら",
+      "artist": "松任谷由実",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "event_number": 10,
+      "source_in": "1:37:07",
+      "source_out": "1:41:07",
+      "song": "晩餐歌",
+      "artist": "tuki.",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 1,
+      "source_in": "0:11:09",
+      "source_out": "0:15:32",
+      "song": "ラプンツェル",
+      "artist": "n-buna feat.初音ミク",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 2,
+      "source_in": "0:15:59",
+      "source_out": "0:21:58",
+      "song": "Planetes",
+      "artist": "EGOIST",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 3,
+      "source_in": "0:26:59",
+      "source_out": "0:31:17",
+      "song": "たぶん",
+      "artist": "YOASOBI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 4,
+      "source_in": "0:31:34",
+      "source_out": "0:35:06",
+      "song": "優しい彗星",
+      "artist": "YOASOBI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 5,
+      "source_in": "0:40:14",
+      "source_out": "0:44:50",
+      "song": "ダーリン",
+      "artist": "Mrs. GREEN APPLE",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 6,
+      "source_in": "0:45:32",
+      "source_out": "0:49:53",
+      "song": "ナハトムジーク",
+      "artist": "Mrs. GREEN APPLE",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 7,
+      "source_in": "1:00:53",
+      "source_out": "1:06:20",
+      "song": "夏の半券",
+      "artist": "みきとP feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 8,
+      "source_in": "1:06:26",
+      "source_out": "1:12:37",
+      "song": "サマータイムレコード",
+      "artist": "じん feat.IA",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 9,
+      "source_in": "1:20:15",
+      "source_out": "1:25:35",
+      "song": "rain stops, good-bye",
+      "artist": "におP feat.初音ミク",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 10,
+      "source_in": "1:25:47",
+      "source_out": "1:30:16",
+      "song": "シザーハンズ",
+      "artist": "Nem feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 11,
+      "source_in": "1:36:59",
+      "source_out": "1:41:29",
+      "song": "Sincerely",
+      "artist": "TRUE",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 12,
+      "source_in": "1:41:41",
+      "source_out": "1:46:21",
+      "song": "me me she",
+      "artist": "RADWIMPS",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 13,
+      "source_in": "1:53:27",
+      "source_out": "1:58:56",
+      "song": "花人局",
+      "artist": "ヨルシカ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 14,
+      "source_in": "1:59:20",
+      "source_out": "2:04:08",
+      "song": "嘘月",
+      "artist": "ヨルシカ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 15,
+      "source_in": "2:14:25",
+      "source_out": "2:18:17",
+      "song": "おやすみ泣き声、さよなら歌姫",
+      "artist": "クリープハイプ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 16,
+      "source_in": "2:18:28",
+      "source_out": "2:22:28",
+      "song": "YUME日和",
+      "artist": "島谷ひとみ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 17,
+      "source_in": "2:28:55",
+      "source_out": "2:33:27",
+      "song": "W/X/Y",
+      "artist": "Tani Yuuki",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 18,
+      "source_in": "2:33:43",
+      "source_out": "2:38:39",
+      "song": "Subtitle",
+      "artist": "Official髭男dism",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 19,
+      "source_in": "2:46:00",
+      "source_out": "2:51:29",
+      "song": "10月無口な君を忘れる",
+      "artist": "あたらよ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 20,
+      "source_in": "2:51:41",
+      "source_out": "2:56:50",
+      "song": "ツキミソウ",
+      "artist": "Novelbright",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 21,
+      "source_in": "3:00:42",
+      "source_out": "3:04:55",
+      "song": "六等星[Rokutōsei]",
+      "artist": "ざらめ",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 22,
+      "source_in": "3:05:20",
+      "source_out": "3:09:43",
+      "song": "それがあなたの幸せとしても",
+      "artist": "Heavenz feat.巡音ルカ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 23,
+      "source_in": "3:17:36",
+      "source_out": "3:23:06",
+      "song": "フリージア",
+      "artist": "Uru",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 24,
+      "source_in": "3:24:16",
+      "source_out": "3:29:01",
+      "song": "虹の彼方に",
+      "artist": "ReoNa",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 25,
+      "source_in": "3:33:45",
+      "source_out": "3:38:23",
+      "song": "夢であるように",
+      "artist": "DEEN",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 26,
+      "source_in": "3:44:32",
+      "source_out": "3:49:17",
+      "song": "裸の心",
+      "artist": "あいみょん",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "event_number": 27,
+      "source_in": "3:52:16",
+      "source_out": "3:55:24",
+      "song": "鬼ノ宴",
+      "artist": "友成空",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 1,
+      "source_in": "0:19:17",
+      "source_out": "0:23:18",
+      "song": "シルエット",
+      "artist": "KANA-BOON",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 2,
+      "source_in": "0:28:28",
+      "source_out": "0:32:56",
+      "song": "ソラニン",
+      "artist": "ASIAN KUNG-FU GENERATION",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 3,
+      "source_in": "0:57:17",
+      "source_out": "1:00:51",
+      "song": "晩餐歌",
+      "artist": "tuki.",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 4,
+      "source_in": "1:10:06",
+      "source_out": "1:14:31",
+      "song": "メリッサ",
+      "artist": "ポルノグラフィティ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 5,
+      "source_in": "1:24:12",
+      "source_out": "1:28:47",
+      "song": "ハロ／ハワユ",
+      "artist": "ナノウ feat.初音ミク",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 6,
+      "source_in": "1:39:54",
+      "source_out": "1:44:00",
+      "song": "ひとりごつ",
+      "artist": "ハチワレ(CV:田中誠人)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 7,
+      "source_in": "2:04:24",
+      "source_out": "2:09:29",
+      "song": "初めての恋が終わる時",
+      "artist": "ryo(supercell) feat.初音ミク",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 8,
+      "source_in": "2:17:54",
+      "source_out": "2:22:40",
+      "song": "more than words",
+      "artist": "羊文学",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 9,
+      "source_in": "2:32:03",
+      "source_out": "2:36:11",
+      "song": "飛ぶ時",
+      "artist": "Vaundy",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 10,
+      "source_in": "2:56:07",
+      "source_out": "3:00:16",
+      "song": "めざせポケモンマスター",
+      "artist": "松本梨香",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "event_number": 11,
+      "source_in": "3:05:20",
+      "source_out": "3:09:35",
+      "song": "Butter-Fly",
+      "artist": "和田光司",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "event_number": 1,
+      "source_in": "0:24:19",
+      "source_out": "0:27:22",
+      "song": "遺書",
+      "artist": "キタニタツヤ",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "event_number": 2,
+      "source_in": "0:50:06",
+      "source_out": "0:54:04",
+      "song": "SUN",
+      "artist": "星野源",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "event_number": 3,
+      "source_in": "0:59:45",
+      "source_out": "1:03:21",
+      "song": "HOT LIMIT",
+      "artist": "T.M.Revolution",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 1,
+      "source_in": "0:04:49",
+      "source_out": "0:07:04",
+      "song": "空も飛べるはず",
+      "artist": "スピッツ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 2,
+      "source_in": "0:08:15",
+      "source_out": "0:12:36",
+      "song": "ロビンソン",
+      "artist": "スピッツ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 3,
+      "source_in": "0:14:27",
+      "source_out": "0:18:53",
+      "song": "パドドゥ",
+      "artist": "ヨルシカ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 4,
+      "source_in": "0:20:16",
+      "source_out": "0:26:01",
+      "song": "メロンソーダ",
+      "artist": "aiko",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 5,
+      "source_in": "0:28:23",
+      "source_out": "0:32:28",
+      "song": "Calc.",
+      "artist": "ジミーサムP feat.初音ミク",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 6,
+      "source_in": "0:33:15",
+      "source_out": "0:34:44",
+      "song": "小夜子",
+      "artist": "みきとP feat.初音ミク",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 7,
+      "source_in": "0:35:57",
+      "source_out": "0:40:20",
+      "song": "さようなら、花泥棒さん",
+      "artist": "メル feat.初音ミク",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 8,
+      "source_in": "0:42:47",
+      "source_out": "0:46:52",
+      "song": "いのちの名前",
+      "artist": "木村弓",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 9,
+      "source_in": "0:49:05",
+      "source_out": "0:54:00",
+      "song": "雪解け",
+      "artist": "Islet(tayori)",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 10,
+      "source_in": "0:55:15",
+      "source_out": "0:57:10",
+      "song": "魔法",
+      "artist": "tayori",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 11,
+      "source_in": "0:57:32",
+      "source_out": "0:59:03",
+      "song": "ワンダー",
+      "artist": "tayori",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 12,
+      "source_in": "1:01:10",
+      "source_out": "1:03:47",
+      "song": "アイネクライネ",
+      "artist": "米津玄師",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "event_number": 13,
+      "source_in": "1:07:34",
+      "source_out": "1:10:50",
+      "song": "魔法って言っていいかな?",
+      "artist": "平井堅",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "event_number": 1,
+      "source_in": "0:24:44",
+      "source_out": "0:28:47",
+      "song": "SAYONARA MAYBE",
+      "artist": "NOMELON NOLEMON",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "event_number": 2,
+      "source_in": "0:37:06",
+      "source_out": "0:39:53",
+      "song": "洗脳",
+      "artist": "DECO*27 feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "event_number": 3,
+      "source_in": "1:04:52",
+      "source_out": "1:08:22",
+      "song": "うそつき",
+      "artist": "つなまる(めざめP) feat.初音ミク",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "9FGofxKmUw8",
+      "event_number": 4,
+      "source_in": "1:25:20",
+      "source_out": "1:31:29",
+      "song": "またフタリ恋をする",
+      "artist": "Meat Goodbye feat.IA",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 1,
+      "source_in": "0:05:30",
+      "source_out": "0:09:42",
+      "song": "Rising Hope",
+      "artist": "LiSA",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 2,
+      "source_in": "0:12:18",
+      "source_out": "0:16:41",
+      "song": "オリオンをなぞる",
+      "artist": "UNISON SQUARE GARDEN",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 3,
+      "source_in": "0:20:15",
+      "source_out": "0:23:31",
+      "song": "花になって",
+      "artist": "緑黄色社会",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 4,
+      "source_in": "0:24:15",
+      "source_out": "0:27:45",
+      "song": "ミックスナッツ",
+      "artist": "Official髭男dism",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 5,
+      "source_in": "0:33:49",
+      "source_out": "0:37:08",
+      "song": "キミに100パーセント",
+      "artist": "きゃりーぱみゅぱみゅ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 6,
+      "source_in": "0:39:21",
+      "source_out": "0:42:11",
+      "song": "TEST ME",
+      "artist": "ちゃんみな",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 7,
+      "source_in": "0:42:49",
+      "source_out": "0:47:05",
+      "song": "ワールドイズマイン",
+      "artist": "supercell feat.初音ミク",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 8,
+      "source_in": "0:49:58",
+      "source_out": "0:53:40",
+      "song": "TAIDADA",
+      "artist": "ずっと真夜中でいいのに。",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 9,
+      "source_in": "0:58:11",
+      "source_out": "1:02:29",
+      "song": "Don't say \"lazy\"",
+      "artist": "桜高軽音部",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 10,
+      "source_in": "1:02:59",
+      "source_out": "1:06:46",
+      "song": "ギターと孤独と蒼い惑星",
+      "artist": "結束バンド",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 11,
+      "source_in": "1:07:10",
+      "source_out": "1:10:38",
+      "song": "あのバンド",
+      "artist": "結束バンド",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 12,
+      "source_in": "1:10:45",
+      "source_out": "1:14:59",
+      "song": "星座になれたら",
+      "artist": "結束バンド",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 13,
+      "source_in": "1:27:24",
+      "source_out": "1:31:29",
+      "song": "一度だけの恋なら",
+      "artist": "ワルキューレ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 14,
+      "source_in": "1:37:05",
+      "source_out": "1:42:22",
+      "song": "vestige-ヴェスティージ",
+      "artist": "T.M.Revolution",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 15,
+      "source_in": "1:42:57",
+      "source_out": "1:46:13",
+      "song": "ignited イグナイテッド",
+      "artist": "T.M.Revolution",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 16,
+      "source_in": "1:46:22",
+      "source_out": "1:50:12",
+      "song": "Zips",
+      "artist": "T.M.Revolution",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 17,
+      "source_in": "1:55:56",
+      "source_out": "1:59:28",
+      "song": "ハレ晴レユカイ",
+      "artist": "涼宮ハルヒ(CV.平野綾), 長門有希(CV.茅原実里), 朝比奈みくる(CV.後藤邑子)",
+      "source": "comment_candidate_independently_verified"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 18,
+      "source_in": "2:01:00",
+      "source_out": "2:02:16",
+      "song": "島のうた (セイレーンver.)",
+      "artist": "セイレーン (CV.鈴木みのり)",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 19,
+      "source_in": "2:05:02",
+      "source_out": "2:09:42",
+      "song": "打上花火",
+      "artist": "DAOKO × 米津玄師",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 20,
+      "source_in": "2:13:47",
+      "source_out": "2:17:53",
+      "song": "モザイクカケラ",
+      "artist": "SunSet Swish",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 21,
+      "source_in": "2:19:28",
+      "source_out": "2:23:20",
+      "song": "紅蓮華",
+      "artist": "LiSA",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 22,
+      "source_in": "2:32:59",
+      "source_out": "2:36:16",
+      "song": "革命道中",
+      "artist": "アイナ・ジ・エンド",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 23,
+      "source_in": "2:38:36",
+      "source_out": "2:41:43",
+      "song": "クラクラ",
+      "artist": "Ado",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 24,
+      "source_in": "2:42:53",
+      "source_out": "2:46:11",
+      "song": "君をのせて",
+      "artist": "井上あずみ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 25,
+      "source_in": "2:51:48",
+      "source_out": "2:54:29",
+      "song": "さんぽ",
+      "artist": "井上あずみ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 26,
+      "source_in": "2:58:19",
+      "source_out": "3:03:19",
+      "song": "ray",
+      "artist": "BUMP OF CHICKEN",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 27,
+      "source_in": "3:04:39",
+      "source_out": "3:08:49",
+      "song": "星降る海",
+      "artist": "Aqu3ra,月見ヤチヨ(CV.早見沙織)",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 28,
+      "source_in": "3:13:48",
+      "source_out": "3:17:00",
+      "song": "KICK BACK",
+      "artist": "米津玄師",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 29,
+      "source_in": "3:19:11",
+      "source_out": "3:23:05",
+      "song": "JANE DOE",
+      "artist": "米津玄師&宇多田ヒカル",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 30,
+      "source_in": "3:23:48",
+      "source_out": "3:28:18",
+      "song": "それは小さな光のような",
+      "artist": "さユり",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "event_number": 31,
+      "source_in": "3:29:22",
+      "source_out": "3:34:04",
+      "song": "月と花束",
+      "artist": "さユり",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 1,
+      "source_in": "0:08:57",
+      "source_out": "0:13:01",
+      "song": "紡ぐ",
+      "artist": "とた",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 2,
+      "source_in": "0:14:19",
+      "source_out": "0:19:12",
+      "song": "愛をこめて花束を",
+      "artist": "Superfly",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 3,
+      "source_in": "0:20:19",
+      "source_out": "0:24:27",
+      "song": "航海の唄",
+      "artist": "さユり",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 4,
+      "source_in": "0:27:47",
+      "source_out": "0:31:44",
+      "song": "花に亡霊",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 5,
+      "source_in": "0:32:22",
+      "source_out": "0:35:44",
+      "song": "夜行",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 6,
+      "source_in": "0:36:48",
+      "source_out": "0:40:58",
+      "song": "アルジャーノン",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 7,
+      "source_in": "0:42:13",
+      "source_out": "0:45:55",
+      "song": "忘れてください",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 8,
+      "source_in": "0:48:09",
+      "source_out": "0:52:02",
+      "song": "ノーチラス",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 9,
+      "source_in": "0:53:27",
+      "source_out": "0:56:48",
+      "song": "ただ君に晴れ",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 10,
+      "source_in": "0:58:42",
+      "source_out": "1:02:56",
+      "song": "あぶく",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 11,
+      "source_in": "1:04:34",
+      "source_out": "1:08:37",
+      "song": "だから僕は音楽を辞めた",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 12,
+      "source_in": "1:09:57",
+      "source_out": "1:14:27",
+      "song": "晴る",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 13,
+      "source_in": "1:19:24",
+      "source_out": "1:24:04",
+      "song": "言って。",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 14,
+      "source_in": "1:25:20",
+      "source_out": "1:29:20",
+      "song": "それを愛と呼ぶなら",
+      "artist": "Uru",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 15,
+      "source_in": "1:29:59",
+      "source_out": "1:33:22",
+      "song": "nuit",
+      "artist": "春野 feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 16,
+      "source_in": "1:37:45",
+      "source_out": "1:41:32",
+      "song": "シンデレラボーイ",
+      "artist": "Saucy Dog",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 17,
+      "source_in": "1:43:21",
+      "source_out": "1:47:25",
+      "song": "ツギハギスタッカート",
+      "artist": "とあ feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 18,
+      "source_in": "1:48:52",
+      "source_out": "1:53:10",
+      "song": "ナーヴ・インパルス",
+      "artist": "ポリスピカデリー feat.闇音レンリ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 19,
+      "source_in": "1:54:41",
+      "source_out": "1:58:06",
+      "song": "Dreamer",
+      "artist": "SelujNow",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 20,
+      "source_in": "1:58:42",
+      "source_out": "2:03:24",
+      "song": "ドライフラワー",
+      "artist": "優里",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 21,
+      "source_in": "2:11:11",
+      "source_out": "2:16:14",
+      "song": "変わらないもの",
+      "artist": "奥華子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 22,
+      "source_in": "2:17:42",
+      "source_out": "2:21:18",
+      "song": "可愛くてごめん",
+      "artist": "HoneyWorks feat.ちゅーたん(CV:早見沙織)",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 23,
+      "source_in": "2:22:12",
+      "source_out": "2:25:22",
+      "song": "シル・ヴ・プレジデント",
+      "artist": "P丸様。",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 24,
+      "source_in": "2:26:47",
+      "source_out": "2:30:32",
+      "song": "ロキ",
+      "artist": "みきとP feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 25,
+      "source_in": "2:44:25",
+      "source_out": "2:49:12",
+      "song": "サリシノハラ",
+      "artist": "みきとP feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 26,
+      "source_in": "2:50:15",
+      "source_out": "2:54:01",
+      "song": "魔法の絨毯",
+      "artist": "川崎鷹也",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 27,
+      "source_in": "2:55:05",
+      "source_out": "3:00:50",
+      "song": "高嶺の花子さん",
+      "artist": "back number",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 28,
+      "source_in": "3:17:41",
+      "source_out": "3:22:58",
+      "song": "ハナミズキ",
+      "artist": "一青窈",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 29,
+      "source_in": "3:23:47",
+      "source_out": "3:29:14",
+      "song": "奏(かなで)",
+      "artist": "スキマスイッチ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 30,
+      "source_in": "3:30:21",
+      "source_out": "3:34:56",
+      "song": "最後の雨",
+      "artist": "中西保志",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 31,
+      "source_in": "3:42:41",
+      "source_out": "3:46:00",
+      "song": "Arrietty's Song",
+      "artist": "Cécile Corbel",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 32,
+      "source_in": "3:46:52",
+      "source_out": "3:51:32",
+      "song": "テルーの唄",
+      "artist": "手嶌葵",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 33,
+      "source_in": "3:52:35",
+      "source_out": "3:57:51",
+      "song": "さよならの夏〜コクリコ坂から〜",
+      "artist": "手嶌葵",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 34,
+      "source_in": "3:59:22",
+      "source_out": "4:03:10",
+      "song": "いのちの名前",
+      "artist": "木村弓",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 35,
+      "source_in": "4:10:39",
+      "source_out": "4:13:57",
+      "song": "君をのせて",
+      "artist": "井上あずみ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 36,
+      "source_in": "4:15:22",
+      "source_out": "4:19:43",
+      "song": "世界の約束",
+      "artist": "倍賞千恵子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 37,
+      "source_in": "4:20:29",
+      "source_out": "4:24:59",
+      "song": "風になる",
+      "artist": "つじあやの",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 38,
+      "source_in": "4:25:26",
+      "source_out": "4:29:02",
+      "song": "いつも何度でも",
+      "artist": "木村弓",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 39,
+      "source_in": "4:32:07",
+      "source_out": "4:35:31",
+      "song": "もののけ姫",
+      "artist": "米良美一",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 40,
+      "source_in": "4:36:21",
+      "source_out": "4:40:14",
+      "song": "忘れじの言の葉",
+      "artist": "未来古代楽団 feat.安次嶺希和子",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 41,
+      "source_in": "4:40:55",
+      "source_out": "4:46:35",
+      "song": "六等星の夜",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 42,
+      "source_in": "4:49:31",
+      "source_out": "4:54:58",
+      "song": "茜さす",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 43,
+      "source_in": "4:59:04",
+      "source_out": "5:03:47",
+      "song": "フクロウ 〜フクロウが知らせる客が来たと〜",
+      "artist": "KOKIA",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 44,
+      "source_in": "5:24:22",
+      "source_out": "5:29:58",
+      "song": "瞳をとじて",
+      "artist": "平井堅",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 45,
+      "source_in": "5:32:04",
+      "source_out": "5:36:33",
+      "song": "からくりピエロ",
+      "artist": "40mP feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 46,
+      "source_in": "5:37:56",
+      "source_out": "5:42:40",
+      "song": "恋をして",
+      "artist": "HY",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 47,
+      "source_in": "5:44:27",
+      "source_out": "5:49:15",
+      "song": "Ref:rain",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 48,
+      "source_in": "5:50:01",
+      "source_out": "5:55:04",
+      "song": "未来",
+      "artist": "コブクロ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 49,
+      "source_in": "5:56:42",
+      "source_out": "6:01:00",
+      "song": "3月9日",
+      "artist": "レミオロメン",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 50,
+      "source_in": "6:05:54",
+      "source_out": "6:11:06",
+      "song": "ハッピーエンド",
+      "artist": "back number",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 51,
+      "source_in": "6:12:19",
+      "source_out": "6:17:19",
+      "song": "マリーゴールド",
+      "artist": "あいみょん",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 52,
+      "source_in": "6:18:24",
+      "source_out": "6:23:00",
+      "song": "祝福",
+      "artist": "YOASOBI",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 53,
+      "source_in": "6:23:55",
+      "source_out": "6:29:03",
+      "song": "明日への手紙",
+      "artist": "手嶌葵",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 54,
+      "source_in": "6:30:13",
+      "source_out": "6:34:10",
+      "song": "Ginger",
+      "artist": "TOMOO",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 55,
+      "source_in": "6:36:04",
+      "source_out": "6:41:21",
+      "song": "瞬き",
+      "artist": "back number",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 56,
+      "source_in": "6:45:47",
+      "source_out": "6:50:39",
+      "song": "蝶々結び",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 57,
+      "source_in": "6:51:36",
+      "source_out": "6:55:54",
+      "song": "贖罪",
+      "artist": "傘村トータ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 58,
+      "source_in": "6:59:09",
+      "source_out": "7:03:22",
+      "song": "First Love",
+      "artist": "宇多田ヒカル",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 59,
+      "source_in": "7:05:16",
+      "source_out": "7:10:53",
+      "song": "君の知らない物語",
+      "artist": "supercell",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 60,
+      "source_in": "7:11:51",
+      "source_out": "7:17:02",
+      "song": "夜明けと蛍",
+      "artist": "n-buna feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 61,
+      "source_in": "7:18:23",
+      "source_out": "7:21:51",
+      "song": "カタオモイ",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 62,
+      "source_in": "7:27:12",
+      "source_out": "7:33:06",
+      "song": "たばこ",
+      "artist": "コレサワ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 63,
+      "source_in": "7:37:13",
+      "source_out": "7:41:07",
+      "song": "JANE DOE",
+      "artist": "米津玄師&宇多田ヒカル",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 64,
+      "source_in": "7:42:09",
+      "source_out": "7:45:16",
+      "song": "モザイクロール",
+      "artist": "DECO*27 feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 65,
+      "source_in": "7:45:56",
+      "source_out": "7:50:58",
+      "song": "ライオン",
+      "artist": "May'n & 中島愛",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 66,
+      "source_in": "7:51:56",
+      "source_out": "7:57:25",
+      "song": "ボクノート",
+      "artist": "スキマスイッチ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 67,
+      "source_in": "7:58:27",
+      "source_out": "8:03:29",
+      "song": "プラネタリウム",
+      "artist": "大塚愛",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 68,
+      "source_in": "8:12:45",
+      "source_out": "8:16:36",
+      "song": "いかないで",
+      "artist": "想太 feat.歌愛ユキ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 69,
+      "source_in": "8:18:36",
+      "source_out": "8:21:25",
+      "song": "MAYBE",
+      "artist": "西野カナ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 70,
+      "source_in": "8:22:59",
+      "source_out": "8:26:57",
+      "song": "Mela!",
+      "artist": "緑黄色社会",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 71,
+      "source_in": "8:28:09",
+      "source_out": "8:32:28",
+      "song": "サルビア",
+      "artist": "Auauo feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 72,
+      "source_in": "8:40:00",
+      "source_out": "8:44:06",
+      "song": "星屑ビーナス",
+      "artist": "Aimer",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 73,
+      "source_in": "8:46:47",
+      "source_out": "8:49:20",
+      "song": "unreplica",
+      "artist": "yumegui",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 74,
+      "source_in": "8:50:53",
+      "source_out": "8:55:52",
+      "song": "夜の踊り子",
+      "artist": "サカナクション",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 75,
+      "source_in": "8:56:44",
+      "source_out": "8:59:56",
+      "song": "少女S",
+      "artist": "SCANDAL",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 76,
+      "source_in": "9:04:20",
+      "source_out": "9:09:06",
+      "song": "春泥棒",
+      "artist": "ヨルシカ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 77,
+      "source_in": "9:10:30",
+      "source_out": "9:15:29",
+      "song": "手紙〜拝啓 十五の君へ〜",
+      "artist": "アンジェラ・アキ",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 78,
+      "source_in": "9:22:24",
+      "source_out": "9:25:27",
+      "song": "GASSHOW",
+      "artist": "illion",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 79,
+      "source_in": "9:26:36",
+      "source_out": "9:31:22",
+      "song": "少女レイ",
+      "artist": "みきとP feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 80,
+      "source_in": "9:32:19",
+      "source_out": "9:37:16",
+      "song": "暁の車",
+      "artist": "FictionJunction YUUKA",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 81,
+      "source_in": "9:38:24",
+      "source_out": "9:42:07",
+      "song": "海の声",
+      "artist": "浦島太郎(桐谷健太)",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 82,
+      "source_in": "9:43:23",
+      "source_out": "9:46:22",
+      "song": "U",
+      "artist": "millennium parade × Belle",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 83,
+      "source_in": "9:47:34",
+      "source_out": "9:51:35",
+      "song": "渡月橋 〜君 想ふ〜",
+      "artist": "倉木麻衣",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 84,
+      "source_in": "9:52:51",
+      "source_out": "9:56:40",
+      "song": "unravel",
+      "artist": "TK from 凛として時雨",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 85,
+      "source_in": "9:58:48",
+      "source_out": "10:04:18",
+      "song": "フリージア",
+      "artist": "Uru",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 86,
+      "source_in": "10:05:16",
+      "source_out": "10:09:16",
+      "song": "magnet",
+      "artist": "minato feat.初音ミク・巡音ルカ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "rFkUx21bTxU",
+      "event_number": 87,
+      "source_in": "10:09:50",
+      "source_out": "10:13:55",
+      "song": "再教育",
+      "artist": "Neru feat.初音ミク",
+      "source": "asr_primary"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 1,
+      "source_in": "0:02:23",
+      "source_out": "0:05:58",
+      "song": "バラライカ",
+      "artist": "月島きらり starring 久住小春(モーニング娘。)",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 2,
+      "source_in": "0:06:55",
+      "source_out": "0:10:53",
+      "song": "Together",
+      "artist": "あきよしふみえ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 3,
+      "source_in": "0:12:13",
+      "source_out": "0:16:09",
+      "song": "シルエット",
+      "artist": "KANA-BOON",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 4,
+      "source_in": "0:18:02",
+      "source_out": "0:21:57",
+      "song": "GO!!!",
+      "artist": "FLOW",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 5,
+      "source_in": "0:23:24",
+      "source_out": "0:28:19",
+      "song": "1・2・3",
+      "artist": "そらる×まふまふ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 6,
+      "source_in": "0:30:16",
+      "source_out": "0:33:54",
+      "song": "HOT LIMIT",
+      "artist": "T.M.Revolution",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 7,
+      "source_in": "0:40:53",
+      "source_out": "0:45:37",
+      "song": "ニホンノミカタ －ネバダカラキマシタ－",
+      "artist": "矢島美容室",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 8,
+      "source_in": "0:46:16",
+      "source_out": "0:48:57",
+      "song": "崖の上のポニョ",
+      "artist": "藤岡藤巻と大橋のぞみ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 9,
+      "source_in": "0:50:24",
+      "source_out": "0:55:05",
+      "song": "TOMORROW",
+      "artist": "岡本真夜",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 10,
+      "source_in": "0:58:22",
+      "source_out": "1:01:54",
+      "song": "Falco -ファルコ-",
+      "artist": "島谷ひとみ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 11,
+      "source_in": "1:03:08",
+      "source_out": "1:06:43",
+      "song": "Northern Lights",
+      "artist": "林原めぐみ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 12,
+      "source_in": "1:08:21",
+      "source_out": "1:12:22",
+      "song": "残酷な天使のテーゼ",
+      "artist": "高橋洋子",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 13,
+      "source_in": "1:14:16",
+      "source_out": "1:19:31",
+      "song": "魂のルフラン",
+      "artist": "高橋洋子",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 14,
+      "source_in": "1:20:49",
+      "source_out": "1:24:29",
+      "song": "悪魔の子",
+      "artist": "ヒグチアイ",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 15,
+      "source_in": "1:26:48",
+      "source_out": "1:30:50",
+      "song": "渡月橋 〜君 想ふ〜",
+      "artist": "倉木麻衣",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 16,
+      "source_in": "1:33:32",
+      "source_out": "1:37:39",
+      "song": "ANGELUS -アンジェラス-",
+      "artist": "島谷ひとみ",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 17,
+      "source_in": "1:40:13",
+      "source_out": "1:43:24",
+      "song": "祝福",
+      "artist": "YOASOBI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 18,
+      "source_in": "1:45:17",
+      "source_out": "1:49:12",
+      "song": "セーラースターソング",
+      "artist": "花沢加絵",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 19,
+      "source_in": "1:50:21",
+      "source_out": "1:54:50",
+      "song": "Pray",
+      "artist": "Tommy heavenly6",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 20,
+      "source_in": "1:56:00",
+      "source_out": "2:01:06",
+      "song": "かさなる影",
+      "artist": "Hearts Grow",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 21,
+      "source_in": "2:06:12",
+      "source_out": "2:09:58",
+      "song": "盛れ！ミ・アモーレ",
+      "artist": "Juice=Juice",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 22,
+      "source_in": "2:11:28",
+      "source_out": "2:16:04",
+      "song": "太陽の楽園～Promised Land～",
+      "artist": "神戸みゆき",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 23,
+      "source_in": "2:17:15",
+      "source_out": "2:20:47",
+      "song": "サインはB",
+      "artist": "B小町",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 24,
+      "source_in": "2:22:46",
+      "source_out": "2:26:18",
+      "song": "アイドル",
+      "artist": "YOASOBI",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 25,
+      "source_in": "2:27:12",
+      "source_out": "2:32:17",
+      "song": "Eternal Snow",
+      "artist": "Changin' My Life",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 26,
+      "source_in": "2:33:18",
+      "source_out": "2:38:20",
+      "song": "Myself",
+      "artist": "Changin' My Life",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 27,
+      "source_in": "2:40:09",
+      "source_out": "2:43:58",
+      "song": "螺旋 - RASEN - Acoustic Ver.",
+      "artist": "9Lana",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 28,
+      "source_in": "2:47:58",
+      "source_out": "2:51:51",
+      "song": "紅蓮華",
+      "artist": "LiSA",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 29,
+      "source_in": "2:54:29",
+      "source_out": "2:59:10",
+      "song": "鯨",
+      "artist": "Buzy",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "event_number": 30,
+      "source_in": "3:02:23",
+      "source_out": "3:06:57",
+      "song": "マツケンサンバII",
+      "artist": "松平健",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 1,
+      "source_in": "0:04:51",
+      "source_out": "0:08:39",
+      "song": "いってらっしゃい",
+      "artist": "ヒグチアイ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 2,
+      "source_in": "0:26:33",
+      "source_out": "0:30:27",
+      "song": "勘冴えて悔しいわ",
+      "artist": "ずっと真夜中でいいのに。",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 3,
+      "source_in": "0:34:17",
+      "source_out": "0:38:50",
+      "song": "懐かしい未来",
+      "artist": "上白石萌音",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 4,
+      "source_in": "0:51:19",
+      "source_out": "0:55:25",
+      "song": "輝いた",
+      "artist": "シギ",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 5,
+      "source_in": "1:12:37",
+      "source_out": "1:18:26",
+      "song": "main actor",
+      "artist": "美波",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 6,
+      "source_in": "1:24:06",
+      "source_out": "1:27:56",
+      "song": "愛を伝えたいだとか",
+      "artist": "あいみょん",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 7,
+      "source_in": "1:36:35",
+      "source_out": "1:41:23",
+      "song": "アイネクライネ",
+      "artist": "米津玄師",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 8,
+      "source_in": "1:47:01",
+      "source_out": "1:51:39",
+      "song": "最後の雨",
+      "artist": "中西保志",
+      "source": "independent_external_search_verified"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 9,
+      "source_in": "1:57:30",
+      "source_out": "2:01:49",
+      "song": "星屑ビーナス",
+      "artist": "Aimer",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 10,
+      "source_in": "2:08:58",
+      "source_out": "2:13:57",
+      "song": "Beautiful World",
+      "artist": "宇多田ヒカル",
+      "source": "comment_candidate_cross_checked"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 11,
+      "source_in": "2:18:13",
+      "source_out": "2:24:20",
+      "song": "友達の唄",
+      "artist": "BUMP OF CHICKEN",
+      "source": "asr_title_cross_checked_comment_artist"
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "event_number": 12,
+      "source_in": "2:32:59",
+      "source_out": "2:36:42",
+      "song": "透影",
+      "artist": "深影",
+      "source": "comment_candidate_cross_checked"
+    }
+  ]
+}

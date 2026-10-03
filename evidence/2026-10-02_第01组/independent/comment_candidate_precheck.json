@@ -1,0 +1,1240 @@
+{
+  "schema": "independent-comment-candidate-precheck-v1",
+  "items": [
+    {
+      "video_id": "YXBlZDkoM6w",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0001",
+          "decision": "use_comment",
+          "song": "Venus",
+          "artist": "タッキー&翼"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0003",
+          "decision": "use_comment",
+          "song": "素敵だね",
+          "artist": "RIKKI"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0004",
+          "decision": "use_comment",
+          "song": "Passon",
+          "artist": "宇多田ヒカル"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0005",
+          "decision": "use_comment",
+          "song": "星空のディスタンス",
+          "artist": "THE ALFEE"
+        }
+      ]
+    },
+    {
+      "video_id": "r1YrloR2o8s",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0050",
+          "decision": "use_comment",
+          "song": "Rolling star",
+          "artist": "YUI"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0051",
+          "decision": "use_comment",
+          "song": "あぶく",
+          "artist": "ヨルシカ"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0052",
+          "decision": "use_comment",
+          "song": "プラチナ",
+          "artist": "坂本真綾"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0053",
+          "decision": "use_comment",
+          "song": "ナイショの話",
+          "artist": "ClariS"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0054",
+          "decision": "use_comment",
+          "song": "君の知らない物語",
+          "artist": "supercell"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0055",
+          "decision": "use_comment",
+          "song": "Butter-Fly",
+          "artist": "和田光司"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0056",
+          "decision": "use_comment",
+          "song": "snow fairy",
+          "artist": "FUNKIST"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0057",
+          "decision": "use_comment",
+          "song": "CLOSER",
+          "artist": "井上ジョー"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0058",
+          "decision": "use_comment",
+          "song": "ミカヅキ",
+          "artist": "さユり"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0059",
+          "decision": "use_comment",
+          "song": "ずうっといっしょ!",
+          "artist": "キタニタツヤ"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0060",
+          "decision": "use_comment",
+          "song": "私は最強",
+          "artist": "Ado"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0061",
+          "decision": "use_comment",
+          "song": "ムーンライト伝説",
+          "artist": "DALI"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0062",
+          "decision": "use_comment",
+          "song": "創聖のアクエリオン",
+          "artist": "AKINO"
+        },
+        {
+          "index": 14,
+          "slice_id": "V1-0063",
+          "decision": "use_comment",
+          "song": "名前のない怪物",
+          "artist": "EGOIST"
+        }
+      ]
+    },
+    {
+      "video_id": "iG6Xba3joQ0",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0075",
+          "decision": "use_comment",
+          "song": "渡月橋 〜君 想ふ〜",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0076",
+          "decision": "use_comment",
+          "song": "晩餐歌",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0077",
+          "decision": "use_comment",
+          "song": "ひゅるりらぱっぱ",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0078",
+          "decision": "use_comment",
+          "song": "紡唄",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0079",
+          "decision": "use_comment",
+          "song": "三日月",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0080",
+          "decision": "use_comment",
+          "song": "千本(秋)桜",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0081",
+          "decision": "use_comment",
+          "song": "とんぼのめがね",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0082",
+          "decision": "use_comment",
+          "song": "どんぐりころころ",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0083",
+          "decision": "use_comment",
+          "song": "いろは唄",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0084",
+          "decision": "use_comment",
+          "song": "オツキミリサイタル",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0085",
+          "decision": "use_comment",
+          "song": "神のまにまに",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0086",
+          "decision": "use_comment",
+          "song": "回る空うさぎ",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0087",
+          "decision": "use_comment",
+          "song": "六兆年と一夜物語",
+          "artist": "未記載（歌名已对齐，歌手待联网核对）"
+        }
+      ]
+    },
+    {
+      "video_id": "ewSUkz6A5mU",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0101",
+          "decision": "use_comment",
+          "song": "風を食む",
+          "artist": "ヨルシカ"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0102",
+          "decision": "use_comment",
+          "song": "トレモロ",
+          "artist": "RADWIMPS"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0103",
+          "decision": "use_comment",
+          "song": "ドーナツホール",
+          "artist": "ハチ（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0104",
+          "decision": "use_comment",
+          "song": "それがあなたの幸せとしても",
+          "artist": "Heavenz"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0105",
+          "decision": "use_comment",
+          "song": "by your side",
+          "artist": "小川大輝"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0106",
+          "decision": "use_comment",
+          "song": "Good-bye days",
+          "artist": "YUI"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0107",
+          "decision": "use_comment",
+          "song": "グレゴリオ",
+          "artist": "古川本舗"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0108",
+          "decision": "use_comment",
+          "song": "テルーの唄",
+          "artist": "手嶌葵"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0109",
+          "decision": "use_comment",
+          "song": "やさしさに包まれたなら",
+          "artist": "松任谷由実"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0110",
+          "decision": "use_comment",
+          "song": "晩餐歌",
+          "artist": "tuki"
+        }
+      ]
+    },
+    {
+      "video_id": "2-CS5qcuBUc",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0111",
+          "decision": "use_comment",
+          "song": "ラプンツェル",
+          "artist": "n-buna feat.初音ミク"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0112",
+          "decision": "use_comment",
+          "song": "Planetes",
+          "artist": "EGOIST"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0113",
+          "decision": "use_comment",
+          "song": "たぶん",
+          "artist": "YOASOBI"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0114",
+          "decision": "use_comment",
+          "song": "優しい彗星",
+          "artist": "YOASOBI"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0115",
+          "decision": "use_comment",
+          "song": "ダーリン",
+          "artist": "Mrs. GREEN APPLE"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0116",
+          "decision": "use_comment",
+          "song": "ナハトムジーク",
+          "artist": "Mrs. GREEN APPLE"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0117",
+          "decision": "use_comment",
+          "song": "夏の半券",
+          "artist": "みきとP（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0118",
+          "decision": "use_comment",
+          "song": "サマータイムレコード",
+          "artist": "じん feat.IA"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0119",
+          "decision": "use_comment",
+          "song": "rain stops, good-bye",
+          "artist": "におP feat.初音ミク"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0120",
+          "decision": "use_comment",
+          "song": "シザーハンズ",
+          "artist": "Nem（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0121",
+          "decision": "use_comment",
+          "song": "Sincerely",
+          "artist": "TRUE"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0122",
+          "decision": "use_comment",
+          "song": "me me she",
+          "artist": "RADWIMPS"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0123",
+          "decision": "use_comment",
+          "song": "花人局",
+          "artist": "ヨルシカ"
+        },
+        {
+          "index": 14,
+          "slice_id": "V1-0124",
+          "decision": "use_comment",
+          "song": "嘘月",
+          "artist": "ヨルシカ"
+        },
+        {
+          "index": 15,
+          "slice_id": "V1-0125",
+          "decision": "use_comment",
+          "song": "おやすみ泣き声、さよなら歌姫",
+          "artist": "クリープハイプ"
+        },
+        {
+          "index": 16,
+          "slice_id": "V1-0126",
+          "decision": "use_comment",
+          "song": "YUME日和",
+          "artist": "島谷ひとみ"
+        },
+        {
+          "index": 17,
+          "slice_id": "V1-0127",
+          "decision": "use_comment",
+          "song": "W/X/Y",
+          "artist": "Tani Yuuki"
+        },
+        {
+          "index": 18,
+          "slice_id": "V1-0128",
+          "decision": "use_comment",
+          "song": "Subtitle",
+          "artist": "Official髭男dism"
+        },
+        {
+          "index": 19,
+          "slice_id": "V1-0129",
+          "decision": "use_comment",
+          "song": "10月無口な君を忘れる",
+          "artist": "あたらよ"
+        },
+        {
+          "index": 20,
+          "slice_id": "V1-0130",
+          "decision": "use_comment",
+          "song": "ツキミソウ",
+          "artist": "Novelbright"
+        },
+        {
+          "index": 21,
+          "slice_id": "V1-0131",
+          "decision": "use_comment",
+          "song": "六等星[Rokutōsei]",
+          "artist": "ざらめ"
+        },
+        {
+          "index": 22,
+          "slice_id": "V1-0132",
+          "decision": "use_comment",
+          "song": "それがあなたの幸せとしても",
+          "artist": "Heavenz"
+        },
+        {
+          "index": 23,
+          "slice_id": "V1-0133",
+          "decision": "use_comment",
+          "song": "フリージア",
+          "artist": "Uru"
+        },
+        {
+          "index": 24,
+          "slice_id": "V1-0134",
+          "decision": "use_comment",
+          "song": "虹の彼方に",
+          "artist": "ReoNa"
+        },
+        {
+          "index": 25,
+          "slice_id": "V1-0135",
+          "decision": "use_comment",
+          "song": "夢であるように",
+          "artist": "DEEN"
+        },
+        {
+          "index": 26,
+          "slice_id": "V1-0136",
+          "decision": "use_comment",
+          "song": "裸の心",
+          "artist": "あいみょん"
+        },
+        {
+          "index": 27,
+          "slice_id": "V1-0137",
+          "decision": "use_comment",
+          "song": "鬼ノ宴",
+          "artist": "友成空"
+        }
+      ]
+    },
+    {
+      "video_id": "0glJS2YcY4s",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0138",
+          "decision": "use_comment",
+          "song": "シルエット",
+          "artist": "KANA-BOON"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0139",
+          "decision": "use_comment",
+          "song": "ソラニン",
+          "artist": "ASIAN KUNG-FU GENERATION"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0140",
+          "decision": "use_comment",
+          "song": "晩餐歌",
+          "artist": "tuki"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0141",
+          "decision": "use_comment",
+          "song": "メリッサ",
+          "artist": "ポルノグラフィティ"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0142",
+          "decision": "use_comment",
+          "song": "ハロ/ハワユ",
+          "artist": "ナノウ feat.初音ミク"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0144",
+          "decision": "use_comment",
+          "song": "初めての恋が終わる時",
+          "artist": "supercell feat.初音ミク"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0145",
+          "decision": "use_comment",
+          "song": "more than words",
+          "artist": "羊文学"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0146",
+          "decision": "use_comment",
+          "song": "飛ぶ時",
+          "artist": "Vaundy"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0147",
+          "decision": "use_comment",
+          "song": "めざせポケモンマスター",
+          "artist": "松本梨香"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0148",
+          "decision": "use_comment",
+          "song": "Butter-Fly",
+          "artist": "和田光司"
+        }
+      ]
+    },
+    {
+      "video_id": "nuE1LGD95m4",
+      "date": "2026-09-30",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0149",
+          "decision": "use_comment",
+          "song": "遺書",
+          "artist": "キタニタツヤ"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0150",
+          "decision": "use_comment",
+          "song": "SUN",
+          "artist": "星野源"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0151",
+          "decision": "use_comment",
+          "song": "HOT LIMIT",
+          "artist": "T.M.Revolution"
+        }
+      ]
+    },
+    {
+      "video_id": "f7tAdg7uzxY",
+      "date": "2026-09-30",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0152",
+          "decision": "use_comment",
+          "song": "空も飛べるはず",
+          "artist": "スピッツ"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0153",
+          "decision": "use_comment",
+          "song": "ロビンソン",
+          "artist": "スピッツ"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0154",
+          "decision": "use_comment",
+          "song": "パドドゥ",
+          "artist": "ヨルシカ"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0155",
+          "decision": "use_comment",
+          "song": "メロンソーダ",
+          "artist": "aiko"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0156",
+          "decision": "use_comment",
+          "song": "Calc.",
+          "artist": "ジミーサムP feat.初音ミク"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0157",
+          "decision": "use_comment",
+          "song": "小夜子",
+          "artist": "みきとP（歌名已对齐，歌手待联网核对）"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0158",
+          "decision": "use_comment",
+          "song": "さようなら、花泥棒さん",
+          "artist": "メル feat.初音ミク"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0159",
+          "decision": "use_comment",
+          "song": "いのちの名前",
+          "artist": "木村弓"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0160",
+          "decision": "use_comment",
+          "song": "雪解け",
+          "artist": "Islet(tayori)"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0161",
+          "decision": "use_comment",
+          "song": "魔法",
+          "artist": "tayori"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0162",
+          "decision": "use_comment",
+          "song": "ワンダー",
+          "artist": "tayori"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0163",
+          "decision": "use_comment",
+          "song": "アイネクライネ",
+          "artist": "米津玄師"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0164",
+          "decision": "use_comment",
+          "song": "魔法って言っていいかな?",
+          "artist": "平井堅"
+        }
+      ]
+    },
+    {
+      "video_id": "vKmq9iTpdz8",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0169",
+          "decision": "use_comment",
+          "song": "Rising Hope",
+          "artist": "LiSA"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0170",
+          "decision": "use_comment",
+          "song": "オリオンをなぞる",
+          "artist": "UNISON SQUARE GARDEN"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0171",
+          "decision": "use_comment",
+          "song": "花になって",
+          "artist": "緑黄色社会"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0172",
+          "decision": "use_comment",
+          "song": "ミックスナッツ",
+          "artist": "Official髭男dism"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0173",
+          "decision": "use_comment",
+          "song": "キミに100パーセント",
+          "artist": "きゃりーぱみゅぱみゅ"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0174",
+          "decision": "use_comment",
+          "song": "TEST ME",
+          "artist": "ちゃんみな"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0175",
+          "decision": "use_comment",
+          "song": "ワールドイズマイン",
+          "artist": "supercell feat.初音ミク"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0176",
+          "decision": "use_comment",
+          "song": "TAIDADA",
+          "artist": "ずっと真夜中でいいのに。"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0177",
+          "decision": "use_comment",
+          "song": "Don't say \"lazy\"",
+          "artist": "桜高軽音部"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0178",
+          "decision": "use_comment",
+          "song": "ギターと孤独と蒼い惑星",
+          "artist": "結束バンド"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0179",
+          "decision": "use_comment",
+          "song": "あのバンド",
+          "artist": "結束バンド"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0180",
+          "decision": "use_comment",
+          "song": "星座になれたら",
+          "artist": "結束バンド"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0181",
+          "decision": "use_comment",
+          "song": "一度だけの恋なら",
+          "artist": "ワルキューレ"
+        },
+        {
+          "index": 14,
+          "slice_id": "V1-0182",
+          "decision": "use_comment",
+          "song": "vestige-ヴェスティージ",
+          "artist": "T.M.Revolution"
+        },
+        {
+          "index": 15,
+          "slice_id": "V1-0183",
+          "decision": "use_comment",
+          "song": "ignited イグナイテッド",
+          "artist": "T.M.Revolution"
+        },
+        {
+          "index": 16,
+          "slice_id": "V1-0184",
+          "decision": "use_comment",
+          "song": "Zips",
+          "artist": "T.M.Revolution"
+        },
+        {
+          "index": 17,
+          "slice_id": "V1-0185",
+          "decision": "use_comment",
+          "song": "ハレ晴レユカイ",
+          "artist": "涼宮ハルヒ(CV.平野綾),長門有希(CV.茅原実里),朝比奈みくる(CV.後藤邑子)"
+        },
+        {
+          "index": 18,
+          "slice_id": "V1-0186",
+          "decision": "use_comment",
+          "song": "島のうた (セイレーンver.)",
+          "artist": "セイレーン (CV.鈴木みのり)"
+        },
+        {
+          "index": 19,
+          "slice_id": "V1-0187",
+          "decision": "use_comment",
+          "song": "打上花火",
+          "artist": "DAOKO × 米津玄師"
+        },
+        {
+          "index": 20,
+          "slice_id": "V1-0188",
+          "decision": "use_comment",
+          "song": "モザイクカケラ",
+          "artist": "SunSet Swish"
+        },
+        {
+          "index": 21,
+          "slice_id": "V1-0189",
+          "decision": "use_comment",
+          "song": "紅蓮華",
+          "artist": "LiSA"
+        },
+        {
+          "index": 22,
+          "slice_id": "V1-0190",
+          "decision": "use_comment",
+          "song": "革命道中",
+          "artist": "アイナ・ジ・エンド"
+        },
+        {
+          "index": 23,
+          "slice_id": "V1-0191",
+          "decision": "use_comment",
+          "song": "クラクラ",
+          "artist": "Ado"
+        },
+        {
+          "index": 24,
+          "slice_id": "V1-0192",
+          "decision": "use_comment",
+          "song": "君をのせて",
+          "artist": "井上あずみ"
+        },
+        {
+          "index": 25,
+          "slice_id": "V1-0193",
+          "decision": "use_comment",
+          "song": "さんぽ",
+          "artist": "井上あずみ"
+        },
+        {
+          "index": 26,
+          "slice_id": "V1-0194",
+          "decision": "use_comment",
+          "song": "ray",
+          "artist": "BUMP OF CHICKEN"
+        },
+        {
+          "index": 27,
+          "slice_id": "V1-0195",
+          "decision": "use_comment",
+          "song": "星降る海",
+          "artist": "Aqu3ra,月見ヤチヨ(CV.早見沙織)"
+        },
+        {
+          "index": 28,
+          "slice_id": "V1-0196",
+          "decision": "use_comment",
+          "song": "KICK BACK",
+          "artist": "米津玄師"
+        },
+        {
+          "index": 29,
+          "slice_id": "V1-0197",
+          "decision": "use_comment",
+          "song": "JANE DOE",
+          "artist": "米津玄師&宇多田ヒカル"
+        },
+        {
+          "index": 30,
+          "slice_id": "V1-0198",
+          "decision": "use_comment",
+          "song": "それは小さな光のような",
+          "artist": "さユり"
+        },
+        {
+          "index": 31,
+          "slice_id": "V1-0199",
+          "decision": "use_comment",
+          "song": "月と花束",
+          "artist": "さユり"
+        }
+      ]
+    },
+    {
+      "video_id": "xP8v0rrZP_s",
+      "date": "2026-10-01",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0088",
+          "decision": "use_comment",
+          "song": "バラライカ",
+          "artist": "月島きらり starring 久住小春(モーニング娘。)"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0089",
+          "decision": "use_comment",
+          "song": "Together",
+          "artist": "あきよしふみえ"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0090",
+          "decision": "use_comment",
+          "song": "シルエット",
+          "artist": "KANA-BOON"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0091",
+          "decision": "use_comment",
+          "song": "Go!!!",
+          "artist": "FLOW"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0092",
+          "decision": "use_comment",
+          "song": "1・2・3",
+          "artist": "そらる×まふまふ"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0093",
+          "decision": "use_comment",
+          "song": "HOT LIMIT",
+          "artist": "T.M.Revolution"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0094",
+          "decision": "use_comment",
+          "song": "ニホンノミカタ -ネバダカラキマシタ",
+          "artist": "矢島美容室"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0095",
+          "decision": "use_comment",
+          "song": "崖の上のポニョ",
+          "artist": "大橋のぞみ"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0096",
+          "decision": "use_comment",
+          "song": "TOMORROW",
+          "artist": "岡本真夜"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0097",
+          "decision": "use_comment",
+          "song": "Falco-ファルコ",
+          "artist": "島谷ひとみ"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0098",
+          "decision": "use_comment",
+          "song": "Northern Lights",
+          "artist": "林原めぐみ"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0099",
+          "decision": "use_comment",
+          "song": "残酷な天使のテーゼ",
+          "artist": "高橋洋子"
+        },
+        {
+          "index": 13,
+          "slice_id": "V1-0100",
+          "decision": "use_comment",
+          "song": "魂のルフラン",
+          "artist": "高橋洋子"
+        },
+        {
+          "index": 14,
+          "slice_id": "V1-0101",
+          "decision": "use_comment",
+          "song": "悪魔の子",
+          "artist": "ヒグチアイ"
+        },
+        {
+          "index": 15,
+          "slice_id": "V1-0102",
+          "decision": "use_comment",
+          "song": "渡月橋~君想ふ~",
+          "artist": "倉木麻衣"
+        },
+        {
+          "index": 16,
+          "slice_id": "V1-0103",
+          "decision": "use_comment",
+          "song": "ANGELUS -アンジェラス",
+          "artist": "島谷ひとみ"
+        },
+        {
+          "index": 17,
+          "slice_id": "V1-0104",
+          "decision": "use_comment",
+          "song": "祝福",
+          "artist": "YOASOBI"
+        },
+        {
+          "index": 18,
+          "slice_id": "V1-0105",
+          "decision": "use_comment",
+          "song": "セーラースターソング",
+          "artist": "花沢加絵"
+        },
+        {
+          "index": 19,
+          "slice_id": "V1-0106",
+          "decision": "use_comment",
+          "song": "Pray",
+          "artist": "Tommy heavenly6"
+        },
+        {
+          "index": 20,
+          "slice_id": "V1-0107",
+          "decision": "use_comment",
+          "song": "かさなる影",
+          "artist": "Hearts Grow"
+        },
+        {
+          "index": 21,
+          "slice_id": "V1-0108",
+          "decision": "use_comment",
+          "song": "盛れ!ミ・アモーレ",
+          "artist": "Juice=Juice"
+        },
+        {
+          "index": 22,
+          "slice_id": "V1-0109",
+          "decision": "use_comment",
+          "song": "太陽の楽園~Promised Land",
+          "artist": "神戸みゆき"
+        },
+        {
+          "index": 23,
+          "slice_id": "V1-0110",
+          "decision": "use_comment",
+          "song": "サインはB",
+          "artist": "B小町"
+        },
+        {
+          "index": 24,
+          "slice_id": "V1-0111",
+          "decision": "use_comment",
+          "song": "アイドル",
+          "artist": "YOASOBI"
+        },
+        {
+          "index": 25,
+          "slice_id": "V1-0112",
+          "decision": "use_comment",
+          "song": "Eternal Snow",
+          "artist": "Changin' My Life"
+        },
+        {
+          "index": 26,
+          "slice_id": "V1-0113",
+          "decision": "use_comment",
+          "song": "Myself",
+          "artist": "Changin' My Life"
+        },
+        {
+          "index": 27,
+          "slice_id": "V1-0114",
+          "decision": "use_comment",
+          "song": "螺旋 - RASEN - Acoustic Ver.",
+          "artist": "9Lana"
+        },
+        {
+          "index": 28,
+          "slice_id": "V1-0115",
+          "decision": "use_comment",
+          "song": "紅蓮華",
+          "artist": "LiSA"
+        },
+        {
+          "index": 29,
+          "slice_id": "V1-0116",
+          "decision": "use_comment",
+          "song": "鯨",
+          "artist": "Buzy"
+        },
+        {
+          "index": 30,
+          "slice_id": "V1-0117",
+          "decision": "use_comment",
+          "song": "マツケンサンバII",
+          "artist": "松平健"
+        }
+      ]
+    },
+    {
+      "video_id": "vkDWARfO3LI",
+      "date": "2026-09-11",
+      "slice_decisions": [
+        {
+          "index": 1,
+          "slice_id": "V1-0118",
+          "decision": "use_comment",
+          "song": "いってらっしゃい",
+          "artist": "ヒグチアイ"
+        },
+        {
+          "index": 2,
+          "slice_id": "V1-0119",
+          "decision": "use_comment",
+          "song": "勘冴えて悔しいわ",
+          "artist": "ずっと真夜中でいいのに。"
+        },
+        {
+          "index": 3,
+          "slice_id": "V1-0120",
+          "decision": "use_comment",
+          "song": "懐かしい未来",
+          "artist": "上白石萌音"
+        },
+        {
+          "index": 4,
+          "slice_id": "V1-0121",
+          "decision": "use_comment",
+          "song": "輝いた",
+          "artist": "シギ"
+        },
+        {
+          "index": 5,
+          "slice_id": "V1-0122",
+          "decision": "use_comment",
+          "song": "main actor",
+          "artist": "美波"
+        },
+        {
+          "index": 6,
+          "slice_id": "V1-0123",
+          "decision": "use_comment",
+          "song": "愛を伝えたいだとか",
+          "artist": "あいみょん"
+        },
+        {
+          "index": 7,
+          "slice_id": "V1-0124",
+          "decision": "use_comment",
+          "song": "アイネクライネ",
+          "artist": "米津玄師"
+        },
+        {
+          "index": 8,
+          "slice_id": "V1-0125",
+          "decision": "use_comment",
+          "song": "最後の雨",
+          "artist": "Aimer"
+        },
+        {
+          "index": 9,
+          "slice_id": "V1-0126",
+          "decision": "use_comment",
+          "song": "星屑ビーナス",
+          "artist": "Aimer"
+        },
+        {
+          "index": 10,
+          "slice_id": "V1-0127",
+          "decision": "use_comment",
+          "song": "Beautiful World",
+          "artist": "宇多田ヒカル"
+        },
+        {
+          "index": 11,
+          "slice_id": "V1-0128",
+          "decision": "use_comment",
+          "song": "友達の唄",
+          "artist": "BUMP OF CHICKEN"
+        },
+        {
+          "index": 12,
+          "slice_id": "V1-0129",
+          "decision": "use_comment",
+          "song": "透影",
+          "artist": "深影"
+        }
+      ]
+    }
+  ]
+}
