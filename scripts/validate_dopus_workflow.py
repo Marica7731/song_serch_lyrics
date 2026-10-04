@@ -219,6 +219,17 @@ def validate_static(
                 raise ValidationError(
                     f"comment precheck BAT missing default Windows + Mac ASR: {bat_path}"
                 )
+            identify_commands = [
+                line
+                for line in bat_text.splitlines()
+                if re.search(r"\bpython\s+-m\s+app\.cli\s+full-folder-identify\b", line, re.IGNORECASE)
+            ]
+            if len(identify_commands) < 2 or any(
+                "--biliup-title-v3" not in line for line in identify_commands
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT must enable V3 for the main and resume runs: {bat_path}"
+                )
         _assert_no_quota_dependency(bat_text, bat_path)
 
         checks.append(

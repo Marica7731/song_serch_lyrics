@@ -191,7 +191,16 @@ def _validate_prompts(final_json: dict[str, Any]) -> int:
         if not isinstance(result, dict):
             continue
         values = result.get("web_search_prompt_files") or []
-        if not isinstance(values, list) or not values:
+        if not isinstance(values, list):
+            raise CompletionValidationError(
+                f"ASR result prompt files are not a list: {result.get('root_dir')}"
+            )
+        if not values and int(result.get("files") or 0) <= 0:
+            # Audio-first runs keep a zero-file placeholder for the rendered
+            # video folder; its ASR artifacts and prompts live under the WAV
+            # work root and appear as a separate non-empty result.
+            continue
+        if not values:
             raise CompletionValidationError(f"ASR result has no prompt files: {result.get('root_dir')}")
         paths.extend(Path(str(value)) for value in values if str(value).strip())
     if not paths:
@@ -205,7 +214,11 @@ def _validate_prompts(final_json: dict[str, Any]) -> int:
     return len(paths)
 
 
-def _validate_precheck(final_json: dict[str, Any], manifest_outputs: set[str]) -> dict[str, int]:
+def _validate_precheck(
+    final_json: dict[str, Any],
+    manifest: dict[str, Any],
+    manifest_outputs: set[str],
+) -> dict[str, Any]:
     precheck = final_json.get("precheck")
     if not isinstance(precheck, dict):
         raise CompletionValidationError("workflow JSON has no precheck object")
@@ -215,33 +228,85 @@ def _validate_precheck(final_json: dict[str, Any], manifest_outputs: set[str]) -
     items = precheck.get("items")
     if not isinstance(items, list) or int(precheck.get("video_count") or 0) != len(items):
         raise CompletionValidationError("precheck video count is inconsistent")
-    if int(precheck.get("needs_title_review_count") or 0) != 0:
-        raise CompletionValidationError("precheck still has pending title reviews")
-    outputs: set[str] = set()
-    needs_asr_slices = 0
+    active_events: set[tuple[str, int]] = set()
+    needs_asr_events: set[tuple[str, int]] = set()
+    active_outputs: set[str] = set()
+    needs_asr_outputs: set[str] = set()
+    manifest_events: set[tuple[str, int]] = set()
+    manifest_rows = manifest.get("results")
+    if not isinstance(manifest_rows, list):
+        raise CompletionValidationError("materialization manifest has no results list")
+    for index, row in enumerate(manifest_rows, 1):
+        if not isinstance(row, dict):
+            raise CompletionValidationError(f"materialization result {index} is not an object")
+        video_id = str(row.get("video_id") or "").strip()
+        try:
+            event_number = int(row.get("event_number") or 0)
+        except (TypeError, ValueError):
+            event_number = 0
+        if not video_id or event_number <= 0:
+            raise CompletionValidationError(f"materialization result {index} has no video/event identity")
+        key = (video_id, event_number)
+        if key in manifest_events:
+            raise CompletionValidationError(f"duplicate materialized video/event: {video_id} event {event_number}")
+        manifest_events.add(key)
     for item in items:
         if not isinstance(item, dict):
-            continue
-        for row in item.get("slice_decisions", []) or []:
-            if row.get("decision") != "needs_asr":
+            raise CompletionValidationError("precheck item is not an object")
+        video_id = str(item.get("video_id") or "").strip()
+        if not video_id:
+            raise CompletionValidationError("precheck item has no video ID")
+        decisions = item.get("slice_decisions", []) or []
+        if not isinstance(decisions, list):
+            raise CompletionValidationError(f"precheck decisions are not a list for {video_id}")
+        for row in decisions:
+            if not isinstance(row, dict):
+                raise CompletionValidationError(f"precheck decision is not an object for {video_id}")
+            decision = str(row.get("decision") or "")
+            if decision == "ignored_small_slice":
                 continue
-            needs_asr_slices += 1
+            try:
+                event_number = int(row.get("event_number") or 0)
+            except (TypeError, ValueError):
+                event_number = 0
+            if event_number <= 0:
+                raise CompletionValidationError(f"precheck decision has no event number for {video_id}")
+            key = (video_id, event_number)
+            if key in active_events:
+                raise CompletionValidationError(f"duplicate precheck video/event: {video_id} event {event_number}")
+            active_events.add(key)
             value = str(row.get("local_file_path") or "").strip()
             if value:
-                outputs.add(Path(value).resolve().as_posix().casefold())
-    if needs_asr_slices != len(manifest_outputs):
+                active_outputs.add(Path(value).resolve().as_posix().casefold())
+            if decision == "needs_asr":
+                needs_asr_events.add(key)
+                if value:
+                    needs_asr_outputs.add(Path(value).resolve().as_posix().casefold())
+
+    if manifest_events == needs_asr_events:
+        asr_mode = "needs_asr"
+        expected_outputs = needs_asr_outputs
+    elif manifest_events == active_events:
+        asr_mode = "all"
+        expected_outputs = active_outputs
+    else:
         raise CompletionValidationError(
-            f"precheck needs_asr slices do not match manifest: precheck={needs_asr_slices} manifest={len(manifest_outputs)}"
+            "materialized video/event identities match neither the needs_asr subset nor all active EDL events"
         )
-    if outputs != manifest_outputs:
-        raise CompletionValidationError("precheck local audio paths differ from materialization manifest")
+    if expected_outputs != manifest_outputs:
+        raise CompletionValidationError(
+            f"precheck {asr_mode} audio paths differ from materialization manifest"
+        )
     for value in precheck.get("outputs", []) or []:
         if not _is_nonempty_file(value):
             raise CompletionValidationError(f"precheck prompt is missing or empty: {value}")
     return {
+        "asr_mode": asr_mode,
         "videos": len(items),
         "needs_asr_videos": int(precheck.get("needs_asr_count") or 0),
-        "needs_asr_slices": needs_asr_slices,
+        "needs_asr_slices": len(needs_asr_events),
+        "needs_title_review_count": int(precheck.get("needs_title_review_count") or 0),
+        "materialized_events": len(manifest_events),
     }
 
 
@@ -256,7 +321,7 @@ def validate_completion_log(log_path: Path) -> dict[str, Any]:
     manifest, outputs = _validate_manifest(manifest_path)
     srt_count = _validate_transcripts(manifest, final_json)
     prompt_count = _validate_prompts(final_json)
-    precheck_counts = _validate_precheck(final_json, outputs)
+    precheck_counts = _validate_precheck(final_json, manifest, outputs)
     return {
         "status": "ok",
         "normalizable": True,

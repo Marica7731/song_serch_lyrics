@@ -21,6 +21,7 @@ from app.cli import (
     _assert_comment_complete_not_queued,
     _balanced_prompt_entry_groups,
     _build_biliup_v3_context,
+    _build_edl_timeline_text,
     _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
     _deleted_event_indices_by_video_id,
@@ -43,6 +44,50 @@ from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_edl_timeline_respects_selected_video_ids(self):
+        selected_id = "aaa11111111"
+        other_id = "bbb22222222"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline.ale").write_text("fixture", encoding="utf-8")
+            (root / "Timeline.edl").write_text("fixture", encoding="utf-8")
+            audit_dir = root / "comment_audit"
+            audit_dir.mkdir()
+            (audit_dir / "selected.raw_vs_parser.json").write_text(
+                json.dumps({
+                    "video_id": selected_id,
+                    "source_video_url": f"https://youtu.be/{selected_id}",
+                    "slice_decisions": [],
+                }),
+                encoding="utf-8",
+            )
+            (audit_dir / "other.raw_vs_parser.json").write_text(
+                json.dumps({
+                    "video_id": other_id,
+                    "source_video_url": f"https://youtu.be/{other_id}",
+                    "slice_decisions": [],
+                }),
+                encoding="utf-8",
+            )
+            ale_rows = [
+                {"Name": f"[2026-10-03][{selected_id}] selected.mp4"},
+                {"Name": f"[2026-10-03][{other_id}] other.mp4"},
+            ]
+            events = [
+                {"index": 1, "src_in_timecode": "00:00:00:00", "src_out_timecode": "00:00:10:00"},
+                {"index": 2, "src_in_timecode": "00:00:10:00", "src_out_timecode": "00:00:20:00"},
+            ]
+            with mock.patch("scripts.materialize_edl_audio_slices.parse_ale_rows", return_value=ale_rows), \
+                    mock.patch("scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 10, 10, 20]), \
+                    mock.patch("app.songfind.comment_precheck.parse_edl_events", return_value=events), \
+                    mock.patch("app.songfind.comment_precheck.parse_ale_frame_rate", return_value=60):
+                text = _build_edl_timeline_text(root, [selected_id])
+
+        self.assertIn(f"### [2026-10-03][{selected_id}]", text)
+        self.assertIn(f"https://youtu.be/{selected_id}", text)
+        self.assertNotIn(other_id, text)
+        self.assertNotIn(f"https://youtu.be/{other_id}", text)
+
     def test_merged_gpt_prompt_preserves_songlist_and_uses_biliup_context_for_v3_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
@@ -115,6 +160,52 @@ class BatchMergedPromptTests(unittest.TestCase):
             "get_batch_title_context",
             {"items": [{"videoId": "djQmHDF960c", "clipDate": "2026-10-03"}], "uid": 12345},
         )
+
+    def test_build_biliup_v3_context_keeps_matches_when_another_template_is_missing(self):
+        selected_id = "aaa11111111"
+        unmatched_id = "bbb22222222"
+        with tempfile.TemporaryDirectory() as tmp:
+            selected_folder = Path(tmp) / f"[2026-10-03][{selected_id}] selected"
+            unmatched_folder = Path(tmp) / f"[2026-10-03][{unmatched_id}] unmatched"
+            client = mock.Mock()
+            client.call_tool.side_effect = [
+                RuntimeError("batch has an unmatched template"),
+                {"items": [{"video_id": selected_id}], "naming_prompt": "selected prompt"},
+                RuntimeError("template missing"),
+                {"items": [{"video_id": selected_id}], "naming_prompt": "selected prompt"},
+            ]
+            with mock.patch(
+                "app.cli._folder_by_video_id",
+                return_value={selected_id: selected_folder, unmatched_id: unmatched_folder},
+            ), mock.patch(
+                "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
+            ):
+                result = _build_biliup_v3_context(
+                    Path(tmp), [selected_id, unmatched_id], uid=12345
+                )
+
+        self.assertEqual([item["video_id"] for item in result["items"]], [selected_id])
+        self.assertEqual(result["naming_prompt"], "selected prompt")
+        self.assertEqual(result["unmatched_video_ids"], [unmatched_id])
+        self.assertEqual(client.call_tool.call_count, 4)
+
+    def test_merged_prompt_reports_unmatched_v3_context_without_inventing_templates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "asr.txt"
+            prompt.write_text("ASR prompt\n", encoding="utf-8")
+            text = _build_merged_gpt_prompt(
+                [prompt],
+                biliup_context={
+                    "items": [],
+                    "naming_prompt": "",
+                    "unmatched_video_ids": ["bbb22222222"],
+                },
+            )
+
+        self.assertIn("## V3 命名上下文未匹配", text)
+        self.assertIn("仍须正常完成这些视频的 ASR 搜歌和标准歌单 Markdown", text)
+        self.assertIn("不得猜测或伪造模板", text)
+        self.assertIn("bbb22222222", text)
 
     def test_selected_file_transcription_accepts_external_wav_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -625,7 +625,10 @@ def _strip_prompt_preamble(text: str) -> str:
     return text
 
 
-def _build_edl_timeline_text(root: Path) -> str:
+def _build_edl_timeline_text(
+    root: Path,
+    video_ids: list[str] | set[str] | None = None,
+) -> str:
     """Build a per-video EDL/ALE slice timeline for the merged GPT prompt.
 
     The small prompts carry only ``文件: V1-….wav`` + transcript blocks; the
@@ -639,6 +642,7 @@ def _build_edl_timeline_text(root: Path) -> str:
     comment_by_video: dict[str, dict[int, str]] = {}
     url_by_video: dict[str, str] = {}
     fetch_error_by_video: dict[str, str] = {}
+    selected_video_ids = set(video_ids) if video_ids else None
 
     def _collect_from_audit(item: dict) -> tuple[dict[int, str], str, str]:
         video_id = str(item.get("video_id") or "")
@@ -672,6 +676,8 @@ def _build_edl_timeline_text(root: Path) -> str:
             except (OSError, ValueError, TypeError):
                 continue
             if isinstance(audit, dict):
+                if selected_video_ids and str(audit.get("video_id") or "") not in selected_video_ids:
+                    continue
                 audit_items.append(audit)
     for item in audit_items:
         by_event, url, error = _collect_from_audit(item)
@@ -691,6 +697,8 @@ def _build_edl_timeline_text(root: Path) -> str:
             precheck = json.loads(precheck_path.read_text(encoding="utf-8-sig"))
             for item in precheck.get("items", []):
                 video_id = str(item.get("video_id") or "")
+                if selected_video_ids and video_id not in selected_video_ids:
+                    continue
                 by_event, url, error = _collect_from_audit(item)
                 if video_id:
                     if not url_by_video.get(video_id) and url:
@@ -728,6 +736,8 @@ def _build_edl_timeline_text(root: Path) -> str:
             if not match:
                 continue
             video_id = match.group("id")
+            if selected_video_ids and video_id not in selected_video_ids:
+                continue
             date = match.group("date")
             try:
                 start = timecode_to_seconds(event["src_in_timecode"], fps)
@@ -895,6 +905,21 @@ def _build_merged_gpt_prompt(
             "下列字段由 Biliup 的实际来源匹配器和 APP 模板解析器生成。只使用这些真实值；其命名规则只约束 V3 字段，最终仍遵守本组合提示词的单一 Markdown 文件协议。",
             "",
             naming_prompt,
+            "",
+        ]
+    unmatched_video_ids = [
+        str(video_id).strip()
+        for video_id in (biliup_context or {}).get("unmatched_video_ids", [])
+        if str(video_id).strip()
+    ]
+    if unmatched_video_ids:
+        input_section_index = lines.index("## 输入文件")
+        lines[input_section_index:input_section_index] = [
+            "## V3 命名上下文未匹配",
+            "",
+            "以下视频没有从 Biliup 实际匹配到已保存 APP 模板。仍须正常完成这些视频的 ASR 搜歌和标准歌单 Markdown；不得猜测或伪造模板、标题骨架、稿件链接或 V3 JSON 项。若其他视频有真实命名上下文，JSON 只包含那些上下文中明确列出的 ID。",
+            "",
+            "未匹配 video_id：" + ", ".join(unmatched_video_ids),
             "",
         ]
     if timeline_text:
@@ -1649,16 +1674,19 @@ def _build_biliup_v3_context(
 
     folder_by_video_id = _folder_by_video_id(root)
     items = []
+    unmatched: list[dict[str, str]] = []
     for video_id in video_ids:
         folder = folder_by_video_id.get(video_id)
         if not folder:
-            raise RuntimeError(f"{video_id}: clipa 中找不到与 ALE/EDL 匹配的视频目录")
+            unmatched.append({"video_id": video_id, "reason": "clipa 中找不到与 ALE/EDL 匹配的视频目录"})
+            continue
         date_match = re.search(
             rf"\[(\d{{4}}-\d{{2}}-\d{{2}})\]\[{re.escape(video_id)}\]",
             str(folder),
         )
         if not date_match:
-            raise RuntimeError(f"{video_id}: clipa 目录名缺少 [YYYY-MM-DD][video_id] 匹配字段")
+            unmatched.append({"video_id": video_id, "reason": "clipa 目录名缺少 [YYYY-MM-DD][video_id] 匹配字段"})
+            continue
         items.append(
             {
                 "videoId": video_id,
@@ -1666,25 +1694,103 @@ def _build_biliup_v3_context(
             }
         )
 
+    if not items:
+        return {
+            "items": [],
+            "naming_prompt": "",
+            "unmatched_video_ids": [item["video_id"] for item in unmatched],
+            "unmatched_errors": unmatched,
+        }
+
     arguments: dict[str, Any] = {"items": items}
     if uid is not None:
         arguments["uid"] = uid
-    context = BiliupMcpClient.from_default_config().call_tool(
-        "get_batch_title_context",
-        arguments,
-    )
-    if not isinstance(context, dict):
-        raise RuntimeError("Biliup MCP 没有返回结构化命名上下文")
-    if not str(context.get("naming_prompt") or "").strip():
-        raise RuntimeError("Biliup MCP 没有返回 V3 命名提示词")
+    try:
+        client = BiliupMcpClient.from_default_config()
+    except Exception as exc:  # noqa: BLE001 - ASR can still proceed without naming context.
+        unmatched.extend({"video_id": item["videoId"], "reason": str(exc)[:300]} for item in items)
+        return {
+            "items": [],
+            "naming_prompt": "",
+            "unmatched_video_ids": [item["video_id"] for item in unmatched],
+            "unmatched_errors": unmatched,
+        }
+
+    def _validated_context(value: Any, expected_ids: list[str]) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise RuntimeError("Biliup MCP 没有返回结构化命名上下文")
+        if not str(value.get("naming_prompt") or "").strip():
+            raise RuntimeError("Biliup MCP 没有返回 V3 命名提示词")
+        returned_ids = {
+            str(item.get("video_id") or "").strip()
+            for item in value.get("items", [])
+            if isinstance(item, dict)
+        }
+        missing_ids = [video_id for video_id in expected_ids if video_id not in returned_ids]
+        if missing_ids:
+            raise RuntimeError(f"Biliup MCP 命名上下文缺少视频：{', '.join(missing_ids)}")
+        return value
+
+    try:
+        context = _validated_context(
+            client.call_tool("get_batch_title_context", arguments),
+            [item["videoId"] for item in items],
+        )
+    except Exception as batch_error:  # noqa: BLE001 - isolate missing source/template matches per video.
+        matched_items = []
+        single_contexts = []
+        for item in items:
+            try:
+                single_arguments = {**arguments, "items": [item]}
+                single_context = _validated_context(
+                    client.call_tool("get_batch_title_context", single_arguments),
+                    [item["videoId"]],
+                )
+                if single_context.get("items"):
+                    matched_items.append(item)
+                    single_contexts.append(single_context)
+            except Exception as item_error:  # noqa: BLE001 - report only this item's diagnostic.
+                unmatched.append({
+                    "video_id": item["videoId"],
+                    "reason": str(item_error)[:300] or str(batch_error)[:300],
+                })
+
+        if matched_items:
+            matched_arguments = {**arguments, "items": matched_items}
+            try:
+                context = _validated_context(
+                    client.call_tool("get_batch_title_context", matched_arguments),
+                    [item["videoId"] for item in matched_items],
+                )
+            except Exception:  # noqa: BLE001 - individual verified contexts remain usable.
+                context = {
+                    "items": [
+                        item
+                        for single_context in single_contexts
+                        for item in single_context.get("items", [])
+                        if isinstance(item, dict)
+                    ],
+                    "naming_prompt": "\n\n".join(
+                        str(single_context.get("naming_prompt") or "").strip()
+                        for single_context in single_contexts
+                        if str(single_context.get("naming_prompt") or "").strip()
+                    ),
+                }
+        else:
+            context = {"items": [], "naming_prompt": ""}
+
     returned_ids = {
         str(item.get("video_id") or "").strip()
         for item in context.get("items", [])
         if isinstance(item, dict)
     }
-    missing_ids = [video_id for video_id in video_ids if video_id not in returned_ids]
-    if missing_ids:
-        raise RuntimeError(f"Biliup MCP 命名上下文缺少视频：{', '.join(missing_ids)}")
+    already_unmatched = {item["video_id"] for item in unmatched}
+    for item in items:
+        video_id = item["videoId"]
+        if video_id not in returned_ids and video_id not in already_unmatched:
+            unmatched.append({"video_id": video_id, "reason": "Biliup MCP 未返回该视频的模板上下文"})
+    context["unmatched_video_ids"] = [item["video_id"] for item in unmatched]
+    context["unmatched_errors"] = unmatched
     return context
 
 
@@ -2263,10 +2369,19 @@ def main() -> None:
                 )
             except Exception as exc:  # noqa: BLE001 - fail before spending time on ASR.
                 raise SystemExit(f"V3 命名预检失败（ASR 尚未启动）：{exc}") from exc
+            matched_v3_count = len(biliup_title_context.get("items", []))
+            unmatched_v3_ids = biliup_title_context.get("unmatched_video_ids", [])
             print(
-                f"Biliup V3 上下文已匹配：视频={len(v3_video_ids)}；ASR 完成后将生成可导入同一 Markdown 的命名 JSON。",
+                f"Biliup V3 上下文匹配：{matched_v3_count}/{len(v3_video_ids)}；"
+                "ASR 完成后只为真实匹配到模板的稿件生成命名 JSON。",
                 flush=True,
             )
+            if unmatched_v3_ids:
+                print(
+                    "未匹配模板的 ID 将继续 ASR/搜歌，但不伪造 APP 模板或可导入命名项："
+                    + ", ".join(str(video_id) for video_id in unmatched_v3_ids),
+                    flush=True,
+                )
 
         def current_summaries() -> list[dict]:
             ordered: list[dict] = []
@@ -2907,7 +3022,7 @@ def main() -> None:
                     merged_result = _merge_gpt_prompt(
                         web_prompt_paths,
                         output=str(root),
-                        timeline_text=_build_edl_timeline_text(root),
+                        timeline_text=_build_edl_timeline_text(root, args.video_id),
                         biliup_context=biliup_title_context,
                     )
                     merged_markdown_prompts = [str(merged_result["output"])]
@@ -2968,7 +3083,7 @@ def main() -> None:
                         merged_result = _merge_gpt_prompt(
                             web_prompt_paths,
                             output=str(root),
-                            timeline_text=_build_edl_timeline_text(root),
+                            timeline_text=_build_edl_timeline_text(root, args.video_id),
                             biliup_context=biliup_title_context,
                         )
                         merged_markdown_prompts = [str(merged_result["output"])]

@@ -395,7 +395,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 用户在 Directory Opus 点 `全文件夹识别` 启动 full-folder 流程后，会把 wrapper 开头 + 持久化日志路径贴过来，让 agent **盯到完整搜歌提示词生成**。约定见 `AGENTS.md`，要点：
 
 - **目标**：`E:\clip\a\网页版GPT大搜歌提示词.md`。V3 按钮对单视频也生成包含 ASR/搜歌输入、Biliup 上下文和嵌入式命名 JSON 协议的完整提示词；仅未启用 V3 的旧调用保留单视频小提示词捷径。
-- 大提示词继续要求原有 `主歌单`、`开始时间版索引`、`起止时间版索引` 三段 Markdown。全文件夹识别按钮会启用 Biliup v3 预检：从 ALE/EDL 获取视频 ID 和日期，再经本机只读 MCP 匹配 VTUBER 来源资料及 APP 模板；ASR、评论候选和联网搜歌仍照常运行。只有 MCP 匹配到已打开稿件标签页时才提供该稿件真实 P 数；ALE/EDL 事件数不冒充稿件分 P 数。最终歌单 Markdown 末尾嵌入唯一 v3 JSON 代码块，`part_titles` 逐行来源于确认后的 `主歌单`（`NN. 歌名 - 歌手`），保留日文曲名/歌手/编号，禁止拆分直播标题。导入完整 Markdown 后预览并确认才会改名。
+- 大提示词继续要求原有 `主歌单`、`开始时间版索引`、`起止时间版索引` 三段 Markdown。全文件夹识别按钮会启用 Biliup v3 预检：从 ALE/EDL 获取视频 ID 和日期，再经本机只读 MCP 匹配 VTUBER 来源资料及 APP 模板；单个来源/模板未匹配时会明确列出 ID，ASR、评论候选和联网搜歌仍继续，且提示词禁止为缺项猜测 APP 模板或生成可导入 JSON。只有真实匹配到上下文的稿件才生成对应 V3 命名项。只有 MCP 匹配到已打开稿件标签页时才提供该稿件真实 P 数；ALE/EDL 事件数不冒充稿件分 P 数。最终歌单 Markdown 末尾嵌入唯一 v3 JSON 代码块，`part_titles` 逐行来源于确认后的 `主歌单`（`NN. 歌名 - 歌手`），保留日文曲名/歌手/编号，禁止拆分直播标题。导入完整 Markdown 后预览并确认才会改名。
 - **可自主**：修代码、`run_comment_timestamp_precheck.bat` 重启续跑、发飞书（`scripts/send_feishu_notice.py`）。不要问"要不要做"。
 - **常见异常**：CUDA teardown（-1073740791）崩收尾→续跑即可；评论区 429→`scripts/fetch_comments_firefox_cookies.py --all-missing`；弱证据→`scripts/upgrade_weak_evidence_asr.py`。
 - **完成判据**：日志 `Full-folder identify completed with exit code 0` + `merged_markdown_prompts` 非空 + `workflow_finished_at` 写入。

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>全文件夹识别</label>
 	<tip>按 ALE/EDL 全量生成外部 WAV；ASR 后生成 Biliup V3 歌单命名提示词</tip>
@@ -8,7 +8,7 @@
 		<instruction>Option Explicit</instruction>
 		<instruction>Function NormalizeDirPath(ByVal rawPath)</instruction>
 		<instruction>    NormalizeDirPath = CStr(rawPath)</instruction>
-		<instruction>    Do While Len(NormalizeDirPath) &gt; 3 And Right(NormalizeDirPath, 1) = &quot;\&quot;</instruction>
+		<instruction>    Do While Len(NormalizeDirPath) &gt; 3 And Right(NormalizeDirPath, 1) = "\"</instruction>
 		<instruction>        NormalizeDirPath = Left(NormalizeDirPath, Len(NormalizeDirPath) - 1)</instruction>
 		<instruction>    Loop</instruction>
 		<instruction>End Function</instruction>
@@ -36,13 +36,13 @@
 		<instruction>            Exit Function</instruction>
 		<instruction>        End If</instruction>
 		<instruction>    Next</instruction>
-		<instruction>    FirstRoot = &quot;&quot;</instruction>
+		<instruction>    FirstRoot = ""</instruction>
 		<instruction>End Function</instruction>
 		<instruction>Function OnClick(ByRef clickData)</instruction>
 		<instruction>    DOpus.ClearOutput</instruction>
 		<instruction>    Dim cmd, targetText, rootCount, rootDir, item, selectedDirs, asrModeArg</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
-		<instruction>    targetText = &quot;&quot;</instruction>
+		<instruction>    targetText = ""</instruction>
 		<instruction>    If cmd.files.count &gt; 0 Then</instruction>
 		<instruction>        For Each item In cmd.files</instruction>
 		<instruction>            If item.is_dir Then AppendRoot targetText, NormalizeDirPath(item.realpath)</instruction>
@@ -59,17 +59,17 @@
 		<instruction>    End If</instruction>
 		<instruction>    rootCount = CountRoots(targetText)</instruction>
 		<instruction>    If rootCount &lt;&gt; 1 Then</instruction>
-		<instruction>        DOpus.Output &quot;错误：全文件夹识别一次只处理一个根目录。当前目录数量=&quot; &amp; rootCount</instruction>
+		<instruction>        DOpus.Output "错误：全文件夹识别一次只处理一个根目录。当前目录数量=" &amp; rootCount</instruction>
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    rootDir = FirstRoot(targetText)</instruction>
-		<instruction>    DOpus.Output &quot;全文件夹识别根目录：&quot; &amp; rootDir</instruction>
-		<instruction>    asrModeArg = &quot; --asr-mode all --asr-source audio_first --asr-audio-format wav --biliup-title-v3&quot;</instruction>
-		<instruction>    DOpus.Output &quot;全量音频优先模式：按 ALE/EDL 一次性生成全部外部 WAV，所有匹配切片都会进入 ASR 队列，不等待达芬奇视频切片。&quot;</instruction>
-		<instruction>    DOpus.Output &quot;双机续跑：Windows 与 Mac 按待处理音频时长协同；Mac 不可用时回退 Windows，回传 SRT/提示词后清理本次远端目录。&quot;</instruction>
-		<instruction>    DOpus.Output &quot;评论证据：raw JSON 写入 youtube_comment_raw；原文、代码解析候选与 ALE/EDL 逐段对照写入 comment_audit。&quot;</instruction>
-		<instruction>    DOpus.Output &quot;Biliup V3：预检 ALE/EDL、VTUBER 来源资料与 APP 模板；提示词保留搜歌/ASR，并要求在歌单 Markdown 末尾嵌入命名 JSON。&quot;</instruction>
-		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
+		<instruction>    DOpus.Output "全文件夹识别根目录：" &amp; rootDir</instruction>
+		<instruction>    asrModeArg = " --asr-mode all --asr-source audio_first --asr-audio-format wav --biliup-title-v3"</instruction>
+		<instruction>    DOpus.Output "全量音频优先模式：按 ALE/EDL 一次性生成全部外部 WAV，所有匹配切片都会进入 ASR 队列，不等待达芬奇视频切片。"</instruction>
+		<instruction>    DOpus.Output "双机续跑：Windows 与 Mac 按待处理音频时长协同；Mac 不可用时回退 Windows，回传 SRT/提示词后清理本次远端目录。"</instruction>
+		<instruction>    DOpus.Output "评论证据：raw JSON 写入 youtube_comment_raw；原文、代码解析候选与 ALE/EDL 逐段对照写入 comment_audit。"</instruction>
+		<instruction>    DOpus.Output "Biliup V3：预检 ALE/EDL、VTUBER 来源资料与 APP 模板；提示词保留搜歌/ASR，并要求在歌单 Markdown 末尾嵌入命名 JSON。"</instruction>
+		<instruction>    cmd.RunCommand """G:\codex-work\song_serch_lyrics\run_comment_timestamp_precheck.bat"" """ &amp; rootDir &amp; """" &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>

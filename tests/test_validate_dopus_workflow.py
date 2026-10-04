@@ -91,8 +91,8 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 'if /I "%~1"=="--validate-completed-log" goto validate_completed_log\n'
                 'if "%ERRORLEVEL%"=="-1073740791" goto normalize_teardown\n'
                 'if "%ERRORLEVEL%"=="3221226505" goto normalize_teardown\n'
-                'python -m app.cli sample --remote-asr auto '
-                '--remote-asr-host daily-song-list-mac >>"%LOG_FILE%" 2>&1\n'
+                'python -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 '
+                '--remote-asr auto --remote-asr-host daily-song-list-mac >>"%LOG_FILE%" 2>&1\n'
                 'set "ERR=%ERRORLEVEL%"\n'
                 'type "%LOG_FILE%"\n'
                 'if not "%ERR%"=="0" (\n'
@@ -107,6 +107,14 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 '--normalize-log fixture.normalized.log\n',
                 encoding="utf-8",
             )
+            if bat_name == "run_comment_timestamp_precheck.bat":
+                bat_path = repo_root / bat_name
+                bat_text = bat_path.read_text(encoding="utf-8")
+                bat_text += (
+                    '\npython -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 '
+                    '--asr-mode all --asr-source audio_first\n'
+                )
+                bat_path.write_text(bat_text, encoding="utf-8")
         return repo_root, appdata_root
 
     def test_accepts_quota_independent_installed_chain(self):
@@ -137,6 +145,23 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(ValidationError, "persistent log"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_comment_precheck_without_v3_on_every_identify_run(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8")
+            bat_path.write_text(
+                bat_text.replace("--biliup-title-v3 ", "", 1),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "V3"):
                 validate_static(
                     repo_root,
                     appdata_root / "Buttons" / "Applications.dop",
