@@ -4,6 +4,8 @@
 
 本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前实用主线已经收敛到 Windows + Python CLI 下的 `openai_whisper.small` 单模型转写，并保留后端扩展接口。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
 
+Resolve 渲染、ALE/EDL→ASR/GPT 与 Biliup 文件上传的并行生产流程见 [并行生产 SOP](docs/parallel-production-sop.md)。ASR 可在 ALE/EDL 就绪后先行；Biliup 应在每个成品文件夹完成后立即开始上传，无需等待 GPT 命名或整批渲染结束。投稿是独立于文件上传的步骤。
+
 ## 当前实现状态
 
 - 已实现：目录扫描、FFmpeg 抽音频、Demucs runner 封装、Silero VAD 分段、Whisper 歌词转写、歌词检索、旋律分支基础实现、双通道融合、失败歌词导出、CSV/JSON/TXT 输出、缓存与断点续跑

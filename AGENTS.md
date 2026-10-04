@@ -8,6 +8,15 @@
 - 用户把 ALE/EDL 丢进 `E:\clip\a`（同时达芬奇渲染出切片视频），点按钮启动。
 - 数据根目录：`E:\clip\a`（ALE/EDL、评论缓存、comment_audit、发布提示词）；ASR 工作区 `E:\clip\_asr_work\a`（外部 WAV、SRT、_lyrics_compare、distributed manifest）。
 
+## Resolve / Biliup 并行交付
+
+- 端到端步骤和复盘数据见 [docs/parallel-production-sop.md](docs/parallel-production-sop.md)。
+- ALE/EDL 一就绪就启动外部 WAV/ASR 和新 V3 提示词；ASR 不等待 DaVinci MP4 渲染结束。
+- Resolve 每个源视频文件夹完成后立即按完整 11 位视频 ID 匹配 Biliup 会话并排入、启动上传；不等待同批其他文件夹、ASR、GPT 或最终命名。
+- `autoUpload`、`autoStart` 与自动投稿是不同设置。不要把“不投稿”理解成“不开启上传”，不要关闭上传开关后搁置已入队文件。
+- 保持 Resolve 4500 预设的源名称文件名和 `E:\clip\a\[源名称]` 输出路径；不创建 `_delivery_*` 或硬链接别名，不重命名/搬移成品视频。
+- 最终完整时间戳歌单副本放在 `E:\clip`；上传进度、ASR/GPT、命名回读、正式投稿分开验收和续跑。
+
 ## 启动方式（用户已配置，勿改）
 
 - DOpus 按钮 `全文件夹识别` → `run_comment_timestamp_precheck.bat <root> --asr-mode all --asr-source audio_first --asr-audio-format wav`。
