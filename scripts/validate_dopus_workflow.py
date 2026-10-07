@@ -188,6 +188,8 @@ def validate_static(
         if "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":
+            if any(ord(char) < 32 and char not in "\r\n\t" for char in bat_text):
+                raise ValidationError(f"comment precheck BAT contains a control character: {bat_path}")
             if (
                 not re.search(r"\bchcp\s+65001\b", bat_text, re.IGNORECASE)
                 or 'set "PYTHONUTF8=1"' not in bat_text
@@ -224,11 +226,49 @@ def validate_static(
                 for line in bat_text.splitlines()
                 if re.search(r"\bpython\s+-m\s+app\.cli\s+full-folder-identify\b", line, re.IGNORECASE)
             ]
+            if any("--delete-small-direct-videos-mb" in line for line in identify_commands):
+                raise ValidationError(
+                    f"comment precheck BAT must preserve source videos and use EDL-scoped render cleanup: {bat_path}"
+                )
             if len(identify_commands) < 2 or any(
                 "--biliup-title-v3" not in line for line in identify_commands
             ):
                 raise ValidationError(
                     f"comment precheck BAT must enable V3 for the main and resume runs: {bat_path}"
+                )
+            if any(
+                not re.search(r'--render-output-root\s+"E:\\clip\\a"', line, re.IGNORECASE)
+                for line in identify_commands
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT must resolve V3 context from E:\\clip\\a for every run: {bat_path}"
+                )
+            cleanup_commands = [
+                line
+                for line in bat_text.splitlines()
+                if re.search(r"\bpython\s+-m\s+app\.cli\s+cleanup-ignored-rendered-slices\b", line, re.IGNORECASE)
+            ]
+            if len(cleanup_commands) < 2 or any(
+                '"%ROOT%" "E:\\clip\\a"' not in line
+                or "--max-mb 5" not in line
+                or "--stable-seconds 8" not in line
+                for line in cleanup_commands
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT must clean only EDL-ignored stable render slices after main/resume: {bat_path}"
+                )
+            teardown_branch = re.search(
+                r":normalize_teardown(?P<body>.*?)(?=:auto_resume_after_teardown)",
+                bat_text,
+                re.IGNORECASE | re.DOTALL,
+            )
+            if not teardown_branch or not re.search(
+                r"cleanup-ignored-rendered-slices",
+                teardown_branch.group("body"),
+                re.IGNORECASE,
+            ):
+                raise ValidationError(
+                    f"comment precheck BAT must clean EDL-ignored slices after strict teardown completion: {bat_path}"
                 )
         _assert_no_quota_dependency(bat_text, bat_path)
 

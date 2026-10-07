@@ -2334,7 +2334,7 @@ def _build_slice_decisions(
         local_file_path = str(local_file.resolve()) if local_file else ""
         candidate_index = matched_indices[event_idx] if event_idx < len(matched_indices) else None
         if candidate_index is None:
-            if folder is not None and not local_file_path and _event_duration_seconds(event) <= IGNORED_SMALL_SLICE_MAX_SECONDS:
+            if folder is not None and _event_duration_seconds(event) <= IGNORED_SMALL_SLICE_MAX_SECONDS:
                 decisions.append(
                     SliceDecision(
                         index=event_idx + 1,
@@ -2586,8 +2586,16 @@ def _video_file_event_index(file_path: Path) -> int:
         return 0
 
 
-def _event_duration_seconds(event: TimelineEvent) -> int:
-    return max(0, _timecode_to_seconds(event.src_out) - _timecode_to_seconds(event.src_in))
+def _event_duration_seconds(event: TimelineEvent) -> float:
+    source_in = _timecode_to_precise_seconds(
+        event.src_in_timecode or event.src_in,
+        event.frame_rate,
+    )
+    source_out = _timecode_to_precise_seconds(
+        event.src_out_timecode or event.src_out,
+        event.frame_rate,
+    )
+    return max(0.0, source_out - source_in)
 
 
 def _extract_video_id(text: str) -> str:

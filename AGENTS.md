@@ -20,7 +20,7 @@
 ## 启动方式（用户已配置，勿改）
 
 - DOpus 按钮 `全文件夹识别` → `run_comment_timestamp_precheck.bat <root> --asr-mode all --asr-source audio_first --asr-audio-format wav`。
-- 实际命令：`python -m app.cli full-folder-identify "E:\clip\a" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language auto --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first`。
+- 实际命令由 `run_comment_timestamp_precheck.bat` 组装：带 `--biliup-title-v3 --render-output-root "E:\clip\a"`，ALE/EDL 工作根目录与 Resolve 源名称输出根目录分开传入。生产命令不得带 `--delete-small-direct-videos-mb`；宽泛删除默认关闭，源视频必须保留。
 - 持久化日志：`%TEMP%\song_serch_lyrics_comment_timestamp_<随机>.log`。用户会把这个日志路径发过来让"盯"。
 
 ## "盯"流程的约定（用户明确要求）
@@ -29,7 +29,7 @@
 2. 全程可自主：修复代码、重启续跑、发飞书。**不要问"要不要我做"**，直接做。
 2.1 只要出现任何异常（崩溃、校验失败、识别错误、评论 429 等），都必须修代码根治，不能只续跑兜底或干等；用户说"盯盯"或只贴日志都同样适用。
 3. 轮询日志间隔**不得超过 120 秒**（不要长 sleep 卡住节奏）；异常就诊断修复后 `run_comment_timestamp_precheck.bat` 重启续跑。
-3.1 **每轮跑完（成功或失败）都发飞书**：成功 `✅ 完成汇总（视频数/切片数/质量/大提示词路径）`，失败 `🔴 原因 + 已采取动作`。提示词自动发布 GitHub 私密仓库 Marica7731/song_serch_lyrics（published_prompts/ 目录；git 必须经 WSL /usr/bin/git）。
+3.1 **每轮跑完（成功或失败）都发飞书**：成功 `✅ 完成汇总（视频数/切片数/质量/大提示词路径）`，失败 `🔴 原因 + 已采取动作`。全文件夹识别会将带 Asia/Taipei 时间和 T+ 耗时的阶段通知异步交给 `scripts/send_feishu_notice.py`；通知失败不得阻塞 ASR、提示词生成或另一条生产线。提示词发布到当前活动仓库 `published_prompts/`，使用 Windows PowerShell 下的原生 Git 和仓库现有凭据；禁止 WSL、旧 C 盘克隆和跨工作区发布。
 4. 用户授权：识别进程异常终止、达芬奇崩溃 → 自行修复 + 续跑 + 发飞书。**允许改代码**。
 
 ## 已知的反复出现的问题与处理

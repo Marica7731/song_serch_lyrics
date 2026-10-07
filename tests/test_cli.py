@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import tempfile
+import subprocess
 from pathlib import Path
 import sys
 import os
@@ -25,6 +26,7 @@ from app.cli import (
     _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
     _deleted_event_indices_by_video_id,
+    _emit_production_stage,
     _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
     _full_folder_queue_overview_lines,
@@ -39,11 +41,50 @@ from app.cli import (
     _write_merged_web_prompt_markdowns,
     main,
 )
+from app import cli as cli_module
 from app.songfind.comment_precheck import CommentSong, TimelineEvent
 from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_production_stage_notice_is_timestamped_and_dispatched_without_waiting(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            notice_log = Path(temp_dir) / "feishu.log"
+            with mock.patch("app.cli._PRODUCTION_NOTICE_LOG", notice_log), mock.patch(
+                "app.cli.subprocess.Popen"
+            ) as popen, mock.patch("app.cli.time.monotonic", return_value=120.0), contextlib.redirect_stdout(
+                io.StringIO()
+            ) as output:
+                _emit_production_stage(
+                    "ASR",
+                    "started",
+                    "slices=38",
+                    100.0,
+                    notify=True,
+                )
+
+            logged = output.getvalue()
+            self.assertIn('"elapsed_seconds": 20.0', logged)
+            self.assertIn('"timestamp_taipei":', logged)
+            self.assertIn("Feishu notification dispatched: ASR/started", logged)
+            self.assertTrue(popen.called)
+            self.assertEqual(popen.call_args.kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.STDOUT)
+            self.assertEqual(popen.call_args.args[0][1:3], ["-X", "utf8"])
+            self.assertIn("[dispatch]", notice_log.read_text(encoding="utf-8"))
+            self.assertFalse(popen.return_value.wait.called)
+
+    def test_production_stage_notification_spawn_failure_does_not_raise(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            notice_log = Path(temp_dir) / "feishu.log"
+            with mock.patch("app.cli._PRODUCTION_NOTICE_LOG", notice_log), mock.patch(
+                "app.cli.subprocess.Popen", side_effect=OSError("spawn failed")
+            ), contextlib.redirect_stdout(io.StringIO()) as output:
+                _emit_production_stage("ASR", "started", "slices=1", 0.0, notify=True)
+
+            self.assertIn("Feishu notification spawn failed", output.getvalue())
+            self.assertIn("[spawn-error]", notice_log.read_text(encoding="utf-8"))
+
     def test_edl_timeline_respects_selected_video_ids(self):
         selected_id = "aaa11111111"
         other_id = "bbb22222222"
@@ -161,6 +202,44 @@ class BatchMergedPromptTests(unittest.TestCase):
             {"items": [{"videoId": "djQmHDF960c", "clipDate": "2026-10-03"}], "uid": 12345},
         )
 
+    def test_build_biliup_v3_context_uses_resolve_output_root_not_timeline_work_root(self):
+        video_id = "djQmHDF960c"
+        with tempfile.TemporaryDirectory() as tmp:
+            timeline_root = Path(tmp) / "timeline-work"
+            render_root = Path(tmp) / "resolve-output"
+            timeline_root.mkdir()
+            render_root.mkdir()
+            folder = render_root / f"[2026-10-07][{video_id}] source"
+            folder.mkdir()
+            client = mock.Mock()
+            client.call_tool.return_value = {
+                "items": [{"video_id": video_id}],
+                "naming_prompt": "v3 prompt",
+            }
+            with mock.patch("app.cli._folder_by_video_id", return_value={video_id: folder}) as find_folders, \
+                    mock.patch("app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client):
+                result = _build_biliup_v3_context(
+                    timeline_root,
+                    [video_id],
+                    uid=12345,
+                    render_output_root=render_root,
+                )
+
+        self.assertEqual(result["items"], [{"video_id": video_id}])
+        find_folders.assert_called_once_with(render_root.resolve())
+
+    def test_v3_prompt_has_non_ambiguous_protocol_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "asr.txt"
+            prompt.write_text("ASR prompt\n", encoding="utf-8")
+            text = _build_merged_gpt_prompt(
+                [prompt],
+                biliup_context={"items": [], "naming_prompt": "", "unmatched_video_ids": ["bbb22222222"]},
+            )
+
+        self.assertIn("biliup-songlist-prompt-protocol: biliup-title-naming/v3", text)
+        self.assertIn("不得复用、降级到或合并 V2 命名提示词", text)
+
     def test_build_biliup_v3_context_keeps_matches_when_another_template_is_missing(self):
         selected_id = "aaa11111111"
         unmatched_id = "bbb22222222"
@@ -262,6 +341,32 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(args.device, "auto")
         self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
+
+    def test_full_folder_accepts_separate_resolve_output_root(self):
+        args = _base_parser().parse_args([
+            "full-folder-identify",
+            r"G:\mcpDavinci\timeline5_20261008",
+            "--render-output-root",
+            r"E:\clip\a",
+        ])
+
+        self.assertEqual(Path(args.render_output_root), Path(r"E:\clip\a"))
+
+    def test_full_folder_does_not_delete_small_direct_videos_by_default(self):
+        args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a"])
+
+        self.assertEqual(args.delete_small_direct_videos_mb, 0.0)
+
+    def test_cleanup_ignored_rendered_slices_parser_defaults_to_bounded_checks(self):
+        args = _base_parser().parse_args([
+            "cleanup-ignored-rendered-slices",
+            r"G:\mcpDavinci\timeline5_20261008",
+            r"E:\clip\a",
+        ])
+
+        self.assertEqual(args.command, "cleanup-ignored-rendered-slices")
+        self.assertEqual(args.max_mb, 5.0)
+        self.assertEqual(args.stable_seconds, 8.0)
 
     def test_audio_first_full_folder_disables_redundant_separation(self):
         args = _base_parser().parse_args(["full-folder-identify", r"E:\clip\a"])

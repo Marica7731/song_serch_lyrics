@@ -36,7 +36,9 @@ from app.songfind.comment_precheck import (
     _asr_group_title_status,
     _asr_prompt_title_status,
     _balanced_precheck_groups,
+    _build_slice_decisions,
     _build_video_precheck,
+    _event_duration_seconds,
     _slice_decision_to_dict,
     _apply_comment_artist_overrides,
     _apply_comment_event_overrides,
@@ -687,16 +689,29 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(check.slice_decisions[1].local_file_path, "")
         self.assertTrue(check.slice_decisions[2].local_file_path.endswith("V1-0024_sample.mp4"))
 
-    def test_missing_short_slice_is_ignored_after_small_file_delete(self):
+    def test_short_slice_is_ignored_even_when_rendered_file_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             folder = root / "[2026-07-16][abc123DEF45]sample"
             folder.mkdir()
             (folder / "V1-0001_sample.mp4").write_bytes(b"video")
+            (folder / "V1-0002_sample.mp4").write_bytes(b"tiny")
             (folder / "V1-0003_sample.mp4").write_bytes(b"video")
             events = [
                 TimelineEvent(1, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:01:00", "0:08:00", "0:09:00"),
-                TimelineEvent(2, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:00", "0:01:03", "0:09:00", "0:09:03"),
+                TimelineEvent(
+                    2,
+                    "Timeline 1",
+                    "abc123DEF45",
+                    "source.mp4",
+                    "0:01:00",
+                    "0:01:00",
+                    "0:09:00",
+                    "0:09:00",
+                    "00:00:09:41",
+                    "00:00:09:50",
+                    60.0,
+                ),
                 TimelineEvent(3, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:03", "0:02:03", "0:20:00", "0:21:00"),
             ]
             comments = [
@@ -716,6 +731,7 @@ class CommentSourceDriftTests(unittest.TestCase):
             targets, file_targets, command = _write_asr_followup_files(root, [check], mode="needs_asr")
 
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "ignored_small_slice", "use_comment"])
+        self.assertTrue(check.slice_decisions[1].local_file_path.endswith("V1-0002_sample.mp4"))
         self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual(_slice_decision_to_dict(check.slice_decisions[1])["event_number"], 2)
         self.assertIn("已忽略 1 段本地小碎片/短切片", check.reasons)
@@ -725,6 +741,32 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIsNone(targets)
         self.assertIsNone(file_targets)
         self.assertIsNone(command)
+
+    def test_frame_precise_short_slice_threshold_does_not_round_down(self):
+        event = TimelineEvent(
+            1,
+            "Timeline 1",
+            "abc123DEF45",
+            "source.mp4",
+            "0:00:00",
+            "0:00:08",
+            "0:00:00",
+            "0:00:08",
+            "00:00:00:00",
+            "00:00:08:54",
+            60.0,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            decisions, _ = _build_slice_decisions(
+                [event],
+                [],
+                Path(tmp),
+                max_time_drift_seconds=120,
+            )
+
+        self.assertAlmostEqual(_event_duration_seconds(event), 8.9)
+        self.assertEqual(decisions[0].decision, "needs_asr")
 
     def test_ignored_edl_events_file_filters_manual_bad_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1446,8 +1488,11 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_slice_decisions_extra_comment_between_edl_does_not_trigger_asr(self):
         events = [
-            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
-            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", "0:00:00", "0:01:00", src, end)
+            for idx, (src, end) in enumerate(
+                [("0:10:00", "0:11:00"), ("0:20:00", "0:21:00"), ("0:30:00", "0:31:00")],
+                1,
+            )
         ]
         comments = [
             CommentSong("0:10:00", "Song 1", "Artist 1", ""),
@@ -1469,8 +1514,11 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_slice_decisions_missing_or_missing_artist_only_flags_that_slice(self):
         events = [
-            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
-            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", "0:00:00", "0:01:00", src, end)
+            for idx, (src, end) in enumerate(
+                [("0:10:00", "0:11:00"), ("0:20:00", "0:21:00"), ("0:30:00", "0:31:00")],
+                1,
+            )
         ]
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

@@ -62,3 +62,13 @@
 - 本次 65 个任务均已进入队列；22:23 的 MCP 快照为 51 Completed、1 Running、13 Pending、0 Failed，autoUpload/autoStart 均为 true，最大并发设定为 3。该快照只说明当时仍在上传，不是最终完成证明。
 - MCP 队列保留任务入队时间和当前进度，但没有可据以回溯的首次非零进度时间；因此本批不声称准确的首传时间。后续每组至少记录：最后文件完成时间、首次任务入队时间、首次 Running/非零进度时间、首次 Completed 时间及失败数；确认最后三个队列状态前，不得报告上传完成。
 - 这次出现的 11 段低质量转写升级未产出新 SRT，但原 65 段 SRT 均通过清点。续跑时只补处理 manifest 标记的缺项，继续使用已验证的现有 SRT，不重跑完整 65 段 ASR。
+
+## Timeline 4/5 延迟和 ASR 小片回归（2026-10-08）
+
+本轮证据与阶段耗时详见 biliup 项目中的 `docs/resolve-asr-biliup-latency-review-2026-10-08.md`。不要把生产空档错误归因给 ASR 计算：Timeline 5 ASR 从 00:58:14 到旧结束标记 01:03:31（5 分 17 秒）；Timeline 4 从 01:00:26 到旧结束标记 01:09:50（9 分 24 秒），最终提示词文件分别晚到 01:04:35、01:12:46，旧结束标记低估了提示词交接。源目录文件 mtime 到 Biliup 导入首任务约 2 小时半，是 A 线没有及时接入文件夹造成的空档。
+
+- ASR 调用启用 V3 却没有指定 Resolve 输出根 `E:\clip\a`，导致 V3 上下文命中 0/N，并覆盖到旧式同名提示词。运行 wrapper 必须携带 `--render-output-root "E:\clip\a"`；新 V3 输出用 `网页版GPT大搜歌提示词_V3.md` 和 `biliup-title-naming/v3` 标记，校验这两个身份后才能交给 GPT。
+- 本批 n1IKEiOgZe4 事件 5 的 ALE/EDL 源入点 `00:35:30:41`、出点 `00:35:30:50`，60fps 下只有 0.15 秒。旧逻辑要求“短片文件不存在”才标记 `ignored_small_slice`，但渲染完成时 MP4 已存在，因此仍被标成 `needs_asr`。现已按帧时间码计算实际时长，并移除“必须不存在文件”条件；短片即使已渲染也应从 ASR/GPT 清单排除，渲染输出只在 EDL 明确忽略、输出集完整且 ffprobe 验证后清理。源视频绝不按尺寸规则删除。
+- wrapper 不再传宽泛的 `--delete-small-direct-videos-mb`；只通过 `cleanup-ignored-rendered-slices` 对本批预检明确排除的成品片执行安全清理。清理发生在完整 ASR 产物可校验后，失败只报告并保留结果，不回滚 ASR/提示词。
+- 各阶段起止以实际事件记录：wrapper 启动、ALE/EDL 预检、音频切片、ASR 开始/进度/结束、V3 上下文、提示词合并、GitHub 发布。结束时刻放在最终提示词与发布之后；飞书请求异步发送，不允许通知请求占住主流程，但必须把发送脚本 stdout/stderr 留在该时间线根目录的 `production_feishu_notices.log`，将“后台已派发”和实际“feishu notice sent/发送异常”区分开。文件 mtime 不代替 Resolve 回执。
+- 以上修复不重跑 Timeline 4/5，也不触碰用户已经投稿的稿件；回归由小型事件/帧时间码 fixtures、wrapper 静态校验和代码测试验证，不等待下一批生产。

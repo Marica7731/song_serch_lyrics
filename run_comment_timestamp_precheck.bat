@@ -66,8 +66,8 @@ set "LOG_FILE=%TEMP%\song_serch_lyrics_comment_timestamp_%RANDOM%_%RANDOM%.log"
 echo Persistent log: "%LOG_FILE%"
 >"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
 >>"%LOG_FILE%" echo [wrapper] root=%ROOT%
->>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS%
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
+>>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --render-output-root "E:\clip\a" --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS%
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --render-output-root "E:\clip\a" --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
 
 set "ERR=%ERRORLEVEL%"
 set "ORIGINAL_ERR=%ERR%"
@@ -86,6 +86,14 @@ if not "%ERR%"=="0" (
   popd
   exit /b %ERR%
 )
+set "CLEANUP_LOG=%LOG_FILE%.render-cleanup.log"
+python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\clip\a" --max-mb 5 --stable-seconds 8 >"%CLEANUP_LOG%" 2>&1
+set "CLEANUP_ERR=%ERRORLEVEL%"
+echo Render cleanup output: "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%" >>"%LOG_FILE%"
+>>"%LOG_FILE%" echo [wrapper] render_cleanup_exit_code=%CLEANUP_ERR%
+if not "%CLEANUP_ERR%"=="0" echo Render cleanup skipped or failed; ASR/GPT results are preserved and the workflow continues.
 echo Full-folder identify completed with exit code 0.
 echo The complete output is preserved at "%LOG_FILE%".
 popd
@@ -111,6 +119,14 @@ if not "%VALIDATION_ERR%"=="0" goto auto_resume_after_teardown
 
 echo Strict completion validation passed; normalized persistent log is "%NORMALIZED_LOG%".
 echo Validation output is preserved at "%VALIDATION_OUTPUT%".
+set "CLEANUP_LOG=%NORMALIZED_LOG%.render-cleanup.log"
+python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\clip\a" --max-mb 5 --stable-seconds 8 >"%CLEANUP_LOG%" 2>&1
+set "CLEANUP_ERR=%ERRORLEVEL%"
+echo Render cleanup output: "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%" >>"%LOG_FILE%"
+>>"%LOG_FILE%" echo [wrapper] render_cleanup_exit_code=%CLEANUP_ERR%
+if not "%CLEANUP_ERR%"=="0" echo Render cleanup skipped or failed; ASR/GPT results are preserved and the workflow continues.
 popd
 exit /b 0
 
@@ -119,8 +135,8 @@ echo Strict completion validation failed; automatically resuming once to fill ga
 echo Validation output is preserved at "%VALIDATION_OUTPUT%".
 set "RESUME_LOG=%LOG_FILE%.auto_resume.log"
 >"%RESUME_LOG%" echo [wrapper] auto_resume after teardown validation failure
->>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --delete-small-direct-videos-mb 5 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
+>>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --render-output-root "E:\clip\a" --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --render-output-root "E:\clip\a" --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
 set "RESUME_ERR=%ERRORLEVEL%"
 >>"%RESUME_LOG%" echo [wrapper] exit_code=%RESUME_ERR%
 echo Auto-resume persistent log: "%RESUME_LOG%"
@@ -135,7 +151,7 @@ exit /b %RESUME_ERR%
 :auto_resume_validate
 echo Auto-resume also hit CUDA teardown; validating the resumed log.
 set "RESUME_VALIDATE=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
-py -3.11 -X utf8 scriptsalidate_asr_completion.py --log-file "%RESUME_LOG%" >>"%RESUME_VALIDATE%" 2>&1
+py -3.11 -X utf8 scripts\validate_asr_completion.py --log-file "%RESUME_LOG%" >>"%RESUME_VALIDATE%" 2>&1
 set "RESUME_VALIDATE_ERR=%ERRORLEVEL%"
 if "%RESUME_VALIDATE_ERR%"=="0" goto auto_resume_ok
 echo Auto-resume validation failed; notifying and keeping nonzero.
@@ -145,11 +161,14 @@ popd
 exit /b %RESUME_ERR%
 
 :auto_resume_ok
+set "CLEANUP_LOG=%RESUME_LOG%.render-cleanup.log"
+python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\clip\a" --max-mb 5 --stable-seconds 8 >"%CLEANUP_LOG%" 2>&1
+set "CLEANUP_ERR=%ERRORLEVEL%"
+echo Render cleanup output: "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%"
+type "%CLEANUP_LOG%" >>"%RESUME_LOG%"
+>>"%RESUME_LOG%" echo [wrapper] render_cleanup_exit_code=%CLEANUP_ERR%
+if not "%CLEANUP_ERR%"=="0" echo Render cleanup skipped or failed; ASR/GPT results are preserved and the workflow continues.
 echo Auto-resume succeeded; full-folder flow completed.
-popd
-exit /b 0
-
-echo Strict completion validation passed; normalized persistent log is "%NORMALIZED_LOG%".
-echo Validation output is preserved at "%VALIDATION_OUTPUT%".
 popd
 exit /b 0

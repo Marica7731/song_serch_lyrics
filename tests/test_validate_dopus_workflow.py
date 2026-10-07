@@ -91,27 +91,34 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 'if /I "%~1"=="--validate-completed-log" goto validate_completed_log\n'
                 'if "%ERRORLEVEL%"=="-1073740791" goto normalize_teardown\n'
                 'if "%ERRORLEVEL%"=="3221226505" goto normalize_teardown\n'
-                'python -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 '
+                'python -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 --render-output-root "E:\\clip\\a" '
                 '--remote-asr auto --remote-asr-host daily-song-list-mac >>"%LOG_FILE%" 2>&1\n'
                 'set "ERR=%ERRORLEVEL%"\n'
                 'type "%LOG_FILE%"\n'
                 'if not "%ERR%"=="0" (\n'
                 'pause\n'
                 ')\n'
+                'python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\\clip\\a" --max-mb 5 --stable-seconds 8\n'
                 'popd\nexit /b %ERR%\n'
                 ':validate_completed_log\n'
                 'py -3.11 -X utf8 scripts\\validate_asr_completion.py '
                 '--normalize-log fixture.normalized.log --validate-completed-log\n'
                 ':normalize_teardown\n'
                 'py -3.11 -X utf8 scripts\\validate_asr_completion.py '
-                '--normalize-log fixture.normalized.log\n',
+                '--normalize-log fixture.normalized.log\n'
+                'if not "%VALIDATION_ERR%"=="0" goto auto_resume_after_teardown\n'
+                'echo Strict completion validation passed; normalized persistent log is "fixture.normalized.log".\n'
+                'python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\\clip\\a" --max-mb 5 --stable-seconds 8\n'
+                'popd\nexit /b 0\n'
+                ':auto_resume_after_teardown\n'
+                'python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\\clip\\a" --max-mb 5 --stable-seconds 8\n',
                 encoding="utf-8",
             )
             if bat_name == "run_comment_timestamp_precheck.bat":
                 bat_path = repo_root / bat_name
                 bat_text = bat_path.read_text(encoding="utf-8")
                 bat_text += (
-                    '\npython -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 '
+                    '\npython -m app.cli full-folder-identify "%ROOT%" --biliup-title-v3 --render-output-root "E:\\clip\\a" '
                     '--asr-mode all --asr-source audio_first\n'
                 )
                 bat_path.write_text(bat_text, encoding="utf-8")
@@ -162,6 +169,97 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(ValidationError, "V3"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_broad_small_video_deletion_in_production_wrapper(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8").replace(
+                "--biliup-title-v3 ",
+                "--biliup-title-v3 --delete-small-direct-videos-mb 5 ",
+                1,
+            )
+            bat_path.write_text(bat_text, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "preserve source videos"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_comment_precheck_without_resolve_output_root_on_every_run(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8").replace(
+                '--render-output-root "E:\\clip\\a" ',
+                "",
+                1,
+            )
+            bat_path.write_text(bat_text, encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "E:\\\\clip"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_comment_precheck_without_small_slice_cleanup_on_main_and_resume(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8")
+            bat_path.write_text(
+                bat_text.replace("cleanup-ignored-rendered-slices", "cleanup-rendered-slices"),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "EDL-ignored stable render slices"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_teardown_success_without_small_slice_cleanup(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8")
+            marker = bat_text.index("Strict completion validation passed")
+            start = bat_text.index("python -m app.cli cleanup-ignored-rendered-slices", marker)
+            end = bat_text.index("popd", start)
+            bat_path.write_text(bat_text[:start] + bat_text[end:], encoding="utf-8")
+
+            with self.assertRaisesRegex(ValidationError, "after strict teardown completion"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
+
+    def test_rejects_control_characters_in_comment_precheck_script(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_comment_timestamp_precheck.bat"
+            bat_text = bat_path.read_text(encoding="utf-8")
+            bat_path.write_text(
+                bat_text.replace(
+                    "scripts\\validate_asr_completion.py",
+                    "scripts" + chr(11) + "alidate_asr_completion.py",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "control character"):
                 validate_static(
                     repo_root,
                     appdata_root / "Buttons" / "Applications.dop",

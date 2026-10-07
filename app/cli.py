@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,70 @@ PRECHECK_PROMPT_BACKUP_DIR = "_旧预检提示词备份"
 TXT_SINGLE_FILE_PROMPT = "单曲搜歌提示词.txt"
 MD_SINGLE_FILE_CODEX_PROMPT = "单曲Codex搜歌任务.md"
 MERGED_GPT_PROMPT = "网页版GPT大搜歌提示词.md"
+MERGED_GPT_PROMPT_V3 = "网页版GPT大搜歌提示词_V3.md"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
+TAIPEI_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Taipei")
+_PRODUCTION_NOTICE_LOG: Path | None = None
+
+
+def _emit_production_stage(
+    stage: str,
+    status: str,
+    details: str,
+    workflow_started_monotonic: float,
+    *,
+    notify: bool = False,
+) -> None:
+    now_utc = datetime.now(timezone.utc)
+    now_taipei = now_utc.astimezone(TAIPEI_TIMEZONE)
+    elapsed_seconds = round(time.monotonic() - workflow_started_monotonic, 3)
+    payload = {
+        "event": "production_stage",
+        "stage": stage,
+        "status": status,
+        "timestamp_taipei": now_taipei.isoformat(timespec="seconds"),
+        "timestamp_utc": now_utc.isoformat(timespec="seconds"),
+        "elapsed_seconds": elapsed_seconds,
+        "details": details,
+    }
+    print("[production-stage] " + json.dumps(payload, ensure_ascii=False), flush=True)
+    if not notify:
+        return
+
+    notice = (
+        f"【生产进度】{stage}｜{status}\n"
+        f"时间：{now_taipei.isoformat(timespec='seconds')}\n"
+        f"T+{elapsed_seconds:.1f}s｜{details}"
+    )
+    script = Path(__file__).resolve().parents[1] / "scripts" / "send_feishu_notice.py"
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    log_handle = None
+    try:
+        if _PRODUCTION_NOTICE_LOG is not None:
+            _PRODUCTION_NOTICE_LOG.parent.mkdir(parents=True, exist_ok=True)
+            log_handle = _PRODUCTION_NOTICE_LOG.open("a", encoding="utf-8")
+            log_handle.write(
+                f"[dispatch] {now_taipei.isoformat(timespec='seconds')} "
+                f"stage={stage!r} status={status!r} elapsed_seconds={elapsed_seconds:.3f}\n"
+            )
+            log_handle.flush()
+        subprocess.Popen(
+            [sys.executable, "-X", "utf8", str(script), "--text", notice],
+            cwd=str(script.parents[1]),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle if log_handle is not None else subprocess.DEVNULL,
+            stderr=subprocess.STDOUT if log_handle is not None else subprocess.DEVNULL,
+            creationflags=creationflags,
+            close_fds=True,
+        )
+        print(f"[production-stage] Feishu notification dispatched: {stage}/{status}", flush=True)
+    except OSError as exc:
+        print(f"[production-stage] Feishu notification spawn failed: {exc}", flush=True)
+        if log_handle is not None:
+            log_handle.write(f"[spawn-error] stage={stage!r} status={status!r} error={exc}\n")
+    finally:
+        if log_handle is not None:
+            log_handle.close()
 
 
 def _configure_stdio() -> None:
@@ -176,11 +239,21 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
     full_folder.add_argument("--comment-audit-dir", default=None, help="Write raw-vs-parser JSON/Markdown evidence. Defaults to <root>\\comment_audit.")
     full_folder.add_argument("--video-id", action="append", default=None, help="Only process selected YouTube video ID(s); repeat for multiple IDs.")
-    full_folder.add_argument("--biliup-title-v3", action="store_true", help="Preflight Biliup source/template context and embed V3 title JSON instructions in the generated song-search prompt.")
+    full_folder.add_argument("--biliup-title-v3", action="store_true", help="After ASR, resolve Biliup source/template context and write an explicitly versioned V3 song-search prompt.")
     full_folder.add_argument("--biliup-uid", type=int, default=None, help="Biliup account UID when more than one valid account is logged in.")
+    full_folder.add_argument(
+        "--render-output-root",
+        default=None,
+        help="Resolve's source-name output root (for example E:\\clip\\a), separate from the ALE/EDL and ASR work root.",
+    )
     full_folder.add_argument("--no-publish-github", action="store_true", help="Keep generated prompt artifacts local; do not publish to the private GitHub repository.")
     full_folder.add_argument("--no-fetch-comments", action="store_true")
-    full_folder.add_argument("--delete-small-direct-videos-mb", type=float, default=5.0)
+    full_folder.add_argument(
+        "--delete-small-direct-videos-mb",
+        type=float,
+        default=0.0,
+        help="Opt-in broad cleanup of direct video files; production defaults to preserving files and uses EDL-scoped render cleanup.",
+    )
     full_folder.add_argument("--merged-md-folders-per-file", type=int, default=3, help="After ASR finishes, write merged web-GPT Markdown prompts with this many folders per file.")
     full_folder.add_argument(
         "--asr-mode",
@@ -231,6 +304,15 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--wait-poll-seconds", type=float, default=2.0, help="Render-wait polling interval for full-folder-identify.")
     full_folder.add_argument("--wait-stable-seconds", type=float, default=8.0, help="How long matching direct video files must keep the same size/mtime before ASR starts.")
     full_folder.add_argument("--wait-timeout-seconds", type=float, default=0.0, help="Maximum render-wait time. 0 means wait forever.")
+
+    cleanup_rendered = subparsers.add_parser(
+        "cleanup-ignored-rendered-slices",
+        help="Delete only stable tiny MP4 parts for EDL slices explicitly ignored by this batch's precheck",
+    )
+    cleanup_rendered.add_argument("timeline_root", help="ALE/EDL and comment_audit root for this batch")
+    cleanup_rendered.add_argument("render_output_root", help="Resolve source-name output root, normally E:\\clip\\a")
+    cleanup_rendered.add_argument("--max-mb", type=float, default=5.0)
+    cleanup_rendered.add_argument("--stable-seconds", type=float, default=8.0)
 
     chunk = subparsers.add_parser("_batch-transcribe-compare-chunk", help=argparse.SUPPRESS)
     chunk.add_argument("--manifest", required=True)
@@ -375,6 +457,112 @@ def _delete_small_direct_videos(root_dirs: list[str], config: dict, max_mb: floa
             except OSError as exc:
                 raise SystemExit(f"Failed to delete small video file: {child}\n{exc}") from exc
     return deleted
+
+
+def _cleanup_ignored_rendered_slices(
+    timeline_root: str | Path,
+    render_output_root: str | Path,
+    config: dict,
+    max_mb: float,
+    stable_seconds: float = 8.0,
+) -> dict[str, list[dict[str, str]]]:
+    """Delete only stable tiny V1 parts explicitly excluded by this batch's EDL precheck."""
+    timeline_path = Path(timeline_root).expanduser().resolve()
+    raw_root = Path(render_output_root).expanduser()
+    if raw_root.is_symlink():
+        raise SystemExit(f"拒绝清理符号链接输出根目录：{raw_root}")
+    root = raw_root.resolve()
+    if not root.is_dir():
+        raise SystemExit(f"Resolve 输出根目录不存在或不是普通目录：{root}")
+    if max_mb <= 0:
+        raise SystemExit("--max-mb 必须大于 0")
+    if stable_seconds < 0:
+        raise SystemExit("--stable-seconds 不能小于 0")
+    if ".mp4" not in {str(ext).lower() for ext in _video_exts(config)}:
+        raise SystemExit("当前 ASR 配置未启用 MP4，拒绝清理 Resolve 输出")
+
+    audit_path = timeline_path / "comment_audit" / "precheck_latest.json"
+    if not audit_path.is_file():
+        raise SystemExit(f"找不到本批预检结果，拒绝清理：{audit_path}")
+    try:
+        precheck = json.loads(audit_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"读取本批预检结果失败，拒绝清理：{audit_path}: {exc}") from exc
+    if not isinstance(precheck, dict) or not isinstance(precheck.get("items"), list):
+        raise SystemExit(f"本批预检结果结构无效，拒绝清理：{audit_path}")
+
+    limit_bytes = int(max_mb * 1024 * 1024)
+    items_by_id = {
+        str(item.get("video_id") or "").strip(): item
+        for item in precheck["items"]
+        if isinstance(item, dict) and str(item.get("video_id") or "").strip()
+    }
+    deleted: list[dict[str, str]] = []
+    preserved: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
+    for video_id, item in items_by_id.items():
+        if not re.fullmatch(r"[0-9A-Za-z_-]{11}", video_id):
+            skipped.append({"video_id": video_id, "reason": "invalid_video_id"})
+            continue
+        decisions = item.get("slice_decisions") or []
+        event_numbers: set[int] = set()
+        for decision in decisions:
+            if not isinstance(decision, dict) or decision.get("decision") != "ignored_small_slice":
+                continue
+            try:
+                event_number = int(decision.get("event_number") or 0)
+            except (TypeError, ValueError):
+                continue
+            if event_number > 0:
+                event_numbers.add(event_number)
+        if not event_numbers:
+            continue
+
+        prefix = re.compile(rf"^\[\d{{4}}-\d{{2}}-\d{{2}}\]\[{re.escape(video_id)}\]")
+        folders = [
+            child
+            for child in root.iterdir()
+            if child.is_dir() and not child.is_symlink() and prefix.match(child.name)
+        ]
+        if len(folders) != 1:
+            skipped.append({"video_id": video_id, "reason": f"source_folder_count={len(folders)}"})
+            continue
+        folder = folders[0]
+        parts = _direct_video_files(folder, _video_exts(config))
+        expected_count = int(item.get("expected_count") or 0)
+        if expected_count <= 0 or len(parts) != expected_count:
+            skipped.append({
+                "video_id": video_id,
+                "reason": f"render_parts_incomplete={len(parts)}/{expected_count}",
+            })
+            continue
+        newest_mtime = max((path.stat().st_mtime for path in parts), default=0.0)
+        if time.time() - newest_mtime < stable_seconds:
+            skipped.append({"video_id": video_id, "reason": f"render_parts_not_stable_for_{stable_seconds:g}s"})
+            continue
+
+        parts_by_event = _direct_video_files_by_event_index(parts)
+        for event_number in sorted(event_numbers):
+            media = parts_by_event.get(event_number)
+            if media is None or media.suffix.lower() != ".mp4":
+                skipped.append({"video_id": video_id, "reason": f"event_{event_number}_file_missing"})
+                continue
+            try:
+                if media.stat().st_size >= limit_bytes:
+                    preserved.append({"video_id": video_id, "path": str(media), "reason": "above_size_limit"})
+                    continue
+                has_video = _has_video_stream(media)
+                if has_video is True:
+                    media.unlink()
+                    deleted.append({"video_id": video_id, "path": str(media), "reason": "ignored_small_slice"})
+                    print(f"deleted EDL-ignored tiny render part (<{max_mb:g}MB): {media}", flush=True)
+                else:
+                    reason = "audio-only" if has_video is False else "stream probe failed"
+                    preserved.append({"video_id": video_id, "path": str(media), "reason": reason})
+                    print(f"preserved tiny file ({reason}): {media}", flush=True)
+            except OSError as exc:
+                raise SystemExit(f"清理 Resolve 小片失败：{media}\n{exc}") from exc
+    return {"deleted": deleted, "preserved": preserved, "skipped": skipped}
 
 
 def _deleted_event_indices_by_video_id(paths: list[str]) -> dict[str, set[int]]:
@@ -823,8 +1011,20 @@ def _build_merged_gpt_prompt(
         else "歌单_[YYYY-MM-DD]_VTuber_第XX组合并.md"
     )
     lines: list[str] = [
-        "# 网页版 GPT 大搜歌提示词",
+        "# 网页版 GPT 大搜歌提示词" + (" | Biliup Title Protocol V3" if biliup_context is not None else ""),
         "",
+        *(
+            [
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->",
+                "",
+                "## 本轮协议版本",
+                "",
+                "本文件是本轮唯一的 V3 提示词。不得复用、降级到或合并 V2 命名提示词；V3 命名只能使用下方本机 Biliup 实时匹配上下文。上下文未匹配的视频仍须完成 ASR/搜歌 Markdown，但不能输出该视频的 V3 JSON。",
+                "",
+            ]
+            if biliup_context is not None
+            else []
+        ),
         "## 任务",
         "",
         "请根据下面合并的搜歌任务、网页提示词和 Timeline 文件，保留原有 ASR、评论候选与联网歌词核实流程，识别每个来源视频的完整歌单，并输出可直接保存的标准歌单 Markdown。不要删掉搜歌能力，也不要把歌曲识别替换成标题拆解。若下方包含本机 Biliup 生成的 V3 命名上下文，同一轮还要翻译直播原标题并生成 V3 命名 JSON。",
@@ -1669,16 +1869,22 @@ def _build_biliup_v3_context(
     root: Path,
     video_ids: list[str],
     uid: int | None = None,
+    *,
+    render_output_root: Path | None = None,
 ) -> dict[str, Any]:
     from app.biliup_mcp import BiliupMcpClient
 
-    folder_by_video_id = _folder_by_video_id(root)
+    source_root = Path(render_output_root or root).resolve()
+    folder_by_video_id = _folder_by_video_id(source_root)
     items = []
     unmatched: list[dict[str, str]] = []
     for video_id in video_ids:
         folder = folder_by_video_id.get(video_id)
         if not folder:
-            unmatched.append({"video_id": video_id, "reason": "clipa 中找不到与 ALE/EDL 匹配的视频目录"})
+            unmatched.append({
+                "video_id": video_id,
+                "reason": f"Resolve 输出根目录中找不到对应源名称目录：{source_root}",
+            })
             continue
         date_match = re.search(
             rf"\[(\d{{4}}-\d{{2}}-\d{{2}})\]\[{re.escape(video_id)}\]",
@@ -2100,6 +2306,17 @@ def main() -> None:
     args = parser.parse_args()
     config = _apply_cli_overrides(load_config(args.config), args)
 
+    if args.command == "cleanup-ignored-rendered-slices":
+        result = _cleanup_ignored_rendered_slices(
+            args.timeline_root,
+            args.render_output_root,
+            config,
+            args.max_mb,
+            args.stable_seconds,
+        )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+
     if args.command == "build-db":
         summary = build_song_db(args.songs_dir, args.out)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -2329,7 +2546,18 @@ def main() -> None:
 
     if args.command == "full-folder-identify":
         workflow_started_wall = time.time()
+        workflow_started_monotonic = time.monotonic()
         workflow_started_at = datetime.now(timezone.utc).isoformat()
+        global _PRODUCTION_NOTICE_LOG
+        root = Path(args.root_dir).resolve()
+        _PRODUCTION_NOTICE_LOG = root / "production_feishu_notices.log"
+        _emit_production_stage(
+            "ASR 工作流",
+            "started",
+            f"timeline_root={Path(args.root_dir).name}",
+            workflow_started_monotonic,
+            notify=True,
+        )
         _start_resolve_exit_monitor()
         print(
             f"全文件夹流程开始（UTC）：{workflow_started_at}；"
@@ -2339,7 +2567,7 @@ def main() -> None:
         from app.songfind.comment_precheck import prepare_comment_timestamp_prompt
 
         runner_config_overrides = _full_folder_runner_config_overrides(args)
-        root = Path(args.root_dir).resolve()
+        render_output_root = Path(args.render_output_root).resolve() if args.render_output_root else root
         comment_json_dir = str(Path(args.comment_json_dir).resolve()) if args.comment_json_dir else str(root / "youtube_comment_raw")
         comment_audit_dir = str(Path(args.comment_audit_dir).resolve()) if args.comment_audit_dir else str(root / "comment_audit")
         songfind_cfg = config.get("songfind", {})
@@ -2354,34 +2582,6 @@ def main() -> None:
         precheck_local_folders_by_video_id: dict[str, Path] = {}
         print(f"[full-folder-identify] asr_mode={args.asr_mode}", flush=True)
         biliup_title_context: dict[str, Any] | None = None
-        if args.biliup_title_v3:
-            v3_video_ids, _ = _resolve_full_folder_wait_targets(root)
-            if args.video_id:
-                wanted_ids = set(args.video_id)
-                v3_video_ids = [video_id for video_id in v3_video_ids if video_id in wanted_ids]
-            if not v3_video_ids:
-                raise SystemExit("V3 命名预检失败：ALE/EDL 没有解析出目标视频")
-            try:
-                biliup_title_context = _build_biliup_v3_context(
-                    root,
-                    v3_video_ids,
-                    args.biliup_uid,
-                )
-            except Exception as exc:  # noqa: BLE001 - fail before spending time on ASR.
-                raise SystemExit(f"V3 命名预检失败（ASR 尚未启动）：{exc}") from exc
-            matched_v3_count = len(biliup_title_context.get("items", []))
-            unmatched_v3_ids = biliup_title_context.get("unmatched_video_ids", [])
-            print(
-                f"Biliup V3 上下文匹配：{matched_v3_count}/{len(v3_video_ids)}；"
-                "ASR 完成后只为真实匹配到模板的稿件生成命名 JSON。",
-                flush=True,
-            )
-            if unmatched_v3_ids:
-                print(
-                    "未匹配模板的 ID 将继续 ASR/搜歌，但不伪造 APP 模板或可导入命名项："
-                    + ", ".join(str(video_id) for video_id in unmatched_v3_ids),
-                    flush=True,
-                )
 
         def current_summaries() -> list[dict]:
             ordered: list[dict] = []
@@ -2650,6 +2850,13 @@ def main() -> None:
                 publish_prompts=False,
             )
             latest_precheck = initial_precheck
+            _emit_production_stage(
+                "ALE/EDL 预检",
+                "completed",
+                f"targets={len(target_ids)} asr_mode={args.asr_mode}",
+                workflow_started_monotonic,
+                notify=True,
+            )
             active_event_numbers_by_video_id = {
                 video_id: _active_event_numbers(initial_precheck, video_id)
                 for video_id in target_ids
@@ -2710,6 +2917,13 @@ def main() -> None:
                     work_root=asr_work_root,
                     audio_format=args.asr_audio_format,
                     asr_mode=args.asr_mode,
+                )
+                _emit_production_stage(
+                    "ALE/EDL 音频切片",
+                    "completed",
+                    f"sources={len(asr_files_by_video_id)} wav_slices={sum(len(files) for files in asr_files_by_video_id.values())}",
+                    workflow_started_monotonic,
+                    notify=True,
                 )
                 audio_folder_by_video_id = {
                     video_id: Path(files[0]).parent
@@ -2772,12 +2986,20 @@ def main() -> None:
                     f"音频优先 ASR：跳过达芬奇渲染等待，立即处理 {len(asr_target_ids)} 个视频文件夹，{total_asr_files} 个外部音频切片。",
                     flush=True,
                 )
+                _emit_production_stage(
+                    "ASR",
+                    "started",
+                    f"sources={len(asr_target_ids)} slices={total_asr_files} mode={args.asr_mode}",
+                    workflow_started_monotonic,
+                    notify=True,
+                )
                 from app.transcribe.distributed import (
                     DistributedAsrError,
                     run_distributed_audio_asr,
                 )
 
                 def distributed_progress(payload: dict) -> None:
+                    nonlocal last_feishu_heartbeat
                     event = str(payload.get("event") or "progress")
                     host = str(payload.get("host") or "-")
                     phase = str(payload.get("phase") or "-")
@@ -2844,9 +3066,27 @@ def main() -> None:
                             f"current={','.join(payload.get('current_task_ids') or []) or '-'}"
                         )
                     print(message, flush=True)
+                    now = time.monotonic()
+                    if event in {
+                        "allocation",
+                        "remote_finished",
+                        "quality_finished",
+                        "terminal_low_quality_evidence",
+                        "host_failed",
+                        "cleanup_finished",
+                    } or (event == "heartbeat" and now - last_feishu_heartbeat >= 300):
+                        _emit_production_stage(
+                            "ASR",
+                            event,
+                            message,
+                            workflow_started_monotonic,
+                            notify=True,
+                        )
+                        last_feishu_heartbeat = now
 
                 model_specs = parse_model_specs(args.models)
                 primary_label = args.primary_model or f"{model_specs[0]['engine']}.{model_specs[0]['model_size']}"
+                last_feishu_heartbeat = time.monotonic()
                 try:
                     distributed_asr_summary = run_distributed_audio_asr(
                         asr_files_by_video_id,
@@ -2870,6 +3110,13 @@ def main() -> None:
                 except DistributedAsrError as exc:
                     raise SystemExit(str(exc)) from exc
                 completed_slices = int(distributed_asr_summary.get("required") or 0)
+                _emit_production_stage(
+                    "ASR",
+                    "completed",
+                    f"resolved={completed_slices}/{total_asr_files} quality_passed={distributed_asr_summary.get('quality_passed', 0)} low_quality={distributed_asr_summary.get('low_quality_evidence', 0)}",
+                    workflow_started_monotonic,
+                    notify=True,
+                )
                 print(
                     "双机 ASR 分配完成："
                     f"Windows={distributed_asr_summary.get('assignment_seconds', {}).get('windows', 0)}s，"
@@ -2990,8 +3237,6 @@ def main() -> None:
             json.dumps(precheck, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
-        workflow_finished_at = datetime.now(timezone.utc).isoformat()
-        workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
         final_summaries = current_summaries()
         web_prompt_paths = sorted(
             {
@@ -3003,8 +3248,57 @@ def main() -> None:
         )
         merged_markdown_prompts: list[str] = []
         if web_prompt_paths:
+            v3_video_ids: list[str] = []
+            if args.biliup_title_v3:
+                v3_video_ids, _ = _resolve_full_folder_wait_targets(root)
+                if args.video_id:
+                    wanted_ids = set(args.video_id)
+                    v3_video_ids = [video_id for video_id in v3_video_ids if video_id in wanted_ids]
+                context_started = time.monotonic()
+                _emit_production_stage(
+                    "Biliup V3 上下文",
+                    "started",
+                    f"sources={len(v3_video_ids)} output_root={render_output_root}",
+                    workflow_started_monotonic,
+                    notify=True,
+                )
+                print(
+                    f"[stage] V3 命名上下文开始：{len(v3_video_ids)} 个来源；"
+                    f"Resolve 输出根目录={render_output_root}",
+                    flush=True,
+                )
+                try:
+                    biliup_title_context = _build_biliup_v3_context(
+                        root,
+                        v3_video_ids,
+                        args.biliup_uid,
+                        render_output_root=render_output_root,
+                    )
+                except Exception as exc:  # noqa: BLE001 - naming metadata must not block ASR/search.
+                    biliup_title_context = {
+                        "items": [],
+                        "naming_prompt": "",
+                        "unmatched_video_ids": list(v3_video_ids),
+                        "unmatched_errors": [{"video_id": "*", "reason": str(exc)[:300]}],
+                    }
+                matched_v3_count = len(biliup_title_context.get("items", []))
+                unmatched_v3_ids = biliup_title_context.get("unmatched_video_ids", [])
+                print(
+                    f"[stage] V3 命名上下文完成：{matched_v3_count}/{len(v3_video_ids)}，"
+                    f"耗时={time.monotonic() - context_started:.3f}s；"
+                    f"未匹配={','.join(str(item) for item in unmatched_v3_ids) or '-'}",
+                    flush=True,
+                )
+                _emit_production_stage(
+                    "Biliup V3 上下文",
+                    "completed",
+                    f"matched={matched_v3_count}/{len(v3_video_ids)} unmatched={len(unmatched_v3_ids)} elapsed={time.monotonic() - context_started:.3f}s",
+                    workflow_started_monotonic,
+                    notify=True,
+                )
             # V3 mode always composes the search prompt with Biliup's live naming context,
             # including for a single video; legacy mode keeps the small-prompt shortcut.
+            merged_prompt_output = str(root / (MERGED_GPT_PROMPT_V3 if args.biliup_title_v3 else MERGED_GPT_PROMPT))
             single_video_prompt = None
             if len(final_summaries) == 1 and not args.biliup_title_v3:
                 first_summary = final_summaries[0]
@@ -3017,11 +3311,18 @@ def main() -> None:
                     f"单视频流程：跳过合并大提示词，直接沿用 {single_video_prompt}",
                     flush=True,
                 )
+                _emit_production_stage(
+                    "V3/GPT 提示词",
+                    "ready",
+                    f"path={single_video_prompt}",
+                    workflow_started_monotonic,
+                    notify=True,
+                )
             else:
                 try:
                     merged_result = _merge_gpt_prompt(
                         web_prompt_paths,
-                        output=str(root),
+                        output=merged_prompt_output,
                         timeline_text=_build_edl_timeline_text(root, args.video_id),
                         biliup_context=biliup_title_context,
                     )
@@ -3029,6 +3330,13 @@ def main() -> None:
                     print(
                         f"大搜歌提示词已合并：{len(web_prompt_paths)} 个视频提示词 → {merged_result['output']}",
                         flush=True,
+                    )
+                    _emit_production_stage(
+                        "V3/GPT 提示词",
+                        "ready",
+                        f"path={merged_result['output']} protocol={'V3' if args.biliup_title_v3 else 'legacy'}",
+                        workflow_started_monotonic,
+                        notify=True,
                     )
                 except BaseException as exc:  # noqa: BLE001 - merging must not fail the finished workflow.
                     print(
@@ -3082,7 +3390,7 @@ def main() -> None:
                     try:
                         merged_result = _merge_gpt_prompt(
                             web_prompt_paths,
-                            output=str(root),
+                            output=merged_prompt_output,
                             timeline_text=_build_edl_timeline_text(root, args.video_id),
                             biliup_context=biliup_title_context,
                         )
@@ -3090,6 +3398,13 @@ def main() -> None:
                         print(
                             f"升级后大搜歌提示词已覆盖：{merged_result['output']}",
                             flush=True,
+                        )
+                        _emit_production_stage(
+                            "V3/GPT 提示词",
+                            "refreshed_after_quality_upgrade",
+                            f"path={merged_result['output']}",
+                            workflow_started_monotonic,
+                            notify=True,
                         )
                     except BaseException as exc:  # noqa: BLE001
                         print(
@@ -3119,16 +3434,35 @@ def main() -> None:
                 print(f"GitHub 提示词发布：{publish_result}", flush=True)
             except BaseException as exc:  # noqa: BLE001 - publishing must not fail the workflow.
                 print(f"GitHub 提示词发布失败（不影响已完成流程）：{exc}", flush=True)
+        workflow_finished_at = datetime.now(timezone.utc).isoformat()
+        workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
+        _emit_production_stage(
+            "ASR/V3 提示词工作流",
+            "completed",
+            f"elapsed={workflow_elapsed_seconds:.3f}s prompts={len(merged_markdown_prompts)}",
+            workflow_started_monotonic,
+            notify=True,
+        )
         print(
             json.dumps(
                 {
                     "root_dir": str(root),
+                    "render_output_root": str(render_output_root),
                     "workflow_started_at": workflow_started_at,
                     "workflow_finished_at": workflow_finished_at,
                     "workflow_elapsed_seconds": workflow_elapsed_seconds,
                     "precheck": precheck,
                     "precheck_snapshot": str(precheck_snapshot_path),
                     "merged_markdown_prompts": merged_markdown_prompts,
+                    "biliup_title_context": {
+                        "protocol": "biliup-title-naming/v3" if args.biliup_title_v3 else None,
+                        "matched_video_ids": [
+                            str(item.get("video_id") or "")
+                            for item in (biliup_title_context or {}).get("items", [])
+                            if isinstance(item, dict)
+                        ],
+                        "unmatched_video_ids": (biliup_title_context or {}).get("unmatched_video_ids", []),
+                    },
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,
                     "deleted_small_videos": deleted_small_videos,
