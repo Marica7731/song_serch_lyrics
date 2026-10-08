@@ -1,0 +1,13 @@
+Prompt parts
+
+total_files=8
+split_threshold=7
+target_items_per_group=7
+parts=2
+chunk_sizes=4,4
+
+part 01: items 01-04
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][_50N4vsIJyw]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 05-08
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][_50N4vsIJyw]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt

@@ -137,7 +137,31 @@
 
 ## 输入文件
 
-### 001. 网页搜歌提示词_第01组.txt
+### 001. 网页搜歌提示词.txt
+
+- 类型：web-prompt
+- 输入文件：网页搜歌提示词.txt
+
+```text
+Prompt parts
+
+total_files=21
+split_threshold=7
+target_items_per_group=7
+parts=3
+chunk_sizes=7,7,7
+
+part 01: items 01-07
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][3Qk6BYiVbVY]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 08-14
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][3Qk6BYiVbVY]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+
+part 03: items 15-21
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][3Qk6BYiVbVY]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
+```
+
+### 002. 网页搜歌提示词_第01组.txt
 
 - 类型：web-prompt
 - 输入文件：网页搜歌提示词_第01组.txt
@@ -193,7 +217,7 @@
 [existing_srt.faster_whisper.small] この風はどこから来たの?と言いかけても空は何も言わない この歌はどこへたどり着くの?見つけたいよ自分だけの答えを まだ知らない海の果てへとこぎだそう ただ一つの夢 消して譲れない 心に本を上げて願いのまま進め いつだってあなたへ届くように歌わ 大海原を駆ける新しい風になれ それぞれに幸せを目指し 傷ついてもそれでも手を伸ばすよ 悲しみも強さに変わるなら 雨来る嵐も越えていけるはず 信じるその旅の果てでまた逢いたい 目覚めたまま見る夢 消して彷徨わしない 水平線の彼方 その影に手を振るよ いつまでもあなたへ届くように歌わ 大きく広げた方が目と青い風になれ 大海原を駆ける新しい風になれ 大海原を駆ける新しい風になれ ただ一つの夢 誰も奪える 私が消え去っても歌は響き続ける どこまでもあなたへ届くように歌わ 大海原を駆ける新しい風になれ
 ```
 
-### 002. 网页搜歌提示词_第02组.txt
+### 003. 网页搜歌提示词_第02组.txt
 
 - 类型：web-prompt
 - 输入文件：网页搜歌提示词_第02组.txt
@@ -249,7 +273,7 @@
 [existing_srt.faster_whisper.small] 夏めかわいすぎてごめん 私が私のことを愛して 何が悪いのシートでしょうか 痛いだとか変わってるとか 届きませんね そのリプライ 大好きなお洋服 大好きなお化粧で お決まりのハーフス うまいで お出かけしよう 日が寒って こっちだって 幸せだもん じゃぁかわいくてごめん 生まれてきちゃってごめん じゃぁあざとくてごめん 君もあちゃうよね ごめん じゃぁかわいくてごめん 女子料 くたかくてごめん じゃぁあざとくてごめん 女子料 じゃぁあざとくてごめん むかつ いっちゃうでしょ さぁ そんなことあるだろう そんなことないよじゃないよ あなたはあなたのことだけど 私に感傷しないでください 恋は友を呼ぼうと言うけど 届きませんね その駆け口 思いやつザカブーツ お気に入りの行くで くずせない前髪 くしでといて お出かけしよう 軽い女 ふざけんな 重すぎるつな じゃぁかわいくてごめん この時代 生きてごめん じゃぁ目立ってて ごめん 意識しちゃうよね ごめん じゃぁかわいくてごめん 自分 磨きしてごめん じゃぁぶりっこでごめん とりっこにしちゃって ごめん むかつ いっちゃうでしょ さぁ 趣味の違い 物とばかりされても 負けたくない 未欲もない あんたらの時 自分の味方は自分でありたい 一番大切にしてあげたい 理不尽な仲間はさせたくない それが私 じゃぁかわいくてごめん 生まれてきちゃってごめん じゃぁあさたくてごめん 人生 楽しんでごめん じゃぁかわいくてごめん 努力 しちゃっててごめん そっとくてごめん ジョシリア くたかくてごめん むかつ いっちゃうでしょ さぁ さぁ イェーイ
 ```
 
-### 003. 网页搜歌提示词_第03组.txt
+### 004. 网页搜歌提示词_第03组.txt
 
 - 类型：web-prompt
 - 输入文件：网页搜歌提示词_第03组.txt
@@ -305,7 +329,28 @@
 [existing_srt.faster_whisper.small] CM CM We world of the candy town I want to know the floor to do it too Hey We live in a crazy world Colour opinion, red place Concrete jingle live Sometimes a mad place It took me to get the end of our birthday They're keeping up all the top I really see energy All the reason we are here is to celebrate Your presence will never carry anything Hold on to this moment, don't let it fade away Let me keep the music playing C'mon give me love We world of the candy town I want to know the floor to do it too C'mon keep it love We world of the candy town I want to know the floor to do it too We live in a crazy world Colour opinion, red place Concrete jingle live Sometimes a mad place It took me to get the end of our birthday They're keeping up all the top I really see energy All the reason we are here is to celebrate Your presence will never carry anything Hold on to this moment, don't let it fad
 ```
 
-### 004. 网页搜歌提示词_第01组.txt
+### 005. 网页搜歌提示词.txt
+
+- 类型：web-prompt
+- 输入文件：网页搜歌提示词.txt
+
+```text
+Prompt parts
+
+total_files=8
+split_threshold=7
+target_items_per_group=7
+parts=2
+chunk_sizes=4,4
+
+part 01: items 01-04
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][_50N4vsIJyw]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 05-08
+G:\mcpDavinci\_asr_work\timeline8_20261009\[2026-10-08][_50N4vsIJyw]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+```
+
+### 006. 网页搜歌提示词_第01组.txt
 
 - 类型：web-prompt
 - 输入文件：网页搜歌提示词_第01组.txt
@@ -340,7 +385,7 @@
 [existing_srt.faster_whisper.small] 初恋、リバイバル アイドル芝居じゃなかったらね さすがにガラスの靴は入らないさ ガキじゃないし 現実なんて そんなもんで 不満もなかったのに 目と目が合うだけで 世界が晴れるんだ いつぶりに だろう 好きになっちゃうな なっちゃうな 君を好きになっちゃうな あ、なんでだ いつの間に こわっちゃうな こわっちゃうな 心臓ボートが あっちゃうな 自分でも 大人いたね 思ったより ずっと 君に見せられてるよ 逆にどうしたらいいか 分からない 分からない 初恋みたいになってる あたしは今 泣い広い 現実なんて そんなもんで 急に起こちたりする 手と手が触れるだけで 世界が晴れるんだ いつぶりだろう 好きになっちゃった なっちゃった 君を好きになっちゃった あ、なんでだ 止まらない こわっちゃった こわっちゃった 心臓ボートが あっちゃうな からの 倍速のことを 思ったより ずっと 君に見せられてるよ 好きになっちゃうな なっちゃうな こまっちゃうな 好きになっちゃうな 君を好きになっちゃうな あ、なんでだ いつの間に こまっちゃうな 心臓ボートが あっちゃうな 自分でも 驚いたね 思ったより ずっと 君に見せられてるよ 君に見せられてるよ エンディング
 ```
 
-### 005. 网页搜歌提示词_第02组.txt
+### 007. 网页搜歌提示词_第02组.txt
 
 - 类型：web-prompt
 - 输入文件：网页搜歌提示词_第02组.txt
