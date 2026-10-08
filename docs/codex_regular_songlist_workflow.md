@@ -100,6 +100,7 @@ EDL:
 1. 枚举父目录下一级视频文件夹，从目录名解析 `YYYY-MM-DD`、`YouTube_ID`、VTuber 名。
 2. 解析 EDL：每条事件读取 `event_no, src_in, src_out, rec_in, rec_out`；本链路最终歌单时间戳统一使用 `src_in/src_out`，也就是原视频内部时间。匹配评论时保留 EDL 帧位并读取 ALE `FPS` 做精确偏差计算，仅在最终 Markdown 展示时降到秒。ALE 数据行数与 EDL 事件数不一致时立即报错，禁止按位置静默错配。`rec_in/rec_out` 只用于定位剪辑工程 Timeline 全局位置，不进入最终歌单索引。
 3. 不需要等待本地渲染完成才抓候选歌单。只要 ALE/EDL 能解析出 YouTube ID，就先用普通 YouTube 网页请求读取网页内嵌简介，并用 `youtubei/v1/next` 拉评论和楼中楼；同时把原始结果缓存到根目录 `youtube_comment_raw\<VIDEO_ID>.info.json`。后续判断必须对照这个原始 JSON 和 EDL 时间，不允许只相信预检输出摘要。
+   缓存文件存在不代表评论已抓取：空白/损坏 JSON 必须重抓并把失败写进 `fetch_error`，不能静默当作“没有评论候选”。首轮预检后，若评论候选未覆盖 EDL 或抓取失败，立即并行运行 `scripts/fetch_comments_firefox_cookies.py --all-missing --raw-dir <root>\youtube_comment_raw --precheck <root>\comment_audit\precheck_latest.json`；随后重跑预检并确认 raw JSON、逐视频审计与最终 GPT 输入来自同一批更新后的缓存。不要等 ASR 完成才补评论抓取。
 4. 评论或简介只作为候选来源。最终仍要按项目 prompt 规则联网二次核验：修正错字、艺名大小写、原曲作者、VOCALOID/UTAU/CeVIO 原始音源，不把翻唱者、直播主、链接或评论作者写进歌手栏。
 5. 评论候选解析会先做本地低风险清洗：兼容全角数字/冒号、同一行多个时间戳、`开始；结束 歌名 / 歌手` 这类全角分号起止范围、时间戳与曲目分成两行、多种分隔符 `/／|｜￤∣丨`、开闭幕章节过滤、数字/小数歌名保护和 `DISH//` 这类正式斜杠保护。范围中的第二个时间只作为结束时间，不能被拆成下一首歌的开始时间。
 6. 有候选歌单时，先按“单条评论/简介”分别解析候选，不把多个人写的时间轴混合成一份歌单；再逐条对照原始 JSON 与 EDL `src_in/src_out`。`use_comment` 只代表时间对齐且字段看起来完整，可用于跳过 ASR；它不代表歌名歌手正确，也不能直接进入最终歌单。

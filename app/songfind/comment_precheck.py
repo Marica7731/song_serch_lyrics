@@ -613,24 +613,27 @@ def prepare_comment_timestamp_prompt(
         fetch_error = ""
         comment_json_path: Path | None = None
         cached_comment_path = _comment_info_json_path(comment_json_root, video_id)
-        if cached_comment_path is not None:
+        if fetch_comments:
             try:
-                comment_json_path = cached_comment_path
-                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
+                sources, comment_json_path = _load_or_fetch_comment_song_sources(
+                    video_id, comment_json_root
+                )
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
                 comment_songs = _apply_comment_artist_overrides(
                     video_id, comment_songs, artist_overrides
                 )
                 comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
+            except Exception as exc:  # noqa: BLE001 - source gaps are audit data, not workflow gates.
                 fetch_error = f"{type(exc).__name__}: {exc}"
-        elif fetch_comments:
+                comment_json_path = cached_comment_path
+        elif cached_comment_path is not None:
             try:
-                sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
+                comment_json_path = cached_comment_path
+                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
                 comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
                 comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - surface network/parser/local JSON failure as data.
+            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
@@ -768,24 +771,27 @@ def prepare_comment_songlist_mini(
         fetch_error = ""
         comment_json_path: Path | None = None
         cached_comment_path = _comment_info_json_path(comment_json_root, video_id)
-        if cached_comment_path is not None:
+        if fetch_comments:
             try:
-                comment_json_path = cached_comment_path
-                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
+                sources, comment_json_path = _load_or_fetch_comment_song_sources(
+                    video_id, comment_json_root
+                )
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
                 comment_songs = _apply_comment_artist_overrides(
                     video_id, comment_songs, artist_overrides
                 )
                 comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
+            except Exception as exc:  # noqa: BLE001 - source gaps are audit data, not workflow gates.
                 fetch_error = f"{type(exc).__name__}: {exc}"
-        elif fetch_comments:
+                comment_json_path = cached_comment_path
+        elif cached_comment_path is not None:
             try:
-                sources, comment_json_path = _load_or_fetch_comment_song_sources(video_id, comment_json_root)
+                comment_json_path = cached_comment_path
+                sources = _load_info_json_timestamp_song_sources(cached_comment_path)
                 comment_songs = _select_best_comment_songs(sources, grouped_events)
                 comment_songs = _apply_comment_artist_overrides(video_id, comment_songs, artist_overrides)
                 comment_songs = _complete_known_synth_artists(comment_songs)
-            except Exception as exc:  # noqa: BLE001 - surface network/parser/local JSON failure as data.
+            except Exception as exc:  # noqa: BLE001 - cached parse failure is audit data.
                 fetch_error = f"{type(exc).__name__}: {exc}"
         checks.append(
             _build_video_precheck(
@@ -2730,9 +2736,19 @@ def fetch_youtube_timestamp_song_sources(video_id: str) -> list[list[CommentSong
 def _load_or_fetch_comment_song_sources(video_id: str, comment_json_dir: Path | None) -> tuple[list[list[CommentSong]], Path | None]:
     comment_json_path = _comment_info_json_path(comment_json_dir, video_id)
     if comment_json_path:
-        return _load_info_json_timestamp_song_sources(comment_json_path), comment_json_path
+        try:
+            cached_info = json.loads(comment_json_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            cached_info = None
+        if _has_info_json_source_text(cached_info):
+            return _comment_song_sources_from_texts(_extract_info_json_comment_texts(cached_info)), comment_json_path
 
     sources, raw_info = fetch_youtube_timestamp_song_sources_with_raw(video_id)
+    if not _has_info_json_source_text(raw_info):
+        raise RuntimeError(
+            f"{video_id} 评论缓存为空或不完整，匿名刷新也没有返回评论、简介或章节文本；"
+            "未将空响应覆盖到缓存"
+        )
     if comment_json_dir is None:
         return sources, None
 
@@ -2740,6 +2756,10 @@ def _load_or_fetch_comment_song_sources(video_id: str, comment_json_dir: Path | 
     output_path = (comment_json_dir / f"{video_id}.info.json").resolve()
     output_path.write_text(json.dumps(raw_info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return sources, output_path
+
+
+def _has_info_json_source_text(data: Any) -> bool:
+    return bool(_extract_info_json_comment_texts(data))
 
 
 def fetch_youtube_timestamp_song_sources_with_raw(video_id: str) -> tuple[list[list[CommentSong]], dict[str, Any]]:
@@ -2905,6 +2925,8 @@ def _alignment_comment_songs(songs: list[CommentSong]) -> list[CommentSong]:
 
 
 def _is_alignment_noise_comment_song(song: CommentSong) -> bool:
+    if re.search(r"(?:https?://|www\.|\b(?:youtu\.be|youtube\.com|discord\.gg)\b)", song.title, re.I):
+        return True
     if song.has_artist:
         return _is_non_song_section_pair(song.title, song.artist) or _is_obviously_non_song_activity_title(song.title)
     return (

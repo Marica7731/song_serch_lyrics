@@ -583,6 +583,11 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
         self.assertIn("--asr-source audio_first", comment_first_command)
+        self.assertIn(
+            r"G:\codex-work\song_serch_lyrics\run_comment_timestamp_precheck.bat",
+            comment_first_command,
+        )
+        self.assertNotIn(r"C:\Users\终焉\Documents\Codex\song_serch_lyrics", comment_first_command)
         self.assertNotIn("--asr-mode all", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
 

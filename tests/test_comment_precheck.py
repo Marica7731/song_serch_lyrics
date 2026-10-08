@@ -22,6 +22,7 @@ from app.songfind.comment_precheck import (
     build_precheck_prompt,
     _comment_source_drift_seconds,
     _is_obviously_non_song_activity_title,
+    _is_alignment_noise_comment_song,
     _is_obviously_non_song_title_candidate,
     _parse_timestamp_songs,
     _extract_comment_reply_continuation_tokens,
@@ -50,6 +51,8 @@ from app.songfind.comment_precheck import (
     _http_get,
     _load_comment_event_overrides,
     _load_comment_title_reviews,
+    _load_or_fetch_comment_song_sources,
+    _has_info_json_source_text,
     _write_precheck_prompts,
     _write_asr_followup_files,
     _write_comment_identity_review_prompt,
@@ -59,6 +62,18 @@ from app.songfind.comment_precheck import (
 
 
 class InfoJsonChapterTests(unittest.TestCase):
+    def test_url_comment_candidate_is_not_selected_as_song(self):
+        self.assertTrue(
+            _is_alignment_noise_comment_song(
+                CommentSong("1:42:51", "https://discord.gg", "ysVQxnwGEk", "")
+            )
+        )
+        self.assertFalse(
+            _is_alignment_noise_comment_song(
+                CommentSong("1:42:51", "One Journey", "NEPHLA", "")
+            )
+        )
+
     def test_extracts_and_deduplicates_macro_marker_song_chapters(self):
         marker = {
             "macroMarkersListItemRenderer": {
@@ -77,6 +92,102 @@ class InfoJsonChapterTests(unittest.TestCase):
             [(song.time, song.title, song.artist) for song in songs],
             [("1:38:38", "안녕", "박혜경")],
         )
+
+    def test_empty_raw_cache_is_incomplete_and_is_refetched(self):
+        video_id = "3WqAc_eNwpA"
+        empty_info = {
+            "id": video_id,
+            "description": "",
+            "comments": [],
+            "raw": {"initial_data": {}, "comments_response": None, "reply_responses": []},
+        }
+        fetched_info = {
+            "id": video_id,
+            "description": "00:03:40 花になって / 緑黄色社会",
+            "comments": [{"text": "00:24:04 traveling / 宇多田ヒカル"}],
+            "raw": {"initial_data": {}, "comments_response": {}, "reply_responses": []},
+        }
+        self.assertFalse(_has_info_json_source_text(empty_info))
+        self.assertTrue(_has_info_json_source_text(fetched_info))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / f"{video_id}.info.json"
+            cache_path.write_text(json.dumps(empty_info), encoding="utf-8")
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                return_value=(
+                    [[CommentSong("00:24:04", "traveling", "Utada Hikaru", raw="00:24:04 traveling / Utada Hikaru")]],
+                    fetched_info,
+                ),
+            ) as fetch:
+                sources, result_path = _load_or_fetch_comment_song_sources(video_id, Path(tmp))
+
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(result_path, cache_path.resolve())
+            self.assertTrue(sources)
+            self.assertTrue(_has_info_json_source_text(json.loads(cache_path.read_text(encoding="utf-8"))))
+
+    def test_empty_refresh_does_not_overwrite_incomplete_cache(self):
+        video_id = "3WqAc_eNwpA"
+        original = '{"id":"3WqAc_eNwpA","description":"","comments":[],"raw":{"initial_data":{}}}\n'
+        empty_info = json.loads(original)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = Path(tmp) / f"{video_id}.info.json"
+            cache_path.write_text(original, encoding="utf-8")
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                return_value=([], empty_info),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "未将空响应覆盖到缓存"):
+                    _load_or_fetch_comment_song_sources(video_id, Path(tmp))
+            self.assertEqual(cache_path.read_text(encoding="utf-8"), original)
+
+    def test_precheck_refetches_existing_empty_comment_cache(self):
+        video_id = "abc123DEF45"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 1.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 1.ale").write_text(
+                "Column\nName\tSource File Path\tTracks\nData\n"
+                "[2026-06-29][abc123DEF45]source.mp4\tG:\\source.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            folder = root / f"[2026-06-29][{video_id}] folder"
+            folder.mkdir()
+            (folder / "V1-0001.mp4").write_bytes(b"video")
+            json_dir = root / "youtube_comment_raw"
+            json_dir.mkdir()
+            empty_path = json_dir / f"{video_id}.info.json"
+            empty_path.write_text(
+                json.dumps({"id": video_id, "description": "", "comments": [], "raw": {"initial_data": {}}}),
+                encoding="utf-8",
+            )
+            refreshed_info = {
+                "id": video_id,
+                "description": "",
+                "comments": [{"text": "00:08:53 Cached Song / Cached Artist"}],
+                "raw": {"initial_data": {"comment": "present"}},
+            }
+            with mock.patch(
+                "app.songfind.comment_precheck.fetch_youtube_timestamp_song_sources_with_raw",
+                return_value=(
+                    [[CommentSong("0:08:53", "Cached Song", "Cached Artist", "00:08:53 Cached Song / Cached Artist")]],
+                    refreshed_info,
+                ),
+            ) as fetch:
+                result = prepare_comment_timestamp_prompt(
+                    root,
+                    comment_json_dir=json_dir,
+                    asr_targets="none",
+                )
+
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(result["items"][0]["comment_song_count"], 1)
+        self.assertEqual(result["items"][0]["slice_decisions"][0]["song"], "Cached Song")
+        self.assertFalse(result["items"][0]["fetch_error"])
 
 
 class CommentSourceDriftTests(unittest.TestCase):

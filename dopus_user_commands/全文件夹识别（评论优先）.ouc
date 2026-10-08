@@ -67,7 +67,7 @@
 		<instruction>    asrModeArg = &quot; --asr-mode needs_asr --asr-source audio_first&quot;</instruction>
 		<instruction>    DOpus.Output &quot;评论优先模式：评论完整覆盖且歌手齐全的文件夹不跑 ASR；缺口/缺歌手从 ALE/EDL 先切外部 WAV 再跑 ASR。&quot;</instruction>
 		<instruction>    DOpus.Output &quot;双机续跑：仅把剩余 WAV 按时长分给 Windows 与 Mac；回传 SRT/提示词后清理本次 Mac 任务目录。&quot;</instruction>
-		<instruction>    cmd.RunCommand &quot;&quot;&quot;C:\Users\终焉\Documents\Codex\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
+		<instruction>    cmd.RunCommand &quot;&quot;&quot;G:\codex-work\song_serch_lyrics\run_comment_timestamp_precheck.bat&quot;&quot; &quot;&quot;&quot; &amp; rootDir &amp; &quot;&quot;&quot;&quot; &amp; asrModeArg</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>

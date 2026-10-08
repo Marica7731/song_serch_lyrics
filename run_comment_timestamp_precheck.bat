@@ -5,6 +5,7 @@ set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 
 set "ROOT=%~1"
+for %%I in ("%ROOT%") do set "ROOT_TAG=%%~nxI"
 if "%ROOT%"=="" (
   echo Usage: run_comment_timestamp_precheck.bat ROOT_DIR [extra full-folder-identify args]
   echo        run_comment_timestamp_precheck.bat ROOT_DIR --validate-completed-log PERSISTENT_LOG [NORMALIZED_LOG]
@@ -29,7 +30,7 @@ set "NORMALIZED_LOG=%~3"
 if "%NORMALIZED_LOG%"=="" set "NORMALIZED_LOG=%VALIDATE_LOG%.normalized.log"
 
 pushd "%~dp0" || exit /b 1
-set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%ROOT_TAG%_%RANDOM%_%RANDOM%.log"
 echo Strictly validating the existing completed run; no ASR or full-folder command will run.
 echo Original persistent log: "%VALIDATE_LOG%"
 echo Normalized persistent log: "%NORMALIZED_LOG%"
@@ -62,7 +63,7 @@ echo Raw comments: "%ROOT%\youtube_comment_raw"
 echo Raw-vs-parser audit: "%ROOT%\comment_audit"
 echo.
 
-set "LOG_FILE=%TEMP%\song_serch_lyrics_comment_timestamp_%RANDOM%_%RANDOM%.log"
+set "LOG_FILE=%TEMP%\song_serch_lyrics_comment_timestamp_%ROOT_TAG%_%RANDOM%_%RANDOM%.log"
 echo Persistent log: "%LOG_FILE%"
 >"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
 >>"%LOG_FILE%" echo [wrapper] root=%ROOT%
@@ -102,7 +103,7 @@ exit /b 0
 :normalize_teardown
 py -3.11 -X utf8 scripts\send_feishu_notice.py --text "⚠️ 搜歌识别进程 CUDA teardown 崩溃（exit_code=%ORIGINAL_ERR%）；wrapper 已自动接管：正在严格校验并自动续跑补齐剩余切片，无需人工介入；若校验/续跑失败会再次通知。"
 set "NORMALIZED_LOG=%LOG_FILE%.normalized.log"
-set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+set "VALIDATION_OUTPUT=%TEMP%\song_serch_lyrics_asr_normalize_%ROOT_TAG%_%RANDOM%_%RANDOM%.log"
 echo.
 echo Full-folder identify returned CUDA teardown code %ORIGINAL_ERR%; running strict completion validation without rerunning ASR.
 echo Original persistent log: "%LOG_FILE%"
@@ -150,7 +151,7 @@ exit /b %RESUME_ERR%
 
 :auto_resume_validate
 echo Auto-resume also hit CUDA teardown; validating the resumed log.
-set "RESUME_VALIDATE=%TEMP%\song_serch_lyrics_asr_normalize_%RANDOM%_%RANDOM%.log"
+set "RESUME_VALIDATE=%TEMP%\song_serch_lyrics_asr_normalize_%ROOT_TAG%_%RANDOM%_%RANDOM%.log"
 py -3.11 -X utf8 scripts\validate_asr_completion.py --log-file "%RESUME_LOG%" >>"%RESUME_VALIDATE%" 2>&1
 set "RESUME_VALIDATE_ERR=%ERRORLEVEL%"
 if "%RESUME_VALIDATE_ERR%"=="0" goto auto_resume_ok
