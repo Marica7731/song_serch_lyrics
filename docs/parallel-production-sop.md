@@ -39,6 +39,8 @@
 6. V3 输入交给 GPT 前，逐个来源核对 `youtube_comment_raw/<video_id>.info.json` 的 `comment_fetch_status`、`comment_fetch_count` 和评论正文。缺少状态的空壳缓存不能当作“已确认无评论”；用 `python scripts\\fetch_comments_firefox_cookies.py --all-missing --raw-dir "<批次根>\\youtube_comment_raw"` 补齐后再生成最终交接。评论确实为零时也要有显式 `comment_fetch_status=empty` 的文件。评论抓取/整理若较慢，渲染、ASR 和 Biliup 不等待，GPT 只等自己的输入齐备。
 7. 用 `scripts\\publish_prompts_github.py` 同批发布唯一 V3 大提示词与一个合并评论 JSON；每个源缓存各用一次 `--comment-json` 参数。发布器按 V3 `items[].video_id` 校验来源集合、完成状态和评论计数，只发布评论正文，不复制描述、页面原始响应或跟踪字段；不匹配时在写入前失败。发送 GPT 时在同一条消息附上发布器输出的 V3 提示词与合并评论 JSON 私有 `raw.githubusercontent.com` 直链，不能只发提示词链接。
 
+- `--all-missing` 的选择只看明确抓取状态：只跳过 `comment_fetch_status=complete` 或 `empty`；缺少状态即为未验证，即使候选数达到预期也必须补抓。抓取失败时保留原缓存并标记为 `unverified`，继续其余来源的 GPT、渲染、上传，不让单个不可用视频阻塞整批。
+
 ## 汇合、交付与续跑
 
 - 一组上传完成只表示该组文件已到 Biliup；命名核对、上传完成、正式投稿分别记状态。
