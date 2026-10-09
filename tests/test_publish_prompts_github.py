@@ -31,17 +31,32 @@ class PublishPromptsGithubTests(unittest.TestCase):
         self.assertNotIn("wsl.exe", command)
         self.assertTrue(run.call_args.kwargs["text"])
 
-    def test_publish_copies_only_prompt_inputs_into_active_repo_and_pushes_expected_branch(self):
+    def test_publish_copies_v3_prompt_and_complete_comments_and_pushes_expected_branch(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             repo = root / "repo"
             repo.mkdir()
             merged = root / "merged.md"
-            merged.write_text("V3 prompt", encoding="utf-8")
+            video_id = "video123456"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "```json\n"
+                f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{video_id}"}}]}}\n'
+                "```\n",
+                encoding="utf-8",
+            )
             prompt_dir = root / "[2026-10-08][video123456] source" / "_lyrics_compare"
             prompt_dir.mkdir(parents=True)
             prompt = prompt_dir / "prompt.txt"
             prompt.write_text("per-video prompt", encoding="utf-8")
+            comment_json = root / f"{video_id}.info.json"
+            comment_json.write_text(
+                '{"id":"video123456","webpage_url":"https://youtube.test/watch",'
+                '"description":"must not be published", "raw":{"visitorData":"secret"},'
+                '"comment_fetch_status":"complete","comment_fetch_count":1,'
+                '"comments":[{"text":"00:01.000 Song / Artist"}]}',
+                encoding="utf-8",
+            )
             calls: list[tuple[str, ...]] = []
 
             def fake_git(*args: str, timeout: int = 120):
@@ -68,10 +83,12 @@ class PublishPromptsGithubTests(unittest.TestCase):
             with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
                 publish_prompts_github, "_git", side_effect=fake_git
             ):
-                result = publish_prompts_github.publish(merged, [prompt], "batch")
+                result = publish_prompts_github.publish(merged, [prompt], "batch", [comment_json])
 
             self.assertTrue(result["pushed"])
-            self.assertEqual(result["published"], 2)
+            self.assertEqual(result["published"], 3)
+            self.assertEqual(len(result["raw_links"]), 3)
+            self.assertTrue(any("comments/youtube_comments_merged.json" in link for link in result["raw_links"]))
             commit_call = next(call for call in calls if call[0] == "commit")
             self.assertEqual(commit_call[:2], ("commit", "--only"))
             self.assertIn("--", commit_call)
@@ -93,8 +110,61 @@ class PublishPromptsGithubTests(unittest.TestCase):
             ).stdout
             self.assertIn("A  user-staged.txt", status)
             copied = list((repo / "published_prompts").rglob("*"))
-            self.assertTrue(any(path.is_file() and path.read_text(encoding="utf-8") == "V3 prompt" for path in copied))
+            self.assertTrue(any(path.is_file() and "biliup-title-naming/v3" in path.read_text(encoding="utf-8") for path in copied))
             self.assertTrue(any(path.is_file() and path.read_text(encoding="utf-8") == "per-video prompt" for path in copied))
+            sanitized_path = repo / "published_prompts" / publish_prompts_github.time.strftime("%Y-%m-%d") / "batch" / "comments" / "youtube_comments_merged.json"
+            sanitized = sanitized_path.read_text(encoding="utf-8")
+            self.assertIn("00:01.000 Song / Artist", sanitized)
+            self.assertIn('"video_id": "video123456"', sanitized)
+            self.assertNotIn("visitorData", sanitized)
+            self.assertNotIn("must not be published", sanitized)
+
+    def test_v3_publish_rejects_missing_comment_json_before_creating_output(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                encoding="utf-8",
+            )
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git"
+            ) as git:
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertFalse(result["pushed"])
+            self.assertIn("requires one complete comment JSON", result["reason"])
+            self.assertFalse((repo / "published_prompts").exists())
+            git.assert_not_called()
+
+    def test_v3_publish_rejects_unfinished_or_mismatched_comment_cache(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                encoding="utf-8",
+            )
+            comment_json = root / "video123456.info.json"
+            comment_json.write_text(
+                '{"id":"video123456","comments":[],"comment_fetch_count":0}',
+                encoding="utf-8",
+            )
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git"
+            ) as git:
+                result = publish_prompts_github.publish(merged, [], "batch", [comment_json])
+
+            self.assertFalse(result["pushed"])
+            self.assertIn("not marked empty", result["reason"])
+            self.assertFalse((repo / "published_prompts").exists())
+            git.assert_not_called()
 
 
 if __name__ == "__main__":

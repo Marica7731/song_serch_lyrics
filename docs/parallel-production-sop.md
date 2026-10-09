@@ -36,6 +36,8 @@
 3. DOpus 生成新的 V3 ASR+标题大搜歌提示词后，立即发给网页 GPT。该提示词要求搜索/核实每首歌，同时翻译直播原标题；GPT 应返回本批新的完整歌单 Markdown，含主歌单、时间索引、完整来源 ID 和 V3 命名 JSON。
 4. ASR 是识别主证据。对未确定或低质量项优先复核 ASR；需要时再查看 `G:\VTUBER` 对应原视频及后续画面。人工确认要写回最终 Markdown，不只改 Biliup 草稿。
 5. 用新 Markdown 的 V3 数据通过 Biliup MCP 命名；此操作与 A 线上传并行。逐会话回读作品名、稿件链接、分 P 数和每条分 P 标题，并与该 Markdown 的顺序逐项比较。`part_titles` 是歌单中的歌名行，不是直播标题拆分结果。
+6. V3 输入交给 GPT 前，逐个来源核对 `youtube_comment_raw/<video_id>.info.json` 的 `comment_fetch_status`、`comment_fetch_count` 和评论正文。缺少状态的空壳缓存不能当作“已确认无评论”；用 `python scripts\\fetch_comments_firefox_cookies.py --all-missing --raw-dir "<批次根>\\youtube_comment_raw"` 补齐后再生成最终交接。评论确实为零时也要有显式 `comment_fetch_status=empty` 的文件。评论抓取/整理若较慢，渲染、ASR 和 Biliup 不等待，GPT 只等自己的输入齐备。
+7. 用 `scripts\\publish_prompts_github.py` 同批发布唯一 V3 大提示词与一个合并评论 JSON；每个源缓存各用一次 `--comment-json` 参数。发布器按 V3 `items[].video_id` 校验来源集合、完成状态和评论计数，只发布评论正文，不复制描述、页面原始响应或跟踪字段；不匹配时在写入前失败。发送 GPT 时在同一条消息附上发布器输出的 V3 提示词与合并评论 JSON 私有 `raw.githubusercontent.com` 直链，不能只发提示词链接。
 
 ## 汇合、交付与续跑
 
