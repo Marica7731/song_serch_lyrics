@@ -194,7 +194,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。批次启动还会识别本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD` 与 `retry_*_YYYYMMDD` 工作根：只有严格命名、生成结构完整、扫描完成且不含本轮视频 ID 时才整目录移入回收站；未知目录、结构不完整目录和当前批次产物一律保留，并在 `workspace_batch_prune.json` 记录。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词要求网页模型将完整合并 Markdown 保存为可下载附件，附件使用短 ASCII 文件名，正文继续保留标准中文文件名行、日文原标题及固定歌单结构；无法创建附件时只返回短状态，不得把大文件以内联文本展开。文件内每个视频是一个 `# [YYYY-MM-DD][VIDEO_ID] VTuber` section。每个 section 只能包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和三个 `text` 代码块；不得追加来源、修正备注、人工核对节或未确定汇总。三段条目数必须严格等于 EDL source in/out 对齐条数，额外评论不得擅自增加分 P；同一场不会被拆到两个大 MD。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
-- Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和独立分控对话核验；用户要求并行时才在本仓库创建用户可见的 Luna Max 分控，不使用隐藏子智能体。DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
+- Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和独立交叉核验。DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
 
 单曲文件入口的输出约定是：
@@ -234,7 +234,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 
 ### 并行分组提示词模式
 
-默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。这个粒度来自现有 KOTATSU/明日夢/LiLY 样例：单组约 16-23 KB，适合一个用户可见的分控对话搜索并只返回歌单结果。
+默认配置里 `songfind.parallel_prompt_groups: true`。现在采用单视频隐藏任务队列：父进程保留为唯一驻场窗口，每个隐藏子进程只处理 1 个视频。转写层面默认最多同时运行 `songfind.parallel_transcribe_workers: 3` 个隐藏 worker，避免拖入大文件夹时同时拉起太多 Whisper/FFmpeg 进程导致整机卡死；AI prompt 文件按 `songfind.prompt_split_threshold: 7` 和 `songfind.prompt_target_items: 7` 切分：7 首以内不拆，超过 7 首后按约 7 首一组均分。该分组配置只描述应用生成提示词的默认值；Codex 子 Agent 与独立分控对话没有固定数量、可见性或输出格式限制。
 
 行为规则：
 
@@ -264,7 +264,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models opena
 - `.srt` 覆盖前也会自动备份到同级目录的 `_旧输出备份/<时间戳>/`，避免单个视频重跑结果变差时完全没有退路
 - 如果某段转写出现明显幻觉，例如反复输出 `サウンドゥ ホドリ`、`🐯` 出现 2 次以上、大量 emoji、外文噪声、短句循环或 `んんん` 这类单字重复，程序会按 `songfind.quality_retry_max_attempts` 最多重跑，默认只额外重跑 1 次；如果首轮转写已经超过 `songfind.quality_retry_time_budget_sec`，默认 120 秒，则跳过低质重跑，避免单个坏片段拖住整批任务
 - 每个隐藏单视频任务有 `songfind.parallel_job_timeout_sec` 超时兜底，默认 600 秒；超时或子进程失败时会重试一次，仍失败才在 prompt 中写入“转写超时/失败”的占位线，整批任务继续生成提示词
-- 提示词会在每个文件下追加 `转写质量提示`。`转写疑似崩坏` 表示歌词证据基本不可用，网页模型应索要截图/OCR或输出未确定；`转写疑似污染` 表示日文段落混入多段外语/异文字，优先重跑或只把稳定日文短句当弱线索；`转写疑似循环` 表示同一长句重复出现，不能把重复段当作完整歌词；`英文占比异常` 表示日语唱段可能被 ASR 误译/幻觉成英文，只能当弱线索，必须用日文歌词或可信页面交叉验证。
+- 提示词会在每个文件下追加 `转写质量提示`。`转写疑似崩坏` 表示歌词证据基本不可用，可直接结合视频画面或截图多模态复核，也可保留未确定；`转写疑似污染` 表示日文段落混入多段外语/异文字，优先重跑或只把稳定日文短句当弱线索；`转写疑似循环` 表示同一长句重复出现，不能把重复段当作完整歌词；`英文占比异常` 表示日语唱段可能被 ASR 误译/幻觉成英文，只能当弱线索，必须用日文歌词或可信页面交叉验证。
 
 如果需要临时关闭多窗口模式：
 

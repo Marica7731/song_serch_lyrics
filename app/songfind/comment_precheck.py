@@ -3332,6 +3332,8 @@ def _parse_setlist_entry_without_timestamp(
         return None
     if NOISE_REQUEST_LINE_RE.fullmatch(candidate):
         return None
+    if _is_dated_activity_announcement(candidate):
+        return None
     if "/" in candidate:
         title, artist = _split_title_artist(candidate)
     else:
@@ -3353,6 +3355,16 @@ def _parse_setlist_entry_without_timestamp(
     return CommentSong(
         time=anchor_time, title=title, artist=artist, raw=line, time_inherited=True
     )
+
+
+def _is_dated_activity_announcement(text: str) -> bool:
+    """Reject dated schedule/event announcements before splitting date slashes as song credits."""
+    has_date = re.search(r"(?<!\d)\d{1,2}\s*(?:/|月)\s*\d{1,2}", text or "")
+    has_activity = re.search(
+        r"(?:次回|定期配信|出演|歌枠リレー|リレー|誕生日|音楽フェス|フェス|イベント|お知らせ|告知)",
+        text or "",
+    )
+    return bool(has_date and has_activity)
 
 
 def _strip_wrapping_title_quotes(text: str) -> str:
