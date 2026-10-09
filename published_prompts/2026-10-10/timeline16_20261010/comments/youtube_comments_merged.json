@@ -17,9 +17,9 @@
     {
       "schema": "youtube-comments/v1",
       "video_id": "SMdiLay_BQw",
-      "source_url": "https://www.youtube.com/watch?v=SMdiLay_BQw&hl=ja&persist_hl=1",
-      "comment_fetch_status": "unverified",
-      "comment_fetch_completed_at": "",
+      "source_url": "https://www.youtube.com/watch?v=SMdiLay_BQw",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-09T22:13:20.389299+00:00",
       "comment_count": 5,
       "comments": [
         {
@@ -42,10 +42,10 @@
     {
       "schema": "youtube-comments/v1",
       "video_id": "HzZZweAN71Q",
-      "source_url": "https://www.youtube.com/watch?v=HzZZweAN71Q&hl=ja&persist_hl=1",
-      "comment_fetch_status": "unverified",
-      "comment_fetch_completed_at": "",
-      "comment_count": 7,
+      "source_url": "https://www.youtube.com/watch?v=HzZZweAN71Q",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-09T22:13:23.512639+00:00",
+      "comment_count": 8,
       "comments": [
         {
           "text": "🪴セトリ＆シーン🪞\r\n0:07:43 都落ち / ヨルシカ\r\n0:14:53 水流のロック / 日食なつこ\r\n0:22:39 あの夏のいつかは / *Luna\r\n0:29:45 インフェルノ / Mrs. GREEN APPLE\r\n0:37:17 Laugh away / YUI\r\n0:43:26 ネイティブダンサー / サカナクション\r\n0:48:53 又三郎 / ヨルシカ\r\n0:57:00 きゅうくらりん / いよわ\r\n1:05:46 ライラック / 美波\r\n1:12:04 快晴 / Orangestar\r\n1:18:21 花人局 / ヨルシカ\r\n1:30:41 チュルリラ・チュルリラ・ダッダッダ！ / くらげP\r\n1:36:35 ブルーバード / いきものがかり\r\n1:40:58 ルーマー / ポリスピカデリー\r\n1:45:56 創聖のアクエリオン / AKINO\r\n1:53:31 プラチナ / 坂本真綾\r\n＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝\r\n※次回の配信は、10/11(日)22時～定期配信！弾き語り\r\n※10月21日(水)は翠雨しのの誕生日です！\r\n※10/31(土)\"はじまりとその先を紡ぐ歌枠リレー\"に出演させていただきます！！(17時~22時予定)\r\n※11/21(土)\"LightUpNotes音楽フェス\"に出演させていただきます！！(13時~22時予定)"
@@ -67,6 +67,9 @@
         },
         {
           "text": ":_suiu15::_suiu13:\nThank you for today's stream!\nIt was lovely as always!"
+        },
+        {
+          "text": "otsushino"
         }
       ]
     },
@@ -86,9 +89,9 @@
     {
       "schema": "youtube-comments/v1",
       "video_id": "13krNBnDlk8",
-      "source_url": "https://www.youtube.com/watch?v=13krNBnDlk8&hl=ja&persist_hl=1",
-      "comment_fetch_status": "unverified",
-      "comment_fetch_completed_at": "",
+      "source_url": "https://www.youtube.com/watch?v=13krNBnDlk8",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-09T22:13:27.711102+00:00",
       "comment_count": 4,
       "comments": [
         {
@@ -108,10 +111,10 @@
     {
       "schema": "youtube-comments/v1",
       "video_id": "04JsjWoIKlg",
-      "source_url": "https://www.youtube.com/watch?v=04JsjWoIKlg&hl=ja&persist_hl=1",
-      "comment_fetch_status": "unverified",
-      "comment_fetch_completed_at": "",
-      "comment_count": 20,
+      "source_url": "https://www.youtube.com/watch?v=04JsjWoIKlg",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-09T22:13:32.147902+00:00",
+      "comment_count": 34,
       "comments": [
         {
           "text": "🥀🎶SET LIST🎵🎤\n0:12:35 ⟦01⟧ さよーならまたいつか！//米津玄師\n0:16:09 ⟦02⟧ V//HIMEHINA\n0:25:24 ⟦03⟧ ルーマー//ポリスピカデリー\n0:28:26 ⟦04⟧ パメラ//バルーン\n0:34:50 ⟦05⟧ 上弦の月//黒うさP\n0:39:00 ⟦06⟧ シザーハンズ//Nem\n0:49:51 ⟦07⟧ God knows…//涼宮ハルヒ(C.V.平野綾)\n0:54:33 ⟦08⟧ 空色デイズ//中川翔子\n1:05:10 ⟦09⟧ ETERNAL BLAZE//水樹奈々\n1:10:23 ⟦10⟧ 深愛//水樹奈々\n1:31:11 ⟦11⟧ Listen!!//放課後ティータイム\n1:35:11 ⟦12⟧ NO,Thank You!//放課後ティータイム\n1:43:01 ⟦13⟧ じょいふる//いきものがかり\n1:46:29 ⟦14⟧ ブルーバード//いきものがかり\n1:57:20 ⟦15⟧ Rolling star//YUI\n2:00:33 ⟦16⟧ LIFE//YUI\n2:10:02 ⟦17⟧ 少女S//SCANDAL\n2:13:28 ⟦18⟧ 瞬間センチメンタル//SCANDAL\n2:22:19 ⟦19⟧ ヴィラン//てにをは\n2:25:56 ⟦20⟧ 少女レイ//みきとP\n2:35:22 ⟦21⟧ ないない//ReoNa\n2:39:47 ⟦22⟧ ガジュマル ～Heaven in the Rain～//ReoNa\n2:51:00 ⟦23⟧ KABANERI OF THE IRON FORTRESS//EGOIST\n2:56:00 ⟦24⟧ BANG!!!//EGOIST\n3:04:49 ⟦25⟧ 愛を伝えたいだとか//あいみょん\n3:10:22 ⟦26⟧ 夜撫でるメノウ//Ayase"
@@ -153,16 +156,7 @@
           "text": ":_おつむあ::_むむむ::_あああ::_あああ:"
         },
         {
-          "text": ":_おつむあ::_むむむ::_あああ::_あああ:"
-        },
-        {
-          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
-        },
-        {
           "text": ":_おつむあ::_むむむ::_あああ:"
-        },
-        {
-          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
         },
         {
           "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あひる:"
@@ -172,6 +166,57 @@
         },
         {
           "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nむあんの歌うガジュマルすこすこざむらい。"
+        },
+        {
+          "text": "おつむあでした☕🥀"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nいずれ奈々様歌枠も聴いてみたいです…！\n男には想像できないしんどさ、ご自愛ください、丁度季節の変わり目ですし。"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ:\n楽しかったわ\n\n体調のバロメーター?を話してくれるの助かる\r\n人の感情の読み取りに疎(うと)く、デリカシーのない種族に属する私\r\n地雷を踏むようなコメントをするのは避けたいと日頃から思っているので"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき::_だいすき::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ:　今日は水樹奈々さんの曲が良かったです"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_ワキワキ:"
+        },
+        {
+          "text": "おつむあ～"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき::_だいすき:"
+        },
+        {
+          "text": "アニソン全部楽しい"
+        },
+        {
+          "text": "おつむあ\n今日もありがと:_だいすき:"
+        },
+        {
+          "text": "おつむあ！\nThank you for lovely singing!"
+        },
+        {
+          "text": "otsumuan"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_かわいい:"
+        },
+        {
+          "text": "thank you so much for singing a lot of old anime & vocaloid songs for today's utawaku, :_むむむ::_あああ::_んんん:-chan!! :_ワキワキ::_ワキワキ::_ワキワキ: I enjoyed those Bleach songs so much too!! :_えらい::_えらい: Hopefully you can sing Shakugan no Shana songs someday too!!:_だいすき:\n\n\n:_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ::_ぴんくぺんら::_ぴんくぺんら:"
+        },
+        {
+          "text": "豚汁いいよね"
         }
       ]
     },
@@ -197,9 +242,9 @@
     {
       "schema": "youtube-comments/v1",
       "video_id": "KQOl3jFd1eE",
-      "source_url": "https://www.youtube.com/watch?v=KQOl3jFd1eE&hl=ja&persist_hl=1",
-      "comment_fetch_status": "unverified",
-      "comment_fetch_completed_at": "",
+      "source_url": "https://www.youtube.com/watch?v=KQOl3jFd1eE",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-09T22:13:40.031965+00:00",
       "comment_count": 14,
       "comments": [
         {
