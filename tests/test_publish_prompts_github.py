@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import unittest
@@ -165,6 +166,57 @@ class PublishPromptsGithubTests(unittest.TestCase):
             self.assertIn("not marked empty", result["reason"])
             self.assertFalse((repo / "published_prompts").exists())
             git.assert_not_called()
+
+    def test_v3_publish_can_include_comments_with_unverified_fetch_completeness(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            video_id = "video123456"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                '```json\n'
+                f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{video_id}"}}]}}\n'
+                '```\n',
+                encoding="utf-8",
+            )
+            comment_json = root / f"{video_id}.info.json"
+            comment_json.write_text(
+                '{"id":"video123456","comments":[{"text":"Observed song / artist"}],'
+                '"raw":{"private":"must not be published"}}',
+                encoding="utf-8",
+            )
+
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ):
+                result = publish_prompts_github.publish(
+                    merged,
+                    [],
+                    "batch",
+                    [comment_json],
+                    allow_unverified_comments=True,
+                )
+
+            self.assertTrue(result["pushed"])
+            comments_path = (
+                repo
+                / "published_prompts"
+                / publish_prompts_github.time.strftime("%Y-%m-%d")
+                / "batch"
+                / "comments"
+                / "youtube_comments_merged.json"
+            )
+            payload = json.loads(comments_path.read_text(encoding="utf-8"))
+            source = payload["sources"][0]
+            self.assertEqual(source["comment_fetch_status"], "unverified")
+            self.assertEqual(source["comment_count"], 1)
+            self.assertEqual(source["comments"], [{"text": "Observed song / artist"}])
+            self.assertNotIn("raw", comments_path.read_text(encoding="utf-8"))
+            self.assertNotIn("must not be published", comments_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

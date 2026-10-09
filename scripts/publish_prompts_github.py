@@ -2,8 +2,9 @@
 
 Copies the merged prompt, per-video prompts, and sanitized comment bodies into
 ``published_prompts/<YYYY-MM-DD>/<batch-root>/``. A V3 prompt is not published
-unless every source ID has a complete matching comment JSON. After push, the
-CLI prints raw GitHub links for one GPT handoff.
+unless every source ID has matching comment JSON. Unverified completeness must
+be explicitly allowed and remains labeled ``unverified``. After push, the CLI
+prints raw GitHub links for one GPT handoff.
 
 Usage:
     python scripts\\publish_prompts_github.py --root E:\\clip\\a --merged "E:\\clip\\a\\网页版GPT大搜歌提示词_V3.md" --comment-json "E:\\clip\\a\\youtube_comment_raw\\videoid12345.info.json"
@@ -62,7 +63,7 @@ def _comment_text(item: object) -> str:
     return ""
 
 
-def _sanitized_comment_payload(path: Path) -> dict[str, object]:
+def _sanitized_comment_payload(path: Path, *, allow_unverified: bool = False) -> dict[str, object]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -84,11 +85,14 @@ def _sanitized_comment_payload(path: Path) -> dict[str, object]:
     if any(not text for text in texts):
         raise ValueError(f"comment JSON for {video_id} contains an unreadable comment entry")
     declared_count = data.get("comment_fetch_count")
-    if not isinstance(declared_count, int) or declared_count != len(texts):
-        raise ValueError(f"comment JSON for {video_id} has an incomplete comment count")
-    expected_status = "complete" if texts else "empty"
-    if status != expected_status:
-        raise ValueError(f"comment JSON for {video_id} is not marked {expected_status}")
+    if declared_count is None and not status and allow_unverified:
+        status = "unverified"
+    else:
+        if not isinstance(declared_count, int) or declared_count != len(texts):
+            raise ValueError(f"comment JSON for {video_id} has an incomplete comment count")
+        expected_status = "complete" if texts else "empty"
+        if status != expected_status:
+            raise ValueError(f"comment JSON for {video_id} is not marked {expected_status}")
     return {
         "schema": "youtube-comments/v1",
         "video_id": video_id,
@@ -118,6 +122,8 @@ def publish(
     prompts: list[Path],
     batch_label: str,
     comment_jsons: list[Path] | None = None,
+    *,
+    allow_unverified_comments: bool = False,
 ) -> dict[str, object]:
     date_dir = time.strftime("%Y-%m-%d")
     target_root = REPO_DIR / PUBLISHED_ROOT / date_dir / batch_label
@@ -130,7 +136,7 @@ def publish(
                 if not comment_jsons:
                     raise ValueError("V3 prompt requires one complete comment JSON for every source video")
                 for path in comment_jsons:
-                    payload = _sanitized_comment_payload(path)
+                    payload = _sanitized_comment_payload(path, allow_unverified=allow_unverified_comments)
                     video_id = str(payload["video_id"])
                     if not video_id or video_id in comment_payloads:
                         raise ValueError(f"missing or duplicate comment JSON video_id in {path}")
@@ -141,7 +147,7 @@ def publish(
                     raise ValueError(f"comment JSON set does not match V3 sources; missing={missing}, extra={extra}")
             elif comment_jsons:
                 for path in comment_jsons:
-                    payload = _sanitized_comment_payload(path)
+                    payload = _sanitized_comment_payload(path, allow_unverified=allow_unverified_comments)
                     video_id = str(payload["video_id"])
                     if not video_id or video_id in comment_payloads:
                         raise ValueError(f"missing or duplicate comment JSON video_id in {path}")
@@ -211,11 +217,22 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="对应来源的完整 youtube_comment_raw/<video_id>.info.json，可重复；V3 必须覆盖所有来源",
     )
+    parser.add_argument(
+        "--allow-unverified-comment-metadata",
+        action="store_true",
+        help="明确允许发布正文可读但缺少抓取完整度元数据的评论，并将其标成 unverified",
+    )
     args = parser.parse_args(argv)
 
     batch_label = args.root.resolve().name
     merged = args.merged if args.merged else None
-    result = publish(merged, list(args.prompt), batch_label, list(args.comment_json))
+    result = publish(
+        merged,
+        list(args.prompt),
+        batch_label,
+        list(args.comment_json),
+        allow_unverified_comments=args.allow_unverified_comment_metadata,
+    )
     print(f"GitHub 提示词发布：{result}", flush=True)
     if result.get("pushed"):
         for link in result.get("raw_links", []):
