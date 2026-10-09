@@ -80,12 +80,10 @@ def _load_all_missing_video_ids(precheck_path: Path, raw_dir: Path) -> list[str]
             cached = json.loads(cache.read_text(encoding="utf-8-sig")) if cache.is_file() else {}
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             cached = {}
-        if cached.get("comment_fetch_status") in {"complete", "empty"}:
+        status = str(cached.get("comment_fetch_status") or "").strip().lower()
+        if status in {"complete", "empty"}:
             continue
-        expected = int(item.get("expected_count") or 0)
-        candidates = int(item.get("comment_song_count") or 0)
-        if item.get("fetch_error") or not cache.is_file() or (expected > 0 and candidates < expected):
-            video_ids.append(video_id)
+        video_ids.append(video_id)
     return list(dict.fromkeys(video_ids))
 
 

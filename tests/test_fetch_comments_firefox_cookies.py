@@ -56,6 +56,36 @@ class FetchCommentsFirefoxTests(unittest.TestCase):
 
             self.assertEqual(fetcher._load_all_missing_video_ids(precheck, raw_dir), [])
 
+    def test_all_missing_selects_unverified_cache_even_when_candidate_count_is_sufficient(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_dir = root / "youtube_comment_raw"
+            raw_dir.mkdir()
+            (raw_dir / "video1234567.info.json").write_text(
+                json.dumps({"comments": [{"text": "candidate song"}] * 5}),
+                encoding="utf-8",
+            )
+            precheck = root / "precheck.json"
+            precheck.write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            {
+                                "video_id": "video1234567",
+                                "expected_count": 5,
+                                "comment_song_count": 5,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            self.assertEqual(
+                fetcher._load_all_missing_video_ids(precheck, raw_dir),
+                ["video1234567"],
+            )
+
     def test_fallback_merges_comments_and_never_replaces_nonempty_cache_with_zero(self):
         video_id = "video1234567"
         old = {"comments": [{"text": "00:01:00 old / artist"}], "description": "old description"}
