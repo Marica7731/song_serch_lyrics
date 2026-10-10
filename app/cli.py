@@ -3201,6 +3201,7 @@ def main() -> None:
                     distributed_asr_summary = run_distributed_audio_asr(
                         asr_files_by_video_id,
                         work_root=asr_work_root,
+                        render_output_root=render_output_root,
                         repo_root=Path(__file__).resolve().parents[1],
                         model_specs=model_specs,
                         device=args.device,

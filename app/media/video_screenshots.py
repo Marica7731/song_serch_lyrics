@@ -31,16 +31,22 @@ def get_media_duration(media_path: str) -> float:
 def _sample_points(duration: float, interval_sec: int, max_samples: int) -> list[float]:
     if duration <= 0:
         return [0.0]
-    points = [0.0]
+    points = sorted({point for point in (0.0, 2.0, 5.0, 10.0, 20.0, 30.0) if point < duration})
+    points = points[:max_samples]
+    tail = max(0.0, duration - 2.0)
+    include_tail = duration > 5 and len(points) < max_samples and all(
+        abs(point - tail) > 3.0 for point in points
+    )
+    regular_limit = max_samples - (1 if include_tail else 0)
     current = float(interval_sec)
-    while current < duration and len(points) < max_samples:
-        points.append(round(current, 2))
+    while current < duration and len(points) < regular_limit:
+        point = round(current, 2)
+        if point not in points:
+            points.append(point)
         current += interval_sec
-    if duration > 10 and len(points) < max_samples:
-        tail = max(0.0, duration - 2.0)
-        if all(abs(point - tail) > 3.0 for point in points):
-            points.append(round(tail, 2))
-    return points[:max_samples]
+    if include_tail and len(points) < max_samples:
+        points.append(round(tail, 2))
+    return sorted(set(points))[:max_samples]
 
 
 def _ts_slug(seconds: float) -> str:

@@ -237,6 +237,33 @@ def build_codex_prompt(
         file_name = item.get("file_name", "")
         lines.extend([f"### {item_label}. {file_name}", ""])
         warning_lines = build_transcription_quality_warnings(item.get("models", []))
+        visual = item.get("visual_evidence")
+        visual_lines: list[str] = []
+        if isinstance(visual, dict):
+            ocr_values = visual.get("ocr_texts", [])
+            ocr_errors = visual.get("ocr_errors", [])
+            ocr_texts = (
+                [str(value).strip() for value in ocr_values if str(value).strip()]
+                if isinstance(ocr_values, list)
+                else []
+            )
+            visual_error_count = len(ocr_errors) if isinstance(ocr_errors, list) else 0
+            if ocr_texts:
+                visual_lines = [
+                    "画面文字识别候选（辅助证据，不能单独证明演唱者）：",
+                    *[f"- {value}" for value in ocr_texts],
+                    "- 画面中的作词、作曲、制作或字幕署名不一定是演唱者；需独立核实。",
+                ]
+                if visual_error_count:
+                    visual_lines.append(f"- 另有 {visual_error_count} 张画面处理失败，其余可用候选仍需核实。")
+            elif visual.get("status") == "complete_no_ocr_text":
+                visual_lines = [
+                    "画面文字识别：已处理抽样画面，但没有提取到可读文字；不要据此推断没有曲名画面。",
+                ]
+            else:
+                visual_lines = [
+                    f"画面证据不可用，处理状态为 {str(visual.get('status') or 'unknown')}；不要据此推断没有曲名画面。",
+                ]
         lines.append("**质量提示**")
         if warning_lines:
             lines.extend(warning_lines)
@@ -253,6 +280,8 @@ def build_codex_prompt(
             lines.extend(["```text", _fence_text("\n".join(transcript_lines)), "```"])
         else:
             lines.append("- 无有效转写")
+        if visual_lines:
+            lines.extend(["", "**画面文字辅助证据**", "", *visual_lines])
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
@@ -276,10 +305,38 @@ def build_web_prompt(
                 continue
             transcript_lines.append(f"[{label}] {text[:900]}")
         warning_lines = build_transcription_quality_warnings(item.get("models", []))
+        visual = item.get("visual_evidence")
+        ocr_values = visual.get("ocr_texts", []) if isinstance(visual, dict) else []
+        ocr_errors = visual.get("ocr_errors", []) if isinstance(visual, dict) else []
+        visual_texts = (
+            [str(value).strip() for value in ocr_values if str(value).strip()]
+            if isinstance(ocr_values, list)
+            else []
+        )
+        visual_error_count = len(ocr_errors) if isinstance(ocr_errors, list) else 0
+        visual_section = ""
+        if isinstance(visual, dict):
+            if visual_texts:
+                visual_body = (
+                    "画面文字识别候选（辅助证据，不能单独证明演唱者）：\n"
+                    + "\n".join(f"- {value}" for value in visual_texts)
+                    + "\n- 画面中的作词、作曲、制作或字幕署名不一定是演唱者；需独立核实。"
+                )
+                if visual_error_count:
+                    visual_body += f"\n- 另有 {visual_error_count} 张画面处理失败，其余可用候选仍需核实。"
+            elif visual.get("status") == "complete_no_ocr_text":
+                visual_body = "画面文字识别：已处理抽样画面，但没有提取到可读文字；不要据此推断没有曲名画面。"
+            else:
+                visual_body = (
+                    f"画面证据不可用，处理状态为 {str(visual.get('status') or 'unknown')}；"
+                    "不要据此推断没有曲名画面。"
+                )
+            visual_section = "\n\n" + visual_body
         blocks.append(
             f"文件: {item.get('file_name','')}\n"
             f"转写质量提示:\n" + ("\n".join(warning_lines) if warning_lines else "- 无明显质量警告") + "\n\n"
             f"转写文本:\n" + ("\n".join(transcript_lines) if transcript_lines else "- 无有效转写")
+            + visual_section
         )
 
     end_index = start_index + max(len(batch_items) - 1, 0)
@@ -354,7 +411,8 @@ def build_web_prompt(
         + "要求：\n"
         "1. 每个文件单独判断最可能的歌曲。\n"
         "2. 优先根据日文歌词的连续两句或一句半去搜索，必要时多次搜索。\n"
-        "2.1 我可能补充提供视频截图或OCR证据；若某些编号把握不足，请在下一轮对话点名向我索要对应编号的截图/OCR证据。\n"
+        "2.1 我可能补充提供视频截图或画面文字识别证据；若某些编号把握不足，请在下一轮对话点名向我索要对应编号的截图或画面文字。\n"
+        "2.1.1 自动提取的画面文字只是候选证据；标题卡可提示曲名，但作词、作曲、制作或字幕署名不一定是演唱者，需另外核实。\n"
         "2.2 如果是术力口/VOCALOID/ボカロ曲，优先找到原创曲信息，不要把翻唱或 cover 当作原唱；歌手栏必须写成 `P主或作者 feat.原始音源歌姬/声库`，例如 `ひとしずくP feat.鏡音リン・鏡音レン`。只写 P 主或作者、未写音源时不得定稿。\n"
         "2.3 只有真正的客演、音源歌姬或声库才使用 `feat.`；普通组合、双人组、多人歌手或联合艺人不要硬写 `feat.`，可用 `、`、`/`、`&` 或官方写法连接。\n"
         "2.4 如果某条写着“转写疑似崩坏”或转写只有单字重复，禁止根据这段硬猜；应结合完整转写、评论候选或前后歌单检索，仍不足就输出未确定。\n"

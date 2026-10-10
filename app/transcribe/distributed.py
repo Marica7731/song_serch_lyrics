@@ -26,6 +26,11 @@ from app.transcribe.multi_model import (
     _process_video_for_compare,
     parse_model_specs,
 )
+from app.transcribe.visual_corroboration import (
+    load_materialized_audio_slice_index,
+    resolve_rendered_clip,
+    write_low_quality_visual_evidence,
+)
 from app.utils.logger import setup_logger
 from scripts.send_feishu_notice import send_feishu_text
 
@@ -133,6 +138,9 @@ def _task_id(video_id: str, path: Path) -> str:
 def build_required_tasks(
     files_by_video_id: dict[str, list[str]],
     primary_label: str,
+    *,
+    materialized_audio_index: dict[str, dict[str, Any]] | None = None,
+    render_output_root: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     tasks: list[dict[str, Any]] = []
     for video_id, values in files_by_video_id.items():
@@ -142,6 +150,12 @@ def build_required_tasks(
                 raise DistributedAsrError(f"ASR 输入不存在：{path}")
             artifact_root = path.parent / "_lyrics_compare"
             srt_path = _primary_srt_path(artifact_root / "srt", path, primary_label)
+            visual_path, visual_status = resolve_rendered_clip(
+                path,
+                video_id,
+                materialized_audio_index or {},
+                render_output_root,
+            )
             tasks.append(
                 {
                     "task_id": _task_id(video_id, path),
@@ -153,6 +167,8 @@ def build_required_tasks(
                     "duration_seconds": round(_wav_duration_seconds(path), 3),
                     "artifact_root": str(artifact_root.resolve()),
                     "srt_path": str(srt_path.resolve()),
+                    "visual_path": visual_path,
+                    "visual_status": visual_status,
                 }
             )
     return tasks
@@ -1122,14 +1138,22 @@ def run_distributed_audio_asr(
     language: str = "auto",
     remote_task_root: str = DEFAULT_REMOTE_TASK_ROOT,
     connect_timeout_seconds: int = 8,
+    render_output_root: str | Path | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     if remote_mode not in {"auto", "off", "required"}:
         raise ValueError(f"unsupported remote ASR mode: {remote_mode}")
     work_root = work_root.resolve()
     manifest_path = work_root / RUN_MANIFEST_NAME
+    slice_index, slice_manifest_status = load_materialized_audio_slice_index(work_root)
+    visual_config = override_config(load_config(config_path), config_overrides)
     with distributed_run_lock(work_root):
-        required = build_required_tasks(files_by_video_id, primary_label)
+        required = build_required_tasks(
+            files_by_video_id,
+            primary_label,
+            materialized_audio_index=slice_index,
+            render_output_root=render_output_root,
+        )
         fingerprint = required_task_fingerprint(required, primary_label)
         previous: dict[str, Any] = {}
         if manifest_path.is_file():
@@ -1508,6 +1532,33 @@ def run_distributed_audio_asr(
                 }
             )
             _atomic_write_json(manifest_path, run_manifest)
+        visual_summary = write_low_quality_visual_evidence(
+            required,
+            low_quality_evidence_ids,
+            config=visual_config,
+        )
+        visual_summary["materialized_audio_manifest_status"] = slice_manifest_status
+        if progress_callback:
+            progress_callback(
+                {
+                    "schema_version": 1,
+                    "event": "visual_corroboration_finished",
+                    "host": "coordinator",
+                    "phase": "post_asr",
+                    "planned": visual_summary.get("selected_low_quality_slices", 0),
+                    "completed": len(visual_summary.get("items") or []),
+                    "failed": visual_summary.get("failed_slices", 0),
+                    "unavailable": visual_summary.get("unavailable_slices", 0),
+                    "visualWarnings": visual_summary.get("visual_warning_slices", 0),
+                    "visualErrors": visual_summary.get("ocr_error_count", 0),
+                    "status": visual_summary.get("status", "unknown"),
+                    "ocr_text_count": visual_summary.get("ocr_text_count", 0),
+                    "timestamp": time.time(),
+                }
+            )
+        with manifest_lock:
+            run_manifest["visual_corroboration"] = visual_summary
+            _atomic_write_json(manifest_path, run_manifest)
         transfer_root = work_root / TRANSFER_ROOT_NAME / job_id
         shutil.rmtree(transfer_root, ignore_errors=True)
         if remaining:
@@ -1531,6 +1582,7 @@ def run_distributed_audio_asr(
             "remote_probe": probe,
             "hosts": host_results,
             "remote_cleanup_verified": remote_cleanup_verified,
+            "visual_corroboration": visual_summary,
         }
         remote_cleanup_state = "clean" if remote_cleanup_verified else "dirty"
         send_feishu_text(

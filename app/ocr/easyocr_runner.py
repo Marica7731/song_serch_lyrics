@@ -5,6 +5,7 @@ import re
 import subprocess
 from functools import lru_cache
 from pathlib import Path
+from typing import Iterable
 
 import cv2
 import numpy as np
@@ -37,16 +38,22 @@ def _media_duration(media_path: str) -> float:
 def _sample_points(duration: float, interval_sec: int, max_samples: int) -> list[float]:
     if duration <= 0:
         return [0.0]
-    points = [0.0]
+    points = sorted({point for point in (0.0, 2.0, 5.0, 10.0, 20.0, 30.0) if point < duration})
+    points = points[:max_samples]
+    tail = max(0.0, duration - 2.0)
+    include_tail = duration > 5 and len(points) < max_samples and all(
+        abs(point - tail) > 3.0 for point in points
+    )
+    regular_limit = max_samples - (1 if include_tail else 0)
     current = float(interval_sec)
-    while current < duration and len(points) < max_samples:
-        points.append(round(current, 2))
+    while current < duration and len(points) < regular_limit:
+        point = round(current, 2)
+        if point not in points:
+            points.append(point)
         current += interval_sec
-    if duration > 5 and len(points) < max_samples:
-        tail = max(0.0, duration - 2.0)
-        if all(abs(point - tail) > 2.0 for point in points):
-            points.append(round(tail, 2))
-    return points[:max_samples]
+    if include_tail and len(points) < max_samples:
+        points.append(round(tail, 2))
+    return sorted(set(points))[:max_samples]
 
 
 def _extract_frame(video_path: str, out_path: Path, timestamp: float) -> Path | None:
@@ -128,6 +135,35 @@ def _get_reader(model_root: str | None, gpu: bool):
         ensure_dir(easyocr_root)
         os.environ.setdefault("EASYOCR_MODULE_PATH", str(easyocr_root))
     return easyocr.Reader(["ja", "en"], gpu=gpu, verbose=False)
+
+
+def extract_image_ocr_texts(
+    image_paths: Iterable[str | Path],
+    model_root: str | None = None,
+    max_texts: int = 16,
+    gpu: bool = False,
+    errors: list[str] | None = None,
+) -> list[str]:
+    paths = [Path(path) for path in image_paths]
+    if not paths:
+        return []
+    reader = _get_reader(model_root, gpu)
+    collected: list[str] = []
+    for image_path in paths:
+        try:
+            image = _load_image_unicode_safe(image_path)
+            if image is None:
+                if errors is not None:
+                    errors.append(f"{image_path.name}: image_decode_failed")
+                continue
+            for _, text, confidence in reader.readtext(image, detail=1, paragraph=False):
+                if float(confidence) >= 0.25:
+                    collected.append(text)
+        except Exception as exc:
+            if errors is not None:
+                errors.append(f"{image_path.name}: {type(exc).__name__}: {exc}")
+            continue
+    return _dedupe_texts(collected, max_texts=max_texts)
 
 
 def extract_video_ocr_texts(

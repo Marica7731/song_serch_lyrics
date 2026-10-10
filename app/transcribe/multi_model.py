@@ -367,11 +367,45 @@ def _srt_to_plain_text(path: Path) -> str:
     return "\n".join(lines).strip()
 
 
+def _visual_evidence_for_audio_slice(audio_path: Path) -> dict | None:
+    sidecar = audio_path.parent / "_lyrics_compare" / "visual_evidence" / f"{audio_path.stem}.json"
+    if not sidecar.is_file():
+        return None
+    try:
+        payload = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {"status": "sidecar_unreadable", "ocr_texts": [], "screenshot_paths": []}
+    if not isinstance(payload, dict):
+        return {"status": "sidecar_invalid", "ocr_texts": [], "screenshot_paths": []}
+    ocr_values = payload.get("ocr_texts", [])
+    screenshot_values = payload.get("screenshot_paths", [])
+    ocr_screenshot_values = payload.get("ocr_screenshot_paths", [])
+    error_values = payload.get("ocr_errors", [])
+    return {
+        "status": str(payload.get("status") or "unknown"),
+        "rendered_video_status": str(payload.get("rendered_video_status") or "unknown"),
+        "ocr_status": str(payload.get("ocr_status") or "unknown"),
+        "ocr_texts": [str(value).strip() for value in ocr_values if str(value).strip()]
+        if isinstance(ocr_values, list)
+        else [],
+        "screenshot_paths": [
+            str(value).strip() for value in screenshot_values if str(value).strip()
+        ] if isinstance(screenshot_values, list) else [],
+        "ocr_screenshot_paths": [
+            str(value).strip() for value in ocr_screenshot_values if str(value).strip()
+        ] if isinstance(ocr_screenshot_values, list) else [],
+        "ocr_errors": [str(value).strip() for value in error_values if str(value).strip()]
+        if isinstance(error_values, list)
+        else [],
+    }
+
+
 def _output_from_existing_srt(file_path: str, srt_path: Path, primary_label: str) -> dict:
     video = Path(file_path)
     text = _srt_to_plain_text(srt_path)
     if not text:
         text = "已有 SRT 无可用正文，请重跑该文件。"
+    visual_evidence = _visual_evidence_for_audio_slice(video)
     model_item = {
         "engine": "existing_srt",
         "model_size": primary_label,
@@ -386,11 +420,14 @@ def _output_from_existing_srt(file_path: str, srt_path: Path, primary_label: str
         "models": [model_item],
         "segments": segments,
     }
+    if visual_evidence:
+        prompt_item["visual_evidence"] = visual_evidence
     return {
         "file_result": {
             "file_path": str(video.resolve()),
             "models": [model_item],
-            "screenshots": [],
+            "screenshots": visual_evidence.get("screenshot_paths", []) if visual_evidence else [],
+            "visual_evidence": visual_evidence or {},
         },
         "merged_lines": [
             f"===== {video.name} =====",
@@ -408,7 +445,7 @@ def _output_from_existing_srt(file_path: str, srt_path: Path, primary_label: str
                 "srt_path": str(srt_path.resolve()),
                 "input_path": str(video.resolve()),
                 "used_separation": False,
-                "screenshot_count": 0,
+                "screenshot_count": len(visual_evidence.get("screenshot_paths", [])) if visual_evidence else 0,
                 "rerun_reason": "resume_existing_srt",
             }
         ],
