@@ -51,6 +51,8 @@ class UnconfirmedSearchPromptTests(unittest.TestCase):
             text = output.read_text(encoding="utf-8")
             self.assertEqual((entries, videos), (1, 1))
             self.assertIn("可使用具有合理置信度的网站", text)
+            self.assertIn("明确查歌ネット（包括 Global 页面）", text)
+            self.assertIn("区分页面未收录、当前无法访问和没有可检索歌词", text)
             self.assertIn("不要输出查询词、建议搜索片段、URL", text)
             self.assertIn("頭の歌詞", text)
             self.assertIn("結尾の歌詞", text)

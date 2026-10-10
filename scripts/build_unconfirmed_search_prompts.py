@@ -6,6 +6,11 @@ import argparse
 import json
 import re
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.songfind.prompt_rules import JAPANESE_LYRIC_SEARCH_RULE
 
 
 TARGETS = {
@@ -92,6 +97,7 @@ def build(work_root: Path, output: Path, date: str, precheck: Path | None = None
         f"# 未确定歌曲搜歌提示词（{len(entries)} 条）",
         "",
         "请结合评论候选和完整 ASR 自行联网搜索歌名与歌手。可使用具有合理置信度的网站，不要求官网、固定来源数量或返回链接；不要因为第一轮没有直接命中就批量写未确定。",
+        JAPANESE_LYRIC_SEARCH_RULE,
         "输出时只写标准 `歌名 - 歌手`。日文歌曲使用日文原标题，术力口/VOCALOID/UTAU/CeVIO 使用 `P主 feat.音源`；不要输出查询词、建议搜索片段、URL、来源、证据或核验散文。",
         "只有相关搜索后仍无合理候选，或同名候选与 ASR/评论冲突且无法区分时，才写 `未确定 - 未确定`。",
         "",
