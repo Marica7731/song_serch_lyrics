@@ -21,7 +21,7 @@ FEISHU_TIMELINE_CONFIG = Path(__file__).resolve().parents[1] / "config" / "feish
 TENANT_TOKEN_URL = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
 CREATE_MESSAGE_URL = "https://open.feishu.cn/open-apis/im/v1/messages"
 NOTICE_TAIL_LINES = 12
-RECIPIENT_ID_TYPES = {"open_id", "union_id", "user_id", "chat_id"}
+RECIPIENT_ID_TYPES = {"open_id", "union_id", "user_id", "email", "chat_id"}
 TAIPEI_TIMEZONE = ZoneInfo("Asia/Taipei")
 
 
@@ -45,7 +45,7 @@ def _load_timeline_config() -> tuple[str, str, str, str]:
     if not isinstance(recipient_id, str) or not recipient_id.strip():
         raise FeishuNoticeError(
             "时间线机器人本机配置缺少 recipient_id；请填当前应用的 open_id、"
-            "同开发者应用可共用的 union_id、user_id 或 chat_id"
+            "同开发者应用可共用的 union_id、user_id、email 或 chat_id"
         )
     if recipient_id_type not in RECIPIENT_ID_TYPES:
         allowed = ", ".join(sorted(RECIPIENT_ID_TYPES))

@@ -67,6 +67,38 @@ def test_sends_text_as_timeline_bot(tmp_path, monkeypatch, capsys):
     assert json.loads(message["content"]) == {"text": "2026-10-12 ASR 开始 08:30:00 耗时 0 秒"}
 
 
+def test_sends_to_email_recipient_without_contact_lookup(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "feishu_timeline.local.json"
+    config.write_text(
+        json.dumps({
+            "app_id": "cli_test",
+            "app_secret": "test-secret",
+            "recipient_id": "timeline-user@example.com",
+            "recipient_id_type": "email",
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(notice, "FEISHU_TIMELINE_CONFIG", config)
+    requests = []
+
+    def fake_urlopen(request: Request, timeout):
+        requests.append(request)
+        if len(requests) == 1:
+            return FakeResponse({"code": 0, "tenant_access_token": "test-access-token"})
+        return FakeResponse({"code": 0, "data": {"message_id": "om_test_email_message"}})
+
+    monkeypatch.setattr(notice, "urlopen", fake_urlopen)
+
+    assert notice.send_feishu_text("test notice") is True
+    message_request = requests[1]
+    query = parse_qs(urlparse(message_request.full_url).query)
+    assert query == {"receive_id_type": ["email"]}
+    assert json.loads(message_request.data)["receive_id"] == "timeline-user@example.com"
+    output = capsys.readouterr()
+    assert "om_test_email_message" in output.out
+    assert "timeline-user@example.com" not in output.out + output.err
+
+
 def test_api_rejection_is_safe_and_non_blocking(tmp_path, monkeypatch, capsys):
     config = tmp_path / "feishu_timeline.local.json"
     config.write_text(

@@ -31,7 +31,7 @@ py -3.11 -X utf8 scripts\send_feishu_notice.py --text "自定义内容"
 核心逻辑（`send_feishu_text`）：
 
 1. 从 Git 忽略的 `config/feishu_timeline.local.json` 读取专用应用的 `app_id` 和 `app_secret`。
-2. 从同一份本机配置读取 `recipient_id` 与 `recipient_id_type`，用专用应用获取短期 tenant access token 并发送文本消息。不能把其他应用的 `open_id` 直接用于“时间线”机器人；优先使用同开发者下可共用的 `union_id`，或配置当前应用自己的 `open_id`。
+2. 从同一份本机配置读取 `recipient_id` 与 `recipient_id_type`，用专用应用获取短期 tenant access token 并发送文本消息。不能把其他应用的 `open_id` 直接用于“时间线”机器人；优先使用同开发者下可共用的 `union_id`，或配置当前应用自己的 `open_id`。官方发送接口也接受 `email` 作为收件人类型，可在无需通讯录读取权限时直接按邮箱发送。
 3. 不把 app secret、访问令牌或收件人写入源码、回执或日志；返回中只记录成功消息编号或安全错误类别。
 4. 发送异常只回显安全错误到 stderr 并返回失败码，不影响 ASR、提示词或渲染工作。
 
@@ -40,7 +40,7 @@ py -3.11 -X utf8 scripts\send_feishu_notice.py --text "自定义内容"
 ## 前置条件
 
 - 飞书“时间线”应用已发布，并拥有 `im:message:send_as_bot` 权限。
-- `config/feishu_timeline.local.json` 必须含 `app_id`、`app_secret`、`recipient_id` 与 `recipient_id_type` 字段；该文件已加入 `.gitignore`。`recipient_id_type` 支持 `open_id`、`union_id`、`user_id`、`chat_id`。
+- `config/feishu_timeline.local.json` 必须含 `app_id`、`app_secret`、`recipient_id` 与 `recipient_id_type` 字段；该文件已加入 `.gitignore`。`recipient_id_type` 支持 `open_id`、`union_id`、`user_id`、`email`、`chat_id`。
 - 不从环境变量 `MY_FEISHU_OPEN_ID` 读取收件人，因为它可能属于其他应用。不得通过命令行参数传递 app secret。
 
 本机配置结构示例（只在本机填写真实值）：
