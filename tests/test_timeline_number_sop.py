@@ -2141,7 +2141,8 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
 
     naming_prompt = (
-        f"video_id: {VIDEO_ID}\n"
+        "待命名稿件：\n"
+        f"1. video_id: {VIDEO_ID}\n"
         "原标题：Original title\n"
         "APP 模板：${template_title} ${translated_title}\n"
         "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
@@ -2284,7 +2285,8 @@ def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_ev
             "resolved_title_skeleton": "群友推荐 2026-10-11 <translated_title>",
         }
         naming_prompt = (
-            f"video_id: {VIDEO_ID}\n"
+            "待命名稿件：\n"
+            f"1. video_id: {VIDEO_ID}\n"
             "原标题：原始直播标题\n"
             "APP 模板：${template_title} ${date} ${translated_title}\n"
             "变量已展开的完整标题骨架：群友推荐 2026-10-11 <translated_title>\n"
@@ -2446,7 +2448,8 @@ def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp
     import scripts.publish_prompts_github as publish_module
 
     naming_prompt = (
-        f"video_id: {VIDEO_ID}\n"
+        "待命名稿件：\n"
+        f"1. video_id: {VIDEO_ID}\n"
         "原标题：Original title\n"
         "APP 模板：${template_title} ${translated_title}\n"
         "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"

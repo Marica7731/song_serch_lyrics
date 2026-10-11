@@ -59,8 +59,21 @@ def _v3_context_source_ids(prompt: str) -> tuple[list[str], list[str]]:
         return [], []
     end = prompt.find("## 输入文件", start)
     context = prompt[start:end if end >= 0 else len(prompt)]
+    naming_heading = re.search(r"(?im)^\s*待命名稿件\s*[:：]\s*$", context)
+    if naming_heading is None:
+        return [], []
+    naming_context = context[naming_heading.end():]
+    naming_end = re.search(
+        r"(?im)^(?:\s*v3\s*输出结构如下\s*[:：]?|\s*#{1,6}\s+)",
+        naming_context,
+    )
+    if naming_end is not None:
+        naming_context = naming_context[:naming_end.start()]
     matches = list(
-        re.finditer(r"(?m)^\s*(?:\d+\.\s*)?video_id:\s*([A-Za-z0-9_-]{11})\s*$", context)
+        re.finditer(
+            r"(?m)^\s*(?:\d+\.\s*)?video_id:\s*([A-Za-z0-9_-]{11})\s*$",
+            naming_context,
+        )
     )
     video_ids: list[str] = []
     incomplete: list[str] = []
@@ -68,7 +81,7 @@ def _v3_context_source_ids(prompt: str) -> tuple[list[str], list[str]]:
     for index, match in enumerate(matches):
         video_id = match.group(1)
         block_end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
-        item_block = context[match.start():block_end]
+        item_block = naming_context[match.start():block_end]
         video_ids.append(video_id)
         fields = [
             re.search(rf"(?m)^\s*{re.escape(label)}\s*(.*?)\s*$", item_block)

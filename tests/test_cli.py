@@ -375,6 +375,18 @@ class BatchMergedPromptTests(unittest.TestCase):
             prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
             prompt.write_text(
                 "ASR search instructions\n"
+                "\n"
+                "## 未匹配稿件清单\n"
+                "1. video_id: djQmHDF960c\n"
+                "此项没有打开的稿件。\n"
+                "### 旧版说明\n"
+                "不要让这段内容影响其他搜歌输入。\n"
+                "\n"
+                "## 歌词核验\n"
+                "保留歌词搜索。\n"
+                "\n"
+                "如果来源没有匹配，\n"
+                "不得输出该视频的 V3 JSON。\n"
                 "若未匹配到打开的稿件，不得生成该视频的 V3 JSON。\n"
                 "若分P数量不匹配，不输出 V3 JSON。\n",
                 encoding="utf-8",
@@ -398,6 +410,13 @@ class BatchMergedPromptTests(unittest.TestCase):
             )
 
         self.assertIn("ASR search instructions", text)
+        self.assertIn("V3 JSON 的 items 必须严格按全部输入 video_id 各生成一项", text)
+        self.assertIn("## 歌词核验", text)
+        self.assertIn("保留歌词搜索。", text)
+        self.assertNotIn("## 未匹配稿件清单", text)
+        self.assertNotIn("此项没有打开的稿件。", text)
+        self.assertNotIn("如果来源没有匹配，", text)
+        self.assertNotIn("不得输出该视频的 V3 JSON。", text)
         self.assertIn("所有输入来源都必须保留各自的 V3 命名项", text)
         self.assertNotIn("若未匹配到打开的稿件，不得生成该视频的 V3 JSON", text)
         self.assertNotIn("若分P数量不匹配，不输出 V3 JSON", text)
