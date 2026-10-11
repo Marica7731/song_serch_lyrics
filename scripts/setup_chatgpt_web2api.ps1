@@ -61,12 +61,28 @@ $env:PIP_CACHE_DIR = $pipCache
 if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned ChatGPT browser bridge (exit $LASTEXITCODE)." }
 
 New-Item -ItemType Directory -Force -Path $dataRoot, $profileRoot | Out-Null
+
+function Get-InstalledChromeExecutable {
+    $candidates = @(
+        (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe')
+    ) | Where-Object { $_ }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return (Get-Item -LiteralPath $candidate).FullName
+        }
+    }
+    throw 'Google Chrome was not found. Install Chrome or set chrome_path to its executable in the bridge configuration.'
+}
+
 if (-not (Test-Path -LiteralPath $bridgeConfig)) {
+    $chromePath = Get-InstalledChromeExecutable
     $config = [ordered]@{
         port = 8080
         host = '127.0.0.1'
         cdp_port = 9222
-        chrome_path = 'auto'
+        chrome_path = $chromePath
         user_data_dir = $profileRoot
         headless = $false
         default_model = 'auto'
@@ -86,6 +102,10 @@ if (-not (Test-Path -LiteralPath $bridgeConfig)) {
     }
     if ([string]$existing.user_data_dir -ne $profileRoot) {
         throw "Existing bridge config uses a different browser profile; it was preserved: $bridgeConfig"
+    }
+    if ([string]$existing.chrome_path -eq 'auto' -or [string]::IsNullOrWhiteSpace([string]$existing.chrome_path)) {
+        $existing.chrome_path = Get-InstalledChromeExecutable
+        $existing | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $bridgeConfig -Encoding utf8
     }
 }
 

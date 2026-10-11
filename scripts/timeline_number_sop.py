@@ -8,18 +8,22 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 RUNS_ROOT = Path(r"G:\codex-work\_timeline_sop_runs")
 RENDER_OUTPUT_ROOT = Path(r"E:\clip\a")
 FINAL_SONGLIST_ROOT = Path(r"E:\clip")
 ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
+DEFAULT_RESOLVE_INSTALL_ROOT = Path(r"G:\DaVinci Resolve")
 EXPORT_WAIT_SECONDS = 120
 ASR_TIMEOUT_SECONDS = 12 * 60 * 60
 SOURCE_STABLE_SECONDS = 8.0
@@ -86,28 +90,48 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 class RunLedger:
-    def __init__(self, run_root: Path, timeline_number: int):
+    def __init__(
+        self,
+        run_root: Path,
+        timeline_number: int,
+        *,
+        started_at: str | None = None,
+        elapsed_offset_seconds: float = 0.0,
+        initial_state: dict[str, Any] | None = None,
+    ):
         self.run_root = run_root
         self.started_monotonic = time.monotonic()
+        self.elapsed_offset_seconds = max(
+            0.0,
+            elapsed_offset_seconds,
+            float((initial_state or {}).get("elapsed_seconds") or 0.0),
+        )
         self.state_path = run_root / "timeline_sop_state.json"
         self.events_path = run_root / "timeline_sop_events.jsonl"
         self._lane_started: dict[str, float] = {}
-        self.state: dict[str, Any] = {
+        self.state = initial_state or {
             "schema": "timeline-number-sop/v1",
             "run_id": run_root.name,
             "timeline_number": timeline_number,
-            "started_at": _stamp(),
+            "started_at": started_at or _stamp(),
             "updated_at": _stamp(),
             "lanes": {},
             "lane_plan": LANE_PLAN,
             "manual_submission": "required_after_user_review",
             "automatic_submission_called": False,
         }
+        self.state.setdefault("lanes", {})
+        self.state.setdefault("lane_plan", LANE_PLAN)
+        self.state.setdefault("manual_submission", "required_after_user_review")
+        self.state["automatic_submission_called"] = False
         self._write()
 
     def _write(self) -> None:
         self.state["updated_at"] = _stamp()
-        self.state["elapsed_seconds"] = round(time.monotonic() - self.started_monotonic, 3)
+        self.state["elapsed_seconds"] = round(
+            self.elapsed_offset_seconds + time.monotonic() - self.started_monotonic,
+            3,
+        )
         _atomic_json(self.state_path, self.state)
 
     def record(
@@ -153,7 +177,10 @@ class RunLedger:
         self._write()
         event = {
             "timestamp": _stamp(),
-            "elapsed_seconds": round(now - self.started_monotonic, 3),
+            "elapsed_seconds": round(
+                self.elapsed_offset_seconds + now - self.started_monotonic,
+                3,
+            ),
             "lane": lane,
             "state": state,
             "detail": detail,
@@ -162,6 +189,14 @@ class RunLedger:
         with self.events_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
             handle.flush()
+        checkpoint = expected_checkpoint or detail
+        if checkpoint:
+            checkpoint = " ".join(checkpoint.split())[:240]
+        suffix = f" | {checkpoint}" if checkpoint else ""
+        print(
+            f"[{event['timestamp']}] +{event['elapsed_seconds']:.1f}s [{lane}] {state}{suffix}",
+            flush=True,
+        )
 
 
 class TimelineRunLock:
@@ -201,6 +236,33 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def parse_timeline_numbers(specification: str) -> list[int]:
+    """Parse one timeline number, inclusive ranges, and comma/space-separated lists."""
+    normalized = re.sub(r"\s*[-~～]\s*", "-", str(specification or "").strip())
+    if not normalized:
+        raise ValueError("enter a timeline number, range, or list")
+    tokens = re.split(r"[\s,，;；、]+", normalized)
+    numbers: list[int] = []
+    for token in tokens:
+        if not token:
+            continue
+        match = re.fullmatch(r"(\d{1,3})(?:-(\d{1,3}))?", token)
+        if not match:
+            raise ValueError(f"invalid timeline selector: {token!r}")
+        start = int(match.group(1))
+        end = int(match.group(2) or start)
+        if not 1 <= start <= 999 or not 1 <= end <= 999:
+            raise ValueError("timeline numbers must be between 1 and 999")
+        if end < start:
+            raise ValueError(f"timeline range runs backwards: {token!r}")
+        numbers.extend(range(start, end + 1))
+    if not numbers:
+        raise ValueError("enter at least one timeline number")
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("timeline selector contains a duplicate number")
+    return numbers
+
+
 def _append_log(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
@@ -208,9 +270,56 @@ def _append_log(path: Path, text: str) -> None:
         handle.flush()
 
 
+def _resolve_worker_runtime() -> tuple[Path, Path, Path, Path]:
+    install_root = Path(os.environ.get("RESOLVE_INSTALL_ROOT") or DEFAULT_RESOLVE_INSTALL_ROOT).resolve()
+    python_executable = Path(
+        os.environ.get("RESOLVE_PYTHON_EXECUTABLE")
+        or install_root / "ResolvePython" / "ResolvePython.exe"
+    ).resolve()
+    script_modules = Path(
+        os.environ.get("RESOLVE_SCRIPT_API")
+        or install_root / "ResolvePython" / "lib" / "modules"
+    ).resolve()
+    script_library = Path(
+        os.environ.get("RESOLVE_SCRIPT_LIB") or install_root / "fusionscript.dll"
+    ).resolve()
+    return install_root, python_executable, script_modules, script_library
+
+
+def _resolve_worker_failure_detail(
+    exit_code: int | None,
+    worker_state: dict[str, Any],
+    console_path: Path,
+    timeout_seconds: int,
+) -> str:
+    if exit_code is None:
+        return (
+            f"Resolve worker timed out after {timeout_seconds}s before ALE/EDL export; "
+            f"the worker was stopped. Log: {console_path}"
+        )
+    worker_error = str(
+        worker_state.get("error")
+        or worker_state.get("render_error")
+        or "worker exited without a terminal error receipt"
+    )
+    return (
+        f"Resolve worker exited before ALE/EDL export (exit={exit_code}): "
+        f"{worker_error}. Log: {console_path}"
+    )
+
+
 def _start_resolve_worker(timeline_number: int, run_root: Path, console_path: Path) -> subprocess.Popen[Any]:
+    install_root, python_executable, script_modules, script_library = _resolve_worker_runtime()
+    required_paths = (
+        ("Resolve Python executable", python_executable, python_executable.is_file()),
+        ("Resolve scripting modules", script_modules, script_modules.is_dir()),
+        ("Resolve scripting library", script_library, script_library.is_file()),
+    )
+    missing = [f"{label}: {path}" for label, path, exists in required_paths if not exists]
+    if missing:
+        raise FileNotFoundError("Resolve scripting runtime is incomplete: " + "; ".join(missing))
     command = [
-        sys.executable,
+        str(python_executable),
         str(RESOLVE_WORKER),
         "--timeline-number",
         str(timeline_number),
@@ -219,10 +328,20 @@ def _start_resolve_worker(timeline_number: int, run_root: Path, console_path: Pa
         "--render-output-root",
         str(RENDER_OUTPUT_ROOT),
     ]
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "RESOLVE_INSTALL_ROOT": str(install_root),
+            "RESOLVE_PYTHON_EXECUTABLE": str(python_executable),
+            "RESOLVE_SCRIPT_API": str(script_modules),
+            "RESOLVE_SCRIPT_LIB": str(script_library),
+        }
+    )
     with console_path.open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
             command,
             cwd=REPO_ROOT,
+            env=environment,
             stdin=subprocess.DEVNULL,
             stdout=output,
             stderr=subprocess.STDOUT,
@@ -561,6 +680,8 @@ def _prepare_publish_and_send(
     state_path: Path,
     local_config_root: Path,
     run_started: datetime,
+    existing_handoff_state: dict[str, Any] | None = None,
+    existing_publish_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from app.cli import _build_edl_timeline_text, _merge_gpt_prompt
     from scripts.chatgpt_web_bridge import (
@@ -571,86 +692,117 @@ def _prepare_publish_and_send(
     )
     from scripts.publish_prompts_github import publish
 
-    handoff_state: dict[str, Any] = {
-        "updated_at": _stamp(),
-        "github_state": "starting",
-        "chatgpt_state": "waiting",
-        "draft_apply_state": "waiting",
-    }
-    _atomic_json(state_path, handoff_state)
-    prompt_paths = sorted(
-        {
-            Path(str(path)).resolve()
-            for result in asr_summary.get("results", [])
-            if isinstance(result, dict)
-            for path in (result.get("web_search_prompt_files") or [])
-            if str(path) and Path(str(path)).is_file()
-        }
-    )
-    if not prompt_paths:
-        raise RuntimeError("ASR terminal summary did not identify any source-level web search prompts")
-    all_source_ids = [str(item["video_id"]) for item in sources]
-    timeline_text = _build_edl_timeline_text(run_root, all_source_ids or None)
-    context_items = [item for item in (context.get("items") or []) if isinstance(item, dict)]
-    prompt_context = context if context_items else None
-    merged_path = run_root / (
-        "网页版GPT大搜歌提示词_V3.md" if prompt_context is not None else "网页版GPT大搜歌提示词.md"
-    )
-    merge_result = _merge_gpt_prompt(
-        [str(path) for path in prompt_paths],
-        output=str(merged_path),
-        timeline_text=timeline_text,
-        biliup_context=prompt_context,
-    )
-    private_read_marker = append_private_prompt_read_challenge(merge_result["output"])
-    handoff_state.update(
-        {
-            "prompt_path": str(merge_result["output"]),
-            "prompt_count": len(prompt_paths),
-            "context_item_count": len(context.get("items") or []),
-            "private_prompt_read_marker": private_read_marker,
-            "github_state": "running",
+    handoff_state: dict[str, Any] = dict(
+        existing_handoff_state
+        or {
             "updated_at": _stamp(),
+            "github_state": "starting",
+            "chatgpt_state": "waiting",
+            "draft_apply_state": "waiting",
         }
     )
-    _atomic_json(state_path, handoff_state)
-
-    video_ids = [
-        str(item.get("video_id") or "").strip()
-        for item in context_items
-        if isinstance(item, dict) and item.get("video_id")
-    ] or all_source_ids
-    comments_dir = run_root / "youtube_comment_raw"
-    comment_jsons = [comments_dir / f"{video_id}.info.json" for video_id in video_ids]
-    publish_result = publish(
-        merged_path,
-        prompt_paths,
-        run_root.name,
-        comment_jsons=comment_jsons,
-    )
-    _atomic_json(run_root / "github_publish_receipt.json", publish_result)
-    if not publish_result.get("pushed") or not publish_result.get("raw_links"):
+    context_items = [item for item in (context.get("items") or []) if isinstance(item, dict)]
+    if existing_handoff_state is not None:
+        merged_path = Path(str(handoff_state.get("prompt_path") or "")).resolve()
+        expected_merged_path = (run_root / "网页版GPT大搜歌提示词_V3.md").resolve()
+        private_read_marker = str(handoff_state.get("private_prompt_read_marker") or "")
+        raw_links = [str(item) for item in (handoff_state.get("github_raw_links") or [])]
+        receipt_links = [str(item) for item in ((existing_publish_result or {}).get("raw_links") or [])]
+        if (
+            merged_path != expected_merged_path
+            or not merged_path.is_file()
+            or not re.fullmatch(r"PRIVATE_PROMPT_READ:[0-9a-f]{32}", private_read_marker)
+            or not existing_publish_result
+            or existing_publish_result.get("pushed") is not True
+            or not raw_links
+            or raw_links != receipt_links
+            or str(handoff_state.get("github_target") or "")
+            != str(existing_publish_result.get("target") or "")
+        ):
+            raise RuntimeError("saved pre-send GPT handoff does not match its completed private publish receipt")
         handoff_state.update(
             {
-                "github_state": "failed",
-                "github_detail": str(publish_result.get("reason") or "private prompt push did not complete"),
+                "github_state": "completed",
+                "chatgpt_state": "starting_bridge",
                 "updated_at": _stamp(),
             }
         )
         _atomic_json(state_path, handoff_state)
-        raise RuntimeError(handoff_state["github_detail"])
-    raw_links = [str(item) for item in publish_result["raw_links"]]
-    handoff_state.update(
-        {
-            "github_state": "completed",
-            "github_target": str(publish_result.get("target") or ""),
-            "github_raw_links": raw_links,
-            "github_finished_at": _stamp(),
-            "chatgpt_state": "starting_bridge",
-            "updated_at": _stamp(),
-        }
-    )
-    _atomic_json(state_path, handoff_state)
+    else:
+        _atomic_json(state_path, handoff_state)
+        prompt_paths = sorted(
+            {
+                Path(str(path)).resolve()
+                for result in asr_summary.get("results", [])
+                if isinstance(result, dict)
+                for path in (result.get("web_search_prompt_files") or [])
+                if str(path) and Path(str(path)).is_file()
+            }
+        )
+        if not prompt_paths:
+            raise RuntimeError("ASR terminal summary did not identify any source-level web search prompts")
+        all_source_ids = [str(item["video_id"]) for item in sources]
+        timeline_text = _build_edl_timeline_text(run_root, all_source_ids or None)
+        prompt_context = context if context_items else None
+        merged_path = run_root / (
+            "网页版GPT大搜歌提示词_V3.md" if prompt_context is not None else "网页版GPT大搜歌提示词.md"
+        )
+        merge_result = _merge_gpt_prompt(
+            [str(path) for path in prompt_paths],
+            output=str(merged_path),
+            timeline_text=timeline_text,
+            biliup_context=prompt_context,
+        )
+        private_read_marker = append_private_prompt_read_challenge(merge_result["output"])
+        handoff_state.update(
+            {
+                "prompt_path": str(merge_result["output"]),
+                "prompt_count": len(prompt_paths),
+                "context_item_count": len(context.get("items") or []),
+                "private_prompt_read_marker": private_read_marker,
+                "github_state": "running",
+                "updated_at": _stamp(),
+            }
+        )
+        _atomic_json(state_path, handoff_state)
+
+        video_ids = [
+            str(item.get("video_id") or "").strip()
+            for item in context_items
+            if isinstance(item, dict) and item.get("video_id")
+        ] or all_source_ids
+        comments_dir = run_root / "youtube_comment_raw"
+        comment_jsons = [comments_dir / f"{video_id}.info.json" for video_id in video_ids]
+        publish_result = publish(
+            merged_path,
+            prompt_paths,
+            run_root.name,
+            comment_jsons=comment_jsons,
+            allow_unverified_comments=True,
+        )
+        _atomic_json(run_root / "github_publish_receipt.json", publish_result)
+        if not publish_result.get("pushed") or not publish_result.get("raw_links"):
+            handoff_state.update(
+                {
+                    "github_state": "failed",
+                    "github_detail": str(publish_result.get("reason") or "private prompt push did not complete"),
+                    "updated_at": _stamp(),
+                }
+            )
+            _atomic_json(state_path, handoff_state)
+            raise RuntimeError(handoff_state["github_detail"])
+        raw_links = [str(item) for item in publish_result["raw_links"]]
+        handoff_state.update(
+            {
+                "github_state": "completed",
+                "github_target": str(publish_result.get("target") or ""),
+                "github_raw_links": raw_links,
+                "github_finished_at": _stamp(),
+                "chatgpt_state": "starting_bridge",
+                "updated_at": _stamp(),
+            }
+        )
+        _atomic_json(state_path, handoff_state)
 
     bridge = load_bridge_settings(local_config_root)
     bridge_log = run_root / "logs" / "chatgpt_web2api.log"
@@ -833,6 +985,196 @@ def _read_source_manifest(run_root: Path) -> list[dict[str, Any]]:
     return [item for item in manifest["sources"] if isinstance(item, dict)]
 
 
+def resume_timeline_gpt(run_root: Path) -> int:
+    run_root = run_root.resolve()
+    runs_root = RUNS_ROOT.resolve()
+    try:
+        run_root.relative_to(runs_root)
+    except ValueError as exc:
+        raise ValueError(f"run folder must be inside {runs_root}") from exc
+
+    github_publish_receipt = _read_json(run_root / "github_publish_receipt.json")
+    previous_send_receipt = _read_json(run_root / "chatgpt_send_receipt.json")
+    if (run_root / "网页版GPT回复.md").exists() or (run_root / "biliup_draft_apply_receipt.json").exists():
+        raise RuntimeError("refusing to repeat a GPT handoff that already has an answer or draft-apply receipt")
+    previous_handoff = _read_json(run_root / "gpt_handoff_state.json")
+    reuse_handoff_state: dict[str, Any] | None = None
+    reuse_publish_result: dict[str, Any] | None = None
+    if previous_send_receipt is not None:
+        safe_pre_send_failure = (
+            previous_send_receipt.get("status") == "not_sent"
+            and previous_send_receipt.get("automatic_retry") is False
+            and previous_handoff is not None
+            and previous_handoff.get("chatgpt_state") == "failed_before_send"
+            and previous_handoff.get("github_state") == "completed"
+            and github_publish_receipt is not None
+            and github_publish_receipt.get("pushed") is True
+        )
+        if not safe_pre_send_failure:
+            raise RuntimeError("refusing to repeat or overlap a GPT handoff; the previous send is not proven unsent")
+        receipt_links = [str(item) for item in (github_publish_receipt.get("raw_links") or [])]
+        if not receipt_links or receipt_links != [
+            str(item) for item in (previous_handoff.get("github_raw_links") or [])
+        ]:
+            raise RuntimeError("refusing GPT recovery because the unsent handoff links do not match the publish receipt")
+        attempts_dir = run_root / "chatgpt_send_attempts"
+        attempts_dir.mkdir(parents=True, exist_ok=True)
+        attempt_number = 1
+        while (attempts_dir / f"attempt-{attempt_number:03d}-not-sent.json").exists():
+            attempt_number += 1
+        _atomic_json(attempts_dir / f"attempt-{attempt_number:03d}-not-sent.json", previous_send_receipt)
+        reuse_handoff_state = previous_handoff
+        reuse_publish_result = github_publish_receipt
+    elif previous_handoff is not None:
+        safe_before_send_state = (
+            previous_handoff.get("chatgpt_state") in {"waiting", "starting_bridge", "failed_before_send"}
+            and not previous_handoff.get("chatgpt_started_at")
+            and previous_handoff.get("github_state") == "completed"
+            and github_publish_receipt is not None
+            and github_publish_receipt.get("pushed") is True
+        )
+        if not safe_before_send_state:
+            raise RuntimeError("GPT handoff state is not proven to be before-send; inspect it before recovery")
+        reuse_handoff_state = previous_handoff
+        reuse_publish_result = github_publish_receipt
+
+    manifest = _read_json(run_root / "run_manifest.json")
+    state = _read_json(run_root / "timeline_sop_state.json")
+    source_records = _read_source_manifest(run_root)
+    if not manifest or not state or not source_records:
+        raise RuntimeError("run folder is missing its manifest, state, or timeline source list")
+    timeline_number = int(manifest.get("timeline_number") or 0)
+    if not 1 <= timeline_number <= 999:
+        raise RuntimeError("run manifest has an invalid timeline number")
+    if state.get("terminal") == "ready_for_manual_submission":
+        raise RuntimeError("this timeline run is already complete")
+    source_ids = [str(item.get("video_id") or "").strip() for item in source_records]
+    import_receipts = [
+        _read_json(run_root / "biliup_imports" / f"{video_id}.json")
+        for video_id in source_ids
+    ]
+    if any(not receipt or receipt.get("status") != "completed" for receipt in import_receipts):
+        raise RuntimeError("not every source has a completed Universal Import receipt")
+    asr_receipt = _read_json(run_root / "asr_log_receipt.json")
+    asr_path = Path(str((asr_receipt or {}).get("path") or ""))
+    if not asr_path.is_file():
+        raise RuntimeError("the completed ASR persistent log is missing")
+    asr_summary = _parse_asr_terminal_json(asr_path, run_root)
+    context = _read_json(run_root / "biliup_v3_context.json")
+    if not context:
+        raise RuntimeError("Biliup V3 context is missing; GPT handoff cannot be reconstructed")
+    try:
+        run_started = datetime.fromisoformat(str(manifest["started_at"]))
+    except (KeyError, ValueError) as exc:
+        raise RuntimeError("run manifest has no valid original start time") from exc
+
+    lock = TimelineRunLock(timeline_number)
+    lock.acquire()
+    try:
+        ledger = RunLedger(
+            run_root,
+            timeline_number,
+            initial_state=state,
+        )
+        ledger.record(
+            "biliup_import",
+            "completed",
+            f"confirmed source folders={len(import_receipts)}/{len(source_records)} from saved import receipts",
+        )
+        ledger.record(
+            "private_publish_and_web_gpt",
+            "running",
+            (
+                "retrying only a bridge-start failure proven not_sent; reusing the existing private prompt and publish receipt"
+                if previous_send_receipt is not None
+                else "resuming from verified ASR, V3 context, and completed import receipts before the GPT send"
+            ),
+            expected_checkpoint="publish private prompt, send raw links once, and save the GPT answer",
+        )
+        ledger.record("workflow", "running", "resuming only the missing GPT and draft-apply lanes")
+        try:
+            result = _prepare_publish_and_send(
+                timeline_number=timeline_number,
+                run_root=run_root,
+                sources=source_records,
+                asr_summary=asr_summary,
+                context=context,
+                state_path=run_root / "gpt_handoff_state.json",
+                local_config_root=REPO_ROOT,
+                run_started=run_started,
+                existing_handoff_state=reuse_handoff_state,
+                existing_publish_result=reuse_publish_result,
+            )
+        except Exception as exc:  # noqa: BLE001 - preserve actual send ambiguity and never retry here.
+            receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
+            handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
+            send_status = str(receipt.get("status") or "")
+            if send_status in {"sending", "unknown_or_failed"}:
+                lane_state = "unknown"
+                next_action = "Inspect the saved send receipt and web bridge conversation; do not resend automatically"
+            elif handoff.get("github_state") == "completed":
+                lane_state = "partial"
+                next_action = "Inspect the private publish and send receipts before continuing; do not publish or send again automatically"
+            else:
+                lane_state = "failed"
+                next_action = "Inspect the saved GPT handoff failure log before resuming"
+            _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
+            ledger.record(
+                "private_publish_and_web_gpt",
+                lane_state,
+                f"{type(exc).__name__}: {exc}",
+                next_action=next_action,
+            )
+            ledger.record("biliup_draft_apply", "skipped", "No validated GPT answer is available")
+            ledger.record("workflow", "failed", "GPT recovery did not reach a verified complete answer")
+            return _finish_run(ledger, run_root)
+
+        ledger.record(
+            "private_publish_and_web_gpt",
+            "completed",
+            f"answer={result.get('response_path')}; final_songlist={result.get('final_songlist_path')}; "
+            f"songlist={result.get('songlist_validation')}; V3={result.get('v3_validation')}",
+        )
+        expected_v3_ids = list(result.get("expected_v3_ids") or [])
+        imported_ids = {
+            str(receipt.get("source_video_id") or receipt.get("video_id") or "")
+            for receipt in import_receipts
+            if isinstance(receipt, dict)
+        }
+        if (
+            result.get("complete_v3_markdown")
+            and expected_v3_ids
+            and set(expected_v3_ids).issubset(imported_ids)
+        ):
+            ledger.record(
+                "biliup_draft_apply",
+                "running",
+                expected_checkpoint="apply the verified Markdown to matching open drafts and read back the receipt",
+            )
+            try:
+                answer = str((result.get("response") or {}).get("answer") or "")
+                receipt = _apply_songlist(answer, expected_v3_ids, run_root)
+                _atomic_json(run_root / "biliup_draft_apply_receipt.json", receipt)
+                ledger.record(
+                    "biliup_draft_apply",
+                    "completed",
+                    "Biliup accepted the verified Markdown for local drafts; no submission was called",
+                )
+            except Exception as exc:  # noqa: BLE001 - the GPT send is already complete and must not be repeated.
+                _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
+                ledger.record("biliup_draft_apply", "failed", f"{type(exc).__name__}: {exc}")
+        else:
+            ledger.record(
+                "biliup_draft_apply",
+                "skipped",
+                "GPT answer does not contain a complete V3 payload matching the imported source IDs",
+            )
+        ledger.record("workflow", "completed", "GPT recovery lane reached a terminal result")
+        return _finish_run(ledger, run_root)
+    finally:
+        lock.release()
+
+
 def _read_asr_output_for_process(
     process: subprocess.Popen[Any],
     console_path: Path,
@@ -848,17 +1190,39 @@ def _read_asr_output_for_process(
     return _parse_asr_terminal_json(log_path, run_root)
 
 
-def run_timeline_sop(timeline_number: int) -> int:
+def run_timeline_sop(
+    timeline_number: int,
+    *,
+    original_t0: datetime | None = None,
+    continued_from_run_ids: list[str] | None = None,
+    _on_run_root: Callable[[Path], None] | None = None,
+) -> int:
     if not 1 <= timeline_number <= 999:
         raise ValueError("timeline number must be between 1 and 999")
-    run_started = datetime.now().astimezone()
+    attempt_started = datetime.now().astimezone()
+    if original_t0 is not None:
+        if original_t0.tzinfo is None:
+            raise ValueError("original T0 must include a timezone offset")
+        t0 = original_t0.astimezone(attempt_started.tzinfo)
+        elapsed_offset_seconds = (attempt_started - t0).total_seconds()
+        if elapsed_offset_seconds < 0:
+            raise ValueError("original T0 cannot be in the future")
+    else:
+        t0 = attempt_started
+        elapsed_offset_seconds = 0.0
+    run_started = t0
     RUNS_ROOT.mkdir(parents=True, exist_ok=True)
-    run_id = run_started.strftime("%Y%m%dT%H%M%S") + f"_Timeline{timeline_number}_{os.getpid()}"
+    run_id = attempt_started.strftime("%Y%m%dT%H%M%S") + f"_Timeline{timeline_number}_{os.getpid()}"
     run_root = RUNS_ROOT / run_id
     run_root.mkdir(parents=False, exist_ok=False)
     log_dir = run_root / "logs"
     log_dir.mkdir()
-    ledger = RunLedger(run_root, timeline_number)
+    ledger = RunLedger(
+        run_root,
+        timeline_number,
+        started_at=t0.isoformat(timespec="milliseconds"),
+        elapsed_offset_seconds=elapsed_offset_seconds,
+    )
     lock = TimelineRunLock(timeline_number)
     try:
         lock.acquire()
@@ -887,12 +1251,16 @@ def run_timeline_sop(timeline_number: int) -> int:
         "run_id": run_id,
         "timeline_number": timeline_number,
         "started_at": ledger.state["started_at"],
+        "attempt_started_at": attempt_started.isoformat(timespec="milliseconds"),
+        "continued_from_run_ids": list(continued_from_run_ids or []),
         "run_root": str(run_root),
         "render_output_root": str(RENDER_OUTPUT_ROOT),
         "manual_submission_required": True,
         "automatic_submission_called": False,
     }
     _atomic_json(run_root / "run_manifest.json", run_meta)
+    if _on_run_root is not None:
+        _on_run_root(run_root)
 
     try:
         if not ASR_WRAPPER.is_file():
@@ -911,17 +1279,27 @@ def run_timeline_sop(timeline_number: int) -> int:
             time.sleep(0.5)
         ready_receipt = _read_json(export_ready)
         if not ready_receipt:
-            if resolve_process.poll() is None:
+            worker_exit_code = resolve_process.poll()
+            worker_state = _read_json(render_state_path) or {}
+            if worker_exit_code is None:
                 resolve_process.terminate()
                 try:
                     resolve_process.wait(timeout=5.0)
                 except subprocess.TimeoutExpired:
                     resolve_process.kill()
                     resolve_process.wait(timeout=5.0)
+            else:
+                ledger.state["resolve_worker_exit_code"] = worker_exit_code
+            failure_detail = _resolve_worker_failure_detail(
+                worker_exit_code,
+                worker_state,
+                resolve_console,
+                EXPORT_WAIT_SECONDS,
+            )
             ledger.record(
                 "resolve_export_render",
                 "failed",
-                f"No verified ALE/EDL export receipt after {EXPORT_WAIT_SECONDS}s; see {resolve_console}",
+                failure_detail,
             )
             ledger.record("asr", "skipped", "ALE/EDL export is required to start the recognition lane")
             return _finish_run(ledger, run_root)
@@ -1433,6 +1811,31 @@ def run_timeline_sop(timeline_number: int) -> int:
             },
         )
         return _finish_run(ledger, run_root)
+    except Exception as exc:  # noqa: BLE001 - persist unexpected coordinator failures as terminal lane states.
+        detail = f"Unhandled {type(exc).__name__}: {exc}"
+        _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
+        pending_futures = {
+            "biliup_account_selection": future_account,
+            "biliup_v3_context": future_context,
+            "biliup_import": future_import,
+            "private_publish_and_web_gpt": future_gpt,
+            "biliup_draft_apply": future_apply,
+        }
+        for lane, lane_state in list(ledger.state.get("lanes", {}).items()):
+            if lane_state.get("state") != "running":
+                continue
+            future = pending_futures.get(lane)
+            if future is not None and not future.done():
+                ledger.record(
+                    lane,
+                    "unknown",
+                    f"{detail}; the lane operation may still be in flight. Inspect its receipt before any retry.",
+                    next_action="Inspect the lane receipt and process state; do not retry an operation with an ambiguous result",
+                )
+            else:
+                ledger.record(lane, "failed", detail)
+        ledger.record("workflow", "failed", detail)
+        return _finish_run(ledger, run_root)
     finally:
         executor.shutdown(wait=False, cancel_futures=False)
         lock.release()
@@ -1604,7 +2007,102 @@ def _import_source_folder(
     }
 
 
+def run_timeline_batch(
+    timeline_numbers: list[int],
+    *,
+    original_t0: datetime | None = None,
+    continued_from_run_ids: list[str] | None = None,
+    requested_spec: str = "",
+) -> int:
+    if not timeline_numbers:
+        raise ValueError("at least one timeline number is required")
+    if any(not 1 <= number <= 999 for number in timeline_numbers):
+        raise ValueError("timeline numbers must be between 1 and 999")
+    if len(set(timeline_numbers)) != len(timeline_numbers):
+        raise ValueError("timeline batch contains a duplicate number")
+
+    batch_started = datetime.now().astimezone()
+    batch_id = batch_started.strftime("%Y%m%dT%H%M%S_%f") + f"_TimelineBatch_{os.getpid()}"
+    batch_root = RUNS_ROOT / "_batches" / batch_id
+    batch_root.mkdir(parents=True, exist_ok=False)
+    manifest_path = batch_root / "batch_manifest.json"
+    manifest: dict[str, Any] = {
+        "schema": "timeline-number-sop-batch/v1",
+        "batch_id": batch_id,
+        "requested_spec": requested_spec,
+        "timeline_numbers": timeline_numbers,
+        "started_at": batch_started.isoformat(timespec="milliseconds"),
+        "updated_at": _stamp(),
+        "state": "running",
+        "manual_submission_required": True,
+        "automatic_submission_called": False,
+        "runs": [],
+    }
+    _atomic_json(manifest_path, manifest)
+
+    for timeline_number in timeline_numbers:
+        item: dict[str, Any] = {
+            "timeline_number": timeline_number,
+            "state": "running",
+            "started_at": _stamp(),
+            "exit_code": None,
+        }
+        manifest["runs"].append(item)
+        manifest["updated_at"] = _stamp()
+        _atomic_json(manifest_path, manifest)
+
+        def record_run_root(path: Path, entry: dict[str, Any] = item) -> None:
+            entry["run_root"] = str(path)
+            manifest["updated_at"] = _stamp()
+            _atomic_json(manifest_path, manifest)
+
+        try:
+            exit_code = run_timeline_sop(
+                timeline_number,
+                original_t0=original_t0,
+                continued_from_run_ids=continued_from_run_ids,
+                _on_run_root=record_run_root,
+            )
+            item["exit_code"] = int(exit_code)
+            run_root = Path(str(item.get("run_root") or ""))
+            state = _read_json(run_root / "timeline_sop_state.json") if str(run_root) else None
+            item["terminal"] = str((state or {}).get("terminal") or "unknown")
+            item["state"] = "completed" if exit_code == 0 else "partial"
+            if state:
+                item["required_lane_states"] = state.get("required_lane_states", {})
+        except Exception as exc:  # noqa: BLE001 - continue later independent timeline runs.
+            item["exit_code"] = 2
+            item["state"] = "failed"
+            item["error"] = f"{type(exc).__name__}: {exc}"
+            _append_log(batch_root / f"Timeline {timeline_number} failure.log", traceback.format_exc())
+        finally:
+            item["finished_at"] = _stamp()
+            manifest["updated_at"] = _stamp()
+            _atomic_json(manifest_path, manifest)
+
+    complete = all(item.get("exit_code") == 0 for item in manifest["runs"])
+    manifest["state"] = "completed" if complete else "partial"
+    manifest["finished_at"] = _stamp()
+    manifest["elapsed_seconds"] = round(
+        (datetime.fromisoformat(manifest["finished_at"]) - batch_started).total_seconds(),
+        3,
+    )
+    _atomic_json(manifest_path, manifest)
+    print(f"TIMELINE_SOP_BATCH_TERMINAL={'COMPLETED' if complete else 'PARTIAL'}")
+    print(f"TIMELINE_SOP_BATCH_ROOT={batch_root}")
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0 if complete else 2
+
+
 def _finish_run(ledger: RunLedger, run_root: Path) -> int:
+    for lane, lane_state in list(ledger.state.get("lanes", {}).items()):
+        if lane_state.get("state") == "running":
+            ledger.record(
+                lane,
+                "failed",
+                "The coordinator reached a terminal exit without a terminal receipt for this lane.",
+                next_action="Inspect the lane log and receipt; resume only after confirming whether an external action completed",
+            )
     required = {
         "resolve_export_render",
         "asr",
@@ -1635,12 +2133,40 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run the numbered Resolve + ASR + private GitHub + web GPT + Biliup draft SOP."
+        description="Run one or more numbered Resolve + ASR + private GitHub + web GPT + Biliup draft SOPs."
     )
-    parser.add_argument("--timeline-number", required=True, type=int)
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--timeline-number", type=int, help="run one timeline (legacy option)")
+    selection.add_argument(
+        "--timeline-spec",
+        help="one number, inclusive range, or list, for example 23, 18-21, or 18,20,23",
+    )
+    selection.add_argument(
+        "--resume-gpt-run",
+        type=Path,
+        help="resume only the GPT handoff for a run with verified ASR/import receipts and no prior send receipt",
+    )
+    parser.add_argument("--original-t0", type=datetime.fromisoformat)
+    parser.add_argument("--continued-from", action="append", default=[])
     args = parser.parse_args(argv)
     try:
-        return run_timeline_sop(args.timeline_number)
+        if args.resume_gpt_run is not None:
+            return resume_timeline_gpt(args.resume_gpt_run)
+        if args.timeline_spec is not None:
+            timeline_numbers = parse_timeline_numbers(args.timeline_spec)
+            return run_timeline_batch(
+                timeline_numbers,
+                original_t0=args.original_t0,
+                continued_from_run_ids=args.continued_from,
+                requested_spec=args.timeline_spec,
+            )
+        if not 1 <= args.timeline_number <= 999:
+            raise ValueError("timeline number must be between 1 and 999")
+        return run_timeline_sop(
+            args.timeline_number,
+            original_t0=args.original_t0,
+            continued_from_run_ids=args.continued_from,
+        )
     except Exception as exc:  # noqa: BLE001 - DOpus gets a durable, user-visible failure receipt.
         print(f"TIMELINE_SOP_START_FAILED: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return 2

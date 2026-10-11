@@ -148,12 +148,28 @@ def ensure_chatgpt_web_bridge(
     lock_path = config.with_suffix(config.suffix + ".start.lock")
     lock_fd: int | None = None
     launched = False
+    bridge_process: Any | None = None
     try:
         while time.monotonic() < deadline:
             health = _bridge_health(base)
+            if health is not None and _bridge_ready(health):
+                return {"status": "ready", "health": health, "started_by_this_call": launched}
+            if bridge_process is not None:
+                exit_code = bridge_process.poll()
+                if exit_code is not None:
+                    raise ChatGPTWebBridgeError(
+                        f"ChatGPT Web2API exited during startup (exit {exit_code}); inspect {log}"
+                    )
+                if health is None:
+                    try:
+                        startup_log = log.read_text(encoding="utf-8", errors="replace")[-64_000:]
+                    except OSError:
+                        startup_log = ""
+                    if "Auth failed:" in startup_log and "waiting for login" in startup_log:
+                        raise ChatGPTWebBridgeError(
+                            "the dedicated ChatGPT Chrome profile needs login; sign in there, then resume this timeline run"
+                        )
             if health is not None:
-                if _bridge_ready(health):
-                    return {"status": "ready", "health": health, "started_by_this_call": launched}
                 if health.get("status") == "degraded":
                     raise ChatGPTWebBridgeError(
                         "ChatGPT Web2API is running but needs attention; inspect the dedicated ChatGPT browser login"
@@ -197,7 +213,7 @@ def ensure_chatgpt_web_bridge(
                     output.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] starting ChatGPT Web2API\n".encode("utf-8"))
                     output.flush()
                     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                    subprocess.Popen(
+                    bridge_process = subprocess.Popen(
                         [str(python), "-m", "chatgpt_web2api", "start", "--config", str(config)],
                         cwd=str(config.parent),
                         stdin=subprocess.DEVNULL,

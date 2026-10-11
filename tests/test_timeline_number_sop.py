@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -63,12 +64,247 @@ class FakeTimeline:
         return [FakeTimelineItem()]
 
 
+class FakeProjectTimeline:
+    def __init__(self, name: str, unique_id: str):
+        self.name = name
+        self.unique_id = unique_id
+
+    def GetName(self) -> str:
+        return self.name
+
+    def GetUniqueId(self) -> str:
+        return self.unique_id
+
+
+class FakeMediaPoolItem:
+    def __init__(self, name: str, unique_id: str):
+        self.name = name
+        self.unique_id = unique_id
+
+    def GetName(self) -> str:
+        return self.name
+
+    def GetUniqueId(self) -> str:
+        return self.unique_id
+
+
+class FakeMediaPoolFolder:
+    def __init__(self, name: str, clips=None, children=None):
+        self.name = name
+        self.clips = list(clips or [])
+        self.children = list(children or [])
+
+    def GetName(self) -> str:
+        return self.name
+
+    def GetClipList(self):
+        return self.clips
+
+    def GetSubFolderList(self):
+        return self.children
+
+
+class FakeMediaPool:
+    def __init__(self, root: FakeMediaPoolFolder):
+        self.root = root
+
+    def GetRootFolder(self) -> FakeMediaPoolFolder:
+        return self.root
+
+
+class FakeProject:
+    def __init__(self, timelines, media_pool: FakeMediaPool):
+        self.timelines = list(timelines)
+        self.media_pool = media_pool
+
+    def GetTimelineCount(self) -> int:
+        return len(self.timelines)
+
+    def GetTimelineByIndex(self, index: int):
+        return self.timelines[index - 1] if 1 <= index <= len(self.timelines) else None
+
+    def GetMediaPool(self) -> FakeMediaPool:
+        return self.media_pool
+
+
 def test_resolve_first_item_extracts_video_id_after_date_prefix():
     item, video_id, frame = resolve_worker._first_video_item(FakeTimeline())
 
     assert isinstance(item, FakeTimelineItem)
     assert video_id == VIDEO_ID
     assert frame == 120
+
+
+def test_timeline_23_is_selected_by_number_regex_without_media_pool_path():
+    target = FakeProjectTimeline("Timeline_023", "timeline-23")
+    project = FakeProject(
+        [FakeProjectTimeline(f"Timeline {index}", f"timeline-{index}") for index in range(1, 23)]
+        + [target],
+        None,
+    )
+
+    timeline, match = resolve_worker._find_timeline_by_number(project, 23)
+
+    assert timeline is target
+    assert match == {
+        "timeline_index": 23,
+        "timeline_match_name": "Timeline_023",
+        "timeline_match_pattern": r"\s*Timeline[\s_-]*0*23\s*",
+    }
+
+
+def test_timeline_lookup_rejects_ambiguous_project_name_matches():
+    project = FakeProject(
+        [
+            FakeProjectTimeline("Timeline 23", "timeline-23"),
+            FakeProjectTimeline("Timeline_023", "timeline-023"),
+        ],
+        None,
+    )
+
+    with pytest.raises(RuntimeError, match="project timeline matching.*found 2"):
+        resolve_worker._find_timeline_by_number(project, 23)
+
+
+def test_timeline_number_regex_does_not_match_a_longer_number():
+    project = FakeProject([FakeProjectTimeline("Timeline 230", "timeline-230")], None)
+
+    with pytest.raises(RuntimeError, match="found 0"):
+        resolve_worker._find_timeline_by_number(project, 23)
+
+
+@pytest.mark.parametrize(
+    ("specification", "expected"),
+    [
+        ("23", [23]),
+        ("18-21", [18, 19, 20, 21]),
+        ("18～21, 23", [18, 19, 20, 21, 23]),
+        ("18；20、22", [18, 20, 22]),
+    ],
+)
+def test_parse_timeline_numbers(specification, expected):
+    assert timeline_sop.parse_timeline_numbers(specification) == expected
+
+
+@pytest.mark.parametrize("specification", ["0", "1000", "21-18", "18,18", "18abc", "-18"])
+def test_parse_timeline_numbers_rejects_invalid_or_duplicate_values(specification):
+    with pytest.raises(ValueError):
+        timeline_sop.parse_timeline_numbers(specification)
+
+
+def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+    calls: list[int] = []
+
+    def fake_run(number, *, original_t0=None, continued_from_run_ids=None, _on_run_root=None):
+        calls.append(number)
+        run_root = tmp_path / "per-timeline" / str(number)
+        run_root.mkdir(parents=True)
+        (run_root / "timeline_sop_state.json").write_text(
+            json.dumps({"terminal": "ready_for_manual_submission" if number != 19 else "partial"}),
+            encoding="utf-8",
+        )
+        if _on_run_root:
+            _on_run_root(run_root)
+        return 2 if number == 19 else 0
+
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
+
+    result = timeline_sop.run_timeline_batch(
+        timeline_sop.parse_timeline_numbers("18-21"),
+        requested_spec="18-21",
+    )
+
+    assert result == 2
+    assert calls == [18, 19, 20, 21]
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
+    manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["timeline_numbers"] == [18, 19, 20, 21]
+    assert [item["exit_code"] for item in manifest["runs"]] == [0, 2, 0, 0]
+    assert manifest["state"] == "partial"
+    assert manifest["manual_submission_required"] is True
+    assert manifest["automatic_submission_called"] is False
+
+
+def test_render_settings_use_the_exact_source_folder_and_clip_names(tmp_path: Path):
+    source_path = (
+        "G:\\VTUBER\\2026-10-10\\creator\\"
+        f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    )
+
+    target_dir, settings = resolve_worker._render_settings_for_source(
+        tmp_path,
+        source_path,
+        VIDEO_ID,
+        120,
+        999,
+    )
+
+    assert target_dir == tmp_path.resolve() / f"[2026-10-10][{VIDEO_ID}] source"
+    assert settings == {
+        "SelectAllFrames": False,
+        "MarkIn": 120,
+        "MarkOut": 999,
+        "TargetDir": str(target_dir),
+        "CustomName": VIDEO_ID,
+    }
+
+
+def test_render_job_verification_reports_actual_and_expected_target_dirs(tmp_path: Path):
+    expected_dir = tmp_path / f"[2026-10-10][{VIDEO_ID}] source"
+    wrong_dir = tmp_path / "wrong"
+    job = {
+        "TimelineName": "Timeline 20",
+        "IsExportVideo": True,
+        "IsExportAudio": True,
+        "RenderMode": "Individual clips",
+        "AudioCodec": "flac",
+        "AudioBitDepth": 24,
+        "AudioSampleRate": 48000,
+        "OutputFilename": f"V1-0001_{VIDEO_ID}",
+        "TargetDir": str(wrong_dir),
+    }
+
+    mismatches = resolve_worker._verify_render_job(
+        job,
+        {"JobStatus": "Ready"},
+        timeline_name="Timeline 20",
+        first_video_id=VIDEO_ID,
+        target_dir_root=str(tmp_path),
+        expected_target_dir=str(expected_dir),
+    )
+
+    assert any(f"TargetDir={str(wrong_dir)!r}" in item for item in mismatches)
+    assert any(f"expected={str(expected_dir)!r}" in item for item in mismatches)
+
+
+def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
+    job = {
+        "TimelineName": "Timeline 20",
+        "IsExportVideo": True,
+        "IsExportAudio": True,
+        "RenderMode": "Individual clips",
+        "AudioCodec": "flac",
+        "AudioBitDepth": 24,
+        "AudioSampleRate": 48000,
+        "OutputFilename": f"V1-0001_V1-0001_{VIDEO_ID}.mp4",
+        "TargetDir": str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source"),
+    }
+
+    mismatches = resolve_worker._verify_render_job(
+        job,
+        {"JobStatus": "Ready"},
+        timeline_name="Timeline 20",
+        first_video_id=VIDEO_ID,
+        target_dir_root=str(tmp_path),
+        expected_target_dir=str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source"),
+    )
+
+    assert any("OutputFilename" in item for item in mismatches)
+
+
+def test_timeline_sop_bootstraps_repository_import_path():
+    assert str(timeline_sop.REPO_ROOT) in timeline_sop.sys.path
 
 
 def test_private_prompt_marker_is_added_to_uploaded_prompt_but_not_handoff_message(tmp_path: Path):
@@ -84,7 +320,7 @@ def test_private_prompt_marker_is_added_to_uploaded_prompt_but_not_handoff_messa
     assert "仅当你确实读取该私有 raw 链接后才能回传" in message
 
 
-def test_timeline_sop_usercommand_runcommand_parses_and_passes_number():
+def test_timeline_sop_usercommand_runcommand_quotes_a_multi_timeline_spec():
     repo_root = Path(timeline_sop.__file__).resolve().parents[1]
     user_command = repo_root / "dopus_user_commands" / "时间线编号SOP.ouc"
     root = ET.parse(user_command).getroot()
@@ -96,7 +332,7 @@ def test_timeline_sop_usercommand_runcommand_parses_and_passes_number():
 
     assert command_line == (
         'cmd.RunCommand "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat " '
-        '& CStr(timelineNumber)'
+        '& Chr(34) & rawSpec & Chr(34)'
     )
 
     if os.name != "nt":
@@ -119,11 +355,12 @@ def test_timeline_sop_usercommand_runcommand_parses_and_passes_number():
                     "        Captured = value",
                     "    End Sub",
                     "End Class",
-                    "Dim cmd, timelineNumber",
+                    "Dim cmd, rawSpec, expectedCommand",
                     "Set cmd = New MockCommand",
-                    "timelineNumber = 18",
+                    'rawSpec = "18-21"',
+                    'expectedCommand = "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat " & Chr(34) & "18-21" & Chr(34)',
                     command_line,
-                    'If cmd.Captured <> "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat 18" Then WScript.Quit 4',
+                    "If cmd.Captured <> expectedCommand Then WScript.Quit 4",
                     "WScript.StdOut.WriteLine cmd.Captured",
                 ]
             ),
@@ -138,8 +375,74 @@ def test_timeline_sop_usercommand_runcommand_parses_and_passes_number():
         )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip() == (
-        "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat 18"
+        'G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat "18-21"'
     )
+
+
+def test_resolve_worker_uses_bundled_python_and_sets_api_paths(tmp_path: Path, monkeypatch):
+    install_root = tmp_path / "DaVinci Resolve"
+    python_executable = install_root / "ResolvePython" / "ResolvePython.exe"
+    script_modules = install_root / "ResolvePython" / "lib" / "modules"
+    script_library = install_root / "fusionscript.dll"
+    python_executable.parent.mkdir(parents=True)
+    script_modules.mkdir(parents=True)
+    python_executable.write_bytes(b"runtime")
+    script_library.write_bytes(b"library")
+    monkeypatch.setenv("RESOLVE_INSTALL_ROOT", str(install_root))
+    for name in ("RESOLVE_PYTHON_EXECUTABLE", "RESOLVE_SCRIPT_API", "RESOLVE_SCRIPT_LIB"):
+        monkeypatch.delenv(name, raising=False)
+
+    run_root = tmp_path / "run"
+    log_root = run_root / "logs"
+    log_root.mkdir(parents=True)
+    captured: dict[str, object] = {}
+
+    class FakeProcess:
+        pid = 1234
+
+    process = FakeProcess()
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return process
+
+    monkeypatch.setattr(timeline_sop.subprocess, "Popen", fake_popen)
+    result = timeline_sop._start_resolve_worker(
+        21,
+        run_root,
+        log_root / "resolve_render_worker.log",
+    )
+
+    assert result is process
+    assert captured["command"][0] == str(python_executable.resolve())
+    environment = captured["kwargs"]["env"]
+    assert environment["RESOLVE_SCRIPT_API"] == str(script_modules.resolve())
+    assert environment["RESOLVE_SCRIPT_LIB"] == str(script_library.resolve())
+
+
+def test_resolve_worker_failure_receipt_reports_immediate_error_as_immediate(tmp_path: Path):
+    detail = timeline_sop._resolve_worker_failure_detail(
+        2,
+        {"error": "ImportError: fusionscript.dll missing"},
+        tmp_path / "resolve_render_worker.log",
+        120,
+    )
+
+    assert "exited before ALE/EDL export (exit=2)" in detail
+    assert "ImportError: fusionscript.dll missing" in detail
+    assert "after 120s" not in detail
+
+
+def test_resolve_worker_failure_receipt_reports_actual_timeout(tmp_path: Path):
+    detail = timeline_sop._resolve_worker_failure_detail(
+        None,
+        {},
+        tmp_path / "resolve_render_worker.log",
+        120,
+    )
+
+    assert "timed out after 120s" in detail
 
 
 @pytest.mark.parametrize(
@@ -194,6 +497,66 @@ def test_chatgpt_bridge_posts_links_to_local_service_and_returns_plain_text(monk
     assert result["conversation_id"] == "conversation-1"
 
 
+def test_chatgpt_bridge_reports_child_startup_failure_without_waiting_for_timeout(tmp_path: Path, monkeypatch):
+    python_path = tmp_path / "python.exe"
+    config_path = tmp_path / "bridge.json"
+    python_path.write_bytes(b"python")
+    config_path.write_text("{}", encoding="utf-8")
+    launched = []
+
+    class ExitedProcess:
+        def poll(self):
+            return 2
+
+    def fake_popen(*_args, **_kwargs):
+        launched.append(True)
+        return ExitedProcess()
+
+    monkeypatch.setattr(bridge, "_bridge_health", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(bridge.time, "sleep", lambda *_args: pytest.fail("must not wait after child exit"))
+
+    with pytest.raises(bridge.ChatGPTWebBridgeError, match=r"exited during startup \(exit 2\)"):
+        bridge.ensure_chatgpt_web_bridge(
+            base_url="http://127.0.0.1:8080",
+            python_path=python_path,
+            config_path=config_path,
+            log_path=tmp_path / "bridge.log",
+            timeout_seconds=120,
+        )
+
+    assert launched == [True]
+
+
+def test_chatgpt_bridge_reports_missing_login_without_waiting_for_startup_timeout(tmp_path: Path, monkeypatch):
+    python_path = tmp_path / "python.exe"
+    config_path = tmp_path / "bridge.json"
+    python_path.write_bytes(b"python")
+    config_path.write_text("{}", encoding="utf-8")
+
+    class WaitingForLoginProcess:
+        def poll(self):
+            return None
+
+    def fake_popen(*_args, **kwargs):
+        kwargs["stdout"].write(b"Auth failed: No access token - not logged into ChatGPT - waiting for login\n")
+        kwargs["stdout"].flush()
+        return WaitingForLoginProcess()
+
+    monkeypatch.setattr(bridge, "_bridge_health", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(bridge.time, "sleep", lambda *_args: pytest.fail("must not wait for user login"))
+
+    with pytest.raises(bridge.ChatGPTWebBridgeError, match="dedicated ChatGPT Chrome profile needs login"):
+        bridge.ensure_chatgpt_web_bridge(
+            base_url="http://127.0.0.1:8080",
+            python_path=python_path,
+            config_path=config_path,
+            log_path=tmp_path / "bridge.log",
+            timeout_seconds=120,
+        )
+
+
 @pytest.mark.parametrize("url", ["https://example.com", "http://192.168.1.2:8080", "file:///tmp/bridge"])
 def test_chatgpt_bridge_rejects_non_loopback_endpoints(url: str):
     with pytest.raises(bridge.ChatGPTWebBridgeError):
@@ -243,6 +606,264 @@ def test_run_ledger_keeps_timing_dependency_checkpoint_and_next_action(tmp_path:
     assert isinstance(lane["variance_seconds"], float)
     assert event["lane"] == "asr"
     assert isinstance(event["elapsed_seconds"], float)
+
+
+def test_finish_run_closes_any_lane_left_running(tmp_path: Path):
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 23)
+    ledger.record("private_publish_and_web_gpt", "running", "starting handoff")
+
+    result = timeline_sop._finish_run(ledger, tmp_path / "run")
+
+    state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert result == 2
+    assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "failed"
+    assert state["terminal"] == "partial"
+    assert all(item["state"] != "running" for item in state["lanes"].values())
+
+
+def test_resume_gpt_lane_uses_saved_receipts_without_rerunning_prior_work(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "existing-run"
+    (run_root / "biliup_imports").mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    original_start = "2026-10-11T14:11:45.963+08:00"
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"timeline_number": 23, "started_at": original_start}),
+        encoding="utf-8",
+    )
+    initial_state = {
+        "schema": "timeline-number-sop/v1",
+        "run_id": run_root.name,
+        "timeline_number": 23,
+        "started_at": original_start,
+        "updated_at": original_start,
+        "elapsed_seconds": 150.0,
+        "lanes": {
+            "resolve_export_render": {"state": "completed"},
+            "asr": {"state": "completed"},
+            "biliup_account_selection": {"state": "completed"},
+            "biliup_import": {"state": "running"},
+            "biliup_v3_context": {"state": "completed"},
+        },
+        "manual_submission": "required_after_user_review",
+    }
+    (run_root / "timeline_sop_state.json").write_text(json.dumps(initial_state), encoding="utf-8")
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": VIDEO_ID, "clip_date": "2026-10-10"}]}),
+        encoding="utf-8",
+    )
+    (run_root / "biliup_imports" / f"{VIDEO_ID}.json").write_text(
+        json.dumps({"video_id": VIDEO_ID, "source_video_id": VIDEO_ID, "status": "completed"}),
+        encoding="utf-8",
+    )
+    asr_log = run_root / "asr-terminal.log"
+    asr_log.write_text(
+        json.dumps(
+            {
+                "root_dir": str(run_root),
+                "workflow_finished_at": original_start,
+                "workflow_elapsed_seconds": 140,
+                "merged_markdown_prompts": ["prompt.md"],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
+    (run_root / "biliup_v3_context.json").write_text(
+        json.dumps({"items": [{"video_id": VIDEO_ID}], "naming_prompt": "naming"}),
+        encoding="utf-8",
+    )
+    called: list[str] = []
+
+    def fake_prepare(**kwargs):
+        called.append("gpt")
+        assert kwargs["timeline_number"] == 23
+        assert kwargs["run_started"].isoformat().startswith("2026-10-11T14:11:45.963")
+        return {
+            "response_path": run_root / "answer.md",
+            "final_songlist_path": run_root / "songlist.md",
+            "complete_songlist_markdown": True,
+            "songlist_validation": "complete",
+            "complete_v3_markdown": True,
+            "v3_validation": "complete",
+            "expected_v3_ids": [VIDEO_ID],
+            "response": {"answer": "complete markdown"},
+        }
+
+    def fake_apply(markdown, expected_ids, saved_run_root):
+        called.append("apply")
+        assert markdown == "complete markdown"
+        assert expected_ids == [VIDEO_ID]
+        assert saved_run_root == run_root
+        return {"applied": True}
+
+    monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
+    monkeypatch.setattr(timeline_sop, "_apply_songlist", fake_apply)
+
+    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert called == ["gpt", "apply"]
+    assert state["lanes"]["biliup_import"]["state"] == "completed"
+    assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "completed"
+    assert state["lanes"]["biliup_draft_apply"]["state"] == "completed"
+    assert state["automatic_submission_called"] is False
+    assert state["terminal"] == "ready_for_manual_submission"
+
+
+def test_resume_gpt_lane_refuses_an_existing_send_receipt(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "existing-run"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    (run_root / "chatgpt_send_receipt.json").write_text("{}", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="refusing to repeat or overlap a GPT handoff"):
+        timeline_sop.resume_timeline_gpt(run_root)
+
+
+def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "existing-run"
+    (run_root / "biliup_imports").mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    original_start = "2026-10-11T14:11:45.963+08:00"
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"timeline_number": 23, "started_at": original_start}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "timeline-number-sop/v1",
+                "run_id": run_root.name,
+                "timeline_number": 23,
+                "started_at": original_start,
+                "updated_at": original_start,
+                "elapsed_seconds": 150.0,
+                "lanes": {
+                    "resolve_export_render": {"state": "completed"},
+                    "asr": {"state": "completed"},
+                    "biliup_account_selection": {"state": "completed"},
+                    "biliup_import": {"state": "completed"},
+                    "biliup_v3_context": {"state": "completed"},
+                },
+                "manual_submission": "required_after_user_review",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": VIDEO_ID, "clip_date": "2026-10-10"}]}),
+        encoding="utf-8",
+    )
+    (run_root / "biliup_imports" / f"{VIDEO_ID}.json").write_text(
+        json.dumps({"video_id": VIDEO_ID, "source_video_id": VIDEO_ID, "status": "completed"}),
+        encoding="utf-8",
+    )
+    asr_log = run_root / "asr-terminal.log"
+    asr_log.write_text(
+        json.dumps(
+            {
+                "root_dir": str(run_root),
+                "workflow_finished_at": original_start,
+                "workflow_elapsed_seconds": 140,
+                "merged_markdown_prompts": ["prompt.md"],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
+    (run_root / "biliup_v3_context.json").write_text(
+        json.dumps({"items": [{"video_id": VIDEO_ID}], "naming_prompt": "naming"}),
+        encoding="utf-8",
+    )
+    prompt_path = run_root / "网页版GPT大搜歌提示词_V3.md"
+    marker = "PRIVATE_PROMPT_READ:" + "a" * 32
+    prompt_path.write_text(f"prompt\n{marker}\n", encoding="utf-8")
+    publish_target = str(run_root / "published_prompts")
+    publish_receipt = {"pushed": True, "target": publish_target, "raw_links": [RAW_LINK]}
+    handoff_state = {
+        "github_state": "completed",
+        "chatgpt_state": "failed_before_send",
+        "github_target": publish_target,
+        "github_raw_links": [RAW_LINK],
+        "prompt_path": str(prompt_path),
+        "private_prompt_read_marker": marker,
+    }
+    send_receipt = {"status": "not_sent", "automatic_retry": False, "error": "bridge failed before send"}
+    (run_root / "github_publish_receipt.json").write_text(json.dumps(publish_receipt), encoding="utf-8")
+    (run_root / "gpt_handoff_state.json").write_text(json.dumps(handoff_state), encoding="utf-8")
+    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(send_receipt), encoding="utf-8")
+    called: list[str] = []
+
+    def fake_prepare(**kwargs):
+        called.append("send")
+        assert kwargs["existing_handoff_state"] == handoff_state
+        assert kwargs["existing_publish_result"] == publish_receipt
+        (run_root / "chatgpt_send_receipt.json").write_text(json.dumps({"status": "completed"}), encoding="utf-8")
+        return {
+            "response_path": run_root / "answer.md",
+            "final_songlist_path": run_root / "songlist.md",
+            "complete_songlist_markdown": True,
+            "songlist_validation": "complete",
+            "complete_v3_markdown": True,
+            "v3_validation": "complete",
+            "expected_v3_ids": [VIDEO_ID],
+            "response": {"answer": "complete markdown"},
+        }
+
+    def fake_apply(markdown, expected_ids, saved_run_root):
+        called.append("apply")
+        assert markdown == "complete markdown"
+        assert expected_ids == [VIDEO_ID]
+        assert saved_run_root == run_root
+        return {"applied": True}
+
+    monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
+    monkeypatch.setattr(timeline_sop, "_apply_songlist", fake_apply)
+
+    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+
+    archived = json.loads(
+        (run_root / "chatgpt_send_attempts" / "attempt-001-not-sent.json").read_text(encoding="utf-8")
+    )
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert archived == send_receipt
+    assert called == ["send", "apply"]
+    assert state["terminal"] == "ready_for_manual_submission"
+    assert state["automatic_submission_called"] is False
+
+
+def test_run_ledger_prints_live_checkpoint_for_the_button_console(tmp_path: Path, capsys):
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 21)
+    ledger.record(
+        "resolve_export_render",
+        "running",
+        expected_checkpoint="Resolve exports Timeline 21 ALE/EDL",
+    )
+
+    output = capsys.readouterr().out
+    assert "[resolve_export_render] running" in output
+    assert "Resolve exports Timeline 21 ALE/EDL" in output
+
+
+def test_run_ledger_keeps_original_t0_elapsed_offset(tmp_path: Path):
+    original_t0 = "2026-10-11T12:17:13.743+08:00"
+    ledger = timeline_sop.RunLedger(
+        tmp_path / "run",
+        21,
+        started_at=original_t0,
+        elapsed_offset_seconds=300.0,
+    )
+    ledger.record("resolve_export_render", "running", expected_checkpoint="start worker")
+
+    state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    event = json.loads((tmp_path / "run" / "timeline_sop_events.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert state["started_at"] == original_t0
+    assert state["elapsed_seconds"] >= 300.0
+    assert event["elapsed_seconds"] >= 300.0
+    assert state["lanes"]["resolve_export_render"]["elapsed_seconds"] < 300.0
 
 
 class FakeBiliupClient:

@@ -130,7 +130,7 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'set "PYTHONUTF8=1"\n'
                     'set "PYTHONIOENCODING=utf-8"\n'
                     'pushd "%~dp0"\n'
-                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-number "%~1"\n'
+                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-spec "%~1"\n'
                     'set "ERR=%ERRORLEVEL%"\n'
                     'popd\n'
                     'exit /b %ERR%\n',
@@ -165,11 +165,11 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             repo_root, appdata_root = self._write_fixture(Path(temp_dir))
             bat_path = repo_root / "run_timeline_number_sop.bat"
             bat_path.write_text(
-                bat_path.read_text(encoding="utf-8").replace("--timeline-number", "--timeline-index"),
+                bat_path.read_text(encoding="utf-8").replace("--timeline-spec", "--timeline-index"),
                 encoding="utf-8",
             )
 
-            with self.assertRaisesRegex(ValidationError, "编号传给本地编排脚本"):
+            with self.assertRaisesRegex(ValidationError, "选择器传给本地编排脚本"):
                 validate_static(
                     repo_root,
                     appdata_root / "Buttons" / "Applications.dop",

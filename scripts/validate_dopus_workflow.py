@@ -194,10 +194,10 @@ def validate_static(
         if expected.bat_name == "run_timeline_number_sop.bat":
             if (
                 "scripts\\timeline_number_sop.py" not in bat_text
-                or "--timeline-number" not in bat_text
+                or "--timeline-spec" not in bat_text
                 or '"%~1"' not in bat_text
             ):
-                raise ValidationError(f"时间线 SOP BAT 未把编号传给本地编排脚本: {bat_path}")
+                raise ValidationError(f"时间线 SOP BAT 未把时间线选择器传给本地编排脚本: {bat_path}")
         elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":

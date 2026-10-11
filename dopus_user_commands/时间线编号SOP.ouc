@@ -1,34 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>时间线编号SOP</label>
-	<tip>输入 DaVinci 时间线编号；并行执行 Resolve、ASR、私库 GitHub、网页版 GPT 与 Biliup 草稿上传，最后整合歌单。不会自动投稿。</tip>
+		<tip>输入 DaVinci 时间线编号、范围或列表；逐条执行 Resolve、ASR、私库 GitHub、网页版 GPT 与 Biliup 草稿上传。不会自动投稿。</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
 		<instruction>Option Explicit</instruction>
 		<instruction>Function OnClick(ByRef clickData)</instruction>
 		<instruction>    DOpus.ClearOutput</instruction>
-		<instruction>    Dim rawNumber, validator, timelineNumber, cmd</instruction>
-		<instruction>    rawNumber = Trim(InputBox("请输入 DaVinci 时间线编号（例如 18）。", "时间线编号 SOP", ""))</instruction>
-		<instruction>    If Len(rawNumber) = 0 Then</instruction>
+		<instruction>    Dim rawSpec, validator, cmd</instruction>
+		<instruction>    rawSpec = Trim(InputBox("请输入时间线编号、连续范围或列表，例如 23、18-21、18,20,23。", "时间线编号 SOP", ""))</instruction>
+		<instruction>    If Len(rawSpec) = 0 Then</instruction>
 		<instruction>        DOpus.Output "已取消时间线 SOP。"</instruction>
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    Set validator = CreateObject("VBScript.RegExp")</instruction>
-		<instruction>    validator.Pattern = "^[0-9]{1,3}$"</instruction>
+		<instruction>    validator.Pattern = "^[0-9 ,;，；、~～-]+$"</instruction>
 		<instruction>    validator.Global = False</instruction>
-		<instruction>    If Not validator.Test(rawNumber) Then</instruction>
-		<instruction>        DOpus.Output "错误：时间线编号必须是 1 到 999 的整数。"</instruction>
-		<instruction>        Exit Function</instruction>
-		<instruction>    End If</instruction>
-		<instruction>    timelineNumber = CLng(rawNumber)</instruction>
-		<instruction>    If timelineNumber &lt; 1 Or timelineNumber &gt; 999 Then</instruction>
-		<instruction>        DOpus.Output "错误：时间线编号必须是 1 到 999 的整数。"</instruction>
+		<instruction>    If Not validator.Test(rawSpec) Then</instruction>
+		<instruction>        DOpus.Output "错误：只允许编号、范围符号和列表分隔符；每个编号须在 1 到 999。"</instruction>
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
-		<instruction>    DOpus.Output "启动 Timeline " &amp; CStr(timelineNumber) &amp; " SOP；运行台账和阶段日志写入 G:\codex-work\_timeline_sop_runs。"</instruction>
-		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_timeline_number_sop.bat " &amp; CStr(timelineNumber)</instruction>
+		<instruction>    DOpus.Output "按顺序启动时间线 SOP：" &amp; rawSpec &amp; "；每条时间线独立留档，结果写入 G:\codex-work\_timeline_sop_runs。"</instruction>
+		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_timeline_number_sop.bat " &amp; Chr(34) &amp; rawSpec &amp; Chr(34)</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>

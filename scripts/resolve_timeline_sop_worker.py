@@ -113,6 +113,33 @@ def _first_video_item(timeline: Any) -> tuple[Any, str, int]:
     return best
 
 
+def _render_settings_for_source(
+    render_output_root: str | Path,
+    source_path: str,
+    first_video_id: str,
+    mark_in: int,
+    mark_out: int,
+) -> tuple[Path, dict[str, Any]]:
+    source_folder_name = Path(str(source_path).strip()).stem
+    if not source_folder_name or first_video_id not in source_folder_name:
+        raise RuntimeError(
+            f"Could not derive a source output folder containing video ID {first_video_id!r}"
+        )
+    root = Path(render_output_root).expanduser().resolve()
+    target_dir = (root / source_folder_name).resolve()
+    if target_dir.parent != root:
+        raise RuntimeError(f"Source output folder escapes the configured render root: {target_dir}")
+    settings: dict[str, Any] = {
+        "SelectAllFrames": False,
+        "MarkIn": mark_in,
+        "MarkOut": mark_out,
+        "TargetDir": str(target_dir),
+        # Resolve adds the V1-0001_ clip index in Individual Clips mode.
+        "CustomName": first_video_id,
+    }
+    return target_dir, settings
+
+
 def _verify_render_job(
     job: dict[str, Any] | None,
     status: dict[str, Any],
@@ -120,6 +147,7 @@ def _verify_render_job(
     timeline_name: str,
     first_video_id: str,
     target_dir_root: str,
+    expected_target_dir: str,
 ) -> list[str]:
     if not job:
         return ["render job readback is missing"]
@@ -138,22 +166,55 @@ def _verify_render_job(
         if job.get(key) != value
     ]
     output_filename = str(job.get("OutputFilename") or "")
-    if not output_filename.startswith("V1-0001_") or first_video_id not in output_filename:
-        mismatches.append("OutputFilename does not begin with V1-0001_ and the first source ID")
+    expected_output_stem = f"V1-0001_{first_video_id}"
+    if Path(output_filename).stem != expected_output_stem:
+        mismatches.append(
+            f"OutputFilename={output_filename!r} expected stem {expected_output_stem!r}"
+        )
     target_dir = str(job.get("TargetDir") or "")
     normalized_root = os.path.normcase(os.path.normpath(target_dir_root))
     normalized_target = os.path.normcase(os.path.normpath(target_dir))
     if not normalized_target.startswith(normalized_root + os.sep):
-        mismatches.append("TargetDir is outside E:\\clip\\a")
+        mismatches.append(f"TargetDir={target_dir!r} is outside render root {target_dir_root!r}")
     if first_video_id not in target_dir:
-        mismatches.append("TargetDir does not identify the first source folder")
+        mismatches.append(f"TargetDir={target_dir!r} does not identify source {first_video_id!r}")
+    normalized_expected = os.path.normcase(os.path.normpath(expected_target_dir))
+    if normalized_target != normalized_expected:
+        mismatches.append(f"TargetDir={target_dir!r} expected={expected_target_dir!r}")
     if status.get("JobStatus") != "Ready":
         mismatches.append(f"new render job state is {status.get('JobStatus')!r}, expected 'Ready'")
     return mismatches
 
 
+def _find_timeline_by_number(project: Any, timeline_number: int) -> tuple[Any, dict[str, Any]]:
+    pattern = re.compile(rf"\s*Timeline[\s_-]*0*{timeline_number}\s*", re.IGNORECASE)
+    timeline_matches: list[tuple[int, Any]] = []
+    timeline_count = int(project.GetTimelineCount() or 0)
+    for index in range(1, timeline_count + 1):
+        timeline = project.GetTimelineByIndex(index)
+        name = str(timeline.GetName() or "") if timeline else ""
+        if name and pattern.fullmatch(name):
+            timeline_matches.append((index, timeline))
+
+    if len(timeline_matches) != 1:
+        expression = pattern.pattern
+        raise RuntimeError(
+            f"Expected exactly one project timeline matching /{expression}/; "
+            f"found {len(timeline_matches)}"
+        )
+
+    index, timeline = timeline_matches[0]
+    return timeline, {
+        "timeline_index": index,
+        "timeline_match_name": str(timeline.GetName() or ""),
+        "timeline_match_pattern": pattern.pattern,
+    }
+
+
 def _run(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[1]
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
     run_root = Path(args.run_root).resolve()
     run_root.mkdir(parents=True, exist_ok=True)
     state_path = run_root / "resolve_render_state.json"
@@ -185,11 +246,17 @@ def _run(args: argparse.Namespace) -> int:
         )
 
     _write_json(state_path, state)
+    resolve_install_root = Path(
+        os.environ.get("RESOLVE_INSTALL_ROOT") or r"G:\DaVinci Resolve"
+    )
     resolve_modules = Path(
-        os.environ.get(
-            "RESOLVE_SCRIPT_API",
-            r"G:\DaVinci Resolve\ResolvePython\lib\modules",
-        )
+        os.environ.get("RESOLVE_SCRIPT_API")
+        or resolve_install_root / "ResolvePython" / "lib" / "modules"
+    )
+    print(
+        f"[{started_at}] RESOLVE_WORKER_START timeline={args.timeline_number}; "
+        f"python={sys.version.split()[0]}; modules={resolve_modules}",
+        flush=True,
     )
     if not resolve_modules.is_dir():
         update(
@@ -208,19 +275,11 @@ def _run(args: argparse.Namespace) -> int:
         project = project_manager.GetCurrentProject() if project_manager else None
         if not resolve or not project:
             raise RuntimeError("Resolve is not running with an open project")
-        timeline_name = f"Timeline {args.timeline_number}"
-        matches = [
-            project.GetTimelineByIndex(index)
-            for index in range(1, int(project.GetTimelineCount() or 0) + 1)
-            if project.GetTimelineByIndex(index)
-            and project.GetTimelineByIndex(index).GetName() == timeline_name
-        ]
-        if len(matches) != 1:
-            raise RuntimeError(f"Expected exactly one {timeline_name!r}; found {len(matches)}")
-        timeline = matches[0]
+        timeline, timeline_match = _find_timeline_by_number(project, args.timeline_number)
         state.update(
             project_name=str(project.GetName()),
             timeline_unique_id=str(timeline.GetUniqueId()),
+            **timeline_match,
         )
         _write_json(state_path, state)
 
@@ -259,6 +318,7 @@ def _run(args: argparse.Namespace) -> int:
                 "timeline_name": timeline_name,
                 "project_name": str(project.GetName()),
                 "timeline_unique_id": str(timeline.GetUniqueId()),
+                **media_pool_match,
                 "ale_path": str(ale_path),
                 "edl_path": str(edl_path),
                 "source_count": len(sources),
@@ -300,12 +360,14 @@ def _run(args: argparse.Namespace) -> int:
         _write_json(state_path, state)
         return 3
     except Exception as exc:  # noqa: BLE001 - persist terminal evidence for the parent orchestrator.
+        error = f"{type(exc).__name__}: {exc}"
         update(
             export_state=state.get("export_state") if state.get("export_state") == "completed" else "failed",
             render_state="failed",
             terminal="failed",
-            error=f"{type(exc).__name__}: {exc}",
+            error=error,
         )
+        print(f"RESOLVE_WORKER_FAILED: {error}", file=sys.stderr, flush=True)
         return 2
 
 
@@ -375,6 +437,27 @@ def _start_and_wait_render(
         if project.GetCurrentRenderMode() != 0:
             raise RuntimeError("Render preset 4500 did not retain Individual Clips mode")
 
+        first_media = first_item.GetMediaPoolItem()
+        clip_properties = first_media.GetClipProperty() if first_media else {}
+        source_path = str(clip_properties.get("File Path") or "") if isinstance(clip_properties, dict) else ""
+        expected_mark_in = first_frame
+        expected_mark_out = int(timeline.GetEndFrame()) - 1
+        target_dir, render_settings = _render_settings_for_source(
+            render_output_root,
+            source_path,
+            first_video_id,
+            expected_mark_in,
+            expected_mark_out,
+        )
+        target_dir.mkdir(parents=True, exist_ok=True)
+        if not project.SetRenderSettings(render_settings):
+            raise RuntimeError(f"Resolve rejected render settings for source folder {target_dir}")
+        state.update(
+            render_target_directory=str(target_dir),
+            render_settings_applied=render_settings,
+        )
+        _write_json(state_path, state)
+
         job_id = project.AddRenderJob()
         if not job_id:
             raise RuntimeError("Resolve did not add a render job")
@@ -388,14 +471,15 @@ def _start_and_wait_render(
             None,
         )
         status = project.GetRenderJobStatus(job_id) or {}
-        expected_mark_in = first_frame
-        expected_mark_out = int(timeline.GetEndFrame()) - 1
+        state.update(render_job_readback=job, render_job_status=status)
+        _write_json(state_path, state)
         mismatches = _verify_render_job(
             job,
             status,
             timeline_name=timeline_name,
             first_video_id=first_video_id,
             target_dir_root=render_output_root,
+            expected_target_dir=str(target_dir),
         )
         if job and job.get("MarkIn") != expected_mark_in:
             mismatches.append("MarkIn differs from the first timeline clip")

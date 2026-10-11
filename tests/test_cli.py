@@ -3,6 +3,7 @@ import unittest
 import contextlib
 import io
 import json
+import hashlib
 import tempfile
 import subprocess
 from pathlib import Path
@@ -25,8 +26,11 @@ from app.cli import (
     _build_edl_timeline_text,
     _build_merged_gpt_prompt,
     _build_merged_web_prompt_markdown,
+    _merge_gpt_prompt,
+    _comment_refresh_video_ids,
     _deleted_event_indices_by_video_id,
     _emit_production_stage,
+    _finish_firefox_comment_refresh,
     _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
     _full_folder_queue_overview_lines,
@@ -37,16 +41,200 @@ from app.cli import (
     _title_review_notice,
     _asr_slice_count_for_video,
     _select_embeddable_web_prompt_files,
+    _start_firefox_comment_refresh,
     _validate_video_file_targets,
     _write_merged_web_prompt_markdowns,
     main,
 )
 from app import cli as cli_module
-from app.songfind.comment_precheck import CommentSong, TimelineEvent
+from app.songfind.comment_precheck import CommentSong, TimelineEvent, prepare_comment_timestamp_prompt
 from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_comment_refresh_selects_only_undercovered_sources(self):
+        self.assertEqual(
+            _comment_refresh_video_ids({
+                "items": [
+                    {"video_id": "aaa11111111", "expected_count": 3, "comment_song_count": 0},
+                    {"video_id": "bbb22222222", "expected_count": 2, "comment_song_count": 2},
+                    {"video_id": "ccc33333333", "expected_count": 1, "comment_song_count": 0, "fetch_error": "HTTP 429"},
+                    {"video_id": "aaa11111111", "expected_count": 4, "comment_song_count": 1},
+                ]
+            }),
+            ["aaa11111111", "ccc33333333"],
+        )
+
+    def test_comment_refresh_success_rebuilds_comment_evidence_in_single_v3_prompt(self):
+        video_id = "3WqAc_eNwpA"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Timeline 7.edl").write_text(
+                "001  AX       V     C        00:08:53:00 00:09:53:00 00:00:00:00 00:01:00:00\n",
+                encoding="utf-8",
+            )
+            (root / "Timeline 7.ale").write_text(
+                "Column\nName\tTracks\nData\n"
+                f"[2026-10-08][{video_id}]Figaro.mp4\tV1\n",
+                encoding="utf-8",
+            )
+            raw_dir = root / "youtube_comment_raw"
+            audit_dir = root / "comment_audit"
+            audit_dir.mkdir()
+            raw_dir.mkdir()
+            (raw_dir / f"{video_id}.info.json").write_text(
+                json.dumps({
+                    "id": video_id,
+                    "comments": [{"text": "older context", "author": "original author", "cid": "old-cid"}],
+                    "description": "",
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            (root / f"[2026-10-08][{video_id}] Figaro").mkdir()
+            initial = prepare_comment_timestamp_prompt(
+                root,
+                fetch_comments=False,
+                comment_json_dir=raw_dir,
+                comment_audit_dir=audit_dir,
+                publish_prompts=False,
+            )
+            self.assertEqual(_comment_refresh_video_ids(initial), [video_id])
+
+            temporary = tempfile.TemporaryDirectory(prefix="firefox-comment-refresh-", dir=audit_dir)
+            staging_dir = Path(temporary.name)
+            (staging_dir / f"{video_id}.info.json").write_text(
+                json.dumps({
+                    "id": video_id,
+                    "description": "",
+                    "comments": [
+                        {"text": "older context", "author": "fetched duplicate", "cid": "new-cid"},
+                        {
+                            "text": "0:08:53 Evidence Song / Evidence Artist",
+                            "author": "comment author",
+                            "cid": "timestamp-cid",
+                            "timestamp": 1728330000,
+                        },
+                    ],
+                    "chapters": [],
+                    "comment_fetch_status": "complete",
+                    "comment_fetch_count": 1,
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            log_path = audit_dir / "firefox_comment_refresh.log"
+            log_handle = log_path.open("a", encoding="utf-8")
+            state = {
+                "process": mock.Mock(),
+                "log_handle": log_handle,
+                "log_path": log_path,
+                "video_ids": [video_id],
+                "staging_dir": staging_dir,
+                "comment_json_dir": raw_dir,
+                "temporary": temporary,
+            }
+            state["process"].wait.return_value = 0
+            self.assertIn("merged_videos_1_comments_2", _finish_firefox_comment_refresh(state))
+
+            final = prepare_comment_timestamp_prompt(
+                root,
+                fetch_comments=False,
+                comment_json_dir=raw_dir,
+                comment_audit_dir=audit_dir,
+                publish_prompts=False,
+            )
+            raw_path = raw_dir / f"{video_id}.info.json"
+            raw_hash = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+            cached_comments = json.loads(raw_path.read_text(encoding="utf-8"))["comments"]
+            audit = json.loads((audit_dir / f"{video_id}.raw_vs_parser.json").read_text(encoding="utf-8"))
+            self.assertEqual(final["items"][0]["comment_song_count"], 1)
+            self.assertEqual(final["items"][0]["slice_decisions"][0]["song"], "Evidence Song")
+            self.assertEqual(audit["comment_raw_sha256"], raw_hash)
+            self.assertEqual(audit["raw_text_count"], 2)
+            self.assertEqual(cached_comments[0], {"text": "older context", "author": "original author", "cid": "old-cid"})
+            self.assertEqual(cached_comments[1]["author"], "comment author")
+            self.assertEqual(cached_comments[1]["cid"], "timestamp-cid")
+            self.assertEqual(cached_comments[1]["timestamp"], 1728330000)
+
+            asr_prompt = root / "asr.txt"
+            asr_prompt.write_text("ASR transcript evidence\n", encoding="utf-8")
+            with mock.patch(
+                "scripts.materialize_edl_audio_slices.parse_ale_rows",
+                return_value=[{"Name": f"[2026-10-08][{video_id}]Figaro.mp4"}],
+            ), mock.patch(
+                "scripts.materialize_edl_audio_slices.timecode_to_seconds",
+                side_effect=[0, 10],
+            ), mock.patch(
+                "app.songfind.comment_precheck.parse_edl_events",
+                return_value=[{"index": 1, "src_in_timecode": "00:00:00:00", "src_out_timecode": "00:00:10:00"}],
+            ), mock.patch(
+                "app.songfind.comment_precheck.parse_ale_frame_rate",
+                return_value=60,
+            ):
+                timeline = _build_edl_timeline_text(root, [video_id])
+            self.assertIn("Evidence Song", timeline)
+            merged_path = root / "merged_v3.md"
+            result = _merge_gpt_prompt(
+                [str(asr_prompt)],
+                output=str(merged_path),
+                timeline_text=timeline,
+                biliup_context={"items": [{"video_id": video_id}], "naming_prompt": "V3 naming context"},
+            )
+            text = merged_path.read_text(encoding="utf-8")
+            self.assertEqual(Path(result["output"]), merged_path.resolve())
+            self.assertIn("Evidence Song / Evidence Artist", text)
+            self.assertEqual(text.count("## 输入文件"), 1)
+
+    def test_comment_refresh_timeout_never_overwrites_canonical_cache(self):
+        video_id = "3WqAc_eNwpA"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_dir = root / "youtube_comment_raw"
+            audit_dir = root / "comment_audit"
+            raw_dir.mkdir()
+            audit_dir.mkdir()
+            canonical = raw_dir / f"{video_id}.info.json"
+            original = json.dumps({"id": video_id, "comments": [{"text": "old canonical comment"}]})
+            canonical.write_text(original, encoding="utf-8")
+            temporary = tempfile.TemporaryDirectory(prefix="firefox-comment-refresh-", dir=audit_dir)
+            staging_dir = Path(temporary.name)
+            (staging_dir / f"{video_id}.info.json").write_text(
+                json.dumps({"id": video_id, "comments": [{"text": "new staged comment"}]}),
+                encoding="utf-8",
+            )
+            log_path = audit_dir / "firefox_comment_refresh.log"
+            state = {
+                "process": mock.Mock(),
+                "log_handle": log_path.open("a", encoding="utf-8"),
+                "log_path": log_path,
+                "video_ids": [video_id],
+                "staging_dir": staging_dir,
+                "comment_json_dir": raw_dir,
+                "temporary": temporary,
+            }
+            state["process"].wait.side_effect = [
+                subprocess.TimeoutExpired("fetch", 0.01),
+                0,
+            ]
+            self.assertEqual(_finish_firefox_comment_refresh(state, timeout_seconds=0.01), "timed_out")
+            state["process"].terminate.assert_called_once()
+            self.assertEqual(canonical.read_text(encoding="utf-8"), original)
+            self.assertFalse(staging_dir.exists())
+
+    def test_comment_refresh_launch_uses_staging_cache_not_canonical_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_path = root / "comment_audit" / "firefox_comment_refresh.log"
+            with mock.patch("app.cli.subprocess.Popen") as popen, contextlib.redirect_stdout(io.StringIO()):
+                state = _start_firefox_comment_refresh(["3WqAc_eNwpA"], root / "youtube_comment_raw", log_path)
+            try:
+                command = popen.call_args.args[0]
+                raw_dir = Path(command[command.index("--raw-dir") + 1])
+                self.assertEqual(raw_dir, state["staging_dir"])
+                self.assertNotEqual(raw_dir, (root / "youtube_comment_raw").resolve())
+                self.assertIn("--video-id", command)
+            finally:
+                _finish_firefox_comment_refresh(state, timeout_seconds=0)
+
     def test_production_stage_notice_is_timestamped_and_dispatched_without_waiting(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             notice_log = Path(temp_dir) / "feishu.log"

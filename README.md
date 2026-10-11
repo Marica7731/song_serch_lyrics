@@ -140,7 +140,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
-- [时间线编号SOP.ouc](dopus_user_commands/时间线编号SOP.ouc)：输入 Resolve 时间线编号后，导出该时间线的 ALE/EDL 并启动渲染，同时启动现有音频优先识别；渲染完成后按来源编号和模板路由导入 Biliup 草稿与上传队列。识别和草稿导入完成后，发布私库提示词并直接发送 raw 链接给网页版 GPT；私链读取校验和完整歌单通过后才保存定稿并更新草稿标题。此按钮不会自动投稿，批量投稿由用户检查后手动点击。首次安装运行 `scripts/setup_chatgpt_web2api.ps1` 和 `scripts/install_timeline_sop_dopus.ps1`。工作流、计时台账和安装方法见 [时间线编号 SOP 文档](docs/timeline-number-sop.md)。
+- [时间线编号SOP.ouc](dopus_user_commands/时间线编号SOP.ouc)：输入一个 Resolve 时间线编号（`23`）、连续范围（`18-21`）或编号列表（`18,20,23`），按顺序逐条完成 SOP；一条失败后仍继续后续编号。每条时间线按当前 Resolve 项目中的名称编号正则匹配，不依赖媒体夹路径。每条独立导出 ALE/EDL 并并行启动音频优先识别和渲染；渲染完成后按来源编号和模板路由导入 Biliup 草稿与上传队列。识别和草稿导入完成后，发布私库提示词并直接发送 raw 链接给网页版 GPT；私链读取校验和完整歌单通过后才保存定稿并更新草稿标题。批次汇总写入 `G:\codex-work\_timeline_sop_runs\_batches`，各时间线日志独立保存。此按钮不会自动投稿，投稿由用户检查后手动点击。工作流和计时台账见 [时间线编号 SOP 文档](docs/timeline-number-sop.md)。
 
 旧的 `日语歌曲批量转写_(当前文件夹)`、`日语歌曲批量转写_(整层父目录)`、`搜歌任务合并为网页版GPT大提示词` 不再作为本项目维护按钮。需要同类能力时直接走 CLI，避免 DOpus 按钮越来越多。
 

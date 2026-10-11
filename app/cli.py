@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1752,6 +1753,199 @@ def _select_full_folder_asr_target_ids(target_ids: list[str], precheck: dict, as
     return [video_id for video_id in target_ids if video_id in needs_asr]
 
 
+def _comment_refresh_video_ids(precheck: dict) -> list[str]:
+    """Return sources whose comment cache did not cover all ALE/EDL events."""
+    video_ids: list[str] = []
+    for item in precheck.get("items", []):
+        video_id = str(item.get("video_id") or "").strip()
+        if not video_id:
+            continue
+        expected = int(item.get("expected_count") or 0)
+        candidates = int(item.get("comment_song_count") or 0)
+        if item.get("fetch_error") or (expected > 0 and candidates < expected):
+            video_ids.append(video_id)
+    return list(dict.fromkeys(video_ids))
+
+
+def _start_firefox_comment_refresh(
+    video_ids: list[str],
+    comment_json_dir: str | Path,
+    log_path: str | Path,
+) -> dict[str, Any] | None:
+    """Fetch incomplete comment caches in the background while ASR runs."""
+    selected = list(dict.fromkeys(str(video_id).strip() for video_id in video_ids if str(video_id).strip()))
+    if not selected:
+        return None
+    repo_root = Path(__file__).resolve().parents[1]
+    script = repo_root / "scripts" / "fetch_comments_firefox_cookies.py"
+    if not script.is_file():
+        print(f"评论缓存并行刷新未启动：抓取脚本不存在 {script}", flush=True)
+        return None
+    output_path = Path(log_path)
+    try:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(prefix="firefox-comment-refresh-", dir=output_path.parent)
+        staging_dir = Path(temporary.name)
+        log_handle = output_path.open("a", encoding="utf-8")
+    except OSError as exc:
+        if "temporary" in locals():
+            temporary.cleanup()
+        print(f"评论缓存并行刷新准备失败（继续主线）：{exc}", flush=True)
+        return None
+    command = [
+        sys.executable,
+        str(script),
+        "--raw-dir",
+        str(staging_dir),
+    ]
+    for video_id in selected:
+        command.extend(("--video-id", video_id))
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=str(repo_root),
+            stdin=subprocess.DEVNULL,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            close_fds=True,
+        )
+    except OSError as exc:
+        log_handle.write(f"[spawn-error] {type(exc).__name__}: {exc}\n")
+        log_handle.close()
+        temporary.cleanup()
+        print(f"评论缓存并行刷新启动失败（继续主线）：{exc}", flush=True)
+        return None
+    log_handle.write(f"[started] pid={process.pid} video_ids={','.join(selected)}\n")
+    log_handle.flush()
+    print(
+        f"评论缓存并行刷新已启动：{len(selected)} 个覆盖不足来源，日志={output_path}",
+        flush=True,
+    )
+    return {
+        "process": process,
+        "log_handle": log_handle,
+        "log_path": output_path,
+        "video_ids": selected,
+        "staging_dir": staging_dir,
+        "comment_json_dir": Path(comment_json_dir).resolve(),
+        "temporary": temporary,
+    }
+
+
+def _merge_refreshed_comment_cache(state: dict[str, Any]) -> tuple[int, int]:
+    staging_dir: Path = state["staging_dir"]
+    canonical_dir: Path = state["comment_json_dir"]
+    updated_videos = 0
+    merged_comments = 0
+    for video_id in state["video_ids"]:
+        staged_path = staging_dir / f"{video_id}.info.json"
+        if not staged_path.is_file():
+            continue
+        try:
+            fetched = json.loads(staged_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if not isinstance(fetched, dict) or not isinstance(fetched.get("comments"), list):
+            continue
+        fetched_comments = fetched.get("comments") or []
+        if not fetched_comments:
+            continue
+        target_path = canonical_dir / f"{video_id}.info.json"
+        existing: dict[str, Any] = {}
+        if target_path.is_file():
+            try:
+                loaded = json.loads(target_path.read_text(encoding="utf-8-sig"))
+                existing = loaded if isinstance(loaded, dict) else {}
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                existing = {}
+        comments_by_text: dict[str, dict[str, Any]] = {}
+        for item in [*(existing.get("comments") or []), *fetched_comments]:
+            if isinstance(item, dict):
+                text = str(item.get("text") or item.get("content") or "").strip()
+                comment = dict(item)
+            else:
+                text = str(item).strip()
+                comment = {"text": text}
+            if text:
+                comments_by_text.setdefault(text, comment)
+        merged = {**existing, **fetched}
+        merged["comments"] = list(comments_by_text.values())
+        old_description = str(existing.get("description") or "")
+        new_description = str(fetched.get("description") or "")
+        merged["description"] = new_description if len(new_description) >= len(old_description) else old_description
+        chapter_by_key: dict[tuple[float, str], dict[str, Any]] = {}
+        for chapter in [*(existing.get("chapters") or []), *(fetched.get("chapters") or [])]:
+            if not isinstance(chapter, dict) or not chapter.get("title"):
+                continue
+            key = (float(chapter.get("start_time") or 0.0), str(chapter.get("title") or ""))
+            chapter_by_key.setdefault(key, chapter)
+        merged["chapters"] = list(chapter_by_key.values())
+        merged["comment_fetch_count"] = len(merged["comments"])
+        canonical_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=canonical_dir,
+            prefix=f".{video_id}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temp_file:
+            temp_file.write(json.dumps(merged, ensure_ascii=False, indent=2) + "\n")
+            temporary_path = Path(temp_file.name)
+        try:
+            os.replace(temporary_path, target_path)
+        except OSError:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        updated_videos += 1
+        merged_comments += len(merged["comments"])
+    return updated_videos, merged_comments
+
+
+def _finish_firefox_comment_refresh(
+    state: dict[str, Any] | None,
+    *,
+    timeout_seconds: float = 90.0,
+) -> str:
+    """Bound the final wait and stop a late fetch before rereading its cache."""
+    if not state:
+        return "not_started"
+    process = state["process"]
+    log_handle = state["log_handle"]
+    status = "completed"
+    try:
+        try:
+            exit_code = process.wait(timeout=max(timeout_seconds, 0.0))
+            status = "completed" if exit_code == 0 else f"failed_exit_{exit_code}"
+        except subprocess.TimeoutExpired:
+            status = "timed_out"
+            process.terminate()
+            try:
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=2.0)
+        if status != "timed_out":
+            try:
+                videos, comments = _merge_refreshed_comment_cache(state)
+                status = f"{status}_merged_videos_{videos}_comments_{comments}"
+            except (OSError, ValueError, TypeError) as exc:
+                status = f"{status}_merge_error_{type(exc).__name__}"
+                log_handle.write(f"[merge-error] {type(exc).__name__}: {exc}\n")
+        log_handle.write(f"[finished] status={status}\n")
+        log_handle.flush()
+    finally:
+        log_handle.close()
+        state["temporary"].cleanup()
+    print(
+        f"评论缓存并行刷新结束：{status}，来源={','.join(state['video_ids'])}；"
+        "随后从当前缓存重新生成最终预检与合并提示词。",
+        flush=True,
+    )
+    return status
+
+
 def _pending_title_review_rows(precheck: dict) -> list[tuple[str, int, str]]:
     pending: list[tuple[str, int, str]] = []
     for item in precheck.get("items", []):
@@ -2692,6 +2886,7 @@ def main() -> None:
         precheck_local_folders_by_video_id: dict[str, Path] = {}
         print(f"[full-folder-identify] asr_mode={args.asr_mode}", flush=True)
         biliup_title_context: dict[str, Any] | None = None
+        comment_refresh_state: dict[str, Any] | None = None
 
         def current_summaries() -> list[dict]:
             ordered: list[dict] = []
@@ -2870,6 +3065,12 @@ def main() -> None:
             _assert_comment_complete_not_queued(precheck, [_extract_video_id_from_text(Path(target).name) for target in targets], target_mode)
             if not targets and target_mode == "all":
                 raise SystemExit("Strict precheck completed, but no ASR targets were produced.")
+            if not args.no_fetch_comments:
+                comment_refresh_state = _start_firefox_comment_refresh(
+                    _comment_refresh_video_ids(precheck),
+                    comment_json_dir,
+                    Path(comment_audit_dir) / "firefox_comment_refresh.log",
+                )
             if not targets:
                 print("评论覆盖优先模式：没有需要 ASR 的文件夹，只保留评论预检 MD。", flush=True)
             required_asr_video_ids = [
@@ -2882,6 +3083,8 @@ def main() -> None:
                 target_mode,
                 refresh=False,
             )
+            _finish_firefox_comment_refresh(comment_refresh_state)
+            comment_refresh_state = None
             precheck = refresh_precheck_with_asr(
                 strict=target_mode == "all",
                 asr_targets=target_mode,
@@ -2960,6 +3163,12 @@ def main() -> None:
                 publish_prompts=False,
             )
             latest_precheck = initial_precheck
+            if not args.no_fetch_comments:
+                comment_refresh_state = _start_firefox_comment_refresh(
+                    _comment_refresh_video_ids(initial_precheck),
+                    comment_json_dir,
+                    Path(comment_audit_dir) / "firefox_comment_refresh.log",
+                )
             _emit_production_stage(
                 "ALE/EDL 预检",
                 "completed",
@@ -3332,6 +3541,8 @@ def main() -> None:
                             flush=True,
                         )
                 time.sleep(max(args.wait_poll_seconds, 1.0))
+            _finish_firefox_comment_refresh(comment_refresh_state)
+            comment_refresh_state = None
             precheck = refresh_precheck_with_asr(
                 strict=args.asr_mode == "all",
                 asr_targets=args.asr_mode,
