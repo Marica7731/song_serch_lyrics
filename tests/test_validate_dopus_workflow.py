@@ -31,6 +31,7 @@ class DopusWorkflowValidationTests(unittest.TestCase):
         repo_commands = repo_root / "dopus_user_commands"
         installed_commands = appdata_root / "UserCommands"
         buttons_dir = appdata_root / "Buttons"
+        (repo_root / "scripts").mkdir(parents=True, exist_ok=True)
         repo_commands.mkdir(parents=True)
         installed_commands.mkdir(parents=True)
         buttons_dir.mkdir(parents=True)
@@ -132,10 +133,15 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'pushd "%~dp0"\n'
                     'set "LOG_DIR=G:\\codex-work\\_timeline_sop_runs"\n'
                     'set "CONSOLE_LOG=%LOG_DIR%\\dopus_launcher_console.log"\n'
-                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-spec "%~1" >>"%CONSOLE_LOG%" 2>&1\n'
+                    'echo [%DATE% %TIME%] 时间线 SOP 已启动：%~1\n'
+                    'py -3.11 -X utf8 -u scripts\\timeline_console_tee.py --log-file "%CONSOLE_LOG%" --timeline-spec "%~1"\n'
                     'set "ERR=%ERRORLEVEL%"\n'
                     'popd\n'
                     'exit /b %ERR%\n',
+                    encoding="utf-8",
+                )
+                (repo_root / "scripts" / "timeline_console_tee.py").write_text(
+                    'TIMELINE_SCRIPT = "scripts/timeline_number_sop.py"\n',
                     encoding="utf-8",
                 )
             if bat_name == "run_comment_timestamp_precheck.bat":

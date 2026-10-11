@@ -9,6 +9,7 @@ set "LOG_DIR=G:\codex-work\_timeline_sop_runs"
 if not exist "%LOG_DIR%" mkdir "%LOG_DIR%" >nul 2>&1
 set "CONSOLE_LOG=%LOG_DIR%\dopus_launcher_console.log"
 >>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_started timeline_spec="%~1"
+echo [%DATE% %TIME%] 时间线 SOP 已启动：%~1
 
 if "%~1"=="" (
   echo Usage: run_timeline_number_sop.bat TIMELINE_SPEC
@@ -19,9 +20,9 @@ if "%~1"=="" (
   exit /b 2
 )
 
-py -3.11 -X utf8 scripts\timeline_number_sop.py --timeline-spec "%~1" >>"%CONSOLE_LOG%" 2>&1
+py -3.11 -X utf8 -u scripts\timeline_console_tee.py --log-file "%CONSOLE_LOG%" --timeline-spec "%~1"
 set "ERR=%ERRORLEVEL%"
 >>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_terminal exit_code=%ERR% timeline_spec="%~1"
-echo Timeline SOP exit code: %ERR%. Persistent log: %CONSOLE_LOG%
+echo [%DATE% %TIME%] 时间线 SOP 结束：exit_code=%ERR%；日志：%CONSOLE_LOG%
 popd
 exit /b %ERR%

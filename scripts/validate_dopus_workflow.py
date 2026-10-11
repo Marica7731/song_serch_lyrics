@@ -193,17 +193,27 @@ def validate_static(
             raise ValidationError(f"BAT 未透传 Python 退出码: {bat_path}")
         if expected.bat_name == "run_timeline_number_sop.bat":
             if (
-                "scripts\\timeline_number_sop.py" not in bat_text
+                "scripts\\timeline_console_tee.py" not in bat_text
                 or "--timeline-spec" not in bat_text
                 or '"%~1"' not in bat_text
             ):
                 raise ValidationError(f"时间线 SOP BAT 未把时间线选择器传给本地编排脚本: {bat_path}")
+            tee_path = repo_root / "scripts" / "timeline_console_tee.py"
+            tee_text = tee_path.read_text(encoding="utf-8") if tee_path.is_file() else ""
+            tee_lines = [
+                line
+                for line in bat_text.splitlines()
+                if "timeline_console_tee.py" in line
+            ]
             if (
                 "dopus_launcher_console.log" not in bat_text
-                or not re.search(r'\s*>>\s*"%CONSOLE_LOG%"', bat_text)
-                or '2>&1' not in bat_text
+                or len(tee_lines) != 1
+                or "--log-file \"%CONSOLE_LOG%\"" not in tee_lines[0]
+                or "--timeline-spec \"%~1\"" not in tee_lines[0]
+                or not re.search(r"echo\s+\[%DATE%\s+%TIME%\].*SOP", bat_text, re.IGNORECASE)
+                or "timeline_number_sop.py" not in tee_text
             ):
-                raise ValidationError(f"时间线 SOP BAT 未持久记录启动、输出和退出码: {bat_path}")
+                raise ValidationError(f"时间线 SOP BAT 未实时显示并持久记录带时间戳的进度/终态: {bat_path}")
         elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":

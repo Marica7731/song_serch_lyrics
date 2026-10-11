@@ -22,6 +22,7 @@ from app.biliup_mcp import BiliupMcpClient
 from scripts import chatgpt_web_bridge as bridge
 from scripts import chatgpt_default_browser_bridge as default_browser_bridge
 from scripts import resolve_timeline_sop_worker as resolve_worker
+from scripts import timeline_console_tee
 from scripts import timeline_number_sop as timeline_sop
 
 
@@ -47,6 +48,9 @@ class FakeResponse:
 
 
 class FakeTimelineItem:
+    def GetName(self):
+        return f"[2026-10-10][{VIDEO_ID}] source.mp4"
+
     def GetMediaPoolItem(self):
         return self
 
@@ -136,10 +140,11 @@ class FakeProject:
 
 
 def test_resolve_first_item_extracts_video_id_after_date_prefix():
-    item, video_id, frame = resolve_worker._first_video_item(FakeTimeline())
+    item, video_id, source_name, frame = resolve_worker._first_video_item(FakeTimeline())
 
     assert isinstance(item, FakeTimelineItem)
     assert video_id == VIDEO_ID
+    assert source_name == f"[2026-10-10][{VIDEO_ID}] source"
     assert frame == 120
 
 
@@ -201,6 +206,9 @@ def test_resolve_worker_writes_export_receipt_from_timeline_regex_match(tmp_path
         def GetTimelineCount(self):
             return 1
 
+        def IsRenderingInProgress(self):
+            return False
+
         def GetTimelineByIndex(self, index: int):
             return timeline if index == 1 else None
 
@@ -227,13 +235,19 @@ def test_resolve_worker_writes_export_receipt_from_timeline_regex_match(tmp_path
     monkeypatch.setattr(
         resolve_worker,
         "_resolve_sources",
-        lambda _run_root: [{"video_id": VIDEO_ID, "expected_count": 3}],
+        lambda _run_root: [
+            {
+                "video_id": VIDEO_ID,
+                "source_name": f"[2026-10-10][{VIDEO_ID}] source.mp4",
+                "expected_count": 3,
+            }
+        ],
     )
     monkeypatch.setattr(resolve_worker, "_group_all_events_for_unknown", lambda _run_root: [])
     monkeypatch.setattr(
         resolve_worker,
         "_start_and_wait_render",
-        lambda _resolve, _project, _timeline, _name, _root, state, _state_path, _event_path, _started, update: update(
+        lambda _resolve, _project, _timeline, _name, _root, _sources, state, _state_path, _event_path, _started, update: update(
             render_state="completed"
         ),
     )
@@ -392,32 +406,25 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
 
 
-def test_render_settings_use_the_exact_source_folder_and_clip_names(tmp_path: Path):
-    source_path = (
-        "G:\\VTUBER\\2026-10-10\\creator\\"
-        f"[2026-10-10][{VIDEO_ID}] source.mp4"
-    )
-
+def test_render_settings_keep_the_root_and_leave_source_name_to_4500_preset(tmp_path: Path):
     target_dir, settings = resolve_worker._render_settings_for_source(
         tmp_path,
-        source_path,
+        f"[2026-10-10][{VIDEO_ID}] source",
         VIDEO_ID,
         120,
         999,
     )
 
-    assert target_dir == tmp_path.resolve() / f"[2026-10-10][{VIDEO_ID}] source"
+    assert target_dir == tmp_path.resolve()
     assert settings == {
         "SelectAllFrames": False,
         "MarkIn": 120,
         "MarkOut": 999,
         "TargetDir": str(target_dir),
-        "CustomName": VIDEO_ID,
     }
 
 
-def test_render_job_verification_reports_actual_and_expected_target_dirs(tmp_path: Path):
-    expected_dir = tmp_path / f"[2026-10-10][{VIDEO_ID}] source"
+def test_render_job_verification_requires_source_name_and_exact_root(tmp_path: Path):
     wrong_dir = tmp_path / "wrong"
     job = {
         "TimelineName": "Timeline 20",
@@ -427,7 +434,7 @@ def test_render_job_verification_reports_actual_and_expected_target_dirs(tmp_pat
         "AudioCodec": "flac",
         "AudioBitDepth": 24,
         "AudioSampleRate": 48000,
-        "OutputFilename": f"V1-0001_{VIDEO_ID}",
+        "OutputFilename": f"V1-0003_[2026-10-10][{VIDEO_ID}] source.mp4 及更多",
         "TargetDir": str(wrong_dir),
     }
 
@@ -435,13 +442,12 @@ def test_render_job_verification_reports_actual_and_expected_target_dirs(tmp_pat
         job,
         {"JobStatus": "Ready"},
         timeline_name="Timeline 20",
-        first_video_id=VIDEO_ID,
-        target_dir_root=str(tmp_path),
-        expected_target_dir=str(expected_dir),
+        source_names=[f"[2026-10-10][{VIDEO_ID}] source.mp4"],
+        expected_target_dir=str(tmp_path),
     )
 
     assert any(f"TargetDir={str(wrong_dir)!r}" in item for item in mismatches)
-    assert any(f"expected={str(expected_dir)!r}" in item for item in mismatches)
+    assert any(f"expected={str(tmp_path)!r}" in item for item in mismatches)
 
 
 def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
@@ -453,20 +459,79 @@ def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path:
         "AudioCodec": "flac",
         "AudioBitDepth": 24,
         "AudioSampleRate": 48000,
-        "OutputFilename": f"V1-0001_V1-0001_{VIDEO_ID}.mp4",
-        "TargetDir": str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source"),
+        "OutputFilename": f"V1-0001_V1-0001_[2026-10-10][{VIDEO_ID}] source.mp4",
+        "TargetDir": str(tmp_path),
     }
 
     mismatches = resolve_worker._verify_render_job(
         job,
         {"JobStatus": "Ready"},
         timeline_name="Timeline 20",
-        first_video_id=VIDEO_ID,
-        target_dir_root=str(tmp_path),
-        expected_target_dir=str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source"),
+        source_names=[f"[2026-10-10][{VIDEO_ID}] source.mp4"],
+        expected_target_dir=str(tmp_path),
     )
 
     assert any("OutputFilename" in item for item in mismatches)
+
+
+def test_source_output_snapshot_groups_root_files_by_full_video_id_and_source_name(tmp_path: Path):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source"
+    first = tmp_path / f"V1-0003_{source_name}.mp4"
+    second = tmp_path / f"V1-0007_{source_name}.mp4"
+    unrelated = tmp_path / "V1-0004_[2026-10-10][OtherVideo01] unrelated.mp4"
+    for path in (first, second, unrelated):
+        path.write_bytes(b"mp4")
+
+    snapshot, reason = timeline_sop._source_output_snapshot(
+        tmp_path,
+        VIDEO_ID,
+        source_name,
+        2,
+        time.time() - 1,
+    )
+
+    assert len(snapshot) == 2
+    assert reason == "ready_to_stabilize"
+    assert timeline_sop._source_output_files(tmp_path, VIDEO_ID) == [first, second]
+
+
+def test_source_output_snapshot_rejects_video_id_files_with_wrong_source_name(tmp_path: Path):
+    wrong = tmp_path / f"V1-0003_[2026-10-10][{VIDEO_ID}] different source.mp4"
+    wrong.write_bytes(b"mp4")
+
+    snapshot, reason = timeline_sop._source_output_snapshot(
+        tmp_path,
+        VIDEO_ID,
+        f"[2026-10-10][{VIDEO_ID}] source",
+        1,
+        time.time() - 1,
+    )
+
+    assert snapshot == ()
+    assert "filename_does_not_match_Source_Name" in reason
+
+
+def test_timeline_console_tee_shows_and_persists_timestamped_progress_and_exit(monkeypatch, tmp_path: Path, capsys):
+    class FakeProcess:
+        stdout = iter(("[2026-10-11T22:10:00+08:00] +0.1s [resolve] running | start\n", "plain detail\n"))
+
+        def wait(self):
+            return 3
+
+    monkeypatch.setattr(timeline_console_tee.subprocess, "Popen", lambda *args, **kwargs: FakeProcess())
+    log_path = tmp_path / "launcher.log"
+
+    result = timeline_console_tee.run_command(["python", "timeline_number_sop.py"], log_path)
+
+    output = capsys.readouterr().out
+    saved = log_path.read_text(encoding="utf-8")
+    assert result == 3
+    assert "status=child_start" in output
+    assert "[resolve] running" in output
+    assert "status=terminal exit_code=3" in output
+    assert "status=child_start" in saved
+    assert "plain detail" in saved
+    assert "status=terminal exit_code=3" in saved
 
 
 def test_timeline_sop_bootstraps_repository_import_path():
@@ -2112,23 +2177,32 @@ class FakeBiliupClient:
             return {"queued": 2}
         if name == "list_upload_queue":
             return [
-                {"uid": 88, "templateName": "【歌切】模板", "fileName": "V1-001.mp4"},
-                {"uid": 88, "templateName": "【歌切】模板", "fileName": "V1-002.mp4"},
+                {
+                    "uid": 88,
+                    "templateName": "【歌切】模板",
+                    "fileName": f"V1-0001_[2026-10-10][{VIDEO_ID}] source.mp4",
+                },
+                {
+                    "uid": 88,
+                    "templateName": "【歌切】模板",
+                    "fileName": f"V1-0002_[2026-10-10][{VIDEO_ID}] source.mp4",
+                },
             ]
         raise AssertionError(f"unexpected Biliup tool call: {name}")
 
 
 def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(tmp_path: Path, monkeypatch):
-    folder = tmp_path / "[2026-10-10][I1evQrOVMDA] source"
-    folder.mkdir()
-    (folder / "V1-001.mp4").write_bytes(b"part one")
-    (folder / "V1-002.mp4").write_bytes(b"part two")
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (tmp_path / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient()
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
 
-    receipt = timeline_sop._import_source_folder(88, VIDEO_ID, folder, 2, "2026-10-10", run_root)
+    receipt = timeline_sop._import_source_files(
+        88, VIDEO_ID, tmp_path, source_name, 2, "2026-10-10", run_root
+    )
 
     assert receipt["status"] == "completed"
     assert receipt["source"] == VIDEO_ID
@@ -2150,10 +2224,9 @@ def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(
 def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_sessions(
     tmp_path: Path, monkeypatch
 ):
-    folder = tmp_path / "[2026-10-10][I1evQrOVMDA] source"
-    folder.mkdir()
-    (folder / "V1-001.mp4").write_bytes(b"part one")
-    (folder / "V1-002.mp4").write_bytes(b"part two")
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (tmp_path / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient()
@@ -2176,7 +2249,9 @@ def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_
     client.call_tool = call_tool
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
 
-    receipt = timeline_sop._import_source_folder(88, VIDEO_ID, folder, 2, "2026-10-10", run_root)
+    receipt = timeline_sop._import_source_files(
+        88, VIDEO_ID, tmp_path, source_name, 2, "2026-10-10", run_root
+    )
 
     assert receipt["status"] == "completed"
     assert receipt["session_id"] == "draft-18"
@@ -2184,16 +2259,17 @@ def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_
 
 
 def test_biliup_import_stops_before_import_when_universal_entry_has_auto_submit_enabled(tmp_path: Path, monkeypatch):
-    folder = tmp_path / "source"
-    folder.mkdir()
-    (folder / "V1-001.mp4").write_bytes(b"part one")
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient(automatic_submission=True)
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
 
     with pytest.raises(RuntimeError, match="automatic submission enabled"):
-        timeline_sop._import_source_folder(88, VIDEO_ID, folder, 1, "2026-10-10", run_root)
+        timeline_sop._import_source_files(
+            88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
+        )
 
     assert [name for name, _arguments in client.calls] == ["list_sessions"]
 

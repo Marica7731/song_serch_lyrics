@@ -14,7 +14,7 @@
 - ALE/EDL 一就绪就启动外部 WAV/ASR 和新 V3 提示词；ASR 不等待 DaVinci MP4 渲染结束。
 - Resolve 每个源视频文件夹完成后立即按完整 11 位视频 ID 匹配 Biliup 会话并排入、启动上传；不等待同批其他文件夹、ASR、GPT 或最终命名。
 - `autoUpload`、`autoStart` 与自动投稿是不同设置。不要把“不投稿”理解成“不开启上传”，不要关闭上传开关后搁置已入队文件。
-- 保持 Resolve 4500 预设的源名称文件名和 `E:\clip\a\[源名称]` 输出路径；不创建 `_delivery_*` 或硬链接别名，不重命名/搬移成品视频。
+- Resolve 4500 的目标目录保持 `E:\clip\a\` 根目录；保留预设的 Source Name 文件名及 `V1-` 编号规则。按文件名中的完整来源 ID 分组导入；不创建来源子目录、`_delivery_*` 或硬链接别名，不重命名/搬移成品视频。
 - 最终完整时间戳歌单副本放在 `E:\clip`；上传进度、ASR/GPT、命名回读、正式投稿分开验收和续跑。
 - 视觉补证是独立于 ASR 的证据车道。取帧只能从 ALE/EDL 指向的原始视频及其源时间范围生成；不得从 ASR 音频切片、渲染切片或 ASR 清单定位截图，也不得把截图处理安排成 ASR 结束后的必经步骤。已知未确认歌目时，按完整来源 ID 和 EDL 事件号独立取帧；ALE/EDL 不含该项时，使用用户确认的原视频绝对时间范围，并在清单中如实标注来源。
 - 使用 `scripts/extract_edl_original_video_evidence.py` 从原视频生成截图与 `original_video_visual_evidence.json`；ALE/EDL 不含目标段时，使用同一命令的 `--video-path`、`--start-seconds`、`--duration-seconds` 和 `--time-source` 参数按原片绝对时间直接取帧。输出根目录须可由视觉审阅代理写入。清单记录原视频路径、来源时间、时间依据、采样设置、截图路径及失败原因。视觉审阅代理可在同一输出根目录写复核报告与歌单副本；不限制为只读权限。视觉失败不得阻塞 ASR、上传或投稿。

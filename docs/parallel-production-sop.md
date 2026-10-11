@@ -5,7 +5,7 @@
 ## 不可变约定
 
 - Biliup 上传与 Bilibili 投稿是两个独立动作。`autoUpload` / `autoStart` 控制文件上传；自动投稿是另一项设置。不要把“暂不投稿”解释成“暂不上传”，也不要为等待标题而关闭上传开关。
-- DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染。文件名使用 Resolve 的“源名称”，输出位置保持 `E:\clip\a\[源名称]`；不要改成 `_delivery_*`、自定义别名目录或重命名视频文件。
+- DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染。输出根目录固定为 `E:\clip\a\`；保留预设的 Source Name 文件名及 `V1-` 编号规则，不创建来源子目录、`_delivery_*` 或别名目录，也不重命名视频文件。Biliup 按输出文件名中的完整来源 ID 分组。
 - 分辨率保持 `Timeline Resolution`。时间线 228 为横屏，229 为竖屏。4500 预设中的 MP4、AV1/NVIDIA、网络优化和 4500 Kb/s 等现有值不为本流程临时改写。
 - Biliup、提示词和稿件的匹配一律使用完整 11 位 YouTube 视频 ID；不截短、不依赖可能重复的标题。
 - 只用本批 ALE/EDL 生成的全新 DOpus V3 ASR+标题提示词向 GPT 生成本批新 Markdown。不能拿旧提示词或旧歌单代替这一步。

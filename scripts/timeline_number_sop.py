@@ -590,21 +590,38 @@ def _select_account(client: Any) -> int:
     return int(eligible[0]["uid"])
 
 
-def _source_folder_snapshot(folder: Path, expected_count: int, render_started_epoch: float) -> tuple[tuple[Any, ...], str]:
-    if not folder.is_dir():
-        return (), "folder_not_found"
-    files = sorted(
-        (
-            item
-            for item in folder.glob("V1-*.mp4")
-            if item.is_file()
-        ),
-        key=lambda item: item.name.casefold(),
-    )
+def _source_output_files(output_root: Path, video_id: str) -> list[Path]:
+    files: list[Path] = []
+    if not output_root.is_dir():
+        return files
+    for item in output_root.glob("V1-*.mp4"):
+        if not item.is_file():
+            continue
+        match = VIDEO_ID_RE.search(item.stem)
+        if match and match.group(1) == video_id:
+            files.append(item)
+    return sorted(files, key=lambda item: item.name.casefold())
+
+
+def _source_output_snapshot(
+    output_root: Path,
+    video_id: str,
+    source_name: str,
+    expected_count: int,
+    render_started_epoch: float,
+) -> tuple[tuple[Any, ...], str]:
+    if not output_root.is_dir():
+        return (), "render_output_root_not_found"
+    files = _source_output_files(output_root, video_id)
+    expected_stem = Path(source_name).stem
+    expected_name = re.compile(rf"^V1-\d+_{re.escape(expected_stem)}$")
     if len(files) < expected_count:
         return (), f"rendering_files={len(files)}/{expected_count}"
     if len(files) > expected_count:
         return (), f"unexpected_extra_files={len(files)}/{expected_count}"
+    unexpected_names = [item.name for item in files if not expected_name.fullmatch(item.stem)]
+    if unexpected_names:
+        return (), "filename_does_not_match_Source_Name=" + ", ".join(unexpected_names)
     if any(item.stat().st_size <= 0 for item in files):
         return (), "empty_render_file"
     if any(item.stat().st_mtime < render_started_epoch - 2 for item in files):
@@ -1557,7 +1574,7 @@ def run_timeline_sop(
         ledger.record(
             "biliup_import",
             "running",
-            expected_checkpoint="each complete source folder has exactly its ALE/EDL event count and stable V1 MP4 files",
+            expected_checkpoint="each Source Name group in E:\\clip\\a has its ALE/EDL event count of stable V1 MP4 files",
         )
         render_done_epoch: float | None = None
         render_state_seen = ""
@@ -1634,15 +1651,13 @@ def run_timeline_sop(
 
             sources_by_id = {str(item["video_id"]): item for item in sources}
             if render_started_epoch is not None and account_uid is not None and future_import is None:
-                output_folders = _discover_output_folders(RENDER_OUTPUT_ROOT)
                 for video_id, source in sources_by_id.items():
                     if video_id in import_receipts:
                         continue
-                    folder = output_folders.get(video_id)
-                    if folder is None:
-                        continue
-                    snapshot, reason = _source_folder_snapshot(
-                        folder,
+                    snapshot, reason = _source_output_snapshot(
+                        RENDER_OUTPUT_ROOT,
+                        video_id,
+                        str(source.get("source_name") or ""),
                         int(source.get("expected_count") or 0),
                         render_started_epoch,
                     )
@@ -1655,15 +1670,16 @@ def run_timeline_sop(
                         continue
                     if now - previous[1] < SOURCE_STABLE_SECONDS:
                         continue
-                    path = str(folder.resolve())
+                    output_files = _source_output_files(RENDER_OUTPUT_ROOT, video_id)
+                    path = str(RENDER_OUTPUT_ROOT.resolve())
                     _atomic_json(
                         run_root / "biliup_imports" / f"{video_id}.json",
                         {
                             "video_id": video_id,
                             "status": "dispatching",
                             "started_at": _stamp(),
-                            "folder": path,
-                            "files": [str(item) for item in sorted(folder.glob("V1-*.mp4"))],
+                            "output_root": path,
+                            "files": [str(item) for item in output_files],
                             "expected_count": int(source.get("expected_count") or 0),
                             "clip_date": str(source.get("clip_date") or ""),
                             "uid": account_uid,
@@ -1672,14 +1688,15 @@ def run_timeline_sop(
                     ledger.record(
                         "biliup_import",
                         "running",
-                        f"dispatching source={video_id}; files={len(snapshot)}; route uses existing Universal Import",
+                        f"dispatching source={video_id}; files={len(snapshot)} in {path}; route uses existing Universal Import",
                         expected_checkpoint=f"readback template, route, source ID, and {len(snapshot)} parts",
                     )
                     future_import = executor.submit(
-                        _import_source_folder,
+                        _import_source_files,
                         account_uid,
                         video_id,
-                        folder,
+                        RENDER_OUTPUT_ROOT,
+                        str(source.get("source_name") or ""),
                         int(source.get("expected_count") or 0),
                         str(source.get("clip_date") or ""),
                         run_root,
@@ -1745,10 +1762,10 @@ def run_timeline_sop(
                         "video_id": video_id,
                         "status": "not_imported",
                         "finished_at": _stamp(),
-                        "reason": "render ended but the folder did not reach the expected stable event count",
+                        "reason": "render ended but the Source Name output files did not reach the expected stable event count",
                         "automatic_retry": False,
                     }
-                    ledger.record("biliup_import", "partial", f"source={video_id}: expected output folder was incomplete")
+                    ledger.record("biliup_import", "partial", f"source={video_id}: expected Source Name output files were incomplete")
                 imports_terminal = True
 
             if asr_done and asr_summary and not future_gpt and gpt_result is None:
@@ -1852,9 +1869,9 @@ def run_timeline_sop(
         if len(import_receipts) == len(sources):
             good_count = sum(value.get("status") == "completed" for value in import_receipts.values())
             if good_count == len(sources):
-                ledger.record("biliup_import", "completed", f"confirmed source folders={good_count}/{len(sources)}")
+                ledger.record("biliup_import", "completed", f"confirmed Source Name output groups={good_count}/{len(sources)}")
             else:
-                ledger.record("biliup_import", "partial", f"confirmed source folders={good_count}/{len(sources)}")
+                ledger.record("biliup_import", "partial", f"confirmed Source Name output groups={good_count}/{len(sources)}")
         elif import_error:
             ledger.record("biliup_import", "partial", import_error)
         if future_account is None and "biliup_account_selection" in ledger.state["lanes"]:
@@ -1899,34 +1916,27 @@ def run_timeline_sop(
         lock.release()
 
 
-def _discover_output_folders(output_root: Path) -> dict[str, Path]:
-    if not output_root.is_dir():
-        return {}
-    try:
-        from app.songfind.comment_precheck import _discover_video_folders
-
-        return _discover_video_folders(output_root)
-    except Exception:  # noqa: BLE001 - use only the project parser; do not guess directory names.
-        return {}
-
-
-def _import_source_folder(
+def _import_source_files(
     uid: int,
     video_id: str,
-    folder: Path,
+    output_root: Path,
+    source_name: str,
     expected_count: int,
     clip_date: str,
     run_root: Path,
 ) -> dict[str, Any]:
     from app.biliup_mcp import BiliupMcpClient
 
-    files = sorted(
-        (item for item in folder.glob("V1-*.mp4") if item.is_file()),
-        key=lambda item: item.name.casefold(),
-    )
-    if len(files) != expected_count or any(item.stat().st_size <= 0 for item in files):
+    files = _source_output_files(output_root, video_id)
+    expected_stem = Path(source_name).stem
+    expected_name = re.compile(rf"^V1-\d+_{re.escape(expected_stem)}$")
+    if (
+        len(files) != expected_count
+        or any(item.stat().st_size <= 0 for item in files)
+        or any(not expected_name.fullmatch(item.stem) for item in files)
+    ):
         raise RuntimeError(
-            f"Source folder changed after its stable check: {len(files)}/{expected_count} non-empty MP4 files"
+            f"Source Name output group changed after its stable check: {len(files)}/{expected_count} files"
         )
     receipt_path = run_root / "biliup_imports" / f"{video_id}.json"
     receipt = _read_json(receipt_path) or {}
@@ -1934,7 +1944,7 @@ def _import_source_folder(
         {
             "status": "dispatching",
             "dispatch_started_at": _stamp(),
-            "folder": str(folder.resolve()),
+            "output_root": str(output_root.resolve()),
             "files": [str(item.resolve()) for item in files],
             "uid": uid,
             "video_id": video_id,
