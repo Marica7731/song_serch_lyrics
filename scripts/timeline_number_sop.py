@@ -724,7 +724,7 @@ def _ensure_timeline_v3_prompt(
         _build_biliup_v3_context,
         _merge_gpt_prompt,
     )
-    from scripts.publish_prompts_github import V3_MARKER
+    from scripts.publish_prompts_github import V3_MARKER, _v3_context_source_ids
 
     source_ids = list(dict.fromkeys(str(item["video_id"]).strip() for item in sources))
     if not source_ids or any(not video_id for video_id in source_ids):
@@ -734,15 +734,8 @@ def _ensure_timeline_v3_prompt(
     def contains_complete_naming_context(text: str) -> bool:
         if V3_MARKER not in text:
             return False
-        start = text.find("## 本机 Biliup V3 命名上下文")
-        if start < 0:
-            return False
-        input_section = text.find("## 输入文件", start)
-        naming_context = text[start:input_section if input_section >= 0 else len(text)]
-        required_labels = ("原标题：", "APP 模板：", "变量已展开的完整标题骨架：")
-        return all(video_id in naming_context for video_id in source_ids) and all(
-            label in naming_context for label in required_labels
-        )
+        context_ids, incomplete_ids = _v3_context_source_ids(text)
+        return context_ids == source_ids and not incomplete_ids
 
     manifest = _read_json(run_root / "run_manifest.json") or {}
     render_root_value = manifest.get("render_output_root") or asr_summary.get("render_output_root")

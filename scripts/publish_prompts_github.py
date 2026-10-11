@@ -70,7 +70,11 @@ def _v3_context_source_ids(prompt: str) -> tuple[list[str], list[str]]:
         block_end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
         item_block = context[match.start():block_end]
         video_ids.append(video_id)
-        if not all(label in item_block for label in required_labels):
+        fields = [
+            re.search(rf"(?m)^\s*{re.escape(label)}\s*(.*?)\s*$", item_block)
+            for label in required_labels
+        ]
+        if any(field is None or not field.group(1).strip() for field in fields):
             incomplete.append(video_id)
     return video_ids, incomplete
 
@@ -234,10 +238,25 @@ def publish(
                 context_ids, incomplete_ids = _v3_context_source_ids(prompt_text)
                 source_ids = _source_prompt_video_ids(prompts) or context_ids
                 missing_context_ids = [video_id for video_id in source_ids if video_id not in context_ids]
-                if not context_ids or missing_context_ids or incomplete_ids:
+                duplicate_context_ids = sorted(
+                    {video_id for video_id in context_ids if context_ids.count(video_id) > 1}
+                )
+                unexpected_context_ids = [video_id for video_id in context_ids if video_id not in source_ids]
+                if (
+                    not context_ids
+                    or context_ids != source_ids
+                    or missing_context_ids
+                    or incomplete_ids
+                    or duplicate_context_ids
+                    or unexpected_context_ids
+                ):
                     details = {
+                        "expected_source_video_ids": source_ids,
+                        "context_video_ids": context_ids,
                         "missing_context_video_ids": missing_context_ids,
                         "incomplete_context_video_ids": incomplete_ids,
+                        "duplicate_context_video_ids": duplicate_context_ids,
+                        "unexpected_context_video_ids": unexpected_context_ids,
                     }
                     raise ValueError(f"V3 prompt is missing complete source naming context: {details}")
             for path in comment_jsons:

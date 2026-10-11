@@ -370,6 +370,38 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("## 起止时间版索引", text)
         self.assertNotIn(str(prompt.parent), text)
 
+    def test_merged_gpt_prompt_removes_legacy_match_and_count_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
+            prompt.write_text(
+                "ASR search instructions\n"
+                "若未匹配到打开的稿件，不得生成该视频的 V3 JSON。\n"
+                "若分P数量不匹配，不输出 V3 JSON。\n",
+                encoding="utf-8",
+            )
+            video_id = "djQmHDF960c"
+            text = _build_merged_gpt_prompt(
+                [prompt],
+                biliup_context={
+                    "items": [{
+                        "video_id": video_id,
+                        "original_title": "原始标题",
+                        "app_template": "群友推荐 ${translated_title}",
+                        "resolved_title_skeleton": "群友推荐 <translated_title>",
+                    }],
+                    "naming_prompt": (
+                        f"待命名稿件：\nvideo_id: {video_id}\n原标题：原始标题\n"
+                        "APP 模板：群友推荐 ${translated_title}\n"
+                        "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+                    ),
+                },
+            )
+
+        self.assertIn("ASR search instructions", text)
+        self.assertIn("所有输入来源都必须保留各自的 V3 命名项", text)
+        self.assertNotIn("若未匹配到打开的稿件，不得生成该视频的 V3 JSON", text)
+        self.assertNotIn("若分P数量不匹配，不输出 V3 JSON", text)
+
     def test_build_biliup_v3_context_uses_clip_date_without_misusing_edl_event_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "[2026-10-03][djQmHDF960c] sample"

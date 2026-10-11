@@ -1112,6 +1112,7 @@ def _build_merged_gpt_prompt(
                 "## 本轮协议版本",
                 "",
                 "本文件是本轮唯一的 V3 提示词。不得复用、降级到或合并 V2 命名提示词。下方命名上下文由本机 Biliup 按每个来源的实际模板路由生成；每个来源都必须使用真实原标题、APP 模板和完整标题骨架，并在末尾 V3 JSON 中保留对应命名项。",
+                "输入子提示词中的旧命名规则不得按稿件匹配状态或分P数量限制 V3 项；所有输入来源都必须保留各自的 V3 命名项。",
                 "",
             ]
             if biliup_context is not None
@@ -1203,7 +1204,7 @@ def _build_merged_gpt_prompt(
         lines = lines[:-2] + [timeline_text.rstrip() + "\n", ""] + lines[-2:]
     for idx, path in enumerate(files, 1):
         kind = _prompt_file_kind(path)
-        content = _read_text(path)
+        content = _strip_legacy_v3_exclusion_rules(_read_text(path))
         language = "markdown" if path.suffix.lower() == ".md" else "text"
         lines.extend(
             [
@@ -1227,6 +1228,35 @@ def _build_merged_gpt_prompt(
         ]
     )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _strip_legacy_v3_exclusion_rules(text: str) -> str:
+    """Remove embedded legacy rules that condition V3 output on a match or count."""
+    kept_lines: list[str] = []
+    for line in text.splitlines():
+        has_match_condition = bool(
+            re.search(r"未匹配|未命中|没有匹配|not matched|unmatched|no matched draft", line, re.IGNORECASE)
+        )
+        has_count_condition = bool(
+            re.search(r"数量不匹配|数量不同|分\s*P.*(?:不一致|不同)|part count mismatch", line, re.IGNORECASE)
+        )
+        names_v3_output = bool(
+            re.search(r"V[23]|JSON|命名项|naming item", line, re.IGNORECASE)
+        )
+        restricts_output = bool(
+            re.search(
+                r"(?:不能|不得|不允许|禁止|不要)\s*(?:生成|输出|包含|返回)|"
+                r"不(?:生成|输出|包含|返回)|"
+                r"(?:must not|cannot|do not)\s+(?:generate|output|include|return)|"
+                r"(?:omit|exclude|leave out).{0,40}(?:V[23]|JSON|naming item)",
+                line,
+                re.IGNORECASE,
+            )
+        )
+        if names_v3_output and restricts_output and (has_match_condition or has_count_condition):
+            continue
+        kept_lines.append(line)
+    return "\n".join(kept_lines)
 
 
 def _merge_gpt_prompt(

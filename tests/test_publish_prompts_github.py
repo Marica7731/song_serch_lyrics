@@ -324,6 +324,27 @@ class PublishPromptsGithubTests(unittest.TestCase):
 
             self.assertTrue(result["pushed"])
 
+    def test_v3_context_ids_must_have_their_own_complete_context_block(self):
+        first_id = "video123456"
+        second_id = "other123456"
+        prompt = (
+            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+            "## 本机 Biliup V3 命名上下文\n"
+            "未匹配稿件清单：\n"
+            f"1. video_id: {first_id}\n"
+            "待命名稿件：\n"
+            f"1. video_id: {second_id}\n"
+            "原标题：Original title\n"
+            "APP 模板：群友推荐 ${translated_title}\n"
+            "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+            "## 输入文件\n"
+        )
+
+        context_ids, incomplete_ids = publish_prompts_github._v3_context_source_ids(prompt)
+
+        self.assertEqual(context_ids, [first_id, second_id])
+        self.assertEqual(incomplete_ids, [first_id])
+
     def test_no_change_commit_still_pushes_existing_local_commit(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

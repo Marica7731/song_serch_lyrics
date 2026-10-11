@@ -2370,6 +2370,71 @@ def test_timeline_v3_prompt_requires_context_for_every_source(tmp_path: Path, mo
     assert receipt["missing_video_ids"] == [VIDEO_ID]
 
 
+def test_timeline_v3_prompt_does_not_accept_an_id_from_a_non_context_list(
+    tmp_path: Path, monkeypatch
+):
+    run_root = tmp_path / "Timeline30"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    first_id = "FirstVdo001"
+    second_id = "SecondVdo01"
+    title = "Same source title"
+    template = "群友推荐 ${translated_title}"
+    skeleton = "群友推荐 <translated_title>"
+    naming_prompt = (
+        "未匹配稿件清单：\n"
+        f"1. video_id: {first_id}\n"
+        "待命名稿件：\n"
+        f"1. video_id: {second_id}\n"
+        f"原标题：{title}\nAPP 模板：{template}\n"
+        f"变量已展开的完整标题骨架：{skeleton}\n"
+    )
+    items = [
+        {
+            "video_id": video_id,
+            "original_title": title,
+            "app_template": template,
+            "resolved_title_skeleton": skeleton,
+        }
+        for video_id in (first_id, second_id)
+    ]
+
+    import app.cli
+
+    monkeypatch.setattr(
+        app.cli,
+        "_build_biliup_v3_context",
+        lambda *_args, **_kwargs: {
+            "items": items,
+            "naming_prompt": naming_prompt,
+            "context_errors": [],
+        },
+    )
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+
+    def write_merged(_sources, *, output, timeline_text, biliup_context):
+        Path(output).write_text(
+            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+            "## 本机 Biliup V3 命名上下文\n"
+            + biliup_context["naming_prompt"]
+            + "\n## 输入文件\n",
+            encoding="utf-8",
+        )
+        return {"output": str(Path(output))}
+
+    monkeypatch.setattr(app.cli, "_merge_gpt_prompt", write_merged)
+
+    with pytest.raises(RuntimeError, match="没有保留每个来源"):
+        timeline_sop._ensure_timeline_v3_prompt(
+            run_root=run_root,
+            sources=[{"video_id": first_id}, {"video_id": second_id}],
+            asr_summary={},
+            prompt_paths=[source_prompt],
+            timeline_text="timeline evidence",
+        )
+
+
 def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp_path: Path, monkeypatch):
     run_root = tmp_path / "Timeline23"
     run_root.mkdir()
