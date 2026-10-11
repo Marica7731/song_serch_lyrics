@@ -34,7 +34,7 @@ DOpus 工具栏按钮“时间线编号SOP”只询问一个 1–999 的时间�
 
 ## 安装和校验
 
-按钮的可编辑模板位于 dopus_user_commands/时间线编号SOP.ouc，入口为 run_timeline_number_sop.bat。运行 scripts/install_timeline_sop_dopus.ps1 会把相同 OUC 文件装入当前用户的 DOpus UserCommands，并在现有 应用.dop 或 Applications.dop 添加同名按钮；修改前原文件会备份到 G:\codex-work\_timeline_sop_backups。用 scripts/validate_dopus_workflow.py 校验活动工具栏、仓库与已安装 OUC、BAT 编号传递及脚本入口一致。
+按钮的可编辑模板位于 dopus_user_commands/时间线编号SOP.ouc，入口为 run_timeline_number_sop.bat。运行 scripts/install_timeline_sop_dopus.ps1 时必须用 `-ToolbarPath` 指定用户选定的一个现有 DOpus 工具栏；存在多个候选工具栏时不会猜选，也不会创建新工具栏。安装器只向该工具栏追加同名按钮，保留其他按钮，并在其他候选工具栏已有同名按钮时停止，防止重复入口。修改前原文件会备份到 G:\codex-work\_timeline_sop_backups。用 scripts/validate_dopus_workflow.py 校验活动工具栏、仓库与已安装 OUC、BAT 编号传递及脚本入口一致。
 
 ## 回执文件
 

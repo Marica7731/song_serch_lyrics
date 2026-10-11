@@ -23,10 +23,38 @@ if ([string]::IsNullOrWhiteSpace($ToolbarPath)) {
         (Join-Path $AppDataRoot 'Buttons\应用.dop'),
         (Join-Path $AppDataRoot 'Buttons\Applications.dop')
     )
-    $ToolbarPath = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    $existingCandidates = @($candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+    if ($existingCandidates.Count -gt 1) {
+        throw "Multiple existing DOpus toolbars were found. Pass -ToolbarPath for the one existing toolbar to update; no toolbar was changed or created."
+    }
+    if ($existingCandidates.Count -eq 1) {
+        $ToolbarPath = $existingCandidates[0]
+    }
 }
 if ([string]::IsNullOrWhiteSpace($ToolbarPath) -or -not (Test-Path -LiteralPath $ToolbarPath -PathType Leaf)) {
-    throw "Cannot find an existing DOpus Applications toolbar under $AppDataRoot"
+    throw "Pass -ToolbarPath for an existing DOpus toolbar under $AppDataRoot; this installer never creates a toolbar."
+}
+$ToolbarPath = (Resolve-Path -LiteralPath $ToolbarPath).Path
+
+$candidateToolbarPaths = @(
+    (Join-Path $AppDataRoot 'Buttons\应用.dop'),
+    (Join-Path $AppDataRoot 'Buttons\Applications.dop')
+)
+foreach ($candidatePath in $candidateToolbarPaths) {
+    if (-not (Test-Path -LiteralPath $candidatePath -PathType Leaf) -or
+        [string]::Equals((Resolve-Path -LiteralPath $candidatePath).Path, $ToolbarPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+        continue
+    }
+    $candidateXml = [System.Xml.XmlDocument]::new()
+    try {
+        $candidateXml.Load($candidatePath)
+    } catch {
+        throw "Could not validate the other existing toolbar before editing $ToolbarPath`: $candidatePath"
+    }
+    $duplicateButtons = @($candidateXml.SelectNodes("/toolbar/buttons/button[label='$commandName']"))
+    if ($duplicateButtons.Count -gt 0) {
+        throw "The $commandName button already exists in another toolbar; refusing to create a duplicate: $candidatePath"
+    }
 }
 
 $repoHash = (Get-FileHash -LiteralPath $repoCommand -Algorithm SHA256).Hash
@@ -64,23 +92,35 @@ if ($existingButtons.Count -eq 1) {
     if ($xml.DocumentElement.Name -ne 'toolbar' -or -not $xml.SelectSingleNode('/toolbar/buttons')) {
         throw "Unexpected DOpus toolbar XML structure: $ToolbarPath"
     }
-    $closingTag = "`t</buttons>"
-    $insertAt = $toolbarText.LastIndexOf($closingTag, [System.StringComparison]::Ordinal)
-    if ($insertAt -lt 0) {
+    $closingTag = '</buttons>'
+    $closingTagAt = $toolbarText.LastIndexOf($closingTag, [System.StringComparison]::Ordinal)
+    if ($closingTagAt -lt 0) {
         throw "Could not find the active toolbar's button-list closing tag: $ToolbarPath"
     }
+    $lineStart = $toolbarText.LastIndexOf("`n", [Math]::Max(0, $closingTagAt - 1)) + 1
+    $linePrefix = $toolbarText.Substring($lineStart, $closingTagAt - $lineStart)
+    if ($linePrefix -match '^[\t ]*$') {
+        $insertAt = $lineStart
+        $closingIndent = $linePrefix
+        $leadingNewline = ''
+    } else {
+        $insertAt = $closingTagAt
+        $closingIndent = ''
+        $leadingNewline = $newline
+    }
+    $buttonIndent = $closingIndent + "`t"
     $buttonLines = @(
-        "`t`t<button backcol=`"none`" display=`"both`" label_pos=`"right`" textcol=`"none`">",
-        "`t`t`t<label>$commandName</label>",
-        "`t`t`t<tip>输入 DaVinci 时间线编号；并行运行渲染、自动语音识别、私库发送、Biliup 草稿上传和歌单整合；不会自动投稿。</tip>",
-        "`t`t`t<icon1>#usercommand</icon1>",
-        "`t`t`t<function type=`"normal`">",
-        "`t`t`t`t<instruction>$commandName</instruction>",
-        "`t`t`t</function>",
-        "`t`t</button>"
+        "${buttonIndent}<button backcol=`"none`" display=`"both`" label_pos=`"right`" textcol=`"none`">",
+        "${buttonIndent}`t<label>$commandName</label>",
+        "${buttonIndent}`t<tip>输入 DaVinci 时间线编号；并行运行渲染、自动语音识别、私库发送、Biliup 草稿上传和歌单整合；不会自动投稿。</tip>",
+        "${buttonIndent}`t<icon1>#usercommand</icon1>",
+        "${buttonIndent}`t<function type=`"normal`">",
+        "${buttonIndent}`t`t<instruction>$commandName</instruction>",
+        "${buttonIndent}`t</function>",
+        "${buttonIndent}</button>"
     )
     $buttonXml = $buttonLines -join $newline
-    $newToolbarText = $toolbarText.Insert($insertAt, $buttonXml + $newline)
+    $newToolbarText = $toolbarText.Insert($insertAt, $leadingNewline + $buttonXml + $newline + $closingIndent)
     $verifiedXml = [System.Xml.XmlDocument]::new()
     $verifiedXml.LoadXml($newToolbarText)
     $verifiedButtons = @($verifiedXml.SelectNodes("/toolbar/buttons/button[label='$commandName']"))
