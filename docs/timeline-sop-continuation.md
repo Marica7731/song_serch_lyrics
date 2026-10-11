@@ -32,20 +32,21 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - `chatgpt_send_receipt.json` 为 `submitted` 或 `rejected_by_server` 时，该次发送已有终态，不重发。
-- `sending`、`unknown_or_failed` 或状态不一致属于发送结果不明。按 `job_id` 只读检查本机桥任务和 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`。不要重发；页面或扩展的精确 HTTP 响应到达后，桥会更新真实结果。
+- `sending`、`unknown_or_failed` 或状态不一致属于发送结果不明。按 `job_id` 只读检查本机桥任务和 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`。默认不重发；页面或扩展的精确 HTTP 响应到达后，桥会更新真实结果。若用户明确授权重复测试，可加 `--allow-ambiguous-repeat`；续跑会把旧回执移入 `chatgpt_send_attempts/` 并保留为历史，只发起这一次授权尝试，不做自动重试。
 - 仅当检查器报告 `gpt_resume_allowed: true` 时，才可从仓库根目录续接这一条工作线：
 
 ```powershell
 py -3.11 scripts/timeline_number_sop.py --resume-gpt-run 'G:\codex-work\_timeline_sop_runs\<run-id>'
 ```
 
-这个命令复用已验证的 ASR 与私库发布收据，只执行尚未发送的 GPT 工作线；不带 `--allow-ambiguous-repeat`。如果检查器报告不允许续接，先查清原任务状态，不用重新运行整条时间线。
+这个命令复用已验证的 ASR 与私库发布收据，只执行 GPT 工作线。如果检查器报告不允许续接，先查清原任务状态，不用重新运行整条时间线。续跑结束后会按子运行台账回写父批次 `batch_manifest.json`，并在当前运行目录写入 `batch_manifest_sync_receipt.json`；之前的批次状态与各运行状态变化会保存在 `continuation_history`。
 
 ## 3. 可读日志位置
 
 - `G:\codex-work\_timeline_sop_runs\dopus_launcher_console.log`：DOpus 启动器完整标准输出、标准错误和退出码，适用于黑框快速关闭后的排查。
 - `<run-root>\timeline_sop_events.jsonl`：逐阶段、带时间的状态和下一步。
 - `<run-root>\timeline_sop_failure.log`：未处理异常的完整堆栈。
+- `<run-root>\batch_manifest_sync_receipt.json`：续跑后父批次汇总同步结果。
 - `<run-root>\logs\resolve_render_worker.log`：Resolve 导出与渲染 worker 输出。
 - `<run-root>\logs\asr_wrapper_console.log`：自动语音识别启动器输出及持久日志位置。
 - `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`：扩展版本、标签/页面状态、精确发送请求观察和 HTTP 状态码；不含提示词、答案或 Cookie。

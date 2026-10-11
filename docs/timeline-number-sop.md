@@ -23,7 +23,7 @@ Resolve API worker 必须使用 Resolve 安装目录下配套的 `ResolvePython\
 
 - T0 是按钮启动编排脚本的时刻；timeline_sop_state.json 保存每条工作线的状态、起始和结束时间、已用秒数、预期检查点和下一步。
 - timeline_sop_events.jsonl 为追加式阶段日志；Resolve 单独写 resolve_render_state.json、resolve_export_ready.json 和 timeline_sources.json。
-- 批次的 `batch_manifest.json` 记录每条时间线的执行顺序、独立运行目录、退出码和终态；每条运行均须在退出前将所有工作线写成终态，不把已退出的流程留作“运行中”。
+- 批次的 `batch_manifest.json` 记录每条时间线的执行顺序、独立运行目录、退出码和终态；续跑独立工作线后会按子运行台账同步父批次，并在运行目录写 `batch_manifest_sync_receipt.json`，保留状态变化历史。每条运行均须在退出前将所有工作线写成终态，不把已退出的流程留作“运行中”。
 - 识别 wrapper 的日志、Resolve worker 控制台和编排状态都落在 G 盘运行目录。
 - 编排控制台逐阶段显示带时间戳的工作线状态；Resolve API worker 的异常写入 `resolve_render_state.json` 和控制台日志。未处理的编排异常保存完整堆栈到 `timeline_sop_failure.log`，并将受影响工作线写成失败或结果不明；进程退出后不得伪报仍在运行。
 - 从一次无副作用的启动失败恢复时，可传入 `--original-t0` 和 `--continued-from`；恢复运行保留首次启动时间和累计时长，并将失败尝试编号写入清单。

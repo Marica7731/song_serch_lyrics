@@ -1859,6 +1859,52 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
     (run_root / "github_publish_receipt.json").write_text(json.dumps(publish_receipt), encoding="utf-8")
     (run_root / "gpt_handoff_state.json").write_text(json.dumps(handoff_state), encoding="utf-8")
     (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(send_receipt), encoding="utf-8")
+    sibling_run = runs_root / "timeline-22"
+    sibling_run.mkdir()
+    (sibling_run / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "terminal": "completed",
+                "finished_at": "2026-10-11T18:28:31.545+08:00",
+                "required_lane_states": {"asr": "completed", "private_publish_and_web_gpt": "completed"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    batch_root = runs_root / "_batches" / "batch-22-23"
+    batch_root.mkdir(parents=True)
+    (batch_root / "batch_manifest.json").write_text(
+        json.dumps(
+            {
+                "schema": "timeline-number-sop-batch/v1",
+                "batch_id": "batch-22-23",
+                "requested_spec": "22,23",
+                "started_at": original_start,
+                "updated_at": original_start,
+                "finished_at": original_start,
+                "state": "partial",
+                "runs": [
+                    {
+                        "timeline_number": 22,
+                        "state": "partial",
+                        "terminal": "partial",
+                        "exit_code": 2,
+                        "run_root": str(sibling_run),
+                        "finished_at": original_start,
+                    },
+                    {
+                        "timeline_number": 23,
+                        "state": "partial",
+                        "terminal": "partial",
+                        "exit_code": 2,
+                        "run_root": str(run_root),
+                        "finished_at": original_start,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     called: list[str] = []
 
     def fake_prepare(**kwargs):
@@ -1896,6 +1942,35 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
     assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
     assert state["independent_lines"]["resolve_to_biliup"]["state"] == "completed"
     assert state["automatic_submission_called"] is False
+    batch = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert batch["state"] == "completed"
+    assert [item["state"] for item in batch["runs"]] == ["completed", "completed"]
+    assert [
+        item["current"]["timeline_number"]
+        for item in batch["continuation_history"][0]["reconciled_runs"]
+    ] == [22, 23]
+    sync_receipt = json.loads((run_root / "batch_manifest_sync_receipt.json").read_text(encoding="utf-8"))
+    assert sync_receipt["status"] == "updated"
+    repeated_sync = timeline_sop._sync_parent_batch_manifest_after_resume(run_root)
+    assert repeated_sync["status"] == "already_current"
+    assert len(json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))["continuation_history"]) == 1
+    (sibling_run / "timeline_sop_state.json").unlink()
+    missing_child_sync = timeline_sop._sync_parent_batch_manifest_after_resume(run_root)
+    assert missing_child_sync["state"] == "partial"
+    assert json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))["state"] == "partial"
+    events = [
+        json.loads(line)
+        for line in (run_root / "timeline_sop_events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    resume_start = next(
+        event for event in events
+        if event.get("lane") == "private_publish_and_web_gpt"
+        and event.get("state") == "running"
+    )
+    if allow_repeat:
+        assert "explicitly authorized repeat after an ambiguous prior send" in resume_start["detail"]
+    else:
+        assert "receipt-proven pre-send failure" in resume_start["detail"]
 
 
 def test_resume_gpt_lane_recovers_a_failure_before_private_publish_without_repeating_processing(

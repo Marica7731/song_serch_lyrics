@@ -944,6 +944,147 @@ def _read_source_manifest(run_root: Path) -> list[dict[str, Any]]:
     return [item for item in manifest["sources"] if isinstance(item, dict)]
 
 
+def _sync_parent_batch_manifest_after_resume(run_root: Path) -> dict[str, Any]:
+    """Reconcile the parent batch summary with all child run terminal receipts."""
+    resolved_run_root = run_root.resolve()
+    batches_root = RUNS_ROOT / "_batches"
+    if not batches_root.is_dir():
+        return {"status": "not_in_batch"}
+
+    target_key = os.path.normcase(str(resolved_run_root))
+    for manifest_path in batches_root.glob("*/batch_manifest.json"):
+        manifest = _read_json(manifest_path)
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("runs"), list):
+            continue
+        runs = manifest["runs"]
+        matching_index: int | None = None
+        for index, item in enumerate(runs):
+            if not isinstance(item, dict) or not item.get("run_root"):
+                continue
+            try:
+                item_key = os.path.normcase(str(Path(str(item["run_root"])).resolve()))
+            except (OSError, RuntimeError):
+                continue
+            if item_key == target_key:
+                matching_index = index
+                break
+        if matching_index is None:
+            continue
+
+        previous_batch_state = str(manifest.get("state") or "unknown")
+        reconciled: list[dict[str, Any]] = []
+        updated_timelines: list[int] = []
+        all_children_completed = True
+        for item_index, item in enumerate(runs):
+            if not isinstance(item, dict) or not item.get("run_root"):
+                all_children_completed = False
+                continue
+            child_root = Path(str(item["run_root"]))
+            child_state = _read_json(child_root / "timeline_sop_state.json")
+            if not isinstance(child_state, dict):
+                all_children_completed = False
+                continue
+            terminal = str(child_state.get("terminal") or "")
+            if terminal != "completed":
+                all_children_completed = False
+            if terminal == "completed":
+                new_state, exit_code = "completed", 0
+            elif terminal in {"partial", "failed", "timed_out"}:
+                new_state, exit_code = "partial", 2
+            else:
+                continue
+
+            previous = {
+                "state": item.get("state"),
+                "terminal": item.get("terminal"),
+                "exit_code": item.get("exit_code"),
+                "finished_at": item.get("finished_at"),
+            }
+            item["state"] = new_state
+            item["terminal"] = terminal
+            item["exit_code"] = exit_code
+            if isinstance(child_state.get("required_lane_states"), dict):
+                item["required_lane_states"] = child_state["required_lane_states"]
+            if child_state.get("finished_at"):
+                item["finished_at"] = child_state["finished_at"]
+            current = {
+                "timeline_number": item.get("timeline_number"),
+                "state": new_state,
+                "terminal": terminal,
+                "exit_code": exit_code,
+                "finished_at": item.get("finished_at"),
+            }
+            if previous != {
+                "state": current["state"],
+                "terminal": current["terminal"],
+                "exit_code": current["exit_code"],
+                "finished_at": current["finished_at"],
+            }:
+                if item_index == matching_index:
+                    item["last_continued_at"] = _stamp()
+                reconciled.append({"previous": previous, "current": current})
+                updated_timelines.append(int(item.get("timeline_number") or 0))
+
+        batch_complete = bool(runs) and all_children_completed
+        next_batch_state = "completed" if batch_complete else "partial"
+        if not reconciled and previous_batch_state == next_batch_state:
+            return {
+                "status": "already_current",
+                "batch_manifest_path": str(manifest_path),
+                "state": previous_batch_state,
+                "reconciled_timelines": [],
+            }
+        now = _stamp()
+        manifest.setdefault("continuation_history", []).append(
+            {
+                "at": now,
+                "timeline_number": int(
+                    manifest["runs"][matching_index].get("timeline_number") or 0
+                ),
+                "run_root": str(resolved_run_root),
+                "previous_batch_state": previous_batch_state,
+                "reconciled_runs": reconciled,
+            }
+        )
+        manifest["state"] = next_batch_state
+        manifest["updated_at"] = now
+        manifest["finished_at"] = now
+        try:
+            started = datetime.fromisoformat(str(manifest.get("started_at") or ""))
+            finished = datetime.fromisoformat(now)
+            manifest["elapsed_seconds"] = round((finished - started).total_seconds(), 3)
+        except ValueError:
+            pass
+        _atomic_json(manifest_path, manifest)
+        return {
+            "status": "updated",
+            "batch_manifest_path": str(manifest_path),
+            "state": manifest["state"],
+            "reconciled_timelines": updated_timelines,
+        }
+    return {"status": "not_in_batch"}
+
+
+def _write_batch_manifest_sync_receipt(run_root: Path) -> None:
+    try:
+        result = _sync_parent_batch_manifest_after_resume(run_root)
+        receipt = {"at": _stamp(), **result}
+    except Exception as exc:  # noqa: BLE001 - preserve the already-written lane result.
+        receipt = {
+            "at": _stamp(),
+            "status": "failed",
+            "error_type": type(exc).__name__,
+        }
+        _append_log(
+            run_root / "timeline_sop_failure.log",
+            f"Batch-manifest sync failed after lane resume: {type(exc).__name__}: {exc}\n",
+        )
+    try:
+        _atomic_json(run_root / "batch_manifest_sync_receipt.json", receipt)
+    except OSError:
+        _append_log(run_root / "timeline_sop_failure.log", "Could not write batch-manifest sync receipt.\n")
+
+
 def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False) -> int:
     run_root = run_root.resolve()
     runs_root = RUNS_ROOT.resolve()
@@ -957,6 +1098,7 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
     previous_handoff = _read_json(run_root / "gpt_handoff_state.json")
     reuse_handoff_state: dict[str, Any] | None = None
     reuse_publish_result: dict[str, Any] | None = None
+    ambiguous_repeat = False
     if previous_send_receipt is not None:
         ambiguous_repeat = (
             allow_ambiguous_repeat
@@ -1051,7 +1193,9 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
             "private_publish_and_web_gpt",
             "running",
             (
-                "retrying only a receipt-proven pre-send failure; reusing the existing private prompt and archive receipt"
+                "performing an explicitly authorized repeat after an ambiguous prior send; reusing the existing private prompt and archive receipt"
+                if ambiguous_repeat
+                else "retrying a receipt-proven pre-send failure; reusing the existing private prompt and archive receipt"
                 if previous_send_receipt is not None
                 else "resuming from the verified ASR summary and existing prompt/archive before the GPT send"
             ),
@@ -1091,7 +1235,9 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
                 next_action=next_action,
             )
             ledger.record("workflow", "partial", "ASR-to-GPT handoff did not reach a confirmed submitted state")
-            return _finish_run(ledger, run_root)
+            result_code = _finish_run(ledger, run_root)
+            _write_batch_manifest_sync_receipt(run_root)
+            return result_code
 
         ledger.record(
             "private_publish_and_web_gpt",
@@ -1101,6 +1247,7 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
         )
         ledger.record("workflow", "running", "ASR-to-GPT lane is complete; retain Resolve-to-Biliup lane state independently")
         _finish_run(ledger, run_root)
+        _write_batch_manifest_sync_receipt(run_root)
         # The recovery command owns only the ASR-to-GPT lane. Its exit status
         # must reflect that lane, while the aggregate run ledger still records
         # whether Resolve-to-Biliup independently reached its terminal state.
