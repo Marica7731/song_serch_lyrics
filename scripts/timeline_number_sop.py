@@ -629,7 +629,7 @@ def _prepare_publish_and_send(
     from scripts.chatgpt_web_bridge import (
         ensure_default_browser_bridge,
         load_bridge_settings,
-        require_current_default_browser_extension,
+        prepare_background_chatgpt_tab,
         send_to_default_browser_chatgpt,
     )
     from scripts.publish_prompts_github import publish
@@ -644,15 +644,54 @@ def _prepare_publish_and_send(
     )
     bridge = load_bridge_settings(local_config_root)
     bridge_log = run_root / "logs" / "default_browser_bridge.log"
+    tab_prepare_receipt_path = run_root / "chatgpt_tab_prepare_receipt.json"
+    tab_prepare_receipt: dict[str, Any] = {
+        "timeline_number": timeline_number,
+        "started_at": _stamp(),
+        "status": "requesting",
+        "automatic_retry": False,
+    }
+
+    def record_tab_prepare_status(snapshot: dict[str, Any]) -> None:
+        tab_prepare_receipt.update(snapshot)
+        _atomic_json(tab_prepare_receipt_path, tab_prepare_receipt)
+
     try:
         bridge_receipt = ensure_default_browser_bridge(
             base_url=bridge["base_url"],
             log_path=bridge_log,
             timeout_seconds=45.0,
         )
-        extension_version = require_current_default_browser_extension(bridge_receipt["health"])
+        # The extension version is diagnostic metadata, not a substitute for a
+        # live tab-creation/page-ready receipt. The runner explicitly requests
+        # a page-ready tab below and fails on that concrete acknowledgement.
+        extension_version = str(bridge_receipt["health"].get("extension_version") or "")
+        tab_prepare_receipt["extension_version"] = extension_version or None
+        tab_prepare_receipt["bridge_health_checked_at"] = _stamp()
+        _atomic_json(tab_prepare_receipt_path, tab_prepare_receipt)
+        tab_prepare_result = prepare_background_chatgpt_tab(
+            base_url=bridge["base_url"],
+            timeline_number=timeline_number,
+            timeout_seconds=60.0,
+            status_observer=record_tab_prepare_status,
+        )
+        tab_prepare_receipt.update(tab_prepare_result)
+        extension_version = str(tab_prepare_result.get("extension_version") or extension_version)
+        tab_prepare_receipt["extension_version"] = extension_version or None
+        tab_prepare_receipt["finished_at"] = _stamp()
+        _atomic_json(tab_prepare_receipt_path, tab_prepare_receipt)
     except Exception as exc:  # noqa: BLE001 - reject before publishing or queueing when the handoff worker is stale.
         detail = f"{type(exc).__name__}: {exc}"
+        tab_request_id = str(getattr(exc, "tab_request_id", "") or tab_prepare_receipt.get("request_id") or "")
+        tab_prepare_receipt.update(
+            {
+                "status": "failed_before_send",
+                "finished_at": _stamp(),
+                "error": detail,
+                "tab_request_id": tab_request_id,
+            }
+        )
+        _atomic_json(tab_prepare_receipt_path, tab_prepare_receipt)
         send_receipt = {
             "timeline_number": timeline_number,
             "started_at": _stamp(),
@@ -663,6 +702,7 @@ def _prepare_publish_and_send(
             "prompt_path": str(handoff_state.get("prompt_path") or ""),
             "prompt_archive_path": str(handoff_state.get("prompt_archive_path") or ""),
             "github_target": str(handoff_state.get("github_target") or ""),
+            "tab_request_id": tab_request_id,
         }
         _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
         handoff_state.update(
@@ -773,7 +813,10 @@ def _prepare_publish_and_send(
         "bridge_started_by_this_call": bridge_receipt.get("started_by_this_call", False),
         "bridge_health_checked_at": _stamp(),
         "extension_version": extension_version,
-        "background_tab_creation": "pending_after_extension_claim",
+        "prepared_tab_request_id": str(tab_prepare_receipt.get("request_id") or ""),
+        "background_tab_creation": "confirmed_page_ready_before_prompt_queue",
+        "background_tab_created_at": tab_prepare_receipt.get("tab_created_at"),
+        "background_chatgpt_page_ready_at": tab_prepare_receipt.get("page_ready_at"),
     }
     _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
     handoff_state.update({"chatgpt_state": "queued", "chatgpt_started_at": send_receipt["started_at"], "updated_at": _stamp()})
@@ -791,8 +834,19 @@ def _prepare_publish_and_send(
         )
         if snapshot.get("submitted_at") is not None:
             send_receipt["browser_submitted_at"] = snapshot["submitted_at"]
+        if snapshot.get("tab_created_at") is not None:
+            send_receipt["background_tab_created_at"] = snapshot["tab_created_at"]
+        if snapshot.get("prepared_tab_request_id"):
+            send_receipt["prepared_tab_request_id"] = str(snapshot["prepared_tab_request_id"])
         if snapshot.get("error_code"):
             send_receipt["error_code"] = str(snapshot["error_code"])
+        if snapshot.get("submission_proof"):
+            send_receipt["submission_proof"] = str(snapshot["submission_proof"])
+        if snapshot.get("http_status") is not None:
+            send_receipt["http_status"] = int(snapshot["http_status"])
+        if observed_status == "submitted":
+            send_receipt.pop("error", None)
+            send_receipt.pop("error_code", None)
         _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
         handoff_state.update(
             {
@@ -802,6 +856,14 @@ def _prepare_publish_and_send(
                 "updated_at": _stamp(),
             }
         )
+        if snapshot.get("tab_created_at") is not None:
+            handoff_state["background_tab_created_at"] = snapshot["tab_created_at"]
+        if snapshot.get("prepared_tab_request_id"):
+            handoff_state["prepared_tab_request_id"] = str(snapshot["prepared_tab_request_id"])
+        if snapshot.get("submission_proof"):
+            handoff_state["chatgpt_submission_proof"] = str(snapshot["submission_proof"])
+        if snapshot.get("http_status") is not None:
+            handoff_state["chatgpt_http_status"] = int(snapshot["http_status"])
         _atomic_json(state_path, handoff_state)
 
     try:
@@ -810,12 +872,13 @@ def _prepare_publish_and_send(
             timeline_number=timeline_number,
             raw_links=raw_links,
             project_id=bridge.get("project_id", ""),
+            prepared_tab_request_id=str(tab_prepare_receipt.get("request_id") or ""),
             timeout_seconds=90.0,
             status_observer=record_browser_status,
         )
     except Exception as exc:  # noqa: BLE001 - never retry an ambiguous web send.
         known_status = str(getattr(exc, "status", "") or "")
-        send_status = known_status if known_status == "failed_before_send" else "unknown_or_failed"
+        send_status = known_status if known_status in {"failed_before_send", "rejected_by_server"} else "unknown_or_failed"
         send_receipt.update(
             {
                 "status": send_status,
@@ -846,6 +909,8 @@ def _prepare_publish_and_send(
             "browser_submitted_at": response.get("submitted_at"),
             "answer_waited": False,
             "sent_link_count": response.get("sent_link_count", len(raw_links)),
+            "submission_proof": response.get("submission_proof"),
+            "http_status": response.get("http_status"),
             "status_observer_error": response.get("status_observer_error"),
             "automatic_retry": False,
         }
@@ -856,6 +921,8 @@ def _prepare_publish_and_send(
             "chatgpt_state": "submitted",
             "chatgpt_finished_at": send_receipt["finished_at"],
             "chatgpt_job_id": str(response.get("job_id") or ""),
+            "chatgpt_submission_proof": response.get("submission_proof"),
+            "chatgpt_http_status": response.get("http_status"),
             "updated_at": _stamp(),
         }
     )
@@ -877,7 +944,7 @@ def _read_source_manifest(run_root: Path) -> list[dict[str, Any]]:
     return [item for item in manifest["sources"] if isinstance(item, dict)]
 
 
-def resume_timeline_gpt(run_root: Path) -> int:
+def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False) -> int:
     run_root = run_root.resolve()
     runs_root = RUNS_ROOT.resolve()
     try:
@@ -891,6 +958,15 @@ def resume_timeline_gpt(run_root: Path) -> int:
     reuse_handoff_state: dict[str, Any] | None = None
     reuse_publish_result: dict[str, Any] | None = None
     if previous_send_receipt is not None:
+        ambiguous_repeat = (
+            allow_ambiguous_repeat
+            and previous_send_receipt.get("status") in {"sending", "unknown_or_failed"}
+            and previous_handoff is not None
+            and previous_handoff.get("chatgpt_state") in {"sending", "unknown_or_failed"}
+            and previous_handoff.get("github_state") == "completed"
+            and github_publish_receipt is not None
+            and github_publish_receipt.get("pushed") is True
+        )
         safe_pre_send_failure = (
             previous_send_receipt.get("status") in {"not_sent", "failed_before_send"}
             and previous_send_receipt.get("automatic_retry") is False
@@ -900,19 +976,20 @@ def resume_timeline_gpt(run_root: Path) -> int:
             and github_publish_receipt is not None
             and github_publish_receipt.get("pushed") is True
         )
-        if not safe_pre_send_failure:
+        if not safe_pre_send_failure and not ambiguous_repeat:
             raise RuntimeError("refusing to repeat or overlap a GPT handoff; the previous send is not proven unsent")
         receipt_links = [str(item) for item in (github_publish_receipt.get("raw_links") or [])]
         if not receipt_links or receipt_links != [
             str(item) for item in (previous_handoff.get("github_raw_links") or [])
         ]:
-            raise RuntimeError("refusing GPT recovery because the unsent handoff links do not match the publish receipt")
+            raise RuntimeError("refusing GPT recovery because handoff links do not match the publish receipt")
         attempts_dir = run_root / "chatgpt_send_attempts"
         attempts_dir.mkdir(parents=True, exist_ok=True)
         attempt_number = 1
-        while (attempts_dir / f"attempt-{attempt_number:03d}-not-sent.json").exists():
+        suffix = "unknown_or_failed" if ambiguous_repeat else "not-sent"
+        while (attempts_dir / f"attempt-{attempt_number:03d}-{suffix}.json").exists():
             attempt_number += 1
-        _atomic_json(attempts_dir / f"attempt-{attempt_number:03d}-not-sent.json", previous_send_receipt)
+        _atomic_json(attempts_dir / f"attempt-{attempt_number:03d}-{suffix}.json", previous_send_receipt)
         reuse_handoff_state = previous_handoff
         reuse_publish_result = github_publish_receipt
     elif previous_handoff is not None:
@@ -923,10 +1000,24 @@ def resume_timeline_gpt(run_root: Path) -> int:
             and github_publish_receipt is not None
             and github_publish_receipt.get("pushed") is True
         )
-        if not safe_before_send_state:
-            raise RuntimeError("GPT handoff state is not proven to be before-send; inspect it before recovery")
-        reuse_handoff_state = previous_handoff
-        reuse_publish_result = github_publish_receipt
+        if safe_before_send_state:
+            reuse_handoff_state = previous_handoff
+            reuse_publish_result = github_publish_receipt
+        else:
+            safe_before_publish_state = (
+                previous_handoff.get("github_state") in {"starting", "failed", "not_attempted"}
+                and previous_handoff.get("chatgpt_state") in {"waiting", "failed_before_send", "not_sent"}
+                and not previous_handoff.get("chatgpt_started_at")
+                and (github_publish_receipt is None or github_publish_receipt.get("pushed") is not True)
+            )
+            if not safe_before_publish_state:
+                raise RuntimeError("GPT handoff state is not proven to be before-send; inspect it before recovery")
+            attempts_dir = run_root / "gpt_handoff_attempts"
+            attempts_dir.mkdir(parents=True, exist_ok=True)
+            attempt_number = 1
+            while (attempts_dir / f"pre-publish-{attempt_number:03d}.json").exists():
+                attempt_number += 1
+            _atomic_json(attempts_dir / f"pre-publish-{attempt_number:03d}.json", previous_handoff)
 
     manifest = _read_json(run_root / "run_manifest.json")
     state = _read_json(run_root / "timeline_sop_state.json")
@@ -1016,6 +1107,142 @@ def resume_timeline_gpt(run_root: Path) -> int:
         return 0
     finally:
         lock.release()
+
+
+def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
+    """Read a run's durable status without exposing prompt bodies, answers, or raw links."""
+    run_root = run_root.resolve(strict=True)
+    runs_root = RUNS_ROOT.resolve()
+    try:
+        run_root.relative_to(runs_root)
+    except ValueError as exc:
+        raise ValueError(f"run folder must be inside {runs_root}") from exc
+    if not run_root.is_dir():
+        raise ValueError("run path must be a directory")
+
+    manifest = _read_json(run_root / "run_manifest.json") or {}
+    state = _read_json(run_root / "timeline_sop_state.json") or {}
+    if not manifest and not state:
+        raise ValueError("folder does not contain a timeline SOP run manifest or state")
+
+    lanes: dict[str, Any] = {}
+    for name, value in (state.get("lanes") or {}).items():
+        if isinstance(value, dict):
+            lanes[name] = {
+                key: value.get(key)
+                for key in ("state", "started_at", "finished_at", "elapsed_seconds", "next_action")
+                if value.get(key) is not None
+            }
+    for name, value in (state.get("independent_lines") or {}).items():
+        if isinstance(value, dict):
+            lanes.setdefault(name, {})["state"] = value.get("state")
+
+    def receipt_summary(name: str, fields: tuple[str, ...]) -> dict[str, Any] | None:
+        path = run_root / name
+        payload = _read_json(path)
+        if payload is None:
+            return None
+        summary = {key: payload[key] for key in fields if payload.get(key) is not None}
+        summary["receipt_path"] = str(path)
+        return summary
+
+    send = receipt_summary(
+        "chatgpt_send_receipt.json",
+        ("status", "job_id", "error_code", "submission_proof", "http_status", "extension_version", "automatic_retry"),
+    )
+    handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
+    github = _read_json(run_root / "github_publish_receipt.json") or {}
+    send_status = str((send or {}).get("status") or "")
+    send_state = str(handoff.get("chatgpt_state") or "")
+    publish_done = handoff.get("github_state") == "completed" and github.get("pushed") is True
+    if send is not None:
+        gpt_resume_allowed = (
+            send_status in {"not_sent", "failed_before_send"}
+            and send.get("automatic_retry") is False
+            and send_state in {"failed_before_send", "not_sent"}
+            and publish_done
+        )
+    else:
+        gpt_resume_allowed = (
+            send_state in {"waiting", "starting_bridge", "failed_before_send"}
+            and not handoff.get("chatgpt_started_at")
+            and publish_done
+        )
+
+    imports: list[dict[str, Any]] = []
+    import_dir = run_root / "biliup_imports"
+    if import_dir.is_dir():
+        for path in sorted(import_dir.glob("*.json")):
+            payload = _read_json(path) or {}
+            imports.append(
+                {
+                    key: payload[key]
+                    for key in ("video_id", "status", "session_id", "task_count", "error_code", "bvid")
+                    if payload.get(key) is not None
+                }
+                | {"receipt_path": str(path)}
+            )
+
+    asr_receipt = _read_json(run_root / "asr_log_receipt.json") or {}
+    asr_summary = None
+    if asr_receipt:
+        asr_summary = {
+            "log_path": asr_receipt.get("path"),
+            "found_at": asr_receipt.get("found_at"),
+            "receipt_path": str(run_root / "asr_log_receipt.json"),
+        }
+
+    log_names = (
+        "timeline_sop_events.jsonl",
+        "timeline_sop_failure.log",
+        "logs/resolve_render_worker.log",
+        "logs/asr_wrapper_console.log",
+        "logs/default_browser_bridge.log",
+    )
+    logs = [
+        {"path": str(run_root / name), "exists": (run_root / name).is_file()}
+        for name in log_names
+    ]
+    launcher_log = RUNS_ROOT / "dopus_launcher_console.log"
+    bridge_log = Path(r"G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl")
+    logs.extend(
+        {"path": str(path), "exists": path.is_file()}
+        for path in (launcher_log, bridge_log)
+    )
+
+    if send_status in {"submitted", "rejected_by_server", "failed_before_send", "not_sent"}:
+        gpt_action = "GPT has a terminal receipt; do not send again."
+    elif send_status in {"sending", "unknown_or_failed"}:
+        gpt_action = "GPT result is ambiguous; inspect the matching bridge job and diagnostics. Do not resend."
+    elif gpt_resume_allowed:
+        gpt_action = "Saved receipts prove this GPT lane stopped before send; it can be resumed alone."
+    else:
+        gpt_action = "Check ASR, private-publish, and GPT receipts before choosing a continuation."
+
+    return {
+        "run_root": str(run_root),
+        "run_id": str(manifest.get("run_id") or state.get("run_id") or run_root.name),
+        "timeline_number": manifest.get("timeline_number") or state.get("timeline_number"),
+        "terminal": state.get("terminal"),
+        "elapsed_seconds": state.get("elapsed_seconds"),
+        "lanes": lanes,
+        "resolve_receipt": receipt_summary(
+            "resolve_render_state.json",
+            ("render_state", "render_job_status", "timeline_name", "render_started_at", "render_finished_at"),
+        ),
+        "asr_receipt": asr_summary,
+        "private_publish_receipt": receipt_summary(
+            "github_publish_receipt.json", ("pushed", "published")
+        ),
+        "gpt_send_receipt": send,
+        "gpt_resume_allowed": gpt_resume_allowed,
+        "biliup_imports": imports,
+        "logs": logs,
+        "next_action": {
+            "gpt": gpt_action,
+            "workflow": "Continue only an incomplete lane from its saved receipt; do not rerun the full timeline button.",
+        },
+    }
 
 
 def _read_asr_output_for_process(
@@ -1411,6 +1638,7 @@ def run_timeline_sop(
                     )
                 except Exception as exc:  # noqa: BLE001
                     gpt_error = f"{type(exc).__name__}: {exc}"
+                    _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
                     receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
                     send_status = str(receipt.get("status") or "")
                     lane_state = "unknown" if send_status == "unknown_or_failed" else "failed"
@@ -1862,12 +2090,30 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="resume only the ASR-to-GPT lane from verified ASR and private-publish receipts",
     )
+    selection.add_argument(
+        "--inspect-run",
+        type=Path,
+        help="read a run's safe lane, receipt, and log summary without changing it",
+    )
+    parser.add_argument(
+        "--allow-ambiguous-repeat",
+        action="store_true",
+        help="explicitly resend a prior GPT message whose submission was attempted but not confirmed",
+    )
     parser.add_argument("--original-t0", type=datetime.fromisoformat)
     parser.add_argument("--continued-from", action="append", default=[])
     args = parser.parse_args(argv)
     try:
+        if args.inspect_run is not None:
+            print(json.dumps(inspect_timeline_run(args.inspect_run), ensure_ascii=False, indent=2))
+            return 0
         if args.resume_gpt_run is not None:
-            return resume_timeline_gpt(args.resume_gpt_run)
+            return resume_timeline_gpt(
+                args.resume_gpt_run,
+                allow_ambiguous_repeat=args.allow_ambiguous_repeat,
+            )
+        if args.allow_ambiguous_repeat:
+            raise ValueError("--allow-ambiguous-repeat requires --resume-gpt-run")
         if args.timeline_spec is not None:
             timeline_numbers = parse_timeline_numbers(args.timeline_spec)
             return run_timeline_batch(

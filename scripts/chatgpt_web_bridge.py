@@ -14,10 +14,18 @@ from urllib.request import Request, urlopen
 
 
 class ChatGPTWebBridgeError(RuntimeError):
-    def __init__(self, message: str, *, job_id: str = "", status: str = "") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        job_id: str = "",
+        status: str = "",
+        tab_request_id: str = "",
+    ) -> None:
         super().__init__(message)
         self.job_id = job_id
         self.status = status
+        self.tab_request_id = tab_request_id
 
 
 DEFAULT_BROWSER_BRIDGE_BASE_URL = "http://127.0.0.1:18765"
@@ -25,6 +33,7 @@ DEFAULT_BROWSER_BRIDGE_DATA_ROOT = Path(r"G:\codex-work\_timeline_sop_runs\_chat
 DEFAULT_BROWSER_BRIDGE_SERVER = Path(__file__).with_name("chatgpt_default_browser_bridge.py")
 DEFAULT_BROWSER_EXTENSION_MANIFEST = Path(__file__).with_name("chatgpt_default_browser_extension") / "manifest.json"
 EXTENSION_DISPATCH_TIMEOUT_SECONDS = 40.0
+LATE_SUBMISSION_CONFIRM_GRACE_SECONDS = 3.0
 
 
 def validate_loopback_base_url(value: str) -> str:
@@ -81,25 +90,6 @@ def _bridge_health(base_url: str, timeout_seconds: float = 2.0) -> dict[str, Any
     return value
 
 
-def require_current_default_browser_extension(health: dict[str, Any]) -> str:
-    """Fail before queueing when the installed browser worker cannot create the required tab."""
-    try:
-        manifest = json.loads(DEFAULT_BROWSER_EXTENSION_MANIFEST.read_text(encoding="utf-8"))
-        expected_version = str(manifest.get("version") or "")
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ChatGPTWebBridgeError("The default-browser extension manifest could not be read; no GPT job was queued") from exc
-    if not expected_version:
-        raise ChatGPTWebBridgeError("The default-browser extension manifest has no version; no GPT job was queued")
-    observed_version = str(health.get("extension_version") or "")
-    if health.get("extension_connected") is not True or observed_version != expected_version:
-        shown_version = observed_version or "unknown"
-        raise ChatGPTWebBridgeError(
-            "The default-browser extension worker is not ready for background-tab handoff "
-            f"(loaded version {shown_version}; required {expected_version}); no GPT job was queued"
-        )
-    return expected_version
-
-
 def ensure_default_browser_bridge(
     *,
     base_url: str,
@@ -118,9 +108,8 @@ def ensure_default_browser_bridge(
     try:
         while time.monotonic() < deadline:
             health = _bridge_health(base)
-            # This only checks the local relay. Do not require a ChatGPT page here:
-            # the worker is checked separately, then creates the inactive page
-            # after it receives a queued job.
+            # This only checks the local relay. The runner requests a background
+            # tab explicitly after this check and waits for a live page-ready receipt.
             if health is not None:
                 return {"status": "ready", "health": health, "started_by_this_call": started}
             if process is not None and process.poll() is not None:
@@ -187,20 +176,130 @@ def ensure_default_browser_bridge(
                 pass
 
 
+def prepare_background_chatgpt_tab(
+    *,
+    base_url: str,
+    timeline_number: int,
+    timeout_seconds: float = 60.0,
+    status_observer: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Ask the extension to open an inactive ChatGPT tab and wait for its empty composer."""
+    base = validate_loopback_base_url(base_url)
+    request = Request(
+        base + "/tabs/prepare",
+        data=json.dumps({"timeline_number": int(timeline_number)}).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=10.0) as response:
+            request_data = json.loads(response.read(16_001).decode("utf-8"))
+    except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ChatGPTWebBridgeError(
+            "The runner could not request a background ChatGPT tab; no prompt was queued"
+        ) from exc
+    request_id = str(request_data.get("request_id") or "") if isinstance(request_data, dict) else ""
+    if not request_id:
+        raise ChatGPTWebBridgeError("The bridge did not return a background-tab request identifier")
+
+    deadline = time.monotonic() + max(float(timeout_seconds), 1.0)
+    last_status = ""
+    while time.monotonic() < deadline:
+        status_request = Request(base + "/tabs/prepare/" + request_id, headers={"Accept": "application/json"})
+        try:
+            with urlopen(status_request, timeout=5.0) as response:
+                status_data = json.loads(response.read(16_001).decode("utf-8"))
+        except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ChatGPTWebBridgeError(
+                "The background-tab preparation status became unavailable; no prompt was queued",
+                tab_request_id=request_id,
+                status="failed_before_send",
+            ) from exc
+        status = str(status_data.get("status") or "") if isinstance(status_data, dict) else ""
+        if status and status != last_status and status_observer is not None:
+            last_status = status
+            snapshot = {
+                "tab_request_id": request_id,
+                "timeline_number": int(timeline_number),
+                "status": status,
+                "observed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            }
+            for key in (
+                "tab_creation_started_at",
+                "tab_created_at",
+                "page_ready_at",
+                "error_code",
+                "extension_version",
+            ):
+                if status_data.get(key) is not None:
+                    snapshot[key] = status_data[key]
+            try:
+                status_observer(snapshot)
+            except Exception:  # noqa: BLE001 - observation failure must not cancel tab preparation.
+                pass
+        if status == "ready":
+            return {
+                "request_id": request_id,
+                "timeline_number": int(timeline_number),
+                "status": "ready",
+                "tab_created_at": status_data.get("tab_created_at"),
+                "page_ready_at": status_data.get("page_ready_at"),
+                "extension_version": status_data.get("extension_version"),
+            }
+        if status == "failed_before_send":
+            raise ChatGPTWebBridgeError(
+                str(status_data.get("error") or "The background ChatGPT tab did not become ready"),
+                tab_request_id=request_id,
+                status=status,
+            )
+        time.sleep(min(0.25, max(0.01, deadline - time.monotonic())))
+
+    timeout_request = Request(
+        base + "/tabs/prepare/" + request_id + "/timeout",
+        data=b"{}",
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(timeout_request, timeout=5.0) as response:
+            timeout_data = json.loads(response.read(16_001).decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001 - no prompt was queued, but preserve the request ID for diagnosis.
+        raise ChatGPTWebBridgeError(
+            "The background ChatGPT tab was not page-ready before the deadline; no prompt was queued",
+            tab_request_id=request_id,
+            status="failed_before_send",
+        ) from exc
+    raise ChatGPTWebBridgeError(
+        str(timeout_data.get("error") or "The background ChatGPT tab was not page-ready before the deadline"),
+        tab_request_id=request_id,
+        status="failed_before_send",
+    )
+
+
 def send_to_default_browser_chatgpt(
     *,
     base_url: str,
     timeline_number: int,
     raw_links: list[str],
     project_id: str = "",
+    prepared_tab_request_id: str = "",
     timeout_seconds: float = 90.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     base = validate_loopback_base_url(base_url)
+    if not prepared_tab_request_id:
+        prepared = prepare_background_chatgpt_tab(
+            base_url=base,
+            timeline_number=timeline_number,
+            timeout_seconds=min(max(float(timeout_seconds), 1.0), 60.0),
+            status_observer=status_observer,
+        )
+        prepared_tab_request_id = str(prepared["request_id"])
     payload = {
         "timeline_number": int(timeline_number),
         "message": build_gpt_handoff_message(timeline_number, raw_links),
         "project_id": str(project_id or "").strip(),
+        "prepared_tab_request_id": str(prepared_tab_request_id),
     }
     request = Request(
         base + "/jobs",
@@ -241,7 +340,16 @@ def send_to_default_browser_chatgpt(
             "status": status,
             "observed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        for key in ("submitted_at", "finished_at", "error_code"):
+        for key in (
+            "submitted_at",
+            "finished_at",
+            "error_code",
+            "tab_created_at",
+            "prepared_tab_request_id",
+            "extension_version",
+            "submission_proof",
+            "http_status",
+        ):
             if status_data.get(key) is not None:
                 snapshot[key] = status_data[key]
         try:
@@ -302,11 +410,45 @@ def send_to_default_browser_chatgpt(
                 "status": "submitted",
                 "submitted_at": status_data.get("submitted_at"),
                 "sent_link_count": len(raw_links),
+                "extension_version": status_data.get("extension_version"),
+                "submission_proof": status_data.get("submission_proof"),
+                "http_status": status_data.get("http_status"),
             }
             if observer_error:
                 result["status_observer_error"] = observer_error
             return result
-        if status in {"failed_before_send", "unknown_or_failed"}:
+        if status in {"failed_before_send", "unknown_or_failed", "rejected_by_server"}:
+            if status == "unknown_or_failed":
+                # A real ChatGPT response can arrive just after the page-level
+                # confirmation deadline. Observe the local receipt briefly; never
+                # resubmit the prompt from this recovery window.
+                late_deadline = time.monotonic() + LATE_SUBMISSION_CONFIRM_GRACE_SECONDS
+                while time.monotonic() < late_deadline:
+                    time.sleep(min(0.25, max(0.01, late_deadline - time.monotonic())))
+                    late_request = Request(base + "/jobs/" + job_id, headers={"Accept": "application/json"})
+                    try:
+                        with urlopen(late_request, timeout=2.0) as response:
+                            late_data = json.loads(response.read(64_001).decode("utf-8"))
+                    except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+                        break
+                    if not isinstance(late_data, dict):
+                        break
+                    observe(late_data)
+                    late_status = str(late_data.get("status") or "")
+                    if late_status == "submitted":
+                        return {
+                            "job_id": job_id,
+                            "status": "submitted",
+                            "submitted_at": late_data.get("submitted_at"),
+                            "sent_link_count": len(raw_links),
+                            "extension_version": late_data.get("extension_version"),
+                            "submission_proof": late_data.get("submission_proof"),
+                            "http_status": late_data.get("http_status"),
+                        }
+                    if late_status != "unknown_or_failed":
+                        status_data = late_data
+                        status = late_status
+                        break
             raise ChatGPTWebBridgeError(
                 str(status_data.get("error") or "The default-browser handoff failed"),
                 job_id=job_id,
@@ -329,6 +471,9 @@ def send_to_default_browser_chatgpt(
             "status": "submitted",
             "submitted_at": final_data.get("submitted_at"),
             "sent_link_count": len(raw_links),
+            "extension_version": final_data.get("extension_version"),
+            "submission_proof": final_data.get("submission_proof"),
+            "http_status": final_data.get("http_status"),
         }
         if observer_error:
             result["status_observer_error"] = observer_error

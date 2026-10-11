@@ -125,6 +125,11 @@ def publish(
     *,
     allow_unverified_comments: bool = False,
 ) -> dict[str, object]:
+    # Normalize the public boundary: CLI and workflow callers may provide
+    # strings even though internal callers use Path objects.
+    merged = Path(merged) if merged is not None else None
+    prompts = [Path(prompt) for prompt in prompts]
+    comment_jsons = [Path(path) for path in (comment_jsons or [])]
     date_dir = time.strftime("%Y-%m-%d")
     target_root = REPO_DIR / PUBLISHED_ROOT / date_dir / batch_label
     copied: list[Path] = []

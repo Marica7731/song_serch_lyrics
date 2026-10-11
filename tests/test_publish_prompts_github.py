@@ -11,6 +11,11 @@ from scripts import publish_prompts_github
 
 
 class PublishPromptsGithubTests(unittest.TestCase):
+    def test_publish_normalizes_string_paths_before_file_checks(self):
+        result = publish_prompts_github.publish("missing-merged.md", ["missing-source.md"], "batch")
+
+        self.assertEqual(result, {"published": 0, "pushed": False, "reason": "no prompt files"})
+
     def test_repo_root_is_the_active_checkout_not_a_hardcoded_clone(self):
         self.assertEqual(
             publish_prompts_github.REPO_DIR,

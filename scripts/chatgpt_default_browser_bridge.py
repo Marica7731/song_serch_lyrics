@@ -23,6 +23,7 @@ EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}/?$")
 EXTENSION_HEARTBEAT_TTL_SECONDS = 75.0
 CHATGPT_PAGE_STATUS_TTL_SECONDS = 10.0
 TAB_CREATION_TIMEOUT_SECONDS = 15.0
+TAB_PAGE_READY_TIMEOUT_SECONDS = 45.0
 OFFER_ACK_TIMEOUT_SECONDS = 60.0
 ACCEPTED_SUBMIT_TIMEOUT_SECONDS = 180.0
 SUBMIT_CONFIRM_TIMEOUT_SECONDS = 20.0
@@ -40,12 +41,19 @@ DIAGNOSTIC_EVENTS = {
     "bridge_request_failed",
     "job_offered",
     "background_tab_created",
+    "background_tab_attached",
     "job_accepted",
     "handoff_started",
+    "composer_fill_checked",
     "prompt_submit_attempted",
     "prompt_submitted",
+    "chatgpt_api_request_started",
+    "chatgpt_api_response",
     "handoff_failed",
     "runner_job_queued",
+    "runner_tab_open_requested",
+    "background_tab_open_failed",
+    "chatgpt_tab_page_ready",
     "extension_pending_polled",
     "extension_pending_rejected",
 }
@@ -57,6 +65,7 @@ DIAGNOSTIC_STAGES = {
     "prepare_conversation",
     "submit_prompt",
     "runner",
+    "prepare_tab",
 }
 DIAGNOSTIC_OUTCOMES = {
     "started",
@@ -79,17 +88,20 @@ DIAGNOSTIC_ERROR_CODES = {
     "invalid_response",
     "runtime_unavailable",
     "composer_missing",
+    "composer_text_mismatch",
     "composer_has_draft",
     "project_unavailable",
     "new_conversation_failed",
     "send_button_missing",
     "chatgpt_dom_error",
     "chatgpt_submit_unconfirmed",
+    "chatgpt_http_error",
     "tab_closed_before_send",
     "tab_closed_after_submit_attempt",
     "handoff_timeout",
     "extension_not_polling",
     "tab_creation_unconfirmed",
+    "tab_preparation_missing",
     "extension_origin_rejected",
     "timeout",
 }
@@ -108,6 +120,8 @@ DIAGNOSTIC_SUBMISSION_PROOFS = {
     "user_message_count",
     "conversation_turn_count",
     "generation_control",
+    "chatgpt_api_2xx",
+    "chatgpt_api_rejection",
 }
 
 
@@ -125,12 +139,16 @@ class DiagnosticStore:
         "error_code",
         "timeline_number",
         "job_id",
+        "tab_request_id",
         "page_host",
         "visible",
         "has_composer",
         "composer_empty",
+        "request_observed",
+        "composer_text_match",
         "http_status",
         "job_count",
+        "tab_request_count",
         "extension_version",
         "origin_shape",
         "fetch_mode",
@@ -141,7 +159,11 @@ class DiagnosticStore:
         "user_message_count_after",
         "conversation_turn_count_before",
         "conversation_turn_count_after",
+        "expected_text_length",
+        "composer_text_length",
         "message_match",
+        "send_button_present",
+        "send_button_enabled",
         "route_changed",
         "stop_control_present",
     }
@@ -199,9 +221,13 @@ class DiagnosticStore:
             "visible",
             "has_composer",
             "composer_empty",
+            "request_observed",
+            "composer_text_match",
             "message_match",
             "route_changed",
             "stop_control_present",
+            "send_button_present",
+            "send_button_enabled",
         ):
             value = payload.get(field)
             if value is not None:
@@ -219,6 +245,13 @@ class DiagnosticStore:
             if value is not None:
                 if not isinstance(value, int) or not 0 <= value <= 5000:
                     raise BridgeError(f"Diagnostic {field} is outside 0–5000")
+                event[field] = value
+
+        for field in ("expected_text_length", "composer_text_length"):
+            value = payload.get(field)
+            if value is not None:
+                if not isinstance(value, int) or not 0 <= value <= 2_000_000:
+                    raise BridgeError(f"Diagnostic {field} is outside 0–2000000")
                 event[field] = value
 
         submission_proof = payload.get("submission_proof")
@@ -240,6 +273,13 @@ class DiagnosticStore:
                 raise BridgeError("Diagnostic job ID is invalid")
             event["job_id"] = job_id
 
+        tab_request_id = payload.get("tab_request_id")
+        if tab_request_id is not None:
+            tab_request_id = str(tab_request_id)
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tab_request_id):
+                raise BridgeError("Diagnostic tab request ID is invalid")
+            event["tab_request_id"] = tab_request_id
+
         http_status = payload.get("http_status")
         if http_status is not None:
             if not isinstance(http_status, int) or not 100 <= http_status <= 599:
@@ -251,6 +291,12 @@ class DiagnosticStore:
             if not isinstance(job_count, int) or not 0 <= job_count <= 100:
                 raise BridgeError("Diagnostic job count is outside 0–100")
             event["job_count"] = job_count
+
+        tab_request_count = payload.get("tab_request_count")
+        if tab_request_count is not None:
+            if not isinstance(tab_request_count, int) or not 0 <= tab_request_count <= 100:
+                raise BridgeError("Diagnostic tab request count is outside 0–100")
+            event["tab_request_count"] = tab_request_count
 
         extension_version = payload.get("extension_version")
         if extension_version is not None:
@@ -305,6 +351,7 @@ class JobBroker:
         self._lock = threading.RLock()
         self._jobs: dict[str, dict[str, Any]] = {}
         self._queue: collections.deque[str] = collections.deque()
+        self._tab_requests: dict[str, dict[str, Any]] = {}
         self._extension_seen_at = 0.0
         self._extension_seen_wall_at: float | None = None
         self._pending_poll_count = 0
@@ -317,6 +364,22 @@ class JobBroker:
 
     def _expire_stale_locked(self, now: float | None = None) -> None:
         current = time.monotonic() if now is None else now
+        for request in self._tab_requests.values():
+            if request.get("status") not in {"queued", "creating_tab", "tab_created"}:
+                continue
+            status_at = float(request.get("status_at") or request.get("created_monotonic") or current)
+            age = max(0.0, current - status_at)
+            limit = TAB_CREATION_TIMEOUT_SECONDS if request.get("status") in {"queued", "creating_tab"} else TAB_PAGE_READY_TIMEOUT_SECONDS
+            if age >= limit:
+                request.update(
+                    {
+                        "status": "failed_before_send",
+                        "error_code": "tab_creation_unconfirmed" if request.get("status") != "tab_created" else "composer_missing",
+                        "error": "The explicitly requested background ChatGPT tab did not become page-ready; no prompt was sent",
+                        "finished_at": time.time(),
+                        "status_at": current,
+                    }
+                )
         for job in self._jobs.values():
             status = job.get("status")
             status_at = float(job.get("status_at") or job.get("created_monotonic") or current)
@@ -403,7 +466,130 @@ class JobBroker:
                 "pending_jobs": sum(job["status"] in ACTIVE_JOB_STATUSES for job in self._jobs.values()),
             }
 
-    def submit(self, *, timeline_number: int, message: str, project_id: str = "") -> dict[str, str]:
+    def request_tab(self, *, timeline_number: int) -> dict[str, str]:
+        if not isinstance(timeline_number, int) or not 1 <= timeline_number <= 999:
+            raise BridgeError("Timeline number is outside 1–999")
+        with self._lock:
+            request_id = secrets.token_urlsafe(18)
+            now = time.monotonic()
+            self._tab_requests[request_id] = {
+                "request_id": request_id,
+                "timeline_number": timeline_number,
+                "status": "queued",
+                "created_at": time.time(),
+                "created_monotonic": now,
+                "status_at": now,
+            }
+            return {"request_id": request_id, "status": "queued"}
+
+    def pending_tab_requests(self, *, extension_version: str = "") -> list[dict[str, Any]]:
+        with self._lock:
+            self._expire_stale_locked()
+            requests: list[dict[str, Any]] = []
+            now = time.monotonic()
+            for request in self._tab_requests.values():
+                if request.get("status") != "queued":
+                    continue
+                request.update(
+                    {
+                        "status": "creating_tab",
+                        "status_at": now,
+                        "tab_creation_started_at": time.time(),
+                        "extension_version": extension_version or None,
+                    }
+                )
+                item = {"request_id": request["request_id"], "timeline_number": request["timeline_number"]}
+                if extension_version:
+                    item["extension_version"] = extension_version
+                requests.append(item)
+            return requests
+
+    def tab_progress(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise BridgeError("Tab progress payload must be a JSON object")
+        request_id = str(payload.get("request_id") or "")
+        event = str(payload.get("event") or "")
+        error_code = str(payload.get("error_code") or "")
+        extension_version = str(payload.get("extension_version") or "")
+        if extension_version and not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){1,3}", extension_version):
+            extension_version = ""
+        if event not in {"tab_created", "page_ready", "failed_before_send"}:
+            raise BridgeError("Tab progress event is unsupported")
+        if error_code and error_code not in DIAGNOSTIC_ERROR_CODES:
+            raise BridgeError("Tab progress error code is unsupported")
+        with self._lock:
+            self._expire_stale_locked()
+            request = self._tab_requests.get(request_id)
+            if not request:
+                raise BridgeError("Tab progress does not match a known request")
+            if extension_version:
+                request["extension_version"] = extension_version
+            status = str(request["status"])
+            if event == "tab_created":
+                if status != "creating_tab":
+                    return {"request_id": request_id, "accepted": False, "status": status}
+                request.update({"status": "tab_created", "tab_created_at": time.time(), "status_at": time.monotonic()})
+            elif event == "page_ready":
+                if status != "tab_created":
+                    return {"request_id": request_id, "accepted": False, "status": status}
+                if payload.get("has_composer") is not True or payload.get("composer_empty") is not True:
+                    return {"request_id": request_id, "accepted": False, "status": status}
+                request.update({"status": "ready", "page_ready_at": time.time(), "status_at": time.monotonic()})
+            else:
+                if status not in {"creating_tab", "tab_created"}:
+                    return {"request_id": request_id, "accepted": status == "failed_before_send", "status": status}
+                request.update(
+                    {
+                        "status": "failed_before_send",
+                        "error_code": error_code or "runtime_unavailable",
+                        "error": "The explicitly requested background ChatGPT tab could not be prepared; no prompt was sent",
+                        "finished_at": time.time(),
+                        "status_at": time.monotonic(),
+                    }
+                )
+            return {"request_id": request_id, "accepted": True, "status": request["status"]}
+
+    def read_tab_request(self, request_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            self._expire_stale_locked()
+            request = self._tab_requests.get(request_id)
+            if not request:
+                return None
+            return {
+                key: request[key]
+                for key in (
+                    "request_id", "timeline_number", "status", "error", "error_code",
+                    "tab_creation_started_at", "tab_created_at", "page_ready_at", "finished_at", "job_id",
+                    "extension_version",
+                )
+                if key in request
+            }
+
+    def timeout_tab_request(self, request_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            request = self._tab_requests.get(request_id)
+            if not request:
+                return None
+            if request.get("status") in {"queued", "creating_tab", "tab_created"}:
+                request.update(
+                    {
+                        "status": "failed_before_send",
+                        "error_code": "handoff_timeout",
+                        "error": "The requested background ChatGPT tab did not become ready before the deadline; no prompt was sent",
+                        "finished_at": time.time(),
+                        "status_at": time.monotonic(),
+                    }
+                )
+            return self.read_tab_request(request_id)
+
+    def submit(
+        self,
+        *,
+        timeline_number: int,
+        message: str,
+        project_id: str = "",
+        prepared_tab_request_id: str = "",
+    ) -> dict[str, str]:
         text = str(message or "")
         if not text.strip() or len(text) > 100_000:
             raise BridgeError("ChatGPT handoff message is empty or exceeds 100,000 characters")
@@ -413,6 +599,14 @@ class JobBroker:
         if project and not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", project):
             raise BridgeError("Configured ChatGPT Project ID contains unsupported characters")
         with self._lock:
+            if prepared_tab_request_id:
+                tab_request = self._tab_requests.get(prepared_tab_request_id)
+                if (
+                    not tab_request
+                    or tab_request.get("status") != "ready"
+                    or tab_request.get("timeline_number") != timeline_number
+                ):
+                    raise BridgeError("Prompt job requires a page-ready background tab request for the same timeline")
             job_id = secrets.token_urlsafe(18)
             now = time.monotonic()
             self._jobs[job_id] = {
@@ -427,9 +621,23 @@ class JobBroker:
                 "answer": "",
                 "conversation_url": "",
                 "error": "",
+                "prepared_tab_request_id": prepared_tab_request_id,
+                "extension_version": (
+                    str(self._tab_requests[prepared_tab_request_id].get("extension_version") or "")
+                    if prepared_tab_request_id
+                    else ""
+                ),
             }
+            if prepared_tab_request_id:
+                self._tab_requests[prepared_tab_request_id]["job_id"] = job_id
+                self._tab_requests[prepared_tab_request_id]["status"] = "attached_to_job"
             self._queue.append(job_id)
-            return {"job_id": job_id, "status": "queued"}
+            result = {"job_id": job_id, "status": "queued"}
+            if prepared_tab_request_id:
+                result["prepared_tab_request_id"] = prepared_tab_request_id
+                if self._jobs[job_id]["extension_version"]:
+                    result["extension_version"] = self._jobs[job_id]["extension_version"]
+            return result
 
     def pending_for_extension(self, *, extension_version: str = "") -> dict[str, Any]:
         with self._lock:
@@ -450,9 +658,16 @@ class JobBroker:
                     self._queue.remove(job["job_id"])
                 except ValueError:
                     pass
-                jobs.append({"job_id": job["job_id"], "timeline_number": job["timeline_number"]})
+                item = {"job_id": job["job_id"], "timeline_number": job["timeline_number"]}
+                if job.get("prepared_tab_request_id"):
+                    item["prepared_tab_request_id"] = job["prepared_tab_request_id"]
+                jobs.append(item)
             self._last_pending_job_count = len(jobs)
-            return {"jobs": jobs}
+            tab_requests = self.pending_tab_requests(extension_version=extension_version)
+            result: dict[str, Any] = {"jobs": jobs}
+            if tab_requests:
+                result["tab_requests"] = tab_requests
+            return result
 
     def poll(self, page_status: Any) -> dict[str, Any]:
         with self._lock:
@@ -499,6 +714,7 @@ class JobBroker:
             "handoff_started",
             "prompt_submit_attempted",
             "prompt_submitted",
+            "chatgpt_api_response",
             "failed_before_send",
             "unknown_or_failed",
         }
@@ -507,6 +723,19 @@ class JobBroker:
         error_code = str(payload.get("error_code") or "")
         if error_code and error_code not in DIAGNOSTIC_ERROR_CODES:
             raise BridgeError("Browser progress error code is unsupported")
+        submission_proof = str(payload.get("submission_proof") or "")
+        if submission_proof and submission_proof not in DIAGNOSTIC_SUBMISSION_PROOFS:
+            raise BridgeError("Browser progress submission proof is unsupported")
+        http_status = payload.get("http_status")
+        if http_status is not None and (not isinstance(http_status, int) or not 100 <= http_status <= 599):
+            raise BridgeError("Browser progress HTTP status is invalid")
+        if event == "chatgpt_api_response":
+            if submission_proof == "chatgpt_api_2xx" and not (isinstance(http_status, int) and 200 <= http_status < 300):
+                raise BridgeError("Successful ChatGPT response proof requires a 2xx status")
+            if submission_proof == "chatgpt_api_rejection" and not (isinstance(http_status, int) and 300 <= http_status < 600):
+                raise BridgeError("Rejected ChatGPT response proof requires a 3xx, 4xx, or 5xx status")
+            if submission_proof not in {"chatgpt_api_2xx", "chatgpt_api_rejection"}:
+                raise BridgeError("ChatGPT response proof is missing")
         with self._lock:
             self._expire_stale_locked()
             job = self._jobs.get(job_id)
@@ -519,7 +748,22 @@ class JobBroker:
                 "prompt_submit_attempted": ("accepted", "submitting"),
                 "prompt_submitted": ("submitting", "submitted"),
             }
-            if event in transitions:
+            if event == "chatgpt_api_response":
+                if submission_proof == "chatgpt_api_2xx":
+                    if current == "submitted":
+                        return {"job_id": job_id, "accepted": True, "status": current,
+                                "submission_proof": job.get("submission_proof"), "http_status": job.get("http_status")}
+                    if current not in {"submitting", "unknown_or_failed"}:
+                        return {"job_id": job_id, "accepted": False, "status": current}
+                    next_status = "submitted"
+                else:
+                    if current == "rejected_by_server":
+                        return {"job_id": job_id, "accepted": True, "status": current,
+                                "submission_proof": job.get("submission_proof"), "http_status": job.get("http_status")}
+                    if current not in {"submitting", "unknown_or_failed"}:
+                        return {"job_id": job_id, "accepted": False, "status": current}
+                    next_status = "rejected_by_server"
+            elif event in transitions:
                 expected, next_status = transitions[event]
                 rank = {"queued": 0, "creating_tab": 1, "offered": 2, "accepted": 3, "submitting": 4, "submitted": 5}
                 if current in rank and rank[current] >= rank[next_status]:
@@ -533,25 +777,41 @@ class JobBroker:
                     return {"job_id": job_id, "accepted": False, "status": current}
                 next_status = "failed_before_send"
             else:
-                if current == "unknown_or_failed":
-                    return {"job_id": job_id, "accepted": True, "status": current}
+                if current in {"unknown_or_failed", "submitted", "rejected_by_server"}:
+                    return {"job_id": job_id, "accepted": True, "status": current,
+                            "submission_proof": job.get("submission_proof"), "http_status": job.get("http_status")}
                 if current != "submitting":
                     return {"job_id": job_id, "accepted": False, "status": current}
                 next_status = "unknown_or_failed"
             if event in {"failed_before_send", "unknown_or_failed"}:
                 job["error_code"] = error_code or event
                 job["message"] = ""
+            if submission_proof:
+                job["submission_proof"] = submission_proof
+            if http_status is not None:
+                job["http_status"] = http_status
+            if event == "chatgpt_api_response" and next_status == "rejected_by_server":
+                job["error_code"] = "chatgpt_http_error"
+                job["message"] = ""
             if next_status == "submitted":
                 job["message"] = ""
                 job["submitted_at"] = time.time()
                 job["finished_at"] = job["submitted_at"]
-            elif next_status in {"failed_before_send", "unknown_or_failed"}:
+                job.pop("error", None)
+                job.pop("error_code", None)
+            elif next_status in {"failed_before_send", "unknown_or_failed", "rejected_by_server"}:
                 job["finished_at"] = time.time()
             elif event == "tab_created":
                 job["tab_created_at"] = time.time()
             now = time.monotonic()
             job.update({"status": next_status, "status_at": now, "progress_at": time.time()})
-            return {"job_id": job_id, "accepted": True, "status": next_status}
+            return {
+                "job_id": job_id,
+                "accepted": True,
+                "status": next_status,
+                "submission_proof": job.get("submission_proof"),
+                "http_status": job.get("http_status"),
+            }
 
     def fail_closed_tab(self, job_id: str) -> dict[str, Any]:
         with self._lock:
@@ -631,10 +891,14 @@ class JobBroker:
                     "error_code",
                     "tab_creation_started_at",
                     "tab_created_at",
+                    "prepared_tab_request_id",
+                    "extension_version",
                     "offered_at",
                     "progress_at",
                     "submitted_at",
                     "finished_at",
+                    "submission_proof",
+                    "http_status",
                 )
                 if key in job
             }
@@ -751,18 +1015,28 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
             if extension_version and not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){1,3}", extension_version):
                 extension_version = ""
             result = BROKER.pending_for_extension(extension_version=extension_version)
+            tab_request_count = len(result.get("tab_requests", []))
             DIAGNOSTICS.record(
                 {
                     "event": "extension_pending_polled",
                     "stage": "bridge_poll",
-                    "outcome": "offered" if result.get("jobs") else "ready",
+                    "outcome": "offered" if result.get("jobs") or tab_request_count else "ready",
                     "job_count": len(result.get("jobs", [])),
+                    "tab_request_count": tab_request_count,
                     "origin_shape": self._extension_origin_shape(),
                     **self._fetch_metadata_diagnostics(),
                     **({"extension_version": extension_version} if extension_version else {}),
                 }
             )
             self._write_json(200, result, origin=origin)
+            return
+        if path.startswith("/tabs/prepare/"):
+            request_id = path.removeprefix("/tabs/prepare/")
+            if request_id.endswith("/timeout"):
+                self._write_json(404, {"error": "not_found"})
+                return
+            request = BROKER.read_tab_request(request_id)
+            self._write_json(200 if request else 404, request or {"error": "tab_request_not_found"})
             return
         if path == "/health":
             self._write_json(200, BROKER.health())
@@ -793,10 +1067,14 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 payload = self._read_json()
                 if not isinstance(payload, dict):
                     raise BridgeError("Job request must be a JSON object")
+                prepared_tab_request_id = str(payload.get("prepared_tab_request_id") or "")
+                if not prepared_tab_request_id:
+                    raise BridgeError("A page-ready background ChatGPT tab must be requested before queuing a prompt")
                 result = BROKER.submit(
                     timeline_number=int(payload.get("timeline_number") or 0),
                     message=str(payload.get("message") or ""),
                     project_id=str(payload.get("project_id") or ""),
+                    prepared_tab_request_id=prepared_tab_request_id,
                 )
                 DIAGNOSTICS.record(
                     {
@@ -808,6 +1086,34 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     }
                 )
                 self._write_json(202, result)
+                return
+
+            if path == "/tabs/prepare":
+                if self.headers.get("Origin"):
+                    raise BridgeError("Background tab preparation is restricted to the local timeline runner")
+                payload = self._read_json(16_000)
+                if not isinstance(payload, dict):
+                    raise BridgeError("Tab preparation request must be a JSON object")
+                timeline_number = int(payload.get("timeline_number") or 0)
+                result = BROKER.request_tab(timeline_number=timeline_number)
+                DIAGNOSTICS.record(
+                    {
+                        "event": "runner_tab_open_requested",
+                        "stage": "runner",
+                        "outcome": "queued",
+                        "timeline_number": timeline_number,
+                        "tab_request_id": result["request_id"],
+                    }
+                )
+                self._write_json(202, result)
+                return
+
+            if path.startswith("/tabs/prepare/") and path.endswith("/timeout"):
+                if self.headers.get("Origin"):
+                    raise BridgeError("Tab preparation timeout is restricted to the local timeline runner")
+                request_id = path.removeprefix("/tabs/prepare/").removesuffix("/timeout")
+                result = BROKER.timeout_tab_request(request_id)
+                self._write_json(200 if result else 404, result or {"error": "tab_request_not_found"})
                 return
 
             if path.startswith("/jobs/") and path.endswith("/timeout"):
@@ -836,10 +1142,15 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 if result.get("accepted"):
                     event_name = str(payload.get("event") or "")
                     diag_event = {
-                        "tab_created": ("background_tab_created", "dispatch", "succeeded"),
+                        "tab_created": ("background_tab_attached", "dispatch", "succeeded"),
                         "handoff_started": ("handoff_started", "prepare_conversation", "accepted"),
                         "prompt_submit_attempted": ("prompt_submit_attempted", "submit_prompt", "submitting"),
                         "prompt_submitted": ("prompt_submitted", "submit_prompt", "submitted"),
+                        "chatgpt_api_response": (
+                            "chatgpt_api_response",
+                            "submit_prompt",
+                            "succeeded" if result.get("status") == "submitted" else "failed",
+                        ),
                         "failed_before_send": ("handoff_failed", "prepare_conversation", "failed_before_send"),
                         "unknown_or_failed": ("handoff_failed", "submit_prompt", "unknown_or_failed"),
                     }.get(event_name)
@@ -854,9 +1165,49 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                         }
                         if job.get("timeline_number") is not None:
                             diagnostic["timeline_number"] = job["timeline_number"]
-                        if payload.get("error_code") in DIAGNOSTIC_ERROR_CODES:
-                            diagnostic["error_code"] = payload["error_code"]
+                        if job.get("extension_version"):
+                            diagnostic["extension_version"] = job["extension_version"]
+                        if job.get("submission_proof"):
+                            diagnostic["submission_proof"] = job["submission_proof"]
+                        if job.get("http_status") is not None:
+                            diagnostic["http_status"] = job["http_status"]
+                        error_code = payload.get("error_code") or job.get("error_code")
+                        if error_code in DIAGNOSTIC_ERROR_CODES:
+                            diagnostic["error_code"] = error_code
                         DIAGNOSTICS.record(diagnostic)
+                self._write_json(200, result, origin=origin)
+                return
+
+            if path == "/extension/tab-progress":
+                origin = self._extension_origin()
+                payload = self._read_json(16_000)
+                result = BROKER.tab_progress(payload)
+                if result.get("accepted"):
+                    event_name = str(payload.get("event") or "")
+                    event_map = {
+                        "tab_created": ("background_tab_created", "succeeded"),
+                        "page_ready": ("chatgpt_tab_page_ready", "ready"),
+                        "failed_before_send": ("background_tab_open_failed", "failed"),
+                    }
+                    event, outcome = event_map[event_name]
+                    request = BROKER.read_tab_request(result["request_id"]) or {}
+                    diagnostic = {
+                        "event": event,
+                        "stage": "prepare_tab",
+                        "outcome": outcome,
+                        "tab_request_id": result["request_id"],
+                    }
+                    if request.get("timeline_number") is not None:
+                        diagnostic["timeline_number"] = request["timeline_number"]
+                    if request.get("extension_version"):
+                        diagnostic["extension_version"] = request["extension_version"]
+                    if payload.get("error_code") in DIAGNOSTIC_ERROR_CODES:
+                        diagnostic["error_code"] = payload["error_code"]
+                    if isinstance(payload.get("has_composer"), bool):
+                        diagnostic["has_composer"] = payload["has_composer"]
+                    if isinstance(payload.get("composer_empty"), bool):
+                        diagnostic["composer_empty"] = payload["composer_empty"]
+                    DIAGNOSTICS.record(diagnostic)
                 self._write_json(200, result, origin=origin)
                 return
 
@@ -876,6 +1227,8 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 }
                 if job.get("timeline_number") is not None:
                     diagnostic["timeline_number"] = job["timeline_number"]
+                if job.get("extension_version"):
+                    diagnostic["extension_version"] = job["extension_version"]
                 DIAGNOSTICS.record(diagnostic)
                 self._write_json(200, result, origin=origin)
                 return

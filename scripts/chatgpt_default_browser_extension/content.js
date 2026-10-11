@@ -8,8 +8,26 @@
     let lastProbeSignature = "";
     let lastProbeAt = 0;
     let lastPollFailureAt = 0;
+    const apiSubmissionReceipts = new Map();
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    chrome.runtime.onMessage.addListener((message) => {
+        if (message?.type !== "timeline-sop-api-submission-proof" ||
+            typeof message.job_id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(message.job_id)) {
+            return false;
+        }
+        apiSubmissionReceipts.set(message.job_id, {
+            outcome: message.outcome === "submitted" ? "submitted" : "rejected",
+            submissionProof: message.submission_proof === "chatgpt_api_2xx"
+                ? "chatgpt_api_2xx"
+                : "chatgpt_api_rejection",
+            httpStatus: Number.isInteger(message.http_status) ? message.http_status : undefined,
+            accepted: message.accepted === true,
+            status: typeof message.status === "string" ? message.status : "",
+        });
+        return false;
+    });
 
     function findComposer() {
         return document.querySelector(
@@ -56,11 +74,12 @@
         }
     }
 
-    function reportProgress(event, job, errorCode = "") {
+    function reportProgress(event, job, errorCode = "", extra = {}) {
         const progress = {
             job_id: job.job_id,
             event,
             error_code: errorCode || undefined,
+            ...extra,
         };
         return new Promise((resolve) => {
             try {
@@ -108,6 +127,7 @@
         if (/http/i.test(message)) return "http_error";
         if (/invalid response/i.test(message)) return "invalid_response";
         if (/unsent draft/i.test(message)) return "composer_has_draft";
+        if (/composer text mismatch/i.test(message)) return "composer_text_mismatch";
         if (/composer/i.test(message)) return "composer_missing";
         if (/project/i.test(message)) return "project_unavailable";
         if (/new conversation/i.test(message)) return "new_conversation_failed";
@@ -270,10 +290,31 @@
         };
     }
 
-    async function waitForSubmitted(expectedMessage, baseline) {
-        const deadline = Date.now() + 15_000;
+    async function waitForSubmitted(jobId, expectedMessage, baseline) {
+        const deadline = Date.now() + 20_000;
         let latest = submissionEvidence(expectedMessage, baseline);
         while (Date.now() < deadline) {
+            const apiReceipt = apiSubmissionReceipts.get(jobId);
+            if (apiReceipt) {
+                apiSubmissionReceipts.delete(jobId);
+                if (apiReceipt.outcome === "submitted" && apiReceipt.accepted && apiReceipt.status === "submitted") {
+                    return {
+                        ...latest,
+                        confirmed: true,
+                        proof: apiReceipt.submissionProof,
+                        httpStatus: apiReceipt.httpStatus,
+                    };
+                }
+                if (apiReceipt.outcome === "rejected") {
+                    return {
+                        ...latest,
+                        confirmed: false,
+                        rejected: true,
+                        proof: apiReceipt.submissionProof,
+                        httpStatus: apiReceipt.httpStatus,
+                    };
+                }
+            }
             latest = submissionEvidence(expectedMessage, baseline);
             if (latest.confirmed) return latest;
             await sleep(250);
@@ -284,6 +325,7 @@
     function submissionDiagnosticFields(evidence, baseline) {
         return {
             submission_proof: evidence.proof || undefined,
+            http_status: evidence.httpStatus,
             composer_empty: evidence.composerEmpty,
             user_message_count_before: baseline.userMessageCount,
             user_message_count_after: evidence.userMessageCount,
@@ -310,23 +352,86 @@
             }
             const composer = await ensureNewConversation(String(job.project_id || ""));
             const baseline = submissionSnapshot();
-            setComposerText(composer, String(job.message || ""));
+            const expectedMessage = String(job.message || "");
+            const expectedText = normalizeVisibleText(expectedMessage);
+            setComposerText(composer, expectedMessage);
+            const filledComposer = await waitUntil(() => {
+                const current = findComposer();
+                if (!current || normalizeVisibleText(composerText(current)) !== expectedText) return null;
+                return current;
+            }, 10_000);
+            if (!filledComposer) {
+                const current = findComposer();
+                const actualText = normalizeVisibleText(composerText(current));
+                sendDiagnostic("composer_fill_checked", "submit_prompt", {
+                    ...jobFields,
+                    outcome: "failed_before_send",
+                    error_code: "composer_text_mismatch",
+                    composer_text_match: false,
+                    expected_text_length: expectedText.length,
+                    composer_text_length: actualText.length,
+                });
+                throw new Error("ChatGPT composer text mismatch; nothing was sent");
+            }
             const sendButton = await waitUntil(() => {
                 const button = findSendButton();
-                return button && !button.disabled ? button : null;
+                return button && !button.disabled && button.getAttribute("aria-disabled") !== "true"
+                    ? button
+                    : null;
             }, 10_000);
-            if (!sendButton) throw new Error("ChatGPT send button did not become available; nothing was sent");
+            if (!sendButton) {
+                sendDiagnostic("composer_fill_checked", "submit_prompt", {
+                    ...jobFields,
+                    outcome: "failed_before_send",
+                    error_code: "send_button_missing",
+                    composer_text_match: true,
+                    expected_text_length: expectedText.length,
+                    composer_text_length: normalizeVisibleText(composerText(filledComposer)).length,
+                    send_button_present: Boolean(findSendButton()),
+                    send_button_enabled: false,
+                });
+                throw new Error("ChatGPT send button did not become available; nothing was sent");
+            }
+            sendDiagnostic("composer_fill_checked", "submit_prompt", {
+                ...jobFields,
+                outcome: "ready",
+                composer_text_match: true,
+                expected_text_length: expectedText.length,
+                composer_text_length: normalizeVisibleText(composerText(filledComposer)).length,
+                send_button_present: true,
+                send_button_enabled: true,
+            });
 
+            apiSubmissionReceipts.delete(job.job_id);
             const attemptAck = await reportProgress("prompt_submit_attempted", job);
             if (!attemptAck?.ok || attemptAck.accepted !== true) {
                 throw new Error("The local bridge did not acknowledge the prompt submission attempt; nothing was sent");
             }
             sendButton.click();
             submissionAttempted = true;
-            const evidence = await waitForSubmitted(String(job.message || ""), baseline);
+            const evidence = await waitForSubmitted(job.job_id, String(job.message || ""), baseline);
             const proofFields = submissionDiagnosticFields(evidence, baseline);
+            if (evidence.rejected) {
+                sendDiagnostic("handoff_failed", "submit_prompt", {
+                    ...jobFields,
+                    outcome: "failed",
+                    error_code: "chatgpt_http_error",
+                    ...proofFields,
+                });
+                return false;
+            }
             if (!evidence.confirmed) {
-                await reportProgress("unknown_or_failed", job, "chatgpt_submit_unconfirmed");
+                const lateAck = await reportProgress("unknown_or_failed", job, "chatgpt_submit_unconfirmed");
+                if (lateAck?.accepted === true && lateAck.status === "submitted" && lateAck.submission_proof) {
+                    sendDiagnostic("prompt_submitted", "submit_prompt", {
+                        ...jobFields,
+                        outcome: "succeeded",
+                        submission_proof: lateAck.submission_proof,
+                        http_status: lateAck.http_status,
+                        ...proofFields,
+                    });
+                    return true;
+                }
                 sendDiagnostic("handoff_failed", "submit_prompt", {
                     ...jobFields,
                     outcome: "unknown_or_failed",
@@ -336,7 +441,10 @@
                 return false;
             }
 
-            const submittedAck = await reportProgress("prompt_submitted", job);
+            const submittedAck = await reportProgress("prompt_submitted", job, "", {
+                submission_proof: evidence.proof,
+                http_status: evidence.httpStatus,
+            });
             if (!submittedAck?.ok || submittedAck.accepted !== true || submittedAck.status !== "submitted") {
                 sendDiagnostic("handoff_failed", "submit_prompt", {
                     ...jobFields,

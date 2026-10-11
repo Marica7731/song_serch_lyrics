@@ -630,6 +630,7 @@ def test_chatgpt_bridge_returns_on_prompt_submission_without_waiting_for_answer(
         timeline_number=18,
         raw_links=[RAW_LINK],
         project_id="",
+        prepared_tab_request_id="prepared-tab-18",
         timeout_seconds=31,
     )
 
@@ -637,6 +638,7 @@ def test_chatgpt_bridge_returns_on_prompt_submission_without_waiting_for_answer(
     assert captured["url"] == "http://127.0.0.1:18765/jobs"
     assert captured["timeout"] == 10.0
     assert payload["project_id"] == ""
+    assert payload["prepared_tab_request_id"] == "prepared-tab-18"
     assert "Timeline 18" in payload["message"]
     assert RAW_LINK in payload["message"]
     assert result["status"] == "submitted"
@@ -704,18 +706,6 @@ def test_default_browser_bridge_does_not_wait_for_extension_heartbeat_before_que
     assert started_commands == []
     assert result["status"] == "ready"
     assert result["health"]["extension_connected"] is False
-
-
-def test_gpt_handoff_requires_the_current_extension_worker_before_queueing():
-    expected_version = json.loads(bridge.DEFAULT_BROWSER_EXTENSION_MANIFEST.read_text(encoding="utf-8"))["version"]
-    assert bridge.require_current_default_browser_extension(
-        {"extension_connected": True, "extension_version": expected_version}
-    ) == expected_version
-
-    with pytest.raises(bridge.ChatGPTWebBridgeError, match="no GPT job was queued"):
-        bridge.require_current_default_browser_extension(
-            {"extension_connected": True, "extension_version": None}
-        )
 
 
 def test_job_fails_before_send_when_background_tab_creation_is_not_confirmed(monkeypatch):
@@ -842,7 +832,7 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
     extension_origin = "chrome-extension://" + "a" * 32
     runner_result: list[dict[str, object]] = []
     runner_error: list[BaseException] = []
-    observed_statuses: list[str] = []
+    observed_statuses: list[tuple[str, str]] = []
 
     def run_runner() -> None:
         try:
@@ -852,7 +842,9 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
                     timeline_number=22,
                     raw_links=[RAW_LINK],
                     timeout_seconds=5,
-                    status_observer=lambda snapshot: observed_statuses.append(str(snapshot["status"])),
+                    status_observer=lambda snapshot: observed_statuses.append(
+                        ("tab" if snapshot.get("tab_request_id") else "job", str(snapshot["status"]))
+                    ),
                 )
             )
         except BaseException as exc:  # keep the worker failure visible to the test thread
@@ -877,14 +869,50 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
     try:
         worker.start()
         deadline = time.monotonic() + 2
-        pending: dict[str, object] = {"jobs": []}
+        pending: dict[str, object] = {"jobs": [], "tab_requests": []}
         while time.monotonic() < deadline:
-            pending = extension_get("/extension/pending?extension_version=1.4.0")
+            pending = extension_get("/extension/pending?extension_version=1.4.3")
+            if pending.get("tab_requests"):
+                break
+            time.sleep(0.02)
+        tab_requests = pending.get("tab_requests") or []
+        assert len(tab_requests) == 1
+        assert pending.get("jobs") == []
+        tab_request_id = str(tab_requests[0]["request_id"])
+        created_tab = extension_post(
+            "/extension/tab-progress",
+            {
+                "request_id": tab_request_id,
+                "event": "tab_created",
+                "extension_version": "1.4.3",
+            },
+        )
+        assert created_tab == {"request_id": tab_request_id, "accepted": True, "status": "tab_created"}
+        assert extension_get(f"/tabs/prepare/{tab_request_id}")["extension_version"] == "1.4.3"
+        assert extension_get("/extension/pending?extension_version=1.4.3")["jobs"] == []
+        page_ready = extension_post(
+            "/extension/tab-progress",
+            {
+                "request_id": tab_request_id,
+                "event": "page_ready",
+                "has_composer": True,
+                "composer_empty": True,
+                "extension_version": "1.4.3",
+            },
+        )
+        assert page_ready == {"request_id": tab_request_id, "accepted": True, "status": "ready"}
+        assert extension_get(f"/tabs/prepare/{tab_request_id}")["status"] == "ready"
+
+        deadline = time.monotonic() + 2
+        pending = {"jobs": [], "tab_requests": []}
+        while time.monotonic() < deadline:
+            pending = extension_get("/extension/pending?extension_version=1.4.3")
             if pending.get("jobs"):
                 break
             time.sleep(0.02)
         jobs = pending.get("jobs") or []
         assert len(jobs) == 1
+        assert jobs[0]["prepared_tab_request_id"] == tab_request_id
         job_id = str(jobs[0]["job_id"])
         created = extension_post(
             "/extension/progress", {"job_id": job_id, "event": "tab_created"}
@@ -893,7 +921,7 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
         extension_health = default_browser_bridge.BROKER.health()
         assert extension_health["pending_poll_count"] >= 1
         assert extension_health["last_pending_job_count"] == 1
-        assert extension_health["extension_version"] == "1.4.0"
+        assert extension_health["extension_version"] == "1.4.3"
 
         accepted = extension_post(
             "/extension/next",
@@ -911,8 +939,28 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
         assert extension_post(
             "/extension/progress", {"job_id": job_id, "event": "prompt_submit_attempted"}
         )["status"] == "submitting"
+        unknown = extension_post(
+            "/extension/progress",
+            {
+                "job_id": job_id,
+                "event": "unknown_or_failed",
+                "error_code": "chatgpt_submit_unconfirmed",
+            },
+        )
+        assert unknown["status"] == "unknown_or_failed"
+        late_confirmation_deadline = time.monotonic() + 2
+        while time.monotonic() < late_confirmation_deadline and ("job", "unknown_or_failed") not in observed_statuses:
+            time.sleep(0.01)
+        assert ("job", "unknown_or_failed") in observed_statuses
         assert extension_post(
-            "/extension/progress", {"job_id": job_id, "event": "prompt_submitted"}
+            "/extension/progress",
+            {
+                "job_id": job_id,
+                "event": "chatgpt_api_response",
+                "submission_proof": "chatgpt_api_2xx",
+                "http_status": 200,
+                "extension_version": "1.4.3",
+            },
         )["status"] == "submitted"
 
         worker.join(timeout=3)
@@ -920,15 +968,31 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
         assert not runner_error
         assert runner_result[0]["status"] == "submitted"
         assert runner_result[0]["job_id"] == job_id
+        assert runner_result[0]["submission_proof"] == "chatgpt_api_2xx"
+        assert runner_result[0]["http_status"] == 200
         assert "answer" not in runner_result[0]
-        assert observed_statuses[0] == "queued"
-        assert observed_statuses[-1] == "submitted"
+        assert observed_statuses.index(("tab", "ready")) < observed_statuses.index(("job", "queued"))
+        assert observed_statuses[-1] == ("job", "submitted")
         assert any(event["event"] == "extension_pending_polled" for event in default_browser_bridge.DIAGNOSTICS.recent())
 
         readback = extension_get("/diagnostics?limit=20")
         events = [entry["event"] for entry in readback["events"]]
         assert "background_tab_created" in events
-        assert events[-3:] == ["handoff_started", "prompt_submit_attempted", "prompt_submitted"]
+        assert "chatgpt_tab_page_ready" in events
+        assert "background_tab_attached" in events
+        assert events.index("background_tab_created") < events.index("chatgpt_tab_page_ready")
+        assert events.index("chatgpt_tab_page_ready") < events.index("background_tab_attached")
+        assert all(
+            entry.get("extension_version") == "1.4.3"
+            for entry in readback["events"]
+            if entry["event"] in {"background_tab_created", "chatgpt_tab_page_ready", "background_tab_attached"}
+        )
+        assert events[-4:] == [
+            "handoff_started",
+            "prompt_submit_attempted",
+            "handoff_failed",
+            "chatgpt_api_response",
+        ]
         serialized_events = diagnostics_path.read_text(encoding="utf-8")
         assert RAW_LINK not in serialized_events
     finally:
@@ -962,11 +1026,13 @@ def test_default_browser_handoff_fails_fast_when_extension_never_polls(tmp_path:
                 timeout_seconds=2,
             )
         assert raised.value.status == "failed_before_send"
-        assert raised.value.job_id
-        job = default_browser_bridge.BROKER.read_job(raised.value.job_id)
-        assert job["status"] == "failed_before_send"
-        assert job["error_code"] == "extension_not_polling"
-        assert "no background ChatGPT tab was created" in job["error"]
+        assert not raised.value.job_id
+        assert raised.value.tab_request_id
+        request = default_browser_bridge.BROKER.read_tab_request(raised.value.tab_request_id)
+        assert request["status"] == "failed_before_send"
+        assert request["error_code"] == "handoff_timeout"
+        assert "no prompt was sent" in request["error"]
+        assert default_browser_bridge.BROKER.health()["pending_jobs"] == 0
     finally:
         server.shutdown()
         server.server_close()
@@ -987,6 +1053,163 @@ def test_job_timeout_preserves_unknown_after_prompt_submission_attempt():
     assert broker.read_job(queued["job_id"])["error_code"] == "handoff_timeout"
 
 
+def test_api_success_receipt_upgrades_late_unknown_without_resubmitting():
+    broker = default_browser_bridge.JobBroker()
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    broker.pending_for_extension()
+    broker.progress({"job_id": queued["job_id"], "event": "tab_created"})
+    broker.progress({"job_id": queued["job_id"], "event": "handoff_started"})
+    broker.progress({"job_id": queued["job_id"], "event": "prompt_submit_attempted"})
+    assert broker.timeout_job(queued["job_id"])["status"] == "unknown_or_failed"
+
+    result = broker.progress(
+        {
+            "job_id": queued["job_id"],
+            "event": "chatgpt_api_response",
+            "submission_proof": "chatgpt_api_2xx",
+            "http_status": 200,
+        }
+    )
+
+    assert result["accepted"] is True
+    assert result["status"] == "submitted"
+    saved = broker.read_job(queued["job_id"])
+    assert saved["submission_proof"] == "chatgpt_api_2xx"
+    assert saved["http_status"] == 200
+    assert broker.health()["pending_jobs"] == 0
+
+
+def test_chatgpt_api_rejection_is_terminal_and_keeps_http_status():
+    broker = default_browser_bridge.JobBroker()
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    broker.pending_for_extension()
+    broker.progress({"job_id": queued["job_id"], "event": "tab_created"})
+    broker.progress({"job_id": queued["job_id"], "event": "handoff_started"})
+    broker.progress({"job_id": queued["job_id"], "event": "prompt_submit_attempted"})
+
+    result = broker.progress(
+        {
+            "job_id": queued["job_id"],
+            "event": "chatgpt_api_response",
+            "submission_proof": "chatgpt_api_rejection",
+            "http_status": 429,
+        }
+    )
+
+    assert result["accepted"] is True
+    assert result["status"] == "rejected_by_server"
+    saved = broker.read_job(queued["job_id"])
+    assert saved["http_status"] == 429
+    assert saved["error_code"] == "chatgpt_http_error"
+
+
+def test_chatgpt_request_observation_diagnostic_is_allowlisted_and_content_free(tmp_path: Path):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    diagnostics = default_browser_bridge.DiagnosticStore(diagnostics_path)
+    event = diagnostics.record(
+        {
+            "event": "chatgpt_api_request_started",
+            "stage": "submit_prompt",
+            "outcome": "started",
+            "timeline_number": 23,
+            "job_id": "job_123",
+            "extension_version": "1.4.3",
+            "request_observed": True,
+        }
+    )
+
+    assert event["request_observed"] is True
+    assert event["extension_version"] == "1.4.3"
+    assert "message" not in event and "url" not in event
+    assert "private raw link" not in diagnostics_path.read_text(encoding="utf-8")
+
+
+def test_extension_observes_exact_chatgpt_request_id_without_intercepting_or_reading_body():
+    repo_root = Path(timeline_sop.__file__).resolve().parents[1]
+    extension_root = repo_root / "scripts" / "chatgpt_default_browser_extension"
+    manifest = json.loads((extension_root / "manifest.json").read_text(encoding="utf-8"))
+    background = (extension_root / "background.js").read_text(encoding="utf-8")
+
+    assert "webRequest" in manifest["permissions"]
+    assert "webRequestBlocking" not in manifest["permissions"]
+    assert "requestBody" not in background
+    assert "onBeforeRequest.addListener" in background
+    assert "onHeadersReceived.addListener" in background
+    assert "item?.request_id === details.requestId" in background
+    assert "await trackingWrite" in background
+    assert "requestTrackingWrites.set(requestId, tracking)" in background
+    assert "response.body" not in background
+    assert "request_ids: []" in background
+
+
+def test_inspect_run_is_read_only_safe_and_marks_ambiguous_gpt_as_do_not_retry(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "run-23"
+    (run_root / "biliup_imports").mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"run_id": "run-23", "timeline_number": 23}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "run_id": "run-23",
+                "timeline_number": 23,
+                "terminal": "partial",
+                "elapsed_seconds": 12,
+                "lanes": {"asr": {"state": "completed", "next_action": "keep receipt"}},
+                "independent_lines": {"resolve_to_biliup": {"state": "completed"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "unknown_or_failed",
+                "job_id": "job-23",
+                "automatic_retry": False,
+                "raw_links": [RAW_LINK],
+                "prompt_path": "private prompt body must not appear",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "gpt_handoff_state.json").write_text(
+        json.dumps({"chatgpt_state": "unknown_or_failed", "chatgpt_started_at": "2026-10-11T18:00:00+08:00"}),
+        encoding="utf-8",
+    )
+    (run_root / "github_publish_receipt.json").write_text(
+        json.dumps({"pushed": True, "raw_links": [RAW_LINK]}), encoding="utf-8"
+    )
+    import_path = run_root / "biliup_imports" / f"{VIDEO_ID}.json"
+    import_path.write_text(json.dumps({"video_id": VIDEO_ID, "status": "completed", "bvid": "BV123"}), encoding="utf-8")
+
+    before = {path.relative_to(run_root).as_posix(): path.read_bytes() for path in run_root.rglob("*") if path.is_file()}
+    summary = timeline_sop.inspect_timeline_run(run_root)
+    after = {path.relative_to(run_root).as_posix(): path.read_bytes() for path in run_root.rglob("*") if path.is_file()}
+
+    assert before == after
+    assert summary["timeline_number"] == 23
+    assert summary["lanes"]["resolve_to_biliup"]["state"] == "completed"
+    assert summary["gpt_send_receipt"]["status"] == "unknown_or_failed"
+    assert summary["gpt_resume_allowed"] is False
+    assert "Do not resend" in summary["next_action"]["gpt"]
+    serialized = json.dumps(summary)
+    assert RAW_LINK not in serialized
+    assert "private prompt body" not in serialized
+
+
+def test_inspect_run_rejects_paths_outside_timeline_run_root(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+
+    with pytest.raises(ValueError, match="must be inside"):
+        timeline_sop.inspect_timeline_run(outside)
+
+
 def test_default_browser_diagnostics_are_persistent_and_reject_prompt_or_url_fields(tmp_path: Path):
     diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
     diagnostics = default_browser_bridge.DiagnosticStore(diagnostics_path)
@@ -1004,6 +1227,11 @@ def test_default_browser_diagnostics_are_persistent_and_reject_prompt_or_url_fie
             "user_message_count_after": 1,
             "conversation_turn_count_before": 0,
             "conversation_turn_count_after": 1,
+            "composer_text_match": True,
+            "expected_text_length": 12000,
+            "composer_text_length": 12000,
+            "send_button_present": True,
+            "send_button_enabled": True,
             "message_match": True,
             "route_changed": True,
             "stop_control_present": False,
@@ -1014,6 +1242,9 @@ def test_default_browser_diagnostics_are_persistent_and_reject_prompt_or_url_fie
     assert event["page_host"] == "chatgpt.com"
     assert event["submission_proof"] == "user_message_match"
     assert event["user_message_count_after"] == 1
+    assert event["composer_text_match"] is True
+    assert event["expected_text_length"] == 12000
+    assert event["composer_text_length"] == 12000
     assert diagnostics.recent() == [event]
     persisted = diagnostics_path.read_text(encoding="utf-8")
     assert "prompt body" not in persisted
@@ -1182,11 +1413,19 @@ def test_default_browser_extension_uses_background_tabs_and_submission_receipts(
     background = (extension_root / "background.js").read_text(encoding="utf-8")
     content = (extension_root / "content.js").read_text(encoding="utf-8")
 
-    assert manifest["host_permissions"] == ["http://127.0.0.1:18765/*"]
+    assert set(manifest["host_permissions"]) == {
+        "http://127.0.0.1:18765/*",
+        "https://chatgpt.com/*",
+    }
     assert manifest["content_scripts"][0]["matches"] == ["https://chatgpt.com/*"]
-    assert set(manifest["permissions"]) == {"alarms", "storage", "tabs"}
+    assert manifest["version"] == "1.4.3"
+    assert set(manifest["permissions"]) == {"alarms", "storage", "tabs", "webRequest"}
     assert "cookies" not in background.lower()
     assert "composerText(composer)" in content
+    assert '"composer_fill_checked"' in content
+    assert "normalizeVisibleText(composerText(current)) !== expectedText" in content
+    assert 'button.getAttribute("aria-disabled") !== "true"' in content
+    assert '"composer_text_mismatch"' in content
     assert "unsent draft" in content
     assert 'chrome.tabs.create({ url: "about:blank", active: false })' in background
     assert 'chrome.tabs.update(tab.id, { url: CHATGPT_URL, active: false })' in background
@@ -1199,7 +1438,7 @@ def test_default_browser_extension_uses_background_tabs_and_submission_receipts(
     assert "normalizeVisibleText(node.innerText || node.textContent).includes(expected)" in content
     assert "submission_proof: evidence.proof" in content
     assert "user_message_count_after" in content
-    assert "const deadline = Date.now() + 15_000;" in content
+    assert "const deadline = Date.now() + 20_000;" in content
     assert "composerText(activeComposer)" in content
     assert "origin: location.origin" in content
 
@@ -1212,6 +1451,7 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     merged_prompt = run_root / "网页版GPT大搜歌提示词.md"
     published_args: list[tuple[object, list[Path]]] = []
     sent: list[dict[str, object]] = []
+    prepared_tabs: list[dict[str, object]] = []
 
     import app.cli
     import scripts.publish_prompts_github as publish_module
@@ -1227,6 +1467,7 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     monkeypatch.setattr(app.cli, "_merge_gpt_prompt", merge_prompt)
 
     def publish(merged, prompts, batch_label, **_kwargs):
+        assert prepared_tabs and prepared_tabs[0]["status"] == "ready"
         assert isinstance(merged, Path)
         assert merged.is_file()
         assert batch_label == run_root.name
@@ -1252,6 +1493,22 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
             },
         },
     )
+
+    def prepare_tab(**kwargs):
+        assert kwargs["timeline_number"] == 23
+        result = {
+            "request_id": "tab-request-23",
+            "timeline_number": 23,
+            "status": "ready",
+            "tab_created_at": "2026-10-11T18:29:49+08:00",
+            "page_ready_at": "2026-10-11T18:29:50+08:00",
+            "extension_version": "1.4.1",
+        }
+        prepared_tabs.append(result)
+        kwargs["status_observer"]({**result, "observed_at": result["page_ready_at"]})
+        return result
+
+    monkeypatch.setattr(bridge, "prepare_background_chatgpt_tab", prepare_tab)
 
     def send(**kwargs):
         sent.append(kwargs)
@@ -1279,12 +1536,17 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     assert published_args == [(merged_prompt, [source_prompt])]
     assert sent[0]["timeline_number"] == 23
     assert sent[0]["raw_links"] == [RAW_LINK]
+    assert sent[0]["prepared_tab_request_id"] == "tab-request-23"
     receipt = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
     assert receipt["status"] == "submitted"
     assert receipt["answer_waited"] is False
+    assert receipt["extension_version"] == "1.4.1"
+    tab_receipt = json.loads((run_root / "chatgpt_tab_prepare_receipt.json").read_text(encoding="utf-8"))
+    assert tab_receipt["status"] == "ready"
+    assert tab_receipt["extension_version"] == "1.4.1"
 
 
-def test_stale_extension_fails_before_publishing_private_prompt(tmp_path: Path, monkeypatch):
+def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp_path: Path, monkeypatch):
     run_root = tmp_path / "Timeline23"
     run_root.mkdir()
     source_prompt = run_root / "source-prompt.md"
@@ -1307,12 +1569,19 @@ def test_stale_extension_fails_before_publishing_private_prompt(tmp_path: Path, 
         },
     )
     monkeypatch.setattr(
+        bridge,
+        "prepare_background_chatgpt_tab",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            bridge.ChatGPTWebBridgeError("background tab not ready; no prompt was queued", tab_request_id="tab-request-23")
+        ),
+    )
+    monkeypatch.setattr(
         publish_module,
         "publish",
         lambda merged, *_args, **_kwargs: publish_calls.append(Path(merged)),
     )
 
-    with pytest.raises(RuntimeError, match="no GPT job was queued"):
+    with pytest.raises(RuntimeError, match="no prompt was queued"):
         timeline_sop._prepare_publish_and_send(
             timeline_number=23,
             run_root=run_root,
@@ -1325,10 +1594,14 @@ def test_stale_extension_fails_before_publishing_private_prompt(tmp_path: Path, 
 
     state = json.loads((run_root / "gpt_handoff_state.json").read_text(encoding="utf-8"))
     receipt = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
+    tab_receipt = json.loads((run_root / "chatgpt_tab_prepare_receipt.json").read_text(encoding="utf-8"))
     assert publish_calls == []
     assert state["github_state"] == "not_attempted"
     assert state["chatgpt_state"] == "failed_before_send"
     assert receipt["status"] == "not_sent"
+    assert receipt["tab_request_id"] == "tab-request-23"
+    assert tab_receipt["status"] == "failed_before_send"
+    assert tab_receipt["tab_request_id"] == "tab-request-23"
     assert not (run_root / "网页版GPT大搜歌提示词.md").exists()
 
 
@@ -1468,14 +1741,35 @@ def test_resume_gpt_lane_refuses_an_existing_send_receipt(tmp_path: Path, monkey
     run_root = runs_root / "existing-run"
     run_root.mkdir(parents=True)
     monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
-    (run_root / "chatgpt_send_receipt.json").write_text("{}", encoding="utf-8")
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "unknown_or_failed", "automatic_retry": False}), encoding="utf-8"
+    )
+    (run_root / "gpt_handoff_state.json").write_text(
+        json.dumps({"github_state": "completed", "chatgpt_state": "unknown_or_failed", "github_raw_links": [RAW_LINK]}),
+        encoding="utf-8",
+    )
+    (run_root / "github_publish_receipt.json").write_text(
+        json.dumps({"pushed": True, "raw_links": [RAW_LINK]}), encoding="utf-8"
+    )
 
     with pytest.raises(RuntimeError, match="refusing to repeat or overlap a GPT handoff"):
         timeline_sop.resume_timeline_gpt(run_root)
 
 
-def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure_without_waiting_for_answer(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize(
+    ("send_status", "handoff_status", "allow_repeat", "attempt_suffix"),
+    [
+        ("not_sent", "failed_before_send", False, "not-sent"),
+        ("unknown_or_failed", "unknown_or_failed", True, "unknown_or_failed"),
+    ],
+)
+def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
+    tmp_path: Path,
+    monkeypatch,
+    send_status: str,
+    handoff_status: str,
+    allow_repeat: bool,
+    attempt_suffix: str,
 ):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "existing-run"
@@ -1533,13 +1827,13 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure_without_w
     publish_receipt = {"pushed": True, "target": publish_target, "raw_links": [RAW_LINK]}
     handoff_state = {
         "github_state": "completed",
-        "chatgpt_state": "failed_before_send",
+        "chatgpt_state": handoff_status,
         "github_target": publish_target,
         "github_raw_links": [RAW_LINK],
         "prompt_path": str(prompt_path),
         "prompt_archive_path": str(Path(publish_target) / prompt_path.name),
     }
-    send_receipt = {"status": "not_sent", "automatic_retry": False, "error": "bridge failed before send"}
+    send_receipt = {"status": send_status, "automatic_retry": False, "error": "browser confirmation missing"}
     (run_root / "github_publish_receipt.json").write_text(json.dumps(publish_receipt), encoding="utf-8")
     (run_root / "gpt_handoff_state.json").write_text(json.dumps(handoff_state), encoding="utf-8")
     (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(send_receipt), encoding="utf-8")
@@ -1568,10 +1862,10 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure_without_w
 
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
 
-    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+    assert timeline_sop.resume_timeline_gpt(run_root, allow_ambiguous_repeat=allow_repeat) == 0
 
     archived = json.loads(
-        (run_root / "chatgpt_send_attempts" / "attempt-001-not-sent.json").read_text(encoding="utf-8")
+        (run_root / "chatgpt_send_attempts" / f"attempt-001-{attempt_suffix}.json").read_text(encoding="utf-8")
     )
     state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
     assert archived == send_receipt
@@ -1580,6 +1874,75 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure_without_w
     assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
     assert state["independent_lines"]["resolve_to_biliup"]["state"] == "completed"
     assert state["automatic_submission_called"] is False
+
+
+def test_resume_gpt_lane_recovers_a_failure_before_private_publish_without_repeating_processing(
+    tmp_path: Path, monkeypatch
+):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "timeline-23"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    original_start = "2026-10-11T18:28:31.546+08:00"
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"timeline_number": 23, "started_at": original_start}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "schema": "timeline-number-sop/v1",
+                "run_id": run_root.name,
+                "timeline_number": 23,
+                "started_at": original_start,
+                "lanes": {
+                    "resolve_export_render": {"state": "completed"},
+                    "asr": {"state": "completed"},
+                    "biliup_import": {"state": "completed"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": VIDEO_ID, "clip_date": "2026-10-10"}]}), encoding="utf-8"
+    )
+    asr_log = run_root / "asr-terminal.log"
+    asr_log.write_text(
+        json.dumps(
+            {
+                "root_dir": str(run_root),
+                "workflow_finished_at": original_start,
+                "workflow_elapsed_seconds": 63.5,
+                "merged_markdown_prompts": ["prompt.md"],
+                "results": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
+    old_handoff = {"github_state": "starting", "chatgpt_state": "waiting", "updated_at": original_start}
+    (run_root / "gpt_handoff_state.json").write_text(json.dumps(old_handoff), encoding="utf-8")
+    called: list[dict[str, object]] = []
+
+    def fake_prepare(**kwargs):
+        called.append(kwargs)
+        assert kwargs["existing_handoff_state"] is None
+        assert kwargs["existing_publish_result"] is None
+        (run_root / "gpt_handoff_state.json").write_text(
+            json.dumps({"github_state": "completed", "chatgpt_state": "submitted"}), encoding="utf-8"
+        )
+        return {"status": "submitted", "job_id": "timeline-23-job", "prompt_path": "prompt.md"}
+
+    monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
+
+    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+    archived = json.loads((run_root / "gpt_handoff_attempts" / "pre-publish-001.json").read_text(encoding="utf-8"))
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert archived == old_handoff
+    assert len(called) == 1
+    assert state["lanes"]["asr"]["state"] == "completed"
+    assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "completed"
+    assert state["terminal"] == "completed"
 
 
 def test_run_ledger_prints_live_checkpoint_for_the_button_console(tmp_path: Path, capsys):
