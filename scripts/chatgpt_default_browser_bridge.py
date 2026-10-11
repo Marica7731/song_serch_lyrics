@@ -22,7 +22,9 @@ MAX_REQUEST_BYTES = 2_000_000
 EXTENSION_ORIGIN_RE = re.compile(r"^chrome-extension://[a-p]{32}/?$")
 EXTENSION_HEARTBEAT_TTL_SECONDS = 75.0
 CHATGPT_PAGE_STATUS_TTL_SECONDS = 10.0
-TAB_CREATION_TIMEOUT_SECONDS = 15.0
+# The extension checks its local relay on a 30-second alarm. Keep a queued tab
+# request alive for one full polling interval plus a small scheduling margin.
+TAB_CREATION_TIMEOUT_SECONDS = 45.0
 TAB_PAGE_READY_TIMEOUT_SECONDS = 45.0
 OFFER_ACK_TIMEOUT_SECONDS = 60.0
 ACCEPTED_SUBMIT_TIMEOUT_SECONDS = 180.0

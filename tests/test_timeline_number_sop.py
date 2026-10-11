@@ -724,6 +724,28 @@ def test_job_fails_before_send_when_background_tab_creation_is_not_confirmed(mon
     assert "no prompt submission was attempted" in timed_out["error"]
 
 
+def test_background_tab_request_survives_until_next_30_second_extension_poll(monkeypatch):
+    broker = default_browser_bridge.JobBroker()
+    monotonic_now = {"value": 100.0}
+    monkeypatch.setattr(default_browser_bridge.time, "monotonic", lambda: monotonic_now["value"])
+    queued = broker.request_tab(timeline_number=23)
+
+    # The user can press the DOpus button immediately after an extension alarm.
+    # The next alarm arrives 30 seconds later, so the queued request must still
+    # be available then instead of expiring before the extension ever sees it.
+    monotonic_now["value"] += 30.0
+    requests = broker.pending_tab_requests(extension_version="1.4.3")
+
+    assert requests == [
+        {
+            "request_id": queued["request_id"],
+            "timeline_number": 23,
+            "extension_version": "1.4.3",
+        }
+    ]
+    assert broker.read_tab_request(queued["request_id"])["status"] == "creating_tab"
+
+
 def test_bridge_health_uses_fresh_extension_and_chatgpt_page_observations(monkeypatch):
     broker = default_browser_bridge.JobBroker()
     monotonic_now = {"value": 100.0}
