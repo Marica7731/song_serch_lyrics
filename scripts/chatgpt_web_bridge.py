@@ -149,6 +149,7 @@ def ensure_chatgpt_web_bridge(
     lock_fd: int | None = None
     launched = False
     bridge_process: Any | None = None
+    startup_log_offset: int | None = None
     try:
         while time.monotonic() < deadline:
             health = _bridge_health(base)
@@ -160,9 +161,13 @@ def ensure_chatgpt_web_bridge(
                     raise ChatGPTWebBridgeError(
                         f"ChatGPT Web2API exited during startup (exit {exit_code}); inspect {log}"
                     )
-                if health is None:
+                if startup_log_offset is not None:
                     try:
-                        startup_log = log.read_text(encoding="utf-8", errors="replace")[-64_000:]
+                        with log.open("rb") as startup_log_file:
+                            startup_log_file.seek(startup_log_offset)
+                            startup_log = startup_log_file.read(64_000).decode(
+                                "utf-8", errors="replace"
+                            )
                     except OSError:
                         startup_log = ""
                     if "Auth failed:" in startup_log and "waiting for login" in startup_log:
@@ -209,6 +214,7 @@ def ensure_chatgpt_web_bridge(
                         f"ChatGPT Web2API configuration is missing; run scripts/setup_chatgpt_web2api.ps1 ({config})"
                     )
                 log.parent.mkdir(parents=True, exist_ok=True)
+                startup_log_offset = log.stat().st_size if log.exists() else 0
                 with log.open("ab") as output:
                     output.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] starting ChatGPT Web2API\n".encode("utf-8"))
                     output.flush()

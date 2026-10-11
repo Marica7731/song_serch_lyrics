@@ -538,12 +538,20 @@ def test_chatgpt_bridge_reports_missing_login_without_waiting_for_startup_timeou
         def poll(self):
             return None
 
+    bridge_started = {"value": False}
+
     def fake_popen(*_args, **kwargs):
+        bridge_started["value"] = True
         kwargs["stdout"].write(b"Auth failed: No access token - not logged into ChatGPT - waiting for login\n")
         kwargs["stdout"].flush()
         return WaitingForLoginProcess()
 
-    monkeypatch.setattr(bridge, "_bridge_health", lambda *_args, **_kwargs: None)
+    def fake_health(*_args, **_kwargs):
+        if bridge_started["value"]:
+            return {"status": "starting"}
+        return None
+
+    monkeypatch.setattr(bridge, "_bridge_health", fake_health)
     monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(bridge.time, "sleep", lambda *_args: pytest.fail("must not wait for user login"))
 
