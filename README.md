@@ -144,7 +144,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 - 时间线按钮通过本机回环桥和扩展，在当前默认浏览器配置中创建非活动 ChatGPT 标签并发送私库链接。顺序是“桥就绪 → 任务入队 → 扩展服务工作线程轮询并取得任务 → 扩展创建后台标签 → 页面确认用户消息已提交”；不预先打开 ChatGPT 标签，也不在任务入队前等待页面。没有后台标签时，先查诊断中的 `extension_pending_polled`、`job_offered` 和 `extension_pending_rejected`，不能声称扩展已派发。桥接受浏览器扩展来源；Vivaldi 省略来源头时，仅接受浏览器提供的跨站、`cors`、空目标 fetch 元数据，并记录安全的来源与请求形态分类。每次按钮运行都不需要 Computer Use。不启动新浏览器，也不读取 Cookie 或令牌。首次需在默认浏览器扩展管理页加载 `scripts/chatgpt_default_browser_extension`。只有页面确认出现新用户消息、输入框清空且桥回执为 `submitted`，自动语音识别→GPT 线才算完成。`queued`、`offered`、`accepted`、`submitting` 都不是完成；也不等待 GPT 答案。扩展和桥的诊断写入 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`，本机 `http://127.0.0.1:18765/diagnostics` 可查看；日志不包含提示词、回答或聊天网址。`/health` 返回当前检查时间、最近轮询时间、轮询到的任务数及扩展版本；扩展状态超过 75 秒、ChatGPT 页面探测超过 10 秒后过期。磁盘回执是带时间戳的历史记录，不是实时缓存。旧的独立 Chrome 安装/启动脚本已停用。
 
-- GPT 扩展派发必须先核对最近心跳与清单中的当前版本；版本未知或不符时，运行立即记录未发送，不入队也不等待。扩展领取任务后先创建非活动标签，再向桥确认 `background_tab_created`；没有此确认就不能说标签创建或内容脚本已运行。
+- GPT 扩展派发必须先核对最近心跳与清单中的当前版本；版本未知或不符时，运行立即记录未发送，不发布私库提示词、不入队也不等待。扩展领取任务后先创建非活动标签，再向桥确认 `background_tab_created`；没有此确认就不能说标签创建或内容脚本已运行。
 
 旧的 `日语歌曲批量转写_(当前文件夹)`、`日语歌曲批量转写_(整层父目录)`、`搜歌任务合并为网页版GPT大提示词` 不再作为本项目维护按钮。需要同类能力时直接走 CLI，避免 DOpus 按钮越来越多。
 

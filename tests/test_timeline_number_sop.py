@@ -1284,6 +1284,54 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     assert receipt["answer_waited"] is False
 
 
+def test_stale_extension_fails_before_publishing_private_prompt(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "Timeline23"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    publish_calls: list[Path] = []
+
+    import scripts.publish_prompts_github as publish_module
+
+    monkeypatch.setattr(
+        bridge,
+        "load_bridge_settings",
+        lambda _root: {"base_url": "http://127.0.0.1:18765", "project_id": ""},
+    )
+    monkeypatch.setattr(
+        bridge,
+        "ensure_default_browser_bridge",
+        lambda **_kwargs: {
+            "started_by_this_call": False,
+            "health": {"extension_connected": True, "extension_version": None},
+        },
+    )
+    monkeypatch.setattr(
+        publish_module,
+        "publish",
+        lambda merged, *_args, **_kwargs: publish_calls.append(Path(merged)),
+    )
+
+    with pytest.raises(RuntimeError, match="no GPT job was queued"):
+        timeline_sop._prepare_publish_and_send(
+            timeline_number=23,
+            run_root=run_root,
+            sources=[{"video_id": VIDEO_ID}],
+            asr_summary={"results": [{"web_search_prompt_files": [str(source_prompt)]}]},
+            state_path=run_root / "gpt_handoff_state.json",
+            local_config_root=tmp_path,
+            run_started=datetime(2026, 10, 11, tzinfo=timezone.utc),
+        )
+
+    state = json.loads((run_root / "gpt_handoff_state.json").read_text(encoding="utf-8"))
+    receipt = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
+    assert publish_calls == []
+    assert state["github_state"] == "not_attempted"
+    assert state["chatgpt_state"] == "failed_before_send"
+    assert receipt["status"] == "not_sent"
+    assert not (run_root / "网页版GPT大搜歌提示词.md").exists()
+
+
 @pytest.mark.parametrize("url", ["https://example.com", "http://192.168.1.2:8080", "file:///tmp/bridge"])
 def test_chatgpt_bridge_rejects_non_loopback_endpoints(url: str):
     with pytest.raises(bridge.ChatGPTWebBridgeError):

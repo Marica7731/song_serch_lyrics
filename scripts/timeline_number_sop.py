@@ -642,6 +642,40 @@ def _prepare_publish_and_send(
             "chatgpt_state": "waiting",
         }
     )
+    bridge = load_bridge_settings(local_config_root)
+    bridge_log = run_root / "logs" / "default_browser_bridge.log"
+    try:
+        bridge_receipt = ensure_default_browser_bridge(
+            base_url=bridge["base_url"],
+            log_path=bridge_log,
+            timeout_seconds=45.0,
+        )
+        extension_version = require_current_default_browser_extension(bridge_receipt["health"])
+    except Exception as exc:  # noqa: BLE001 - reject before publishing or queueing when the handoff worker is stale.
+        detail = f"{type(exc).__name__}: {exc}"
+        send_receipt = {
+            "timeline_number": timeline_number,
+            "started_at": _stamp(),
+            "status": "not_sent",
+            "error": detail,
+            "automatic_retry": False,
+            "bridge_log": str(bridge_log),
+            "prompt_path": str(handoff_state.get("prompt_path") or ""),
+            "prompt_archive_path": str(handoff_state.get("prompt_archive_path") or ""),
+            "github_target": str(handoff_state.get("github_target") or ""),
+        }
+        _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
+        handoff_state.update(
+            {
+                "github_state": handoff_state.get("github_state") if existing_handoff_state is not None else "not_attempted",
+                "chatgpt_state": "failed_before_send",
+                "chatgpt_detail": detail,
+                "updated_at": _stamp(),
+            }
+        )
+        _atomic_json(state_path, handoff_state)
+        raise RuntimeError(f"ChatGPT handoff was not sent: {detail}") from exc
+
     if existing_handoff_state is not None:
         merged_path = Path(str(handoff_state.get("prompt_path") or "")).resolve()
         raw_links = [str(item) for item in (handoff_state.get("github_raw_links") or [])]
@@ -727,39 +761,6 @@ def _prepare_publish_and_send(
         )
         _atomic_json(state_path, handoff_state)
         existing_publish_result = archive_target
-
-    bridge = load_bridge_settings(local_config_root)
-    bridge_log = run_root / "logs" / "default_browser_bridge.log"
-    try:
-        bridge_receipt = ensure_default_browser_bridge(
-            base_url=bridge["base_url"],
-            log_path=bridge_log,
-            timeout_seconds=45.0,
-        )
-        extension_version = require_current_default_browser_extension(bridge_receipt["health"])
-    except Exception as exc:  # noqa: BLE001 - no private links are sent without a healthy local bridge.
-        detail = f"{type(exc).__name__}: {exc}"
-        send_receipt = {
-            "timeline_number": timeline_number,
-            "started_at": _stamp(),
-            "status": "not_sent",
-            "error": detail,
-            "automatic_retry": False,
-            "bridge_log": str(bridge_log),
-            "prompt_path": str(handoff_state.get("prompt_path") or ""),
-            "prompt_archive_path": str(handoff_state.get("prompt_archive_path") or ""),
-            "github_target": str(handoff_state.get("github_target") or ""),
-        }
-        _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
-        handoff_state.update(
-            {
-                "chatgpt_state": "failed_before_send",
-                "chatgpt_detail": detail,
-                "updated_at": _stamp(),
-            }
-        )
-        _atomic_json(state_path, handoff_state)
-        raise RuntimeError(f"Private GitHub prompts are published, but ChatGPT was not sent: {detail}") from exc
 
     send_receipt = {
         "timeline_number": timeline_number,
