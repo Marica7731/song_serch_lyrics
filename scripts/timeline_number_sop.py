@@ -590,11 +590,21 @@ def _select_account(client: Any) -> int:
     return int(eligible[0]["uid"])
 
 
-def _source_output_files(output_root: Path, video_id: str) -> list[Path]:
+def _source_output_folder(output_root: Path, source_name: str) -> Path:
+    root = output_root.expanduser().resolve()
+    folder_name = Path(source_name).stem
+    folder = (root / folder_name).resolve()
+    if not folder_name or folder.parent != root:
+        raise RuntimeError(f"Invalid Resolve Source Name output folder: {folder}")
+    return folder
+
+
+def _source_output_files(output_root: Path, video_id: str, source_name: str) -> list[Path]:
+    folder = _source_output_folder(output_root, source_name)
     files: list[Path] = []
-    if not output_root.is_dir():
+    if not folder.is_dir():
         return files
-    for item in output_root.glob("V1-*.mp4"):
+    for item in folder.glob("V1-*.mp4"):
         if not item.is_file():
             continue
         match = VIDEO_ID_RE.search(item.stem)
@@ -610,9 +620,10 @@ def _source_output_snapshot(
     expected_count: int,
     render_started_epoch: float,
 ) -> tuple[tuple[Any, ...], str]:
-    if not output_root.is_dir():
-        return (), "render_output_root_not_found"
-    files = _source_output_files(output_root, video_id)
+    folder = _source_output_folder(output_root, source_name)
+    if not folder.is_dir():
+        return (), "source_output_folder_not_found"
+    files = _source_output_files(output_root, video_id, source_name)
     expected_stem = Path(source_name).stem
     expected_name = re.compile(rf"^V1-\d+_{re.escape(expected_stem)}$")
     if len(files) < expected_count:
@@ -1488,6 +1499,7 @@ def run_timeline_sop(
         "continued_from_run_ids": list(continued_from_run_ids or []),
         "run_root": str(run_root),
         "render_output_root": str(RENDER_OUTPUT_ROOT),
+        "render_output_layout": "<render_output_root>/<Source Name without extension>",
         "manual_submission_required": True,
         "automatic_submission_called": False,
     }
@@ -1574,7 +1586,7 @@ def run_timeline_sop(
         ledger.record(
             "biliup_import",
             "running",
-            expected_checkpoint="each Source Name group in E:\\clip\\a has its ALE/EDL event count of stable V1 MP4 files",
+            expected_checkpoint="each Source Name folder under E:\\clip\\a has its ALE/EDL event count of stable V1 MP4 files",
         )
         render_done_epoch: float | None = None
         render_state_seen = ""
@@ -1609,7 +1621,8 @@ def run_timeline_sop(
                     ledger.record(
                         "resolve_export_render",
                         "completed",
-                        f"render job={resolve_state.get('render_job_id')}; output={RENDER_OUTPUT_ROOT}",
+                        f"render jobs={len(resolve_state.get('render_jobs') or [])}; source folders="
+                        f"{len(resolve_state.get('render_source_directories') or [])} under {RENDER_OUTPUT_ROOT}",
                     )
 
             if not asr_done and asr_process and asr_process.poll() is not None:
@@ -1670,14 +1683,16 @@ def run_timeline_sop(
                         continue
                     if now - previous[1] < SOURCE_STABLE_SECONDS:
                         continue
-                    output_files = _source_output_files(RENDER_OUTPUT_ROOT, video_id)
-                    path = str(RENDER_OUTPUT_ROOT.resolve())
+                    source_name = str(source.get("source_name") or "")
+                    output_files = _source_output_files(RENDER_OUTPUT_ROOT, video_id, source_name)
+                    path = str(_source_output_folder(RENDER_OUTPUT_ROOT, source_name))
                     _atomic_json(
                         run_root / "biliup_imports" / f"{video_id}.json",
                         {
                             "video_id": video_id,
                             "status": "dispatching",
                             "started_at": _stamp(),
+                            "output_folder": path,
                             "output_root": path,
                             "files": [str(item) for item in output_files],
                             "expected_count": int(source.get("expected_count") or 0),
@@ -1927,7 +1942,8 @@ def _import_source_files(
 ) -> dict[str, Any]:
     from app.biliup_mcp import BiliupMcpClient
 
-    files = _source_output_files(output_root, video_id)
+    output_folder = _source_output_folder(output_root, source_name)
+    files = _source_output_files(output_root, video_id, source_name)
     expected_stem = Path(source_name).stem
     expected_name = re.compile(rf"^V1-\d+_{re.escape(expected_stem)}$")
     if (
@@ -1944,7 +1960,8 @@ def _import_source_files(
         {
             "status": "dispatching",
             "dispatch_started_at": _stamp(),
-            "output_root": str(output_root.resolve()),
+            "output_folder": str(output_folder),
+            "output_root": str(output_folder),
             "files": [str(item.resolve()) for item in files],
             "uid": uid,
             "video_id": video_id,

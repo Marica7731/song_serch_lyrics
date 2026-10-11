@@ -125,28 +125,76 @@ def _first_video_item(timeline: Any) -> tuple[Any, str, str, int]:
     return item, video_id, source_stem, start_frame
 
 
-def _render_settings_for_source(
+def _timeline_source_items(timeline: Any, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Validate Resolve clip identities against ALE/EDL without splitting the render job."""
+    expected_by_id = {str(item.get("video_id") or ""): item for item in sources}
+    counts = {video_id: 0 for video_id in expected_by_id}
+    timeline_items: list[dict[str, Any]] = []
+    for track in range(1, int(timeline.GetTrackCount("video") or 0) + 1):
+        for item in timeline.GetItemListInTrack("video", track) or []:
+            media = item.GetMediaPoolItem()
+            props = media.GetClipProperty() if media else {}
+            source_path = str(props.get("File Path") or "") if isinstance(props, dict) else ""
+            source_name = str(media.GetName() or "").strip() if media else ""
+            date_match = SOURCE_DATE_RE.search(source_path)
+            id_match = VIDEO_ID_RE.search(source_path)
+            if not source_path or not id_match or not source_name:
+                continue
+            video_id = date_match.group(2) if date_match else id_match.group(1)
+            source = expected_by_id.get(video_id)
+            if source is None:
+                raise RuntimeError(f"Timeline clip source {video_id!r} is missing from its ALE/EDL source list")
+            expected_name = Path(str(source.get("source_name") or "")).stem
+            actual_name = Path(source_name).stem
+            if actual_name != expected_name:
+                raise RuntimeError(
+                    f"Timeline source {video_id!r} name mismatch: Resolve={actual_name!r}, ALE/EDL={expected_name!r}"
+                )
+            start_frame = int(item.GetStart())
+            end_frame = int(item.GetEnd())
+            if end_frame <= start_frame:
+                raise RuntimeError(
+                    f"Timeline clip for {video_id!r} has an invalid frame range {start_frame}:{end_frame}"
+                )
+            counts[video_id] += 1
+            timeline_items.append(
+                {
+                    "item": item,
+                    "video_id": video_id,
+                    "source_name": actual_name,
+                    "start_frame": start_frame,
+                    "end_frame": end_frame,
+                }
+            )
+
+    for source in sources:
+        video_id = str(source.get("video_id") or "")
+        expected_count = int(source.get("expected_count") or 0)
+        if counts.get(video_id) != expected_count:
+            raise RuntimeError(
+                f"Timeline clip count for {video_id!r} is {counts.get(video_id, 0)}, "
+                f"but ALE/EDL expects {expected_count}"
+            )
+    timeline_items.sort(key=lambda entry: (entry["start_frame"], entry["end_frame"]))
+    return timeline_items
+
+
+def _render_settings_for_timeline(
     render_output_root: str | Path,
-    first_source_name: str,
-    first_video_id: str,
     mark_in: int,
     mark_out: int,
 ) -> tuple[Path, dict[str, Any]]:
-    source_stem = Path(str(first_source_name).strip()).stem
-    if not source_stem or first_video_id not in source_stem:
-        raise RuntimeError(
-            f"Could not derive a Resolve Source Name containing video ID {first_video_id!r}"
-        )
     root = Path(render_output_root).expanduser().resolve()
+    target_dir_template = root / "%{Source Name}"
     settings: dict[str, Any] = {
         "SelectAllFrames": False,
         "MarkIn": mark_in,
         "MarkOut": mark_out,
-        "TargetDir": str(root),
-        # Preserve the 4500 preset's Filename Uses=Source Name and V1- numbering.
-        # Setting CustomName here would replace Source Name with a fixed value.
+        "TargetDir": str(target_dir_template),
+        # Resolve expands Source Name per clip inside this one Individual Clips job.
+        # Preserve the 4500 preset's Source Name filename and V1- numbering.
     }
-    return root, settings
+    return target_dir_template, settings
 
 
 def _verify_render_job(
@@ -156,6 +204,7 @@ def _verify_render_job(
     timeline_name: str,
     source_names: list[str],
     expected_target_dir: str,
+    acceptable_target_dirs: list[str] | None = None,
 ) -> list[str]:
     if not job:
         return ["render job readback is missing"]
@@ -190,9 +239,17 @@ def _verify_render_job(
             )
     target_dir = str(job.get("TargetDir") or "")
     normalized_target = os.path.normcase(os.path.normpath(target_dir))
-    normalized_expected = os.path.normcase(os.path.normpath(expected_target_dir))
-    if normalized_target != normalized_expected:
-        mismatches.append(f"TargetDir={target_dir!r} expected={expected_target_dir!r}")
+    allowed_target_dirs = [expected_target_dir, *(acceptable_target_dirs or [])]
+    normalized_allowed = {
+        os.path.normcase(os.path.normpath(item))
+        for item in allowed_target_dirs
+        if item
+    }
+    if normalized_target not in normalized_allowed:
+        mismatches.append(
+            f"TargetDir={target_dir!r} expected one of the configured Source Name path readbacks "
+            f"{allowed_target_dirs!r}"
+        )
     if status.get("JobStatus") != "Ready":
         mismatches.append(f"new render job state is {status.get('JobStatus')!r}, expected 'Ready'")
     return mismatches
@@ -203,18 +260,21 @@ def _verify_render_output_files(
     sources: list[dict[str, Any]],
     render_started_epoch: float,
 ) -> dict[str, Any]:
-    root = Path(output_root)
+    root = Path(output_root).expanduser().resolve()
     checks: list[dict[str, Any]] = []
     for source in sources:
         video_id = str(source.get("video_id") or "")
         source_name = Path(str(source.get("source_name") or "")).stem
         expected_count = int(source.get("expected_count") or 0)
+        source_folder = (root / source_name).resolve()
+        if source_folder.parent != root:
+            raise RuntimeError(f"Source output folder escapes the configured render root: {source_folder}")
         id_pattern = re.compile(rf"\[{re.escape(video_id)}\]")
         name_pattern = re.compile(rf"^V1-\d+_{re.escape(source_name)}$")
         files = sorted(
             (
                 path
-                for path in root.glob("V1-*.mp4")
+                for path in source_folder.glob("V1-*.mp4")
                 if path.is_file()
                 and id_pattern.search(path.stem)
                 and path.stat().st_mtime >= render_started_epoch - 2
@@ -235,6 +295,7 @@ def _verify_render_output_files(
             {
                 "video_id": video_id,
                 "source_name": source_name,
+                "output_folder": str(source_folder),
                 "expected_count": expected_count,
                 "actual_count": len(files),
                 "files": [str(path.resolve()) for path in files],
@@ -243,10 +304,18 @@ def _verify_render_output_files(
                 "status": "passed" if passed else "failed",
             }
         )
+    unexpected_root_files = sorted(
+        path.name
+        for path in root.glob("V1-*.mp4")
+        if path.is_file() and path.stat().st_mtime >= render_started_epoch - 2
+    )
     return {
         "output_root": str(root.resolve()),
         "checked_at": _stamp(),
-        "status": "passed" if checks and all(item["status"] == "passed" for item in checks) else "failed",
+        "unexpected_root_files": unexpected_root_files,
+        "status": "passed"
+        if checks and all(item["status"] == "passed" for item in checks) and not unexpected_root_files
+        else "failed",
         "sources": checks,
     }
 
@@ -439,7 +508,9 @@ def _run(args: argparse.Namespace) -> int:
                 update,
             )
         except Exception as exc:  # noqa: BLE001 - export is an independent lane from rendering.
-            update(render_state="failed", render_error=f"{type(exc).__name__}: {exc}")
+            error = f"{type(exc).__name__}: {exc}"
+            update(render_state="failed", render_error=error, detail=error)
+            print(f"RESOLVE_RENDER_FAILED: {error}", file=sys.stderr, flush=True)
             state["terminal"] = "partial"
             _write_json(state_path, state)
             return 3
@@ -504,16 +575,17 @@ def _start_and_wait_render(
     try:
         if not project.SetCurrentTimeline(timeline):
             raise RuntimeError(f"Could not select {timeline_name}")
-        first_item, first_video_id, first_source_name, first_frame = _first_video_item(timeline)
-        matching_sources = [item for item in sources if str(item.get("video_id") or "") == first_video_id]
-        if len(matching_sources) != 1:
+        timeline_items = _timeline_source_items(timeline, sources)
+        if not timeline_items:
+            raise RuntimeError("Resolve timeline contains no source items to render")
+        first_item_entry = timeline_items[0]
+        first_video_id = str(first_item_entry["video_id"])
+        first_source_name = str(first_item_entry["source_name"])
+        first_frame = int(first_item_entry["start_frame"])
+        mark_out = int(timeline.GetEndFrame()) - 1
+        if mark_out < first_frame:
             raise RuntimeError(
-                f"Resolve first source {first_video_id} maps to {len(matching_sources)} ALE/EDL groups"
-            )
-        edl_source_name = Path(str(matching_sources[0].get("source_name") or "")).stem
-        if edl_source_name != first_source_name:
-            raise RuntimeError(
-                f"Resolve Source Name {first_source_name!r} does not match ALE/EDL Source Name {edl_source_name!r}"
+                f"Timeline end frame {mark_out} precedes its first source frame {first_frame}"
             )
         fps_value = float(timeline.GetSetting("timelineFrameRate"))
         fps = max(1, int(round(fps_value)))
@@ -524,8 +596,8 @@ def _start_and_wait_render(
         timecode = f"{hours:02d}:{minutes:02d}:{seconds:02d}:{subframe:02d}"
         if not timeline.SetCurrentTimecode(timecode):
             raise RuntimeError(f"Could not move the playhead to the first clip of {timeline_name}")
-        if not resolve.OpenPage("media"):
-            raise RuntimeError("Could not open Resolve Media page")
+
+        first_item = first_item_entry["item"]
         media_pool = project.GetMediaPool()
         media = first_item.GetMediaPoolItem()
         if not media_pool or not media or not media_pool.SetSelectedClip(media):
@@ -539,139 +611,196 @@ def _start_and_wait_render(
         if project.GetCurrentRenderMode() != 0:
             raise RuntimeError("Render preset 4500 did not retain Individual Clips mode")
 
-        first_media = first_item.GetMediaPoolItem()
-        expected_mark_in = first_frame
-        expected_mark_out = int(timeline.GetEndFrame()) - 1
-        target_dir, render_settings = _render_settings_for_source(
-            render_output_root,
-            first_source_name,
-            first_video_id,
-            expected_mark_in,
-            expected_mark_out,
+        root = Path(render_output_root).expanduser().resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        target_dir_template, render_settings = _render_settings_for_timeline(
+            root,
+            first_frame,
+            mark_out,
         )
-        target_dir.mkdir(parents=True, exist_ok=True)
-        if not project.SetRenderSettings(render_settings):
-            raise RuntimeError(f"Resolve rejected render settings for root output directory {target_dir}")
+        source_directories: list[str] = []
+        source_groups: list[dict[str, Any]] = []
+        for source in sources:
+            source_name = Path(str(source.get("source_name") or "")).stem
+            source_folder = (root / source_name).resolve()
+            if not source_name or source_folder.parent != root:
+                raise RuntimeError(f"Invalid Source Name output folder for {source!r}: {source_folder}")
+            existing = sorted(path.name for path in source_folder.glob("V1-*.mp4")) if source_folder.is_dir() else []
+            if existing:
+                raise RuntimeError(
+                    f"Source output folder already contains V1 media; refusing to overwrite: {source_folder} "
+                    f"({len(existing)} files)"
+                )
+            source_directories.append(str(source_folder))
+            source_groups.append(
+                {
+                    "video_id": str(source.get("video_id") or ""),
+                    "source_name": source_name,
+                    "target_dir": str(source_folder),
+                    "expected_count": int(source.get("expected_count") or 0),
+                }
+            )
+
         state.update(
-            render_target_directory=str(target_dir),
-            render_source_name=first_source_name,
-            render_settings_applied=render_settings,
+            render_output_root=str(root),
+            render_target_dir_template=str(target_dir_template),
+            render_source_directories=source_directories,
+            render_source_groups=source_groups,
+            render_mark_in=first_frame,
+            render_mark_out=mark_out,
+            render_jobs=[],
         )
         _write_json(state_path, state)
 
+        deadline = time.monotonic() + RENDER_TIMEOUT_SECONDS
+        last_report = 0.0
+        if not project.SetRenderSettings(render_settings):
+            raise RuntimeError(
+                f"Resolve rejected the Source Name output template {target_dir_template}"
+            )
+
         job_id = project.AddRenderJob()
         if not job_id:
-            raise RuntimeError("Resolve did not add a render job")
+            raise RuntimeError("Resolve did not add the single full-timeline Individual Clips render job")
         created_job_id = str(job_id)
         job = next(
-            (
-                item
-                for item in _job_values(project.GetRenderJobs())
-                if str(item.get("JobId") or "") == created_job_id
-            ),
+            (item for item in _job_values(project.GetRenderJobs()) if str(item.get("JobId") or "") == created_job_id),
             None,
         )
-        status = project.GetRenderJobStatus(job_id) or {}
-        state.update(render_job_readback=job, render_job_status=status)
+        status = project.GetRenderJobStatus(created_job_id) or {}
+        job_receipt = {
+            "job_id": created_job_id,
+            "video_ids": [str(source.get("video_id") or "") for source in sources],
+            "source_names": [Path(str(source.get("source_name") or "")).stem for source in sources],
+            "target_dir_template": str(target_dir_template),
+            "mark_in": first_frame,
+            "mark_out": mark_out,
+            "readback": job,
+            "status": status,
+        }
+        state["render_jobs"] = [job_receipt]
+        state.update(
+            render_job_id=created_job_id,
+            render_target_directory=str(target_dir_template),
+            render_settings_applied=render_settings,
+            render_job_readback=job,
+            render_job_status=status,
+        )
         _write_json(state_path, state)
+        first_source_folder = str(root / Path(first_source_name).stem)
         mismatches = _verify_render_job(
             job,
             status,
             timeline_name=timeline_name,
-            source_names=[str(item.get("source_name") or "") for item in sources],
-            expected_target_dir=str(target_dir),
+            source_names=[str(source.get("source_name") or "") for source in sources],
+            expected_target_dir=str(target_dir_template),
+            acceptable_target_dirs=[str(root), first_source_folder],
         )
-        if job and job.get("MarkIn") != expected_mark_in:
-            mismatches.append("MarkIn differs from the first timeline clip")
-        if job and job.get("MarkOut") != expected_mark_out:
-            mismatches.append("MarkOut differs from the timeline end")
+        if job and job.get("MarkIn") != first_frame:
+            mismatches.append("MarkIn differs from the timeline's earliest source clip")
+        if job and job.get("MarkOut") != mark_out:
+            mismatches.append("MarkOut does not cover the full timeline")
         if job and job.get("FormatWidth") != int(timeline.GetSetting("timelineResolutionWidth")):
             mismatches.append("render width differs from timeline resolution")
         if job and job.get("FormatHeight") != int(timeline.GetSetting("timelineResolutionHeight")):
             mismatches.append("render height differs from timeline resolution")
         if mismatches:
-            current_status = project.GetRenderJobStatus(job_id) or {}
+            current_status = project.GetRenderJobStatus(created_job_id) or {}
             if current_status.get("JobStatus") == "Ready":
-                project.DeleteRenderJob(job_id)
+                project.DeleteRenderJob(created_job_id)
                 created_job_id = ""
+                state["render_jobs"] = []
+                _write_json(state_path, state)
             raise RuntimeError("New Resolve render job readback mismatch: " + "; ".join(mismatches))
+
         render_started_epoch = time.time()
-        if not project.StartRendering([job_id]):
-            current_status = project.GetRenderJobStatus(job_id) or {}
+        if not project.StartRendering([created_job_id]):
+            current_status = project.GetRenderJobStatus(created_job_id) or {}
             if current_status.get("JobStatus") == "Ready":
-                project.DeleteRenderJob(job_id)
+                project.DeleteRenderJob(created_job_id)
                 created_job_id = ""
-            raise RuntimeError("Resolve refused to start the verified timeline render job")
+                state["render_jobs"] = []
+                _write_json(state_path, state)
+            raise RuntimeError("Resolve refused to start the verified full-timeline render job")
+        job_receipt["started_at"] = _stamp()
+        job_receipt["started_epoch"] = render_started_epoch
         state.update(
             render_state="running",
-            render_job_id=created_job_id,
-            render_started_at=_stamp(),
+            render_started_at=state.get("render_started_at") or job_receipt["started_at"],
             first_video_id=first_video_id,
             first_source_name=first_source_name,
-            render_output_root=str(render_output_root),
-            render_job_readback=job,
+            render_job_id=created_job_id,
+            render_job_ids=[created_job_id],
         )
         _write_json(state_path, state)
         update(
             render_state="running",
-            detail=f"job={created_job_id}; mode=Individual clips; first_source={first_video_id}",
+            detail=f"job={created_job_id}; sources={len(sources)}; target_template={target_dir_template}; "
+            f"mark_in={first_frame}; mark_out={mark_out}",
         )
-        deadline = time.monotonic() + RENDER_TIMEOUT_SECONDS
-        last_report = 0.0
+
         while time.monotonic() < deadline:
-            status = project.GetRenderJobStatus(job_id) or {}
+            status = project.GetRenderJobStatus(created_job_id) or {}
             job_status = str(status.get("JobStatus") or "")
             progress = status.get("CompletionPercentage")
+            job_receipt["status"] = status
+            state["render_job_status"] = status
+            _write_json(state_path, state)
             if job_status.lower() in {"complete", "completed", "render complete"}:
-                output_audit = _verify_render_output_files(
-                    render_output_root,
-                    sources,
-                    render_started_epoch,
-                )
-                state["render_output_audit"] = output_audit
-                _write_json(state_path, state)
+                output_audit = _verify_render_output_files(root, sources, render_started_epoch)
+                job_receipt["output_audit"] = output_audit
                 if output_audit["status"] != "passed":
                     state["render_state"] = "failed"
-                    state["render_output_error"] = "Rendered files do not match the EDL Source Name groups"
+                    state["render_output_audit"] = output_audit
+                    state["render_output_error"] = "Rendered files do not match Source Name folders and ALE/EDL counts"
+                    _write_json(state_path, state)
                     update(
                         render_state="failed",
-                        detail=f"output audit failed; receipt={state_path}",
+                        detail=f"single job={created_job_id}; Source Name folder audit failed; receipt={state_path}",
                     )
                     raise RuntimeError(
-                        "Rendered files do not match the EDL Source Name groups; "
+                        "Rendered files do not match Source Name folders and ALE/EDL event counts; "
                         "inspect render_output_audit before removing this attempt's outputs"
                     )
-                state["render_state"] = "completed"
-                state["render_finished_at"] = _stamp()
-                state["render_final_status"] = status
-                update(
-                    render_state="completed",
-                    detail=f"job={created_job_id}; progress={progress}; "
-                    f"output_groups={len(output_audit['sources'])}; files={sum(item['actual_count'] for item in output_audit['sources'])}",
-                )
-                return
+                break
             if job_status.lower() in {"failed", "cancelled", "canceled"}:
                 state["render_state"] = "failed"
                 state["render_final_status"] = status
-                update(render_state="failed", detail=f"job={created_job_id}; status={job_status}")
+                _write_json(state_path, state)
+                update(render_state="failed", detail=f"single job={created_job_id}; status={job_status}")
                 raise RuntimeError(f"Resolve render job reached terminal state {job_status!r}")
             now = time.monotonic()
             if now - last_report >= 30:
                 last_report = now
                 state["render_progress"] = progress
-                state["render_job_status"] = status
+                _write_json(state_path, state)
                 update(
                     render_state="running",
-                    detail=f"job={created_job_id}; status={job_status}; progress={progress}",
+                    detail=f"single job={created_job_id}; status={job_status}; progress={progress}",
                 )
             time.sleep(POLL_SECONDS)
-        state["render_state"] = "timed_out"
-        state["render_timeout_seconds"] = RENDER_TIMEOUT_SECONDS
+        else:
+            state["render_state"] = "timed_out"
+            state["render_timeout_seconds"] = RENDER_TIMEOUT_SECONDS
+            _write_json(state_path, state)
+            update(
+                render_state="timed_out",
+                detail=f"single job={created_job_id}; render continues in Resolve; no cancellation issued",
+            )
+            raise RuntimeError("Resolve render exceeded the 12-hour observation limit; the job was not cancelled")
+
+        job_receipt["completed_at"] = _stamp()
+        state["render_output_audit"] = job_receipt.get("output_audit")
+        state["render_jobs"] = [job_receipt]
+        state["render_state"] = "completed"
+        state["render_finished_at"] = _stamp()
+        state["render_final_status"] = state.get("render_job_status")
+        _write_json(state_path, state)
         update(
-            render_state="timed_out",
-            detail=f"job={created_job_id}; render continues in Resolve; no cancellation issued",
+            render_state="completed",
+            detail=f"jobs=1; output_groups={len(output_audit['sources'])}; "
+            f"files={sum(item['actual_count'] for item in output_audit['sources'])}; root={root}",
         )
-        raise RuntimeError("Resolve render exceeded the 12-hour observation limit; the job was not cancelled")
     finally:
         if previous_timeline:
             try:

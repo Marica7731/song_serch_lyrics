@@ -65,6 +65,32 @@ class FakeTimelineItem:
     def GetStart(self):
         return 120
 
+    def GetEnd(self):
+        return 200
+
+
+class FakeSourceTimelineItem:
+    def __init__(self, video_id: str, source_name: str, start: int, end: int):
+        self.video_id = video_id
+        self.source_name = source_name
+        self.start = start
+        self.end = end
+
+    def GetName(self):
+        return self.source_name
+
+    def GetMediaPoolItem(self):
+        return self
+
+    def GetClipProperty(self):
+        return {"File Path": f"G:\\VTUBER\\2026-10-10\\[{self.video_id}]\\{self.source_name}"}
+
+    def GetStart(self):
+        return self.start
+
+    def GetEnd(self):
+        return self.end
+
 
 class FakeTimeline:
     def GetTrackCount(self, track_type: str) -> int:
@@ -146,6 +172,72 @@ def test_resolve_first_item_extracts_video_id_after_date_prefix():
     assert video_id == VIDEO_ID
     assert source_name == f"[2026-10-10][{VIDEO_ID}] source"
     assert frame == 120
+
+
+def test_timeline_source_items_validate_all_sources_without_splitting_render_job():
+    first_id = VIDEO_ID
+    second_id = "OtherVideo1"
+    first_name = f"[2026-10-10][{first_id}] first.mp4"
+    second_name = f"[2026-10-10][{second_id}] second.mp4"
+
+    class TwoSourceTimeline:
+        items = [
+            FakeSourceTimelineItem(first_id, first_name, 100, 200),
+            FakeSourceTimelineItem(first_id, first_name, 200, 300),
+            FakeSourceTimelineItem(second_id, second_name, 300, 450),
+        ]
+
+        def GetTrackCount(self, track_type: str) -> int:
+            assert track_type == "video"
+            return 1
+
+        def GetItemListInTrack(self, track_type: str, track_number: int):
+            assert (track_type, track_number) == ("video", 1)
+            return self.items
+
+    items = resolve_worker._timeline_source_items(
+        TwoSourceTimeline(),
+        [
+            {"video_id": first_id, "source_name": first_name, "expected_count": 2},
+            {"video_id": second_id, "source_name": second_name, "expected_count": 1},
+        ],
+    )
+
+    assert [(item["video_id"], item["start_frame"], item["end_frame"]) for item in items] == [
+        (first_id, 100, 200),
+        (first_id, 200, 300),
+        (second_id, 300, 450),
+    ]
+
+
+def test_timeline_source_items_allow_non_contiguous_sources_in_one_job():
+    first_id = VIDEO_ID
+    second_id = "OtherVideo1"
+    first_name = f"[2026-10-10][{first_id}] first.mp4"
+    second_name = f"[2026-10-10][{second_id}] second.mp4"
+
+    class InterleavedTimeline:
+        items = [
+            FakeSourceTimelineItem(first_id, first_name, 0, 100),
+            FakeSourceTimelineItem(second_id, second_name, 100, 200),
+            FakeSourceTimelineItem(first_id, first_name, 200, 300),
+        ]
+
+        def GetTrackCount(self, track_type: str) -> int:
+            return 1
+
+        def GetItemListInTrack(self, track_type: str, track_number: int):
+            return self.items
+
+    items = resolve_worker._timeline_source_items(
+        InterleavedTimeline(),
+        [
+            {"video_id": first_id, "source_name": first_name, "expected_count": 2},
+            {"video_id": second_id, "source_name": second_name, "expected_count": 1},
+        ],
+    )
+
+    assert [item["video_id"] for item in items] == [first_id, second_id, first_id]
 
 
 @pytest.mark.parametrize(
@@ -406,26 +498,22 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
 
 
-def test_render_settings_keep_the_root_and_leave_source_name_to_4500_preset(tmp_path: Path):
-    target_dir, settings = resolve_worker._render_settings_for_source(
-        tmp_path,
-        f"[2026-10-10][{VIDEO_ID}] source",
-        VIDEO_ID,
-        120,
-        999,
-    )
+def test_render_settings_put_source_name_token_in_directory_and_keep_one_timeline_job(tmp_path: Path):
+    target_dir, settings = resolve_worker._render_settings_for_timeline(tmp_path, 120, 999)
 
-    assert target_dir == tmp_path.resolve()
+    expected_target = tmp_path.resolve() / "%{Source Name}"
+    assert target_dir == expected_target
     assert settings == {
         "SelectAllFrames": False,
         "MarkIn": 120,
         "MarkOut": 999,
-        "TargetDir": str(target_dir),
+        "TargetDir": str(expected_target),
     }
 
 
-def test_render_job_verification_requires_source_name_and_exact_root(tmp_path: Path):
+def test_render_job_verification_accepts_resolve_source_name_path_readbacks(tmp_path: Path):
     wrong_dir = tmp_path / "wrong"
+    target_template = tmp_path / "%{Source Name}"
     job = {
         "TimelineName": "Timeline 20",
         "IsExportVideo": True,
@@ -435,7 +523,7 @@ def test_render_job_verification_requires_source_name_and_exact_root(tmp_path: P
         "AudioBitDepth": 24,
         "AudioSampleRate": 48000,
         "OutputFilename": f"V1-0003_[2026-10-10][{VIDEO_ID}] source.mp4 及更多",
-        "TargetDir": str(wrong_dir),
+        "TargetDir": str(tmp_path),
     }
 
     mismatches = resolve_worker._verify_render_job(
@@ -443,11 +531,21 @@ def test_render_job_verification_requires_source_name_and_exact_root(tmp_path: P
         {"JobStatus": "Ready"},
         timeline_name="Timeline 20",
         source_names=[f"[2026-10-10][{VIDEO_ID}] source.mp4"],
-        expected_target_dir=str(tmp_path),
+        expected_target_dir=str(target_template),
+        acceptable_target_dirs=[str(tmp_path), str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source")],
     )
 
-    assert any(f"TargetDir={str(wrong_dir)!r}" in item for item in mismatches)
-    assert any(f"expected={str(tmp_path)!r}" in item for item in mismatches)
+    assert mismatches == []
+    job["TargetDir"] = str(wrong_dir)
+    mismatches = resolve_worker._verify_render_job(
+        job,
+        {"JobStatus": "Ready"},
+        timeline_name="Timeline 20",
+        source_names=[f"[2026-10-10][{VIDEO_ID}] source.mp4"],
+        expected_target_dir=str(target_template),
+        acceptable_target_dirs=[str(tmp_path), str(tmp_path / f"[2026-10-10][{VIDEO_ID}] source")],
+    )
+    assert any("TargetDir=" in item for item in mismatches)
 
 
 def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
@@ -468,16 +566,179 @@ def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path:
         {"JobStatus": "Ready"},
         timeline_name="Timeline 20",
         source_names=[f"[2026-10-10][{VIDEO_ID}] source.mp4"],
-        expected_target_dir=str(tmp_path),
+        expected_target_dir=str(tmp_path / "%{Source Name}"),
+        acceptable_target_dirs=[str(tmp_path)],
     )
 
     assert any("OutputFilename" in item for item in mismatches)
 
 
-def test_source_output_snapshot_groups_root_files_by_full_video_id_and_source_name(tmp_path: Path):
+def test_render_worker_creates_one_job_for_multiple_source_folders(tmp_path: Path):
+    first_id = VIDEO_ID
+    second_id = "OtherVideo1"
+    first_name = f"[2026-10-10][{first_id}] first.mp4"
+    second_name = f"[2026-10-10][{second_id}] second.mp4"
+    items = [
+        FakeSourceTimelineItem(first_id, first_name, 100, 200),
+        FakeSourceTimelineItem(first_id, first_name, 200, 300),
+        FakeSourceTimelineItem(second_id, second_name, 300, 450),
+    ]
+
+    class RenderTimeline:
+        def __init__(self):
+            self.timecode = "00:00:00:00"
+
+        def GetTrackCount(self, track_type: str) -> int:
+            assert track_type == "video"
+            return 1
+
+        def GetItemListInTrack(self, track_type: str, track_number: int):
+            assert (track_type, track_number) == ("video", 1)
+            return items
+
+        def GetSetting(self, key: str) -> str:
+            return {
+                "timelineFrameRate": "30",
+                "timelineResolutionWidth": "1920",
+                "timelineResolutionHeight": "1080",
+            }[key]
+
+        def GetEndFrame(self) -> int:
+            return 450
+
+        def SetCurrentTimecode(self, timecode: str) -> bool:
+            self.timecode = timecode
+            return True
+
+        def GetCurrentTimecode(self) -> str:
+            return self.timecode
+
+    timeline = RenderTimeline()
+
+    class RenderMediaPool:
+        def SetSelectedClip(self, _media: object) -> bool:
+            return True
+
+    class RenderProject:
+        def __init__(self):
+            self.current_timeline = timeline
+            self.render_mode = 0
+            self.settings = None
+            self.job = None
+            self.started = False
+            self.add_job_calls = 0
+            self.start_calls = []
+
+        def IsRenderingInProgress(self) -> bool:
+            return False
+
+        def GetRenderPresetList(self):
+            return ["4500"]
+
+        def GetCurrentTimeline(self):
+            return self.current_timeline
+
+        def SetCurrentTimeline(self, value):
+            self.current_timeline = value
+            return True
+
+        def SetCurrentRenderMode(self, mode: int) -> bool:
+            self.render_mode = mode
+            return True
+
+        def GetCurrentRenderMode(self) -> int:
+            return self.render_mode
+
+        def LoadRenderPreset(self, name: str) -> bool:
+            return name == "4500"
+
+        def GetMediaPool(self):
+            return RenderMediaPool()
+
+        def SetRenderSettings(self, settings: dict[str, object]) -> bool:
+            self.settings = settings
+            return True
+
+        def AddRenderJob(self) -> str:
+            self.add_job_calls += 1
+            self.job = {
+                "JobId": "job-1",
+                "TimelineName": "Timeline 24",
+                "IsExportVideo": True,
+                "IsExportAudio": True,
+                "RenderMode": "Individual clips",
+                "AudioCodec": "flac",
+                "AudioBitDepth": 24,
+                "AudioSampleRate": 48000,
+                "OutputFilename": f"V1-0001_{Path(first_name).stem}.mp4",
+                "TargetDir": str(tmp_path),
+                "MarkIn": 100,
+                "MarkOut": 449,
+                "FormatWidth": 1920,
+                "FormatHeight": 1080,
+            }
+            return "job-1"
+
+        def GetRenderJobs(self):
+            return [self.job] if self.job else []
+
+        def GetRenderJobStatus(self, _job_id: str):
+            return {"JobStatus": "Complete", "CompletionPercentage": 100} if self.started else {"JobStatus": "Ready"}
+
+        def StartRendering(self, job_ids: list[str]) -> bool:
+            self.start_calls.append(job_ids)
+            self.started = True
+            for source, count in ((first_name, 2), (second_name, 1)):
+                source_stem = Path(source).stem
+                output_dir = tmp_path / source_stem
+                output_dir.mkdir(parents=True, exist_ok=True)
+                video_id = first_id if source == first_name else second_id
+                for index in range(1, count + 1):
+                    (output_dir / f"V1-{index:04d}_{source_stem}.mp4").write_bytes(video_id.encode())
+            return True
+
+    class RenderResolve:
+        def GetCurrentPage(self) -> str:
+            return "edit"
+
+        def OpenPage(self, _page: str) -> bool:
+            return True
+
+    project = RenderProject()
+    state: dict[str, object] = {}
+    updates = []
+
+    resolve_worker._start_and_wait_render(
+        RenderResolve(),
+        project,
+        timeline,
+        "Timeline 24",
+        str(tmp_path),
+        [
+            {"video_id": first_id, "source_name": first_name, "expected_count": 2},
+            {"video_id": second_id, "source_name": second_name, "expected_count": 1},
+        ],
+        state,
+        tmp_path / "state.json",
+        tmp_path / "events.jsonl",
+        time.monotonic(),
+        lambda **event: updates.append(event),
+    )
+
+    assert project.add_job_calls == 1
+    assert project.start_calls == [["job-1"]]
+    assert project.settings["TargetDir"].endswith("%{Source Name}")
+    assert state["render_state"] == "completed"
+    assert len(state["render_jobs"]) == 1
+    assert [source["actual_count"] for source in state["render_output_audit"]["sources"]] == [2, 1]
+
+
+def test_source_output_snapshot_reads_only_the_matching_source_folder(tmp_path: Path):
     source_name = f"[2026-10-10][{VIDEO_ID}] source"
-    first = tmp_path / f"V1-0003_{source_name}.mp4"
-    second = tmp_path / f"V1-0007_{source_name}.mp4"
+    source_folder = tmp_path / source_name
+    source_folder.mkdir()
+    first = source_folder / f"V1-0003_{source_name}.mp4"
+    second = source_folder / f"V1-0007_{source_name}.mp4"
     unrelated = tmp_path / "V1-0004_[2026-10-10][OtherVideo01] unrelated.mp4"
     for path in (first, second, unrelated):
         path.write_bytes(b"mp4")
@@ -492,11 +753,14 @@ def test_source_output_snapshot_groups_root_files_by_full_video_id_and_source_na
 
     assert len(snapshot) == 2
     assert reason == "ready_to_stabilize"
-    assert timeline_sop._source_output_files(tmp_path, VIDEO_ID) == [first, second]
+    assert timeline_sop._source_output_files(tmp_path, VIDEO_ID, source_name) == [first, second]
 
 
 def test_source_output_snapshot_rejects_video_id_files_with_wrong_source_name(tmp_path: Path):
-    wrong = tmp_path / f"V1-0003_[2026-10-10][{VIDEO_ID}] different source.mp4"
+    source_name = f"[2026-10-10][{VIDEO_ID}] source"
+    source_folder = tmp_path / source_name
+    source_folder.mkdir()
+    wrong = source_folder / f"V1-0003_[2026-10-10][{VIDEO_ID}] different source.mp4"
     wrong.write_bytes(b"mp4")
 
     snapshot, reason = timeline_sop._source_output_snapshot(
@@ -509,6 +773,40 @@ def test_source_output_snapshot_rejects_video_id_files_with_wrong_source_name(tm
 
     assert snapshot == ()
     assert "filename_does_not_match_Source_Name" in reason
+
+
+def test_resolve_output_audit_requires_source_named_subfolders(tmp_path: Path):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    folder = tmp_path / Path(source_name).stem
+    folder.mkdir()
+    output = folder / f"V1-0001_{Path(source_name).stem}.mp4"
+    output.write_bytes(b"mp4")
+
+    audit = resolve_worker._verify_render_output_files(
+        tmp_path,
+        [{"video_id": VIDEO_ID, "source_name": source_name, "expected_count": 1}],
+        time.time() - 1,
+    )
+
+    assert audit["status"] == "passed"
+    assert audit["sources"][0]["output_folder"] == str(folder.resolve())
+
+
+def test_resolve_output_audit_rejects_fresh_root_level_files(tmp_path: Path):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    folder = tmp_path / Path(source_name).stem
+    folder.mkdir()
+    (folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"mp4")
+    (tmp_path / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"mp4")
+
+    audit = resolve_worker._verify_render_output_files(
+        tmp_path,
+        [{"video_id": VIDEO_ID, "source_name": source_name, "expected_count": 1}],
+        time.time() - 1,
+    )
+
+    assert audit["status"] == "failed"
+    assert audit["unexpected_root_files"] == [f"V1-0002_{Path(source_name).stem}.mp4"]
 
 
 def test_timeline_console_tee_shows_and_persists_timestamped_progress_and_exit(monkeypatch, tmp_path: Path, capsys):
@@ -2193,8 +2491,10 @@ class FakeBiliupClient:
 
 def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(tmp_path: Path, monkeypatch):
     source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
-    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
-    (tmp_path / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (source_folder / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient()
@@ -2225,8 +2525,10 @@ def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_
     tmp_path: Path, monkeypatch
 ):
     source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
-    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
-    (tmp_path / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (source_folder / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient()
@@ -2260,7 +2562,9 @@ def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_
 
 def test_biliup_import_stops_before_import_when_universal_entry_has_auto_submit_enabled(tmp_path: Path, monkeypatch):
     source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
-    (tmp_path / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient(automatic_submission=True)

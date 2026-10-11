@@ -10,7 +10,7 @@ Resolve API worker 必须使用 Resolve 安装目录下配套的 `ResolvePython\
 
 每条时间线包含两条互不等待的工作线：
 
-1. **Resolve → Biliup 上传队列**：Resolve 导出同名 ALE/EDL，核对 4500 预设、Individual Clips、输出路径和首段来源后启动渲染。所有预期成片都稳定存在后，按来源编号和模板路由导入 Biliup；当所有成片都能在对应 Biliup 上传队列中回读到时，这条线完成。终态不要求文件传输完成，也不要求投稿。
+1. **Resolve → Biliup 上传队列**：Resolve 导出同名 ALE/EDL，核对 4500 预设、Individual Clips、输出路径和来源后，为每条时间线只建立一个完整时间线渲染任务。`TargetDir` 设为 `E:\clip\a\%{Source Name}`，Resolve 按每个片段的 Source Name 展开到对应来源名称文件夹；保留预设的 Source Name 文件名及 `V1-` 编号。每个来源文件夹内的成片稳定后，按来源编号和模板路由导入 Biliup；当所有成片都能在对应 Biliup 上传队列中回读到时，这条线完成。终态不要求文件传输完成，也不要求投稿。
 2. **ASR → 私库提示词 → 网页 GPT**：ALE/EDL 写好后立即启动全量音频优先识别，不等待 Resolve 视频切片。ASR 完成后，将各来源提示词合并到运行目录，按既定私库路径发布，再把私有 raw 链接交给默认浏览器中的 ChatGPT 扩展发送。页面出现新用户消息且输入框清空，或扩展按发送尝试记录的精确请求编号收到 ChatGPT 对话请求的真实 2xx HTTP 响应，桥回执为 `submitted` 时，这条线完成；不读取请求/响应正文、不等待 GPT 回答，也不依赖 Biliup 导入。
 
 两条线分别记录开始、检查点、耗时和终态。任何一条线完成都不等待另一条线；整条运行在两条线都达到各自终态后才汇总为完成。时间线生产 SOP 不进行同源投稿核验，不以该核验阻断渲染、导入或发送。
