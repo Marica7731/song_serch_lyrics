@@ -1,0 +1,55 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "ZhLQbWNPt60",
+      "source_url": "https://www.youtube.com/watch?v=ZhLQbWNPt60&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "🐤💛🎪タイムスタンプ🐧🩵🎪\r\n00:00 OP\r\n01:30  配信スタート\r\n01:50 出発進行～！\r\n24:52 次枠出演者さん紹介\r\n             波宵かなで ちゃん🌊🎧\r\n ୨୧∙˚┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈˚∙ ୨୧\r\n🐤💛🎪セットリスト🐧🩵🎪\r\n02:36 🎵明日の私に幸あれ ／ ナナヲアカリ\r\n09:16 🎵イイじゃん ／ M!LK\r\n13:15 🎵Blue Jeans ／ HANA\r\n18:33 🎵ハッピーラッキーチャッピー／ あの\r\n21:52 🎵チェリーポップ ／  DECO*27\r\n26:50 🎵わたしに花束 ／ Ado"
+        },
+        {
+          "text": "歌枠リレーおつぷえでした！\n隊長の歌う『明日の私に幸あれ』と『チェリーポップ』が超可愛くて好き！:virtualhug:"
+        },
+        {
+          "text": "おつぷえ！チェリーポップ可愛くて、わたしに花束はぐっときた…"
+        },
+        {
+          "text": "おつぷえ！！\nぷえのお陰で今日も楽しかったよ！！\nいつも楽しいとかわいい配信ありがとうございます"
+        },
+        {
+          "text": "おつぷえ！\n今日も素敵な歌声♪"
+        },
+        {
+          "text": "おつぷえー！\nチェリーポップ好きな曲だから歌ってくれて嬉しい！\n明日は休みやけど隊長からもらった元気で楽しく頑張るね！"
+        },
+        {
+          "text": "トップバッターおつぷえ～！\n今日も隊長の歌でめっちゃ元気になったよ～:virtualhug:\n『ハッピーラッキーチャッピー』とっても良かった🥲"
+        },
+        {
+          "text": "お疲れ様でした🐤"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "tgMi_Io6_Qg",
+      "source_url": "https://www.youtube.com/watch?v=tgMi_Io6_Qg",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-11T17:21:15.312444+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "おつかなー！高評価100達成おめでとう🎉 \n稼ぎ時3連休🤟"
+        },
+        {
+          "text": "おつ:_語尾かなえ:"
+        }
+      ]
+    }
+  ]
+}
