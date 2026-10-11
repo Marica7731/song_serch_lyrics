@@ -130,7 +130,9 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'set "PYTHONUTF8=1"\n'
                     'set "PYTHONIOENCODING=utf-8"\n'
                     'pushd "%~dp0"\n'
-                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-spec "%~1"\n'
+                    'set "LOG_DIR=G:\\codex-work\\_timeline_sop_runs"\n'
+                    'set "CONSOLE_LOG=%LOG_DIR%\\dopus_launcher_console.log"\n'
+                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-spec "%~1" >>"%CONSOLE_LOG%" 2>&1\n'
                     'set "ERR=%ERRORLEVEL%"\n'
                     'popd\n'
                     'exit /b %ERR%\n',

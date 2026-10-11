@@ -5,14 +5,22 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
+import time
+import types
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from datetime import datetime, timezone
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 import pytest
 
 from app.biliup_mcp import BiliupMcpClient
 from scripts import chatgpt_web_bridge as bridge
+from scripts import chatgpt_default_browser_bridge as default_browser_bridge
 from scripts import resolve_timeline_sop_worker as resolve_worker
 from scripts import timeline_number_sop as timeline_sop
 
@@ -135,21 +143,25 @@ def test_resolve_first_item_extracts_video_id_after_date_prefix():
     assert frame == 120
 
 
-def test_timeline_23_is_selected_by_number_regex_without_media_pool_path():
-    target = FakeProjectTimeline("Timeline_023", "timeline-23")
+@pytest.mark.parametrize(
+    ("number", "timeline_name"),
+    [(22, "Timeline-022"), (23, "Timeline_023")],
+)
+def test_timeline_is_selected_by_number_regex_without_media_pool_path(number, timeline_name):
+    target = FakeProjectTimeline(timeline_name, f"timeline-{number}")
     project = FakeProject(
-        [FakeProjectTimeline(f"Timeline {index}", f"timeline-{index}") for index in range(1, 23)]
+        [FakeProjectTimeline(f"Timeline {index}", f"timeline-{index}") for index in range(1, number)]
         + [target],
         None,
     )
 
-    timeline, match = resolve_worker._find_timeline_by_number(project, 23)
+    timeline, match = resolve_worker._find_timeline_by_number(project, number)
 
     assert timeline is target
     assert match == {
-        "timeline_index": 23,
-        "timeline_match_name": "Timeline_023",
-        "timeline_match_pattern": r"\s*Timeline[\s_-]*0*23\s*",
+        "timeline_index": number,
+        "timeline_match_name": timeline_name,
+        "timeline_match_pattern": rf"\s*Timeline[\s_-]*0*{number}\s*",
     }
 
 
@@ -173,10 +185,78 @@ def test_timeline_number_regex_does_not_match_a_longer_number():
         resolve_worker._find_timeline_by_number(project, 23)
 
 
+def test_resolve_worker_writes_export_receipt_from_timeline_regex_match(tmp_path: Path, monkeypatch):
+    resolve_modules = tmp_path / "ResolvePython" / "lib" / "modules"
+    resolve_modules.mkdir(parents=True)
+    monkeypatch.setenv("RESOLVE_INSTALL_ROOT", str(tmp_path))
+
+    class ExportTimeline(FakeProjectTimeline):
+        def Export(self, destination: str, _export_type: object, _none_type: object) -> bool:
+            Path(destination).write_text("export", encoding="utf-8")
+            return True
+
+    timeline = ExportTimeline("Timeline_023", "timeline-23")
+
+    class Project:
+        def GetTimelineCount(self):
+            return 1
+
+        def GetTimelineByIndex(self, index: int):
+            return timeline if index == 1 else None
+
+        def GetName(self):
+            return "Test Project"
+
+    project = Project()
+
+    class ProjectManager:
+        def GetCurrentProject(self):
+            return project
+
+    class Resolve:
+        EXPORT_ALE = 1
+        EXPORT_EDL = 2
+        EXPORT_NONE = 0
+
+        def GetProjectManager(self):
+            return ProjectManager()
+
+    fake_resolve_module = types.ModuleType("DaVinciResolveScript")
+    fake_resolve_module.scriptapp = lambda _name: Resolve()
+    monkeypatch.setitem(sys.modules, "DaVinciResolveScript", fake_resolve_module)
+    monkeypatch.setattr(
+        resolve_worker,
+        "_resolve_sources",
+        lambda _run_root: [{"video_id": VIDEO_ID, "expected_count": 3}],
+    )
+    monkeypatch.setattr(resolve_worker, "_group_all_events_for_unknown", lambda _run_root: [])
+    monkeypatch.setattr(
+        resolve_worker,
+        "_start_and_wait_render",
+        lambda _resolve, _project, _timeline, _name, _root, state, _state_path, _event_path, _started, update: update(
+            render_state="completed"
+        ),
+    )
+
+    run_root = tmp_path / "run"
+    result = resolve_worker._run(
+        types.SimpleNamespace(timeline_number=23, run_root=str(run_root), render_output_root=str(tmp_path / "render"))
+    )
+
+    receipt = json.loads((run_root / "resolve_export_ready.json").read_text(encoding="utf-8"))
+    assert result == 0
+    assert receipt["timeline_name"] == "Timeline_023"
+    assert receipt["timeline_match_name"] == "Timeline_023"
+    assert receipt["timeline_match_pattern"] == r"\s*Timeline[\s_-]*0*23\s*"
+    assert receipt["event_count"] == 3
+    assert "media_pool_match" not in receipt
+
+
 @pytest.mark.parametrize(
     ("specification", "expected"),
     [
         ("23", [23]),
+        ("22,23", [22, 23]),
         ("18-21", [18, 19, 20, 21]),
         ("18～21, 23", [18, 19, 20, 21, 23]),
         ("18；20、22", [18, 20, 22]),
@@ -190,6 +270,61 @@ def test_parse_timeline_numbers(specification, expected):
 def test_parse_timeline_numbers_rejects_invalid_or_duplicate_values(specification):
     with pytest.raises(ValueError):
         timeline_sop.parse_timeline_numbers(specification)
+
+
+def test_timeline_lock_reclaims_dead_process_owner(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    lock_path = runs_root / ".locks" / "ActiveTimelineSop.lock"
+    lock_path.parent.mkdir(parents=True)
+    lock_path.write_text("48492 2026-10-11T16:17:00.232+08:00\n", encoding="utf-8")
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    monkeypatch.setattr(timeline_sop, "_timeline_lock_owner_is_running", lambda _pid, _started: False)
+
+    lock = timeline_sop.TimelineRunLock(21)
+    lock.acquire()
+
+    assert lock_path.read_text(encoding="utf-8").startswith(f"{os.getpid()} ")
+    launcher_log = (runs_root / "dopus_launcher.log").read_text(encoding="utf-8")
+    assert "status=stale_lock_reclaimed reason=owner_not_running pid=48492" in launcher_log
+    lock.release()
+    assert not lock_path.exists()
+
+
+def test_timeline_lock_keeps_live_owner_and_reports_pid(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    lock_path = runs_root / ".locks" / "ActiveTimelineSop.lock"
+    lock_path.parent.mkdir(parents=True)
+    lock_record = "48492 2026-10-11T16:17:00.232+08:00\n"
+    lock_path.write_text(lock_record, encoding="utf-8")
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    monkeypatch.setattr(timeline_sop, "_timeline_lock_owner_is_running", lambda _pid, _started: True)
+
+    with pytest.raises(RuntimeError, match="already running under PID 48492"):
+        timeline_sop.TimelineRunLock(21).acquire()
+
+    assert lock_path.read_text(encoding="utf-8") == lock_record
+    assert "status=lock_rejected reason=owner_running pid=48492" in (
+        runs_root / "dopus_launcher.log"
+    ).read_text(encoding="utf-8")
+
+
+def test_timeline_lock_does_not_fail_when_launcher_log_is_temporarily_unavailable(
+    tmp_path: Path, monkeypatch, capsys
+):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    monkeypatch.setattr(
+        timeline_sop,
+        "_append_log",
+        lambda *_args: (_ for _ in ()).throw(PermissionError("log is temporarily locked")),
+    )
+
+    lock = timeline_sop.TimelineRunLock(21)
+    lock.acquire()
+    lock.release()
+
+    assert not lock.path.exists()
+    assert "TIMELINE_SOP_LAUNCHER_LOG_FAILURE: PermissionError" in capsys.readouterr().err
 
 
 def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tmp_path: Path, monkeypatch, capsys):
@@ -223,6 +358,37 @@ def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tm
     assert [item["exit_code"] for item in manifest["runs"]] == [0, 2, 0, 0]
     assert manifest["state"] == "partial"
     assert manifest["manual_submission_required"] is True
+
+
+def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+    calls: list[int] = []
+
+    def fake_run(number, *, original_t0=None, continued_from_run_ids=None, _on_run_root=None):
+        calls.append(number)
+        run_root = tmp_path / "per-timeline" / str(number)
+        run_root.mkdir(parents=True)
+        (run_root / "timeline_sop_state.json").write_text(
+            json.dumps({"terminal": "ready_for_manual_submission"}),
+            encoding="utf-8",
+        )
+        if _on_run_root:
+            _on_run_root(run_root)
+        return 0
+
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
+
+    result = timeline_sop.run_timeline_batch([22, 23], requested_spec="22,23")
+
+    assert result == 0
+    assert calls == [22, 23]
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
+    manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["timeline_numbers"] == [22, 23]
+    assert [item["timeline_number"] for item in manifest["runs"]] == [22, 23]
+    assert manifest["runs"][0]["run_root"] != manifest["runs"][1]["run_root"]
+    assert manifest["state"] == "completed"
+    assert manifest["automatic_submission_called"] is False
     assert manifest["automatic_submission_called"] is False
 
 
@@ -307,17 +473,13 @@ def test_timeline_sop_bootstraps_repository_import_path():
     assert str(timeline_sop.REPO_ROOT) in timeline_sop.sys.path
 
 
-def test_private_prompt_marker_is_added_to_uploaded_prompt_but_not_handoff_message(tmp_path: Path):
-    prompt = tmp_path / "merged.md"
-    prompt.write_text("# song prompt\n", encoding="utf-8")
-
-    marker = bridge.append_private_prompt_read_challenge(prompt)
+def test_gpt_handoff_message_contains_only_the_canonical_private_link_instructions():
     message = bridge.build_gpt_handoff_message(18, [RAW_LINK])
 
-    assert marker.startswith("PRIVATE_PROMPT_READ:")
-    assert marker in prompt.read_text(encoding="utf-8")
-    assert marker not in message
-    assert "仅当你确实读取该私有 raw 链接后才能回传" in message
+    assert "Timeline 18" in message
+    assert RAW_LINK in message
+    assert "PRIVATE_PROMPT_READ" not in message
+    assert "不要投稿、上传或修改任何外部内容" in message
 
 
 def test_timeline_sop_usercommand_runcommand_quotes_a_multi_timeline_spec():
@@ -445,153 +607,687 @@ def test_resolve_worker_failure_receipt_reports_actual_timeout(tmp_path: Path):
     assert "timed out after 120s" in detail
 
 
-@pytest.mark.parametrize(
-    ("answer", "expected"),
-    [
-        ("songlist\nPRIVATE_PROMPT_READ:" + "a" * 32, (True, "private_prompt_read_confirmed")),
-        ("songlist\nPRIVATE_PROMPT_READ:" + "a" * 31, (False, "private_prompt_read_marker_missing_or_not_final")),
-        (
-            "songlist\n```text\nPRIVATE_PROMPT_READ:" + "a" * 32,
-            (False, "private_prompt_read_marker_inside_code_fence"),
-        ),
-        (
-            "songlist\nPRIVATE_PROMPT_READ:" + "a" * 32 + "\nPRIVATE_PROMPT_READ:" + "a" * 32,
-            (False, "private_prompt_read_marker_not_unique"),
-        ),
-    ],
-)
-def test_private_prompt_marker_requires_exact_final_unfenced_line(answer: str, expected: tuple[bool, str]):
-    marker = "PRIVATE_PROMPT_READ:" + "a" * 32
-
-    assert bridge.validate_private_prompt_read(answer, marker) == expected
-
-
-def test_chatgpt_bridge_posts_links_to_local_service_and_returns_plain_text(monkeypatch):
+def test_chatgpt_bridge_returns_on_prompt_submission_without_waiting_for_answer(monkeypatch):
     captured: dict[str, object] = {}
 
     def fake_urlopen(request, timeout):
-        captured["url"] = request.full_url
-        captured["timeout"] = timeout
-        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        if request.full_url.endswith("/jobs"):
+            captured["url"] = request.full_url
+            captured["timeout"] = timeout
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+            return FakeResponse({"job_id": "job-1", "status": "queued"})
         return FakeResponse(
-            {"conversation_id": "conversation-1", "choices": [{"message": {"content": "full markdown"}}]}
+            {
+                "job_id": "job-1",
+                "status": "submitted",
+                "submitted_at": 1791694676.0,
+            }
         )
 
     monkeypatch.setattr(bridge, "urlopen", fake_urlopen)
-    result = bridge.send_to_chatgpt_web(
-        base_url="http://127.0.0.1:8080",
+    result = bridge.send_to_default_browser_chatgpt(
+        base_url="http://127.0.0.1:18765",
         timeline_number=18,
         raw_links=[RAW_LINK],
-        project_id="project-18",
-        timeout_seconds=321,
+        project_id="",
+        timeout_seconds=31,
     )
 
     payload = captured["payload"]
-    assert captured["url"] == "http://127.0.0.1:8080/v1/chat/completions"
-    assert captured["timeout"] == 321
-    assert payload["project_id"] == "project-18"
-    assert len(payload["messages"]) == 2
-    assert payload["messages"][0]["role"] == "system"
-    assert RAW_LINK in payload["messages"][1]["content"]
-    assert result["answer"] == "full markdown"
-    assert result["conversation_id"] == "conversation-1"
+    assert captured["url"] == "http://127.0.0.1:18765/jobs"
+    assert captured["timeout"] == 10.0
+    assert payload["project_id"] == ""
+    assert "Timeline 18" in payload["message"]
+    assert RAW_LINK in payload["message"]
+    assert result["status"] == "submitted"
+    assert result["job_id"] == "job-1"
+    assert result["sent_link_count"] == 1
+    assert "answer" not in result
 
 
-def test_chatgpt_bridge_reports_child_startup_failure_without_waiting_for_timeout(tmp_path: Path, monkeypatch):
-    python_path = tmp_path / "python.exe"
-    config_path = tmp_path / "bridge.json"
-    python_path.write_bytes(b"python")
-    config_path.write_text("{}", encoding="utf-8")
-    launched = []
+def test_default_browser_bridge_starts_only_local_relay(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(bridge, "DEFAULT_BROWSER_BRIDGE_DATA_ROOT", tmp_path / "state")
+    server_script = tmp_path / "chatgpt_default_browser_bridge.py"
+    server_script.write_text("# local relay", encoding="utf-8")
+    monkeypatch.setattr(bridge, "DEFAULT_BROWSER_BRIDGE_SERVER", server_script)
+    started_commands = []
 
-    class ExitedProcess:
-        def poll(self):
-            return 2
-
-    def fake_popen(*_args, **_kwargs):
-        launched.append(True)
-        return ExitedProcess()
-
-    monkeypatch.setattr(bridge, "_bridge_health", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(bridge.time, "sleep", lambda *_args: pytest.fail("must not wait after child exit"))
-
-    with pytest.raises(bridge.ChatGPTWebBridgeError, match=r"exited during startup \(exit 2\)"):
-        bridge.ensure_chatgpt_web_bridge(
-            base_url="http://127.0.0.1:8080",
-            python_path=python_path,
-            config_path=config_path,
-            log_path=tmp_path / "bridge.log",
-            timeout_seconds=120,
-        )
-
-    assert launched == [True]
-
-
-def test_chatgpt_bridge_reports_missing_login_without_waiting_for_startup_timeout(tmp_path: Path, monkeypatch):
-    python_path = tmp_path / "python.exe"
-    config_path = tmp_path / "bridge.json"
-    python_path.write_bytes(b"python")
-    config_path.write_text("{}", encoding="utf-8")
-
-    class WaitingForLoginProcess:
+    class RunningProcess:
         def poll(self):
             return None
 
-    bridge_started = {"value": False}
+    def fake_popen(*_args, **_kwargs):
+        started_commands.append(_args[0])
+        return RunningProcess()
 
-    def fake_popen(*_args, **kwargs):
-        bridge_started["value"] = True
-        kwargs["stdout"].write(b"Auth failed: No access token - not logged into ChatGPT - waiting for login\n")
-        kwargs["stdout"].flush()
-        return WaitingForLoginProcess()
+    health_calls = {"count": 0}
 
     def fake_health(*_args, **_kwargs):
-        if bridge_started["value"]:
-            return {"status": "starting"}
+        health_calls["count"] += 1
+        if health_calls["count"] >= 3:
+            return {"status": "healthy", "extension_connected": False}
         return None
 
     monkeypatch.setattr(bridge, "_bridge_health", fake_health)
     monkeypatch.setattr(bridge.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(bridge.time, "sleep", lambda *_args: pytest.fail("must not wait for user login"))
+    monkeypatch.setattr(bridge.time, "sleep", lambda *_args: None)
 
-    with pytest.raises(bridge.ChatGPTWebBridgeError, match="dedicated ChatGPT Chrome profile needs login"):
-        bridge.ensure_chatgpt_web_bridge(
-            base_url="http://127.0.0.1:8080",
-            python_path=python_path,
-            config_path=config_path,
-            log_path=tmp_path / "bridge.log",
-            timeout_seconds=120,
+    result = bridge.ensure_default_browser_bridge(
+        base_url="http://127.0.0.1:18765",
+        log_path=tmp_path / "bridge.log",
+        timeout_seconds=5,
+    )
+
+    assert result["status"] == "ready"
+    assert result["started_by_this_call"] is True
+    assert started_commands
+    assert str(server_script) in started_commands[0]
+    assert "chatgpt_web2api" not in " ".join(started_commands[0]).lower()
+    assert "chrome.exe" not in " ".join(started_commands[0]).lower()
+
+
+def test_default_browser_bridge_does_not_wait_for_extension_heartbeat_before_queueing(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        bridge,
+        "_bridge_health",
+        lambda *_args, **_kwargs: {"status": "healthy", "extension_connected": False},
+    )
+    started_commands = []
+    monkeypatch.setattr(bridge.subprocess, "Popen", lambda *args, **kwargs: started_commands.append(args))
+
+    result = bridge.ensure_default_browser_bridge(
+        base_url="http://127.0.0.1:18765",
+        log_path=tmp_path / "bridge.log",
+        timeout_seconds=1,
+    )
+
+    assert started_commands == []
+    assert result["status"] == "ready"
+    assert result["health"]["extension_connected"] is False
+
+
+def test_gpt_handoff_requires_the_current_extension_worker_before_queueing():
+    expected_version = json.loads(bridge.DEFAULT_BROWSER_EXTENSION_MANIFEST.read_text(encoding="utf-8"))["version"]
+    assert bridge.require_current_default_browser_extension(
+        {"extension_connected": True, "extension_version": expected_version}
+    ) == expected_version
+
+    with pytest.raises(bridge.ChatGPTWebBridgeError, match="no GPT job was queued"):
+        bridge.require_current_default_browser_extension(
+            {"extension_connected": True, "extension_version": None}
         )
+
+
+def test_job_fails_before_send_when_background_tab_creation_is_not_confirmed(monkeypatch):
+    broker = default_browser_bridge.JobBroker()
+    monotonic_now = {"value": 100.0}
+    monkeypatch.setattr(default_browser_bridge.time, "monotonic", lambda: monotonic_now["value"])
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    broker.pending_for_extension()
+
+    assert broker.read_job(queued["job_id"])["status"] == "creating_tab"
+    monotonic_now["value"] += default_browser_bridge.TAB_CREATION_TIMEOUT_SECONDS + 1
+    timed_out = broker.read_job(queued["job_id"])
+
+    assert timed_out["status"] == "failed_before_send"
+    assert timed_out["error_code"] == "tab_creation_unconfirmed"
+    assert "no prompt submission was attempted" in timed_out["error"]
+
+
+def test_bridge_health_uses_fresh_extension_and_chatgpt_page_observations(monkeypatch):
+    broker = default_browser_bridge.JobBroker()
+    monotonic_now = {"value": 100.0}
+    monkeypatch.setattr(default_browser_bridge.time, "monotonic", lambda: monotonic_now["value"])
+
+    broker.pending_for_extension(extension_version="1.2.0")
+    worker_health = broker.health()
+    assert worker_health["extension_connected"] is True
+    assert worker_health["default_chatgpt_tab_ready"] is False
+    assert worker_health["extension_last_seen_at"]
+    assert worker_health["checked_at"]
+    assert worker_health["pending_poll_count"] == 1
+    assert worker_health["last_pending_job_count"] == 0
+    assert worker_health["last_pending_poll_at"]
+    assert worker_health["extension_version"] == "1.2.0"
+
+    broker.poll({
+        "origin": "https://chatgpt.com",
+        "has_composer": True,
+        "composer_empty": True,
+    })
+    page_health = broker.health()
+    assert page_health["default_chatgpt_tab_ready"] is True
+    assert page_health["composer_empty"] is True
+    assert page_health["chatgpt_page_last_seen_at"]
+
+    monotonic_now["value"] += default_browser_bridge.CHATGPT_PAGE_STATUS_TTL_SECONDS + 1
+    stale_page_health = broker.health()
+    assert stale_page_health["extension_connected"] is True
+    assert stale_page_health["default_chatgpt_tab_ready"] is False
+    assert stale_page_health["composer_empty"] is False
+
+
+def test_job_broker_offers_independent_jobs_without_calling_them_dispatched():
+    broker = default_browser_bridge.JobBroker()
+    first = broker.submit(timeline_number=22, message="prompt for 22")
+    second = broker.submit(timeline_number=23, message="prompt for 23")
+    offered = broker.pending_for_extension()["jobs"]
+
+    assert {job["job_id"] for job in offered} == {first["job_id"], second["job_id"]}
+    assert broker.read_job(first["job_id"])["status"] == "creating_tab"
+    assert broker.read_job(second["job_id"])["status"] == "creating_tab"
+    assert broker.progress({"job_id": first["job_id"], "event": "tab_created"})["status"] == "offered"
+    assert broker.progress({"job_id": second["job_id"], "event": "tab_created"})["status"] == "offered"
+    assert broker.read_job(first["job_id"])["status"] == "offered"
+    assert broker.read_job(second["job_id"])["status"] == "offered"
+    assert broker.pending_for_extension()["jobs"] == []
+
+    first_page = broker.poll({
+        "job_id": first["job_id"],
+        "origin": "https://chatgpt.com",
+        "has_composer": True,
+        "composer_empty": True,
+    })
+    second_page = broker.poll({
+        "job_id": second["job_id"],
+        "origin": "https://chatgpt.com",
+        "has_composer": True,
+        "composer_empty": True,
+    })
+
+    assert first_page["job"]["message"] == "prompt for 22"
+    assert second_page["job"]["message"] == "prompt for 23"
+    assert broker.read_job(first["job_id"])["status"] == "offered"
+
+
+def test_job_broker_marks_submitted_only_after_browser_confirmation():
+    broker = default_browser_bridge.JobBroker()
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    broker.pending_for_extension()
+    assert broker.read_job(queued["job_id"])["status"] == "creating_tab"
+    created = broker.progress({"job_id": queued["job_id"], "event": "tab_created"})
+    assert created["status"] == "offered"
+    assert broker.read_job(queued["job_id"])["tab_created_at"]
+    assert broker.read_job(queued["job_id"])["status"] == "offered"
+    accepted = broker.progress({"job_id": queued["job_id"], "event": "handoff_started"})
+    assert accepted["status"] == "accepted"
+    attempted = broker.progress({"job_id": queued["job_id"], "event": "prompt_submit_attempted"})
+    assert attempted["status"] == "submitting"
+    assert broker.read_job(queued["job_id"])["status"] == "submitting"
+    submitted = broker.progress({"job_id": queued["job_id"], "event": "prompt_submitted"})
+    result = broker.read_job(queued["job_id"])
+
+    assert submitted["status"] == "submitted"
+    assert result["status"] == "submitted"
+    assert result["submitted_at"]
+    assert "message" not in result
+    assert "answer" not in result
+
+
+def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answer(tmp_path: Path, monkeypatch):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    broker = default_browser_bridge.JobBroker()
+    monkeypatch.setattr(default_browser_bridge, "BROKER", broker)
+    monkeypatch.setattr(
+        default_browser_bridge,
+        "DIAGNOSTICS",
+        default_browser_bridge.DiagnosticStore(diagnostics_path),
+    )
+    server = default_browser_bridge.LoopbackHTTPServer(
+        ("127.0.0.1", 0), default_browser_bridge.BridgeRequestHandler
+    )
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    extension_origin = "chrome-extension://" + "a" * 32
+    runner_result: list[dict[str, object]] = []
+    runner_error: list[BaseException] = []
+    observed_statuses: list[str] = []
+
+    def run_runner() -> None:
+        try:
+            runner_result.append(
+                bridge.send_to_default_browser_chatgpt(
+                    base_url=base_url,
+                    timeline_number=22,
+                    raw_links=[RAW_LINK],
+                    timeout_seconds=5,
+                    status_observer=lambda snapshot: observed_statuses.append(str(snapshot["status"])),
+                )
+            )
+        except BaseException as exc:  # keep the worker failure visible to the test thread
+            runner_error.append(exc)
+
+    def extension_get(path: str) -> dict[str, object]:
+        request = Request(base_url + path, headers={"Origin": extension_origin})
+        with urlopen(request, timeout=2) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def extension_post(path: str, payload: dict[str, object]) -> dict[str, object]:
+        request = Request(
+            base_url + path,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Origin": extension_origin},
+            method="POST",
+        )
+        with urlopen(request, timeout=2) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    worker = threading.Thread(target=run_runner, daemon=True)
+    try:
+        worker.start()
+        deadline = time.monotonic() + 2
+        pending: dict[str, object] = {"jobs": []}
+        while time.monotonic() < deadline:
+            pending = extension_get("/extension/pending?extension_version=1.4.0")
+            if pending.get("jobs"):
+                break
+            time.sleep(0.02)
+        jobs = pending.get("jobs") or []
+        assert len(jobs) == 1
+        job_id = str(jobs[0]["job_id"])
+        created = extension_post(
+            "/extension/progress", {"job_id": job_id, "event": "tab_created"}
+        )
+        assert created["status"] == "offered"
+        extension_health = default_browser_bridge.BROKER.health()
+        assert extension_health["pending_poll_count"] >= 1
+        assert extension_health["last_pending_job_count"] == 1
+        assert extension_health["extension_version"] == "1.4.0"
+
+        accepted = extension_post(
+            "/extension/next",
+            {
+                "job_id": job_id,
+                "origin": "https://chatgpt.com",
+                "has_composer": True,
+                "composer_empty": True,
+            },
+        )
+        assert accepted["job"]["message"].find(RAW_LINK) >= 0
+        assert extension_post(
+            "/extension/progress", {"job_id": job_id, "event": "handoff_started"}
+        )["status"] == "accepted"
+        assert extension_post(
+            "/extension/progress", {"job_id": job_id, "event": "prompt_submit_attempted"}
+        )["status"] == "submitting"
+        assert extension_post(
+            "/extension/progress", {"job_id": job_id, "event": "prompt_submitted"}
+        )["status"] == "submitted"
+
+        worker.join(timeout=3)
+        assert not worker.is_alive()
+        assert not runner_error
+        assert runner_result[0]["status"] == "submitted"
+        assert runner_result[0]["job_id"] == job_id
+        assert "answer" not in runner_result[0]
+        assert observed_statuses[0] == "queued"
+        assert observed_statuses[-1] == "submitted"
+        assert any(event["event"] == "extension_pending_polled" for event in default_browser_bridge.DIAGNOSTICS.recent())
+
+        readback = extension_get("/diagnostics?limit=20")
+        events = [entry["event"] for entry in readback["events"]]
+        assert "background_tab_created" in events
+        assert events[-3:] == ["handoff_started", "prompt_submit_attempted", "prompt_submitted"]
+        serialized_events = diagnostics_path.read_text(encoding="utf-8")
+        assert RAW_LINK not in serialized_events
+    finally:
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
+
+
+def test_default_browser_handoff_fails_fast_when_extension_never_polls(tmp_path: Path, monkeypatch):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    monkeypatch.setattr(default_browser_bridge, "BROKER", default_browser_bridge.JobBroker())
+    monkeypatch.setattr(
+        default_browser_bridge,
+        "DIAGNOSTICS",
+        default_browser_bridge.DiagnosticStore(diagnostics_path),
+    )
+    monkeypatch.setattr(bridge, "EXTENSION_DISPATCH_TIMEOUT_SECONDS", 0.05)
+    server = default_browser_bridge.LoopbackHTTPServer(
+        ("127.0.0.1", 0), default_browser_bridge.BridgeRequestHandler
+    )
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+    try:
+        with pytest.raises(bridge.ChatGPTWebBridgeError) as raised:
+            bridge.send_to_default_browser_chatgpt(
+                base_url=base_url,
+                timeline_number=23,
+                raw_links=[RAW_LINK],
+                timeout_seconds=2,
+            )
+        assert raised.value.status == "failed_before_send"
+        assert raised.value.job_id
+        job = default_browser_bridge.BROKER.read_job(raised.value.job_id)
+        assert job["status"] == "failed_before_send"
+        assert job["error_code"] == "extension_not_polling"
+        assert "no background ChatGPT tab was created" in job["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
+
+
+def test_job_timeout_preserves_unknown_after_prompt_submission_attempt():
+    broker = default_browser_bridge.JobBroker()
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    broker.pending_for_extension()
+    broker.progress({"job_id": queued["job_id"], "event": "tab_created"})
+    broker.progress({"job_id": queued["job_id"], "event": "handoff_started"})
+    broker.progress({"job_id": queued["job_id"], "event": "prompt_submit_attempted"})
+
+    result = broker.timeout_job(queued["job_id"])
+
+    assert result["status"] == "unknown_or_failed"
+    assert broker.read_job(queued["job_id"])["error_code"] == "handoff_timeout"
+
+
+def test_default_browser_diagnostics_are_persistent_and_reject_prompt_or_url_fields(tmp_path: Path):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    diagnostics = default_browser_bridge.DiagnosticStore(diagnostics_path)
+    event = diagnostics.record(
+        {
+            "event": "page_probe",
+            "stage": "page",
+            "outcome": "not_ready",
+            "page_host": "chatgpt.com",
+            "visible": True,
+            "has_composer": False,
+            "composer_empty": False,
+            "submission_proof": "user_message_match",
+            "user_message_count_before": 0,
+            "user_message_count_after": 1,
+            "conversation_turn_count_before": 0,
+            "conversation_turn_count_after": 1,
+            "message_match": True,
+            "route_changed": True,
+            "stop_control_present": False,
+        }
+    )
+
+    assert event["event"] == "page_probe"
+    assert event["page_host"] == "chatgpt.com"
+    assert event["submission_proof"] == "user_message_match"
+    assert event["user_message_count_after"] == 1
+    assert diagnostics.recent() == [event]
+    persisted = diagnostics_path.read_text(encoding="utf-8")
+    assert "prompt body" not in persisted
+    assert "answer body" not in persisted
+    assert "conversation URL" not in persisted
+
+    with pytest.raises(default_browser_bridge.BridgeError, match="unsupported fields"):
+        diagnostics.record(
+            {
+                "event": "page_probe",
+                "stage": "page",
+                "url": "https://chatgpt.com/c/private-conversation",
+                "message": "prompt body",
+                "answer": "answer body",
+            }
+        )
+
+
+def test_default_browser_diagnostic_endpoint_accepts_only_extension_origin(tmp_path: Path, monkeypatch):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    monkeypatch.setattr(
+        default_browser_bridge,
+        "DIAGNOSTICS",
+        default_browser_bridge.DiagnosticStore(diagnostics_path),
+    )
+    server = default_browser_bridge.LoopbackHTTPServer(("127.0.0.1", 0), default_browser_bridge.BridgeRequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    extension_origin = "chrome-extension://" + "a" * 32
+    try:
+        request = Request(
+            f"{base_url}/extension/diagnostic",
+            data=json.dumps({"event": "content_script_loaded", "stage": "page", "outcome": "started"}).encode(),
+            headers={"Content-Type": "application/json", "Origin": extension_origin},
+            method="POST",
+        )
+        with urlopen(request, timeout=2) as response:
+            accepted = json.loads(response.read().decode())
+        with urlopen(f"{base_url}/diagnostics?limit=1", timeout=2) as response:
+            readback = json.loads(response.read().decode())
+
+        assert accepted["accepted"] is True
+        assert readback["log_path"] == str(diagnostics_path)
+        assert [event["event"] for event in readback["events"]] == ["content_script_loaded"]
+
+        rejected = Request(
+            f"{base_url}/extension/diagnostic",
+            data=json.dumps({"event": "page_probe", "stage": "page"}).encode(),
+            headers={"Content-Type": "application/json", "Origin": "https://chatgpt.com"},
+            method="POST",
+        )
+        with pytest.raises(HTTPError) as error:
+            urlopen(rejected, timeout=2)
+        assert error.value.code == 403
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_default_browser_pending_poll_accepts_vivaldi_extension_origin_serialization(tmp_path: Path, monkeypatch):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    monkeypatch.setattr(
+        default_browser_bridge,
+        "DIAGNOSTICS",
+        default_browser_bridge.DiagnosticStore(diagnostics_path),
+    )
+    broker = default_browser_bridge.JobBroker()
+    monkeypatch.setattr(default_browser_bridge, "BROKER", broker)
+    queued = broker.submit(timeline_number=23, message="test message")
+    server = default_browser_bridge.LoopbackHTTPServer(("127.0.0.1", 0), default_browser_bridge.BridgeRequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    extension_id = "iinnehdecckbfdphjbcimfmncefmlfoh"
+    try:
+        for index, suffix in enumerate(("", "/")):
+            origin = f"chrome-extension://{extension_id}{suffix}"
+            request = Request(
+                f"{base_url}/extension/pending?extension_version=1.4.0",
+                headers={"Accept": "application/json", "Origin": origin},
+            )
+            with urlopen(request, timeout=2) as response:
+                result = json.loads(response.read().decode())
+                assert response.headers.get("Access-Control-Allow-Origin") == origin
+            expected_jobs = [{"job_id": queued["job_id"], "timeline_number": 23}] if index == 0 else []
+            assert result == {"jobs": expected_jobs}
+
+        health = default_browser_bridge.BROKER.health()
+        diagnostics = default_browser_bridge.DIAGNOSTICS.recent()
+        assert health["pending_poll_count"] == 2
+        assert health["last_pending_job_count"] == 0
+        assert health["extension_version"] == "1.4.0"
+        assert [event["origin_shape"] for event in diagnostics] == ["extension", "extension_trailing_slash"]
+        assert [event["event"] for event in diagnostics] == ["extension_pending_polled", "extension_pending_polled"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_default_browser_pending_poll_accepts_originless_extension_fetch_metadata(tmp_path: Path, monkeypatch):
+    diagnostics_path = tmp_path / "bridge" / "diagnostics.jsonl"
+    monkeypatch.setattr(
+        default_browser_bridge,
+        "DIAGNOSTICS",
+        default_browser_bridge.DiagnosticStore(diagnostics_path),
+    )
+    monkeypatch.setattr(default_browser_bridge, "BROKER", default_browser_bridge.JobBroker())
+    server = default_browser_bridge.LoopbackHTTPServer(("127.0.0.1", 0), default_browser_bridge.BridgeRequestHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        extension_request = Request(
+            f"{base_url}/extension/pending",
+            headers={
+                "Accept": "application/json",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "cross-site",
+                "Sec-Fetch-Dest": "empty",
+            },
+        )
+        with urlopen(extension_request, timeout=2) as response:
+            assert json.loads(response.read().decode()) == {"jobs": []}
+
+        rejected_page_request = Request(
+            f"{base_url}/extension/pending",
+            headers={
+                "Accept": "application/json",
+                "Origin": "https://example.com",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "cross-site",
+                "Sec-Fetch-Dest": "empty",
+            },
+        )
+        with pytest.raises(HTTPError) as error:
+            urlopen(rejected_page_request, timeout=2)
+        assert error.value.code == 403
+
+        rejected_navigation_request = Request(
+            f"{base_url}/extension/pending",
+            headers={"Accept": "application/json", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "empty"},
+        )
+        with pytest.raises(HTTPError) as error:
+            urlopen(rejected_navigation_request, timeout=2)
+        assert error.value.code == 403
+
+        events = default_browser_bridge.DIAGNOSTICS.recent()
+        assert events[-2]["origin_shape"] == "other"
+        assert events[-2]["fetch_mode"] == "cors"
+        assert events[-2]["fetch_site"] == "cross-site"
+        assert events[-2]["fetch_destination"] == "empty"
+        assert events[-1]["origin_shape"] == "missing"
+        assert events[-1]["fetch_mode"] == "no-cors"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_default_browser_extension_uses_background_tabs_and_submission_receipts():
+    extension_root = Path(bridge.__file__).resolve().parent / "chatgpt_default_browser_extension"
+    manifest = json.loads((extension_root / "manifest.json").read_text(encoding="utf-8"))
+    background = (extension_root / "background.js").read_text(encoding="utf-8")
+    content = (extension_root / "content.js").read_text(encoding="utf-8")
+
+    assert manifest["host_permissions"] == ["http://127.0.0.1:18765/*"]
+    assert manifest["content_scripts"][0]["matches"] == ["https://chatgpt.com/*"]
+    assert set(manifest["permissions"]) == {"alarms", "storage", "tabs"}
+    assert "cookies" not in background.lower()
+    assert "composerText(composer)" in content
+    assert "unsent draft" in content
+    assert 'chrome.tabs.create({ url: "about:blank", active: false })' in background
+    assert 'chrome.tabs.update(tab.id, { url: CHATGPT_URL, active: false })' in background
+    assert 'document.visibilityState !== "visible"' not in content
+    assert '"/extension/diagnostic"' in background
+    assert '"prompt_submitted"' in content
+    assert "waitForAnswer" not in content
+    assert "waitForSubmitted" in content
+    assert "function submissionEvidence(expectedMessage, baseline)" in content
+    assert "normalizeVisibleText(node.innerText || node.textContent).includes(expected)" in content
+    assert "submission_proof: evidence.proof" in content
+    assert "user_message_count_after" in content
+    assert "const deadline = Date.now() + 15_000;" in content
+    assert "composerText(activeComposer)" in content
+    assert "origin: location.origin" in content
+
+
+def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "Timeline23"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    merged_prompt = run_root / "网页版GPT大搜歌提示词.md"
+    published_args: list[tuple[object, list[Path]]] = []
+    sent: list[dict[str, object]] = []
+
+    import app.cli
+    import scripts.publish_prompts_github as publish_module
+
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+
+    def merge_prompt(_sources, *, output, timeline_text, biliup_context):
+        assert timeline_text == "timeline evidence"
+        assert biliup_context is None
+        Path(output).write_text("merged prompt", encoding="utf-8")
+        return {"output": str(Path(output))}
+
+    monkeypatch.setattr(app.cli, "_merge_gpt_prompt", merge_prompt)
+
+    def publish(merged, prompts, batch_label, **_kwargs):
+        assert isinstance(merged, Path)
+        assert merged.is_file()
+        assert batch_label == run_root.name
+        published_args.append((merged, prompts))
+        return {"pushed": True, "raw_links": [RAW_LINK], "target": str(tmp_path / "private-archive")}
+
+    monkeypatch.setattr(publish_module, "publish", publish)
+    monkeypatch.setattr(
+        bridge,
+        "load_bridge_settings",
+        lambda _root: {"base_url": "http://127.0.0.1:18765", "project_id": ""},
+    )
+    monkeypatch.setattr(
+        bridge,
+        "ensure_default_browser_bridge",
+        lambda **_kwargs: {
+            "started_by_this_call": False,
+            "health": {
+                "extension_connected": True,
+                "extension_version": json.loads(
+                    bridge.DEFAULT_BROWSER_EXTENSION_MANIFEST.read_text(encoding="utf-8")
+                )["version"],
+            },
+        },
+    )
+
+    def send(**kwargs):
+        sent.append(kwargs)
+        kwargs["status_observer"]({"status": "submitted", "job_id": "test-job-23"})
+        return {
+            "status": "submitted",
+            "job_id": "test-job-23",
+            "submitted_at": "2026-10-11T18:30:00+08:00",
+            "sent_link_count": 1,
+        }
+
+    monkeypatch.setattr(bridge, "send_to_default_browser_chatgpt", send)
+
+    result = timeline_sop._prepare_publish_and_send(
+        timeline_number=23,
+        run_root=run_root,
+        sources=[{"video_id": VIDEO_ID}],
+        asr_summary={"results": [{"web_search_prompt_files": [str(source_prompt)]}]},
+        state_path=run_root / "gpt_handoff_state.json",
+        local_config_root=tmp_path,
+        run_started=datetime(2026, 10, 11, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "submitted"
+    assert published_args == [(merged_prompt, [source_prompt])]
+    assert sent[0]["timeline_number"] == 23
+    assert sent[0]["raw_links"] == [RAW_LINK]
+    receipt = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["status"] == "submitted"
+    assert receipt["answer_waited"] is False
 
 
 @pytest.mark.parametrize("url", ["https://example.com", "http://192.168.1.2:8080", "file:///tmp/bridge"])
 def test_chatgpt_bridge_rejects_non_loopback_endpoints(url: str):
     with pytest.raises(bridge.ChatGPTWebBridgeError):
         bridge.validate_loopback_base_url(url)
-
-
-def test_songlist_validator_requires_standard_sections_and_source_id():
-    filename = f"歌单_[2026-10-10][{VIDEO_ID}]_VTuber.md"
-    answer = (
-        f"文件名：{filename}\n"
-        "## 主歌单\n```text\n"
-        f"{VIDEO_ID} song\n```\n"
-        "## 开始时间版索引\n```text\nindex\n```\n"
-        "## 起止时间版索引\n```text\nrange\n```\n"
-    )
-
-    valid, detail, v3_valid, v3_detail = timeline_sop._validate_songlist_markdown(
-        answer,
-        [{"video_id": VIDEO_ID}],
-        [],
-        filename,
-    )
-
-    assert valid is True
-    assert detail == "complete_songlist_without_v3_context"
-    assert v3_valid is None
-    assert v3_detail == "v3_not_applicable"
 
 
 def test_run_ledger_keeps_timing_dependency_checkpoint_and_next_action(tmp_path: Path):
@@ -629,10 +1325,10 @@ def test_finish_run_closes_any_lane_left_running(tmp_path: Path):
     assert all(item["state"] != "running" for item in state["lanes"].values())
 
 
-def test_resume_gpt_lane_uses_saved_receipts_without_rerunning_prior_work(tmp_path: Path, monkeypatch):
+def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "existing-run"
-    (run_root / "biliup_imports").mkdir(parents=True)
+    run_root.mkdir(parents=True)
     monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
     original_start = "2026-10-11T14:11:45.963+08:00"
     (run_root / "run_manifest.json").write_text(
@@ -650,18 +1346,13 @@ def test_resume_gpt_lane_uses_saved_receipts_without_rerunning_prior_work(tmp_pa
             "resolve_export_render": {"state": "completed"},
             "asr": {"state": "completed"},
             "biliup_account_selection": {"state": "completed"},
-            "biliup_import": {"state": "running"},
-            "biliup_v3_context": {"state": "completed"},
+                "biliup_import": {"state": "partial"},
         },
         "manual_submission": "required_after_user_review",
     }
     (run_root / "timeline_sop_state.json").write_text(json.dumps(initial_state), encoding="utf-8")
     (run_root / "timeline_sources.json").write_text(
         json.dumps({"sources": [{"video_id": VIDEO_ID, "clip_date": "2026-10-10"}]}),
-        encoding="utf-8",
-    )
-    (run_root / "biliup_imports" / f"{VIDEO_ID}.json").write_text(
-        json.dumps({"video_id": VIDEO_ID, "source_video_id": VIDEO_ID, "status": "completed"}),
         encoding="utf-8",
     )
     asr_log = run_root / "asr-terminal.log"
@@ -678,45 +1369,50 @@ def test_resume_gpt_lane_uses_saved_receipts_without_rerunning_prior_work(tmp_pa
         encoding="utf-8",
     )
     (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
-    (run_root / "biliup_v3_context.json").write_text(
-        json.dumps({"items": [{"video_id": VIDEO_ID}], "naming_prompt": "naming"}),
-        encoding="utf-8",
-    )
     called: list[str] = []
 
     def fake_prepare(**kwargs):
         called.append("gpt")
         assert kwargs["timeline_number"] == 23
+        assert "context" not in kwargs
         assert kwargs["run_started"].isoformat().startswith("2026-10-11T14:11:45.963")
+        (run_root / "gpt_handoff_state.json").write_text(
+            json.dumps(
+                {
+                    "github_state": "completed",
+                    "chatgpt_state": "submitted",
+                    "prompt_path": str(run_root / "网页版GPT大搜歌提示词.md"),
+                    "prompt_archive_path": str(
+                        run_root / "published_prompts" / "网页版GPT大搜歌提示词.md"
+                    ),
+                }
+            ),
+            encoding="utf-8",
+        )
         return {
-            "response_path": run_root / "answer.md",
-            "final_songlist_path": run_root / "songlist.md",
-            "complete_songlist_markdown": True,
-            "songlist_validation": "complete",
-            "complete_v3_markdown": True,
-            "v3_validation": "complete",
-            "expected_v3_ids": [VIDEO_ID],
-            "response": {"answer": "complete markdown"},
+            "status": "submitted",
+            "job_id": "browser-job-23",
+            "prompt_path": run_root / "网页版GPT大搜歌提示词.md",
+            "prompt_archive_path": run_root / "published_prompts" / "网页版GPT大搜歌提示词.md",
         }
 
-    def fake_apply(markdown, expected_ids, saved_run_root):
-        called.append("apply")
-        assert markdown == "complete markdown"
-        assert expected_ids == [VIDEO_ID]
-        assert saved_run_root == run_root
-        return {"applied": True}
-
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
-    monkeypatch.setattr(timeline_sop, "_apply_songlist", fake_apply)
 
     assert timeline_sop.resume_timeline_gpt(run_root) == 0
     state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
-    assert called == ["gpt", "apply"]
-    assert state["lanes"]["biliup_import"]["state"] == "completed"
+    assert called == ["gpt"]
+    assert state["lanes"]["biliup_import"]["state"] == "partial"
     assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "completed"
-    assert state["lanes"]["biliup_draft_apply"]["state"] == "completed"
+    assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
+    assert state["independent_lines"]["resolve_to_biliup"]["state"] == "partial"
+    assert state["independent_lines"]["asr_to_gpt"]["local_prompt_path"].endswith(
+        "网页版GPT大搜歌提示词.md"
+    )
+    assert state["independent_lines"]["asr_to_gpt"]["private_archive_prompt_path"].endswith(
+        "published_prompts\\网页版GPT大搜歌提示词.md"
+    )
     assert state["automatic_submission_called"] is False
-    assert state["terminal"] == "ready_for_manual_submission"
+    assert state["terminal"] == "partial"
 
 
 def test_resume_gpt_lane_refuses_an_existing_send_receipt(tmp_path: Path, monkeypatch):
@@ -730,7 +1426,9 @@ def test_resume_gpt_lane_refuses_an_existing_send_receipt(tmp_path: Path, monkey
         timeline_sop.resume_timeline_gpt(run_root)
 
 
-def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path: Path, monkeypatch):
+def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure_without_waiting_for_answer(
+    tmp_path: Path, monkeypatch
+):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "existing-run"
     (run_root / "biliup_imports").mkdir(parents=True)
@@ -753,7 +1451,6 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path:
                     "asr": {"state": "completed"},
                     "biliup_account_selection": {"state": "completed"},
                     "biliup_import": {"state": "completed"},
-                    "biliup_v3_context": {"state": "completed"},
                 },
                 "manual_submission": "required_after_user_review",
             }
@@ -782,13 +1479,8 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path:
         encoding="utf-8",
     )
     (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
-    (run_root / "biliup_v3_context.json").write_text(
-        json.dumps({"items": [{"video_id": VIDEO_ID}], "naming_prompt": "naming"}),
-        encoding="utf-8",
-    )
     prompt_path = run_root / "网页版GPT大搜歌提示词_V3.md"
-    marker = "PRIVATE_PROMPT_READ:" + "a" * 32
-    prompt_path.write_text(f"prompt\n{marker}\n", encoding="utf-8")
+    prompt_path.write_text("prompt\n", encoding="utf-8")
     publish_target = str(run_root / "published_prompts")
     publish_receipt = {"pushed": True, "target": publish_target, "raw_links": [RAW_LINK]}
     handoff_state = {
@@ -797,7 +1489,7 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path:
         "github_target": publish_target,
         "github_raw_links": [RAW_LINK],
         "prompt_path": str(prompt_path),
-        "private_prompt_read_marker": marker,
+        "prompt_archive_path": str(Path(publish_target) / prompt_path.name),
     }
     send_receipt = {"status": "not_sent", "automatic_retry": False, "error": "bridge failed before send"}
     (run_root / "github_publish_receipt.json").write_text(json.dumps(publish_receipt), encoding="utf-8")
@@ -810,26 +1502,23 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path:
         assert kwargs["existing_handoff_state"] == handoff_state
         assert kwargs["existing_publish_result"] == publish_receipt
         (run_root / "chatgpt_send_receipt.json").write_text(json.dumps({"status": "completed"}), encoding="utf-8")
+        (run_root / "gpt_handoff_state.json").write_text(
+            json.dumps(
+                {
+                    **handoff_state,
+                    "chatgpt_state": "submitted",
+                }
+            ),
+            encoding="utf-8",
+        )
         return {
-            "response_path": run_root / "answer.md",
-            "final_songlist_path": run_root / "songlist.md",
-            "complete_songlist_markdown": True,
-            "songlist_validation": "complete",
-            "complete_v3_markdown": True,
-            "v3_validation": "complete",
-            "expected_v3_ids": [VIDEO_ID],
-            "response": {"answer": "complete markdown"},
+            "status": "submitted",
+            "job_id": "browser-job-23",
+            "prompt_path": prompt_path,
+            "prompt_archive_path": Path(publish_target) / prompt_path.name,
         }
 
-    def fake_apply(markdown, expected_ids, saved_run_root):
-        called.append("apply")
-        assert markdown == "complete markdown"
-        assert expected_ids == [VIDEO_ID]
-        assert saved_run_root == run_root
-        return {"applied": True}
-
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
-    monkeypatch.setattr(timeline_sop, "_apply_songlist", fake_apply)
 
     assert timeline_sop.resume_timeline_gpt(run_root) == 0
 
@@ -838,8 +1527,10 @@ def test_resume_gpt_lane_retries_only_a_proven_not_sent_bridge_failure(tmp_path:
     )
     state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
     assert archived == send_receipt
-    assert called == ["send", "apply"]
-    assert state["terminal"] == "ready_for_manual_submission"
+    assert called == ["send"]
+    assert state["terminal"] == "completed"
+    assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
+    assert state["independent_lines"]["resolve_to_biliup"]["state"] == "completed"
     assert state["automatic_submission_called"] is False
 
 
@@ -948,6 +1639,42 @@ def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(
     assert not any(name in {"submit_session", "set_session_auto_submit"} for name in names)
 
 
+def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_sessions(
+    tmp_path: Path, monkeypatch
+):
+    folder = tmp_path / "[2026-10-10][I1evQrOVMDA] source"
+    folder.mkdir()
+    (folder / "V1-001.mp4").write_bytes(b"part one")
+    (folder / "V1-002.mp4").write_bytes(b"part two")
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    client = FakeBiliupClient()
+    original_call = client.call_tool
+
+    def call_tool(name: str, arguments: dict[str, object]):
+        result = original_call(name, arguments)
+        if name == "run_universal_import":
+            result["sessions"].insert(
+                0,
+                {
+                    "sessionId": "preexisting-draft",
+                    "templateName": "旧模板",
+                    "partCount": 1,
+                    "active": False,
+                },
+            )
+        return result
+
+    client.call_tool = call_tool
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
+
+    receipt = timeline_sop._import_source_folder(88, VIDEO_ID, folder, 2, "2026-10-10", run_root)
+
+    assert receipt["status"] == "completed"
+    assert receipt["session_id"] == "draft-18"
+    assert receipt["template_name"] == "【歌切】模板"
+
+
 def test_biliup_import_stops_before_import_when_universal_entry_has_auto_submit_enabled(tmp_path: Path, monkeypatch):
     folder = tmp_path / "source"
     folder.mkdir()
@@ -1015,3 +1742,14 @@ def test_dopus_installer_adds_one_button_and_is_idempotent(tmp_path: Path):
     assert matching[0].findtext("function/instruction") == "时间线编号SOP"
     assert installed.read_bytes() == (repo_root / "dopus_user_commands" / "时间线编号SOP.ouc").read_bytes()
     assert len(list(backup_root.iterdir())) == 2
+
+
+def test_job_broker_queues_without_reusing_the_existing_tabs_draft():
+    broker = default_browser_bridge.JobBroker()
+    broker.poll({"url": "https://chatgpt.com/", "has_composer": True, "composer_empty": False})
+
+    queued = broker.submit(timeline_number=23, message="private raw link")
+    assert queued["status"] == "queued"
+    assert broker.health()["pending_jobs"] == 1
+    # The extension creates a separate inactive tab and verifies its composer;
+    # an unrelated draft in the user's current tab is never reused or cleared.

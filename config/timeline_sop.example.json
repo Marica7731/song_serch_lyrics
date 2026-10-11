@@ -1,4 +1,4 @@
 {
-  "chatgpt_web2api_base_url": "http://127.0.0.1:8080",
+  "chatgpt_default_browser_bridge_url": "http://127.0.0.1:18765",
   "chatgpt_project_id": ""
 }

@@ -211,6 +211,33 @@ def _find_timeline_by_number(project: Any, timeline_number: int) -> tuple[Any, d
     }
 
 
+def _export_ready_payload(
+    *,
+    timeline_number: int,
+    timeline_name: str,
+    project_name: str,
+    timeline_unique_id: str,
+    timeline_match: dict[str, Any],
+    ale_path: Path,
+    edl_path: Path,
+    sources: list[dict[str, Any]],
+    unknown_event_count: int,
+) -> dict[str, Any]:
+    return {
+        "timestamp": _stamp(),
+        "timeline_number": timeline_number,
+        "timeline_name": timeline_name,
+        "project_name": project_name,
+        "timeline_unique_id": timeline_unique_id,
+        **timeline_match,
+        "ale_path": str(ale_path),
+        "edl_path": str(edl_path),
+        "source_count": len(sources),
+        "event_count": sum(int(item["expected_count"]) for item in sources),
+        "unknown_event_count": unknown_event_count,
+    }
+
+
 def _run(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
@@ -276,6 +303,7 @@ def _run(args: argparse.Namespace) -> int:
         if not resolve or not project:
             raise RuntimeError("Resolve is not running with an open project")
         timeline, timeline_match = _find_timeline_by_number(project, args.timeline_number)
+        timeline_name = str(timeline.GetName() or "")
         state.update(
             project_name=str(project.GetName()),
             timeline_unique_id=str(timeline.GetUniqueId()),
@@ -312,22 +340,17 @@ def _run(args: argparse.Namespace) -> int:
         )
         _write_json(
             ready_path,
-            {
-                "timestamp": _stamp(),
-                "timeline_number": args.timeline_number,
-                "timeline_name": timeline_name,
-                "project_name": str(project.GetName()),
-                "timeline_unique_id": str(timeline.GetUniqueId()),
-                **media_pool_match,
-                "ale_path": str(ale_path),
-                "edl_path": str(edl_path),
-                "source_count": len(sources),
-                "event_count": sum(int(item["expected_count"]) for item in sources),
-                "unknown_event_count": sum(
-                    1
-                    for pair in _group_all_events_for_unknown(run_root)
-                ),
-            },
+            _export_ready_payload(
+                timeline_number=args.timeline_number,
+                timeline_name=timeline_name,
+                project_name=str(project.GetName()),
+                timeline_unique_id=str(timeline.GetUniqueId()),
+                timeline_match=timeline_match,
+                ale_path=ale_path,
+                edl_path=edl_path,
+                sources=sources,
+                unknown_event_count=len(_group_all_events_for_unknown(run_root)),
+            ),
         )
         update(
             export_state="completed",

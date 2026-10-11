@@ -22,7 +22,7 @@
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
-		<instruction>    DOpus.Output "按顺序启动时间线 SOP：" &amp; rawSpec &amp; "；每条时间线独立留档，结果写入 G:\codex-work\_timeline_sop_runs。"</instruction>
+		<instruction>    DOpus.Output "按顺序启动时间线 SOP：" &amp; rawSpec &amp; "；每条时间线独立留档。启动/错误日志：G:\codex-work\_timeline_sop_runs\dopus_launcher_console.log；锁记录：dopus_launcher.log。"</instruction>
 		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_timeline_number_sop.bat " &amp; Chr(34) &amp; rawSpec &amp; Chr(34)</instruction>
 		<instruction>End Function</instruction>
 	</function>

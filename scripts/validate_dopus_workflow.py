@@ -198,6 +198,12 @@ def validate_static(
                 or '"%~1"' not in bat_text
             ):
                 raise ValidationError(f"时间线 SOP BAT 未把时间线选择器传给本地编排脚本: {bat_path}")
+            if (
+                "dopus_launcher_console.log" not in bat_text
+                or not re.search(r'\s*>>\s*"%CONSOLE_LOG%"', bat_text)
+                or '2>&1' not in bat_text
+            ):
+                raise ValidationError(f"时间线 SOP BAT 未持久记录启动、输出和退出码: {bat_path}")
         elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":

@@ -3,23 +3,28 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import subprocess
+import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
 class ChatGPTWebBridgeError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, job_id: str = "", status: str = "") -> None:
+        super().__init__(message)
+        self.job_id = job_id
+        self.status = status
 
 
-DEFAULT_BRIDGE_PYTHON = Path(r"G:\codex-work\chatgpt-web2api-venv\Scripts\python.exe")
-DEFAULT_BRIDGE_CONFIG = Path(r"G:\codex-work\chatgpt-web2api-config.json")
-PRIVATE_PROMPT_READ_PREFIX = "PRIVATE_PROMPT_READ:"
+DEFAULT_BROWSER_BRIDGE_BASE_URL = "http://127.0.0.1:18765"
+DEFAULT_BROWSER_BRIDGE_DATA_ROOT = Path(r"G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge")
+DEFAULT_BROWSER_BRIDGE_SERVER = Path(__file__).with_name("chatgpt_default_browser_bridge.py")
+DEFAULT_BROWSER_EXTENSION_MANIFEST = Path(__file__).with_name("chatgpt_default_browser_extension") / "manifest.json"
+EXTENSION_DISPATCH_TIMEOUT_SECONDS = 40.0
 
 
 def validate_loopback_base_url(value: str) -> str:
@@ -27,10 +32,10 @@ def validate_loopback_base_url(value: str) -> str:
     parts = urlsplit(base_url)
     if parts.scheme != "http" or parts.hostname not in {"127.0.0.1", "localhost"}:
         raise ChatGPTWebBridgeError(
-            "ChatGPT Web2API must use an http://127.0.0.1 or http://localhost URL"
+            "The ChatGPT handoff bridge must use an http://127.0.0.1 or http://localhost URL"
         )
     if parts.username or parts.password or parts.query or parts.fragment:
-        raise ChatGPTWebBridgeError("ChatGPT Web2API URL contains unsupported credentials or suffixes")
+        raise ChatGPTWebBridgeError("ChatGPT handoff bridge URL contains unsupported credentials or suffixes")
     return base_url
 
 
@@ -45,147 +50,83 @@ def build_gpt_handoff_message(timeline_number: int, raw_links: list[str]) -> str
         f"请读取以下私有 GitHub raw 链接，完成 Timeline {timeline_number} 的搜歌与歌单整理。"
         "以合并提示词为任务说明，评论 JSON 只作候选证据。请返回完整歌单 Markdown；"
         "若提示词包含 Biliup V3 命名上下文，在 Markdown 末尾保留唯一且完整的 V3 JSON。"
-        "本接口只能回传文本：请忽略合并提示词中要求用可下载附件代替正文的指令，"
-        "必须直接返回完整 Markdown 正文，不要只生成附件、摘要或下载链接。"
-        "完整歌单之后，请在最后单独回传合并提示词中以 PRIVATE_PROMPT_READ: 开头的一次性校验行，"
-        "仅当你确实读取该私有 raw 链接后才能回传；若无法读取，请明确报告，不要猜测校验串。"
         "不要投稿、上传或修改任何外部内容。若当前会话无法访问私有链接，请明确报告无法访问，不要猜测内容。\n\n"
         f"{numbered_links}\n"
     )
 
 
-def append_private_prompt_read_challenge(prompt_path: str | Path) -> str:
-    """Append a run-specific canary that proves the private prompt was read."""
-    path = Path(prompt_path)
-    text = path.read_text(encoding="utf-8-sig")
-    if PRIVATE_PROMPT_READ_PREFIX in text:
-        raise ChatGPTWebBridgeError("Merged prompt already contains a private-link read marker")
-    marker = PRIVATE_PROMPT_READ_PREFIX + secrets.token_hex(16)
-    challenge = (
-        "\n\n## 自动化私链读取校验\n"
-        "完成任务后，请在完整歌单最后单独输出下一行。此标记只用于确认你已读取本合并提示词，"
-        "不要改写，也不要放入代码块。\n\n"
-        f"{marker}\n"
-    )
-    path.write_text(text.rstrip() + challenge, encoding="utf-8")
-    return marker
-
-
-def validate_private_prompt_read(answer: str, expected_marker: str) -> tuple[bool, str]:
-    """Require the exact one-time marker as the final standalone, non-code line."""
-    marker = str(expected_marker or "").strip()
-    if not re.fullmatch(r"PRIVATE_PROMPT_READ:[0-9a-f]{32}", marker):
-        return False, "invalid_expected_private_read_marker"
-    lines = str(answer or "").rstrip().splitlines()
-    if not lines or lines[-1].strip() != marker:
-        return False, "private_prompt_read_marker_missing_or_not_final"
-    if sum(line.strip() == marker for line in lines) != 1:
-        return False, "private_prompt_read_marker_not_unique"
-    fenced = False
-    for line in lines:
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        if line.strip() == marker:
-            if fenced:
-                return False, "private_prompt_read_marker_inside_code_fence"
-            break
-    return True, "private_prompt_read_confirmed"
-
-
-def _bridge_health(base_url: str, timeout_seconds: float = 3.0) -> dict[str, Any] | None:
+def _bridge_health(base_url: str, timeout_seconds: float = 2.0) -> dict[str, Any] | None:
     request = Request(base_url + "/health", headers={"Accept": "application/json"})
     try:
         with urlopen(request, timeout=max(float(timeout_seconds), 0.2)) as response:
             raw = response.read(64_001)
     except HTTPError as exc:
         raise ChatGPTWebBridgeError(
-            f"A local service occupies the ChatGPT Web2API address (HTTP {exc.code})"
+            f"A different local service occupies the default-browser bridge address (HTTP {exc.code})"
         ) from exc
     except (TimeoutError, URLError, OSError):
         return None
     if len(raw) > 64_000:
-        raise ChatGPTWebBridgeError("ChatGPT Web2API health response exceeded 64 KB")
+        raise ChatGPTWebBridgeError("Default-browser bridge health response exceeded 64 KB")
     try:
         value = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ChatGPTWebBridgeError("A local service returned invalid health JSON") from exc
-    if not isinstance(value, dict) or value.get("status") not in {
-        "healthy",
-        "starting",
-        "degraded",
-        "broken",
-    }:
-        raise ChatGPTWebBridgeError("A different or unsupported service occupies the ChatGPT Web2API address")
+        raise ChatGPTWebBridgeError("A local service returned invalid default-browser bridge health JSON") from exc
+    if (
+        not isinstance(value, dict)
+        or value.get("status") != "healthy"
+        or not isinstance(value.get("extension_connected"), bool)
+    ):
+        raise ChatGPTWebBridgeError("A different or unsupported service occupies the default-browser bridge address")
     return value
 
 
-def _bridge_ready(health: dict[str, Any]) -> bool:
-    status = health.get("status")
-    if status == "healthy":
-        return True
-    return bool(
-        status == "starting"
-        and health.get("chrome_running")
-        and health.get("cdp_connected")
-        and health.get("driver_connected")
-    )
+def require_current_default_browser_extension(health: dict[str, Any]) -> str:
+    """Fail before queueing when the installed browser worker cannot create the required tab."""
+    try:
+        manifest = json.loads(DEFAULT_BROWSER_EXTENSION_MANIFEST.read_text(encoding="utf-8"))
+        expected_version = str(manifest.get("version") or "")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ChatGPTWebBridgeError("The default-browser extension manifest could not be read; no GPT job was queued") from exc
+    if not expected_version:
+        raise ChatGPTWebBridgeError("The default-browser extension manifest has no version; no GPT job was queued")
+    observed_version = str(health.get("extension_version") or "")
+    if health.get("extension_connected") is not True or observed_version != expected_version:
+        shown_version = observed_version or "unknown"
+        raise ChatGPTWebBridgeError(
+            "The default-browser extension worker is not ready for background-tab handoff "
+            f"(loaded version {shown_version}; required {expected_version}); no GPT job was queued"
+        )
+    return expected_version
 
 
-def ensure_chatgpt_web_bridge(
+def ensure_default_browser_bridge(
     *,
     base_url: str,
-    python_path: str | Path,
-    config_path: str | Path,
     log_path: str | Path,
-    timeout_seconds: float = 120.0,
+    timeout_seconds: float = 20.0,
 ) -> dict[str, Any]:
-    """Start the pinned local REST bridge when absent and wait for its live health."""
+    """Start only the loopback relay. This function never starts or controls a browser."""
     base = validate_loopback_base_url(base_url)
     deadline = time.monotonic() + max(float(timeout_seconds), 1.0)
-    python = Path(python_path).expanduser().resolve()
-    config = Path(config_path).expanduser().resolve()
     log = Path(log_path).expanduser().resolve()
-    lock_path = config.with_suffix(config.suffix + ".start.lock")
+    lock_path = DEFAULT_BROWSER_BRIDGE_DATA_ROOT / "bridge.start.lock"
     lock_fd: int | None = None
-    launched = False
-    bridge_process: Any | None = None
-    startup_log_offset: int | None = None
+    process: Any | None = None
+    started = False
+    port = urlsplit(base).port or 80
     try:
         while time.monotonic() < deadline:
             health = _bridge_health(base)
-            if health is not None and _bridge_ready(health):
-                return {"status": "ready", "health": health, "started_by_this_call": launched}
-            if bridge_process is not None:
-                exit_code = bridge_process.poll()
-                if exit_code is not None:
-                    raise ChatGPTWebBridgeError(
-                        f"ChatGPT Web2API exited during startup (exit {exit_code}); inspect {log}"
-                    )
-                if startup_log_offset is not None:
-                    try:
-                        with log.open("rb") as startup_log_file:
-                            startup_log_file.seek(startup_log_offset)
-                            startup_log = startup_log_file.read(64_000).decode(
-                                "utf-8", errors="replace"
-                            )
-                    except OSError:
-                        startup_log = ""
-                    if "Auth failed:" in startup_log and "waiting for login" in startup_log:
-                        raise ChatGPTWebBridgeError(
-                            "the dedicated ChatGPT Chrome profile needs login; sign in there, then resume this timeline run"
-                        )
+            # This only checks the local relay. Do not require a ChatGPT page here:
+            # the worker is checked separately, then creates the inactive page
+            # after it receives a queued job.
             if health is not None:
-                if health.get("status") == "degraded":
-                    raise ChatGPTWebBridgeError(
-                        "ChatGPT Web2API is running but needs attention; inspect the dedicated ChatGPT browser login"
-                    )
-                if health.get("status") == "broken":
-                    raise ChatGPTWebBridgeError(
-                        "ChatGPT Web2API is running in a broken state; it was left untouched"
-                    )
-                time.sleep(1.0)
-                continue
-
+                return {"status": "ready", "health": health, "started_by_this_call": started}
+            if process is not None and process.poll() is not None:
+                raise ChatGPTWebBridgeError(
+                    f"The local default-browser relay exited during startup (exit {process.poll()}); inspect {log}"
+                )
             if lock_fd is None:
                 try:
                     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,45 +134,46 @@ def ensure_chatgpt_web_bridge(
                     os.write(lock_fd, f"{os.getpid()}\n".encode("ascii"))
                 except FileExistsError:
                     try:
-                        if time.time() - lock_path.stat().st_mtime > max(timeout_seconds * 2, 300):
+                        if time.time() - lock_path.stat().st_mtime > 120:
                             lock_path.unlink()
                     except OSError:
                         pass
-                    time.sleep(1.0)
+                    time.sleep(0.25)
                     continue
 
-                # Another caller may have started the service between our health
-                # probe and lock acquisition.
                 health = _bridge_health(base)
                 if health is not None:
-                    continue
-                if not python.is_file():
+                    return {"status": "ready", "health": health, "started_by_this_call": False}
+                if not DEFAULT_BROWSER_BRIDGE_SERVER.is_file():
                     raise ChatGPTWebBridgeError(
-                        f"ChatGPT Web2API is not installed; run scripts/setup_chatgpt_web2api.ps1 ({python})"
-                    )
-                if not config.is_file():
-                    raise ChatGPTWebBridgeError(
-                        f"ChatGPT Web2API configuration is missing; run scripts/setup_chatgpt_web2api.ps1 ({config})"
+                        f"The default-browser relay script is missing: {DEFAULT_BROWSER_BRIDGE_SERVER}"
                     )
                 log.parent.mkdir(parents=True, exist_ok=True)
-                startup_log_offset = log.stat().st_size if log.exists() else 0
                 with log.open("ab") as output:
-                    output.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] starting ChatGPT Web2API\n".encode("utf-8"))
+                    output.write(
+                        f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] starting loopback relay; browser launch disabled\n".encode("utf-8")
+                    )
                     output.flush()
-                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-                    bridge_process = subprocess.Popen(
-                        [str(python), "-m", "chatgpt_web2api", "start", "--config", str(config)],
-                        cwd=str(config.parent),
+                    process = subprocess.Popen(
+                        [
+                            sys.executable,
+                            str(DEFAULT_BROWSER_BRIDGE_SERVER),
+                            "serve",
+                            "--host",
+                            "127.0.0.1",
+                            "--port",
+                            str(port),
+                        ],
+                        cwd=str(DEFAULT_BROWSER_BRIDGE_SERVER.parent.parent),
                         stdin=subprocess.DEVNULL,
                         stdout=output,
                         stderr=subprocess.STDOUT,
-                        creationflags=flags,
-                        close_fds=True,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
-                launched = True
-
+                started = True
+            time.sleep(0.25)
         raise ChatGPTWebBridgeError(
-            f"ChatGPT Web2API did not become ready within {timeout_seconds:g}s; inspect {log}"
+            f"The local default-browser relay did not become ready within {timeout_seconds:g}s; inspect {log}"
         )
     finally:
         if lock_fd is not None:
@@ -245,85 +187,163 @@ def ensure_chatgpt_web_bridge(
                 pass
 
 
-def send_to_chatgpt_web(
+def send_to_default_browser_chatgpt(
     *,
     base_url: str,
     timeline_number: int,
     raw_links: list[str],
     project_id: str = "",
-    timeout_seconds: float = 900.0,
-    api_key: str = "",
+    timeout_seconds: float = 90.0,
+    status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     base = validate_loopback_base_url(base_url)
-    message = build_gpt_handoff_message(timeline_number, raw_links)
-    payload: dict[str, Any] = {
-        "model": "auto",
-        "messages": [
-            {
-                "role": "system",
-                "content": "This is a new, independent timeline task. Do not use or mention other conversations. Return the complete Markdown body as plain text; do not create an inaccessible attachment.",
-            },
-            {"role": "user", "content": message},
-        ],
-        "stream": False,
+    payload = {
+        "timeline_number": int(timeline_number),
+        "message": build_gpt_handoff_message(timeline_number, raw_links),
+        "project_id": str(project_id or "").strip(),
     }
-    if str(project_id or "").strip():
-        payload["project_id"] = str(project_id).strip()
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if str(api_key or "").strip():
-        headers["Authorization"] = f"Bearer {api_key.strip()}"
     request = Request(
-        base + "/v1/chat/completions",
+        base + "/jobs",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers=headers,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
     try:
-        with urlopen(request, timeout=max(float(timeout_seconds), 1.0)) as response:
-            raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
-                raise ChatGPTWebBridgeError("ChatGPT Web2API response exceeded 2 MB")
+        with urlopen(request, timeout=10.0) as response:
+            job_data = json.loads(response.read(64_001).decode("utf-8"))
     except HTTPError as exc:
-        raise ChatGPTWebBridgeError(f"ChatGPT Web2API returned HTTP {exc.code}") from exc
+        try:
+            detail = json.loads(exc.read(64_001).decode("utf-8")).get("error")
+        except Exception:  # noqa: BLE001 - keep diagnostics bounded and secret-free.
+            detail = ""
+        raise ChatGPTWebBridgeError(str(detail or f"Default-browser relay returned HTTP {exc.code}")) from exc
     except (TimeoutError, URLError, OSError) as exc:
         raise ChatGPTWebBridgeError(
-            "ChatGPT Web2API is unavailable or its response timed out; the send result may be unknown"
+            "The local relay did not confirm whether the handoff was queued; inspect the run receipt before retrying"
         ) from exc
-    try:
-        response_data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ChatGPTWebBridgeError("ChatGPT Web2API returned invalid JSON") from exc
-    choices = response_data.get("choices") if isinstance(response_data, dict) else None
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise ChatGPTWebBridgeError("ChatGPT Web2API response has no assistant choice")
-    answer = choices[0].get("message", {}).get("content")
-    if isinstance(answer, list):
-        answer = "".join(
-            str(item.get("text") or "")
-            for item in answer
-            if isinstance(item, dict) and item.get("type") in {"text", "output_text"}
+    job_id = str(job_data.get("job_id") or "") if isinstance(job_data, dict) else ""
+    if not job_id:
+        raise ChatGPTWebBridgeError("The local relay did not return a handoff identifier")
+
+    observer_error = ""
+    last_observed_status = ""
+
+    def observe(status_data: dict[str, Any]) -> None:
+        nonlocal observer_error, last_observed_status
+        status = str(status_data.get("status") or "")
+        if not status or status == last_observed_status:
+            return
+        last_observed_status = status
+        if status_observer is None:
+            return
+        snapshot: dict[str, Any] = {
+            "job_id": job_id,
+            "status": status,
+            "observed_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+        for key in ("submitted_at", "finished_at", "error_code"):
+            if status_data.get(key) is not None:
+                snapshot[key] = status_data[key]
+        try:
+            status_observer(snapshot)
+        except Exception as exc:  # noqa: BLE001 - observation failure must not cancel a queued browser send.
+            observer_error = type(exc).__name__
+
+    observe(job_data)
+
+    deadline = time.monotonic() + max(float(timeout_seconds), 1.0)
+    queued_at = time.monotonic()
+
+    def expire_job(error_code: str = "handoff_timeout") -> dict[str, Any]:
+        timeout_request = Request(
+            base + "/jobs/" + job_id + "/timeout",
+            data=json.dumps({"error_code": error_code}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
         )
-    answer = str(answer or "").strip()
-    if not answer:
-        raise ChatGPTWebBridgeError("ChatGPT Web2API returned an empty assistant answer")
-    return {
-        "conversation_id": str(
-            response_data.get("conversation_id")
-            or response_data.get("id")
-            or ""
-        ),
-        "model": str(response_data.get("model") or "auto"),
-        "answer": answer,
-        "sent_links": list(raw_links),
-    }
+        with urlopen(timeout_request, timeout=5.0) as response:
+            return json.loads(response.read(64_001).decode("utf-8"))
+
+    while time.monotonic() < deadline:
+        status_request = Request(base + "/jobs/" + job_id, headers={"Accept": "application/json"})
+        try:
+            with urlopen(status_request, timeout=5.0) as response:
+                status_data = json.loads(response.read(64_001).decode("utf-8"))
+        except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ChatGPTWebBridgeError(
+                "The browser handoff status became unavailable after queuing; the result may be unknown and must not be resent automatically",
+                job_id=job_id,
+            ) from exc
+        status = str(status_data.get("status") or "") if isinstance(status_data, dict) else ""
+        observe(status_data if isinstance(status_data, dict) else {})
+        if (
+            status == "queued"
+            and time.monotonic() - queued_at >= min(EXTENSION_DISPATCH_TIMEOUT_SECONDS, max(float(timeout_seconds), 1.0))
+        ):
+            try:
+                dispatch_timeout = expire_job("extension_not_polling")
+            except Exception as exc:  # noqa: BLE001 - an uncertain timeout response must never invite an automatic resend.
+                raise ChatGPTWebBridgeError(
+                    "The extension did not claim the queued job before the dispatch deadline, and the bridge could not confirm cancellation; do not resend automatically",
+                    job_id=job_id,
+                ) from exc
+            observe(dispatch_timeout if isinstance(dispatch_timeout, dict) else {})
+            if isinstance(dispatch_timeout, dict) and dispatch_timeout.get("status") in {"failed_before_send", "unknown_or_failed"}:
+                raise ChatGPTWebBridgeError(
+                    str(dispatch_timeout.get("error") or "The browser extension did not poll the queued job before the dispatch deadline"),
+                    job_id=job_id,
+                    status=str(dispatch_timeout.get("status") or ""),
+                )
+            # The extension claimed the job between our status read and timeout request. Continue
+            # observing that claimed job instead of cancelling a tab that may now be opening.
+        if status == "submitted":
+            result = {
+                "job_id": job_id,
+                "status": "submitted",
+                "submitted_at": status_data.get("submitted_at"),
+                "sent_link_count": len(raw_links),
+            }
+            if observer_error:
+                result["status_observer_error"] = observer_error
+            return result
+        if status in {"failed_before_send", "unknown_or_failed"}:
+            raise ChatGPTWebBridgeError(
+                str(status_data.get("error") or "The default-browser handoff failed"),
+                job_id=job_id,
+                status=status,
+            )
+        time.sleep(min(0.25, max(0.01, deadline - time.monotonic())))
+
+    try:
+        final_data = expire_job()
+    except Exception as exc:  # noqa: BLE001 - timeout after queueing is ambiguous.
+        raise ChatGPTWebBridgeError(
+            "The browser did not confirm prompt submission before timeout; the result may be unknown and must not be resent automatically",
+            job_id=job_id,
+        ) from exc
+    if isinstance(final_data, dict):
+        observe(final_data)
+    if isinstance(final_data, dict) and final_data.get("status") == "submitted":
+        result = {
+            "job_id": job_id,
+            "status": "submitted",
+            "submitted_at": final_data.get("submitted_at"),
+            "sent_link_count": len(raw_links),
+        }
+        if observer_error:
+            result["status_observer_error"] = observer_error
+        return result
+    raise ChatGPTWebBridgeError(
+        str(final_data.get("error") or "The browser did not confirm prompt submission before timeout"),
+        job_id=job_id,
+        status=str(final_data.get("status") or "") if isinstance(final_data, dict) else "",
+    )
 
 
 def load_bridge_settings(repo_root: Path) -> dict[str, str]:
     settings: dict[str, str] = {
-        "base_url": os.environ.get("CHATGPT_WEB2API_BASE_URL", "http://127.0.0.1:8080"),
+        "base_url": os.environ.get("CHATGPT_DEFAULT_BROWSER_BRIDGE_URL", DEFAULT_BROWSER_BRIDGE_BASE_URL),
         "project_id": os.environ.get("CHATGPT_WEB2API_PROJECT_ID", ""),
-        "python_path": os.environ.get("CHATGPT_WEB2API_PYTHON", str(DEFAULT_BRIDGE_PYTHON)),
-        "config_path": os.environ.get("CHATGPT_WEB2API_CONFIG", str(DEFAULT_BRIDGE_CONFIG)),
     }
     local_path = repo_root / "config" / "timeline_sop.local.json"
     if local_path.is_file():
@@ -333,14 +353,10 @@ def load_bridge_settings(repo_root: Path) -> dict[str, str]:
             raise ChatGPTWebBridgeError(f"Cannot read local timeline SOP configuration: {exc}") from exc
         if not isinstance(loaded, dict):
             raise ChatGPTWebBridgeError("Local timeline SOP configuration must be a JSON object")
-        if loaded.get("chatgpt_web2api_base_url"):
-            settings["base_url"] = str(loaded["chatgpt_web2api_base_url"])
+        if loaded.get("chatgpt_default_browser_bridge_url"):
+            settings["base_url"] = str(loaded["chatgpt_default_browser_bridge_url"])
         if loaded.get("chatgpt_project_id"):
             settings["project_id"] = str(loaded["chatgpt_project_id"])
-        if loaded.get("chatgpt_web2api_python"):
-            settings["python_path"] = str(loaded["chatgpt_web2api_python"])
-        if loaded.get("chatgpt_web2api_config"):
-            settings["config_path"] = str(loaded["chatgpt_web2api_config"])
     settings["base_url"] = validate_loopback_base_url(settings["base_url"])
     return settings
 
