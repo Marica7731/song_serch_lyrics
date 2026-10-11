@@ -1232,15 +1232,10 @@ def _build_merged_gpt_prompt(
 
 
 def _strip_legacy_v3_exclusion_rules(text: str) -> str:
-    """Remove legacy source-classification blocks and V3 output gates from inputs."""
+    """Neutralize legacy source labels and V3 output gates without losing source data."""
     kept_lines: list[str] = []
-    skipped_heading_level: int | None = None
     for line in text.splitlines():
         heading = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
-        if skipped_heading_level is not None:
-            if heading is None or len(heading.group(1)) > skipped_heading_level:
-                continue
-            skipped_heading_level = None
         if heading is not None:
             title = heading.group(2)
             has_source_classification = bool(
@@ -1250,7 +1245,11 @@ def _strip_legacy_v3_exclusion_rules(text: str) -> str:
                 re.search(r"(?:稿件|来源|命名|V[23]|JSON|draft|source)", title, re.IGNORECASE)
             )
             if has_source_classification and names_naming_context:
-                skipped_heading_level = len(heading.group(1))
+                # Older inputs grouped real naming fields under a match-status
+                # heading. Keep those fields and neutralize only the label.
+                kept_lines.append(
+                    f"{heading.group(1)} 来源资料（本轮所有来源都需要完整 V3 命名项）"
+                )
                 continue
         kept_lines.append(line)
 
@@ -1260,6 +1259,16 @@ def _strip_legacy_v3_exclusion_rules(text: str) -> str:
         if not paragraph.strip():
             sanitized.append(paragraph)
             continue
+        status_only = re.compile(
+            r"(?:此项|该项|该视频|本视频|该来源)(?:没有|未匹配到|未命中)(?:当前|已打开的|打开的|目标)?(?:Biliup\s*)?(?:稿件|标签页稿件)[。.]?",
+            re.IGNORECASE,
+        )
+        cleaned_lines = [line for line in paragraph.splitlines() if not status_only.fullmatch(line.strip())]
+        paragraph = "\n".join(cleaned_lines)
+        if not paragraph.strip():
+            continue
+        # This legacy status is not naming data and must not be treated as a
+        # reason to omit the source's V3 title item.
         has_match_condition = bool(
             re.search(r"未匹配|未命中|没有匹配|not matched|unmatched|no matched draft", paragraph, re.IGNORECASE)
         )

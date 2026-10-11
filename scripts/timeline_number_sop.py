@@ -832,7 +832,7 @@ def _prepare_publish_and_send(
         prepare_background_chatgpt_tab,
         send_to_default_browser_chatgpt,
     )
-    from scripts.publish_prompts_github import publish
+    from scripts.publish_prompts_github import _safe_git_output, publish
 
     handoff_state: dict[str, Any] = dict(
         existing_handoff_state
@@ -969,18 +969,46 @@ def _prepare_publish_and_send(
     else:
         # A missing, stale, or non-V3 saved handoff is repaired by publishing
         # the rebuilt V3 file; it is not turned into a user-facing dead end.
-        archive_target = publish(
-            merged_path,
-            prompt_paths,
-            run_root.name,
-            comment_jsons=[run_root / "youtube_comment_raw" / f"{video_id}.info.json" for video_id in all_source_ids],
-            allow_unverified_comments=True,
-        )
+        try:
+            archive_target = publish(
+                merged_path,
+                prompt_paths,
+                run_root.name,
+                comment_jsons=[run_root / "youtube_comment_raw" / f"{video_id}.info.json" for video_id in all_source_ids],
+                allow_unverified_comments=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - persist the real failure before propagating it.
+            exception_message = _safe_git_output(f"{type(exc).__name__}: {exc}")
+            exception_traceback = _safe_git_output(traceback.format_exc())
+            archive_target = {
+                "published": 0,
+                "pushed": False,
+                "failed_stage": "publish_call_exception",
+                "exception_type": type(exc).__name__,
+                "exception_message": exception_message,
+                "exception_traceback": exception_traceback,
+                "reason": exception_message,
+                "prompt_path": str(merged_path),
+                "recorded_at": _stamp(),
+            }
         _atomic_json(run_root / "github_publish_receipt.json", archive_target)
     if not archive_target.get("pushed") or not archive_target.get("raw_links"):
         failure_fields = {
             key: archive_target[key]
-            for key in ("failed_stage", "command", "returncode", "stdout", "stderr", "reason", "push_attempts")
+            for key in (
+                "failed_stage",
+                "command",
+                "returncode",
+                "stdout",
+                "stderr",
+                "reason",
+                "push_attempts",
+                "exception_type",
+                "exception_message",
+                "exception_traceback",
+                "prompt_path",
+                "recorded_at",
+            )
             if key in archive_target
         }
         handoff_state.update(

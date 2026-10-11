@@ -370,7 +370,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("## 起止时间版索引", text)
         self.assertNotIn(str(prompt.parent), text)
 
-    def test_merged_gpt_prompt_removes_legacy_match_and_count_gates(self):
+    def test_merged_gpt_prompt_preserves_legacy_source_fields_and_removes_v3_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
             prompt.write_text(
@@ -378,6 +378,9 @@ class BatchMergedPromptTests(unittest.TestCase):
                 "\n"
                 "## 未匹配稿件清单\n"
                 "1. video_id: djQmHDF960c\n"
+                "原标题：历史标题资料\n"
+                "APP 模板：群友推荐 ${translated_title}\n"
+                "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
                 "此项没有打开的稿件。\n"
                 "### 旧版说明\n"
                 "不要让这段内容影响其他搜歌输入。\n"
@@ -414,6 +417,11 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("## 歌词核验", text)
         self.assertIn("保留歌词搜索。", text)
         self.assertNotIn("## 未匹配稿件清单", text)
+        self.assertIn("## 来源资料（本轮所有来源都需要完整 V3 命名项）", text)
+        self.assertIn("video_id: djQmHDF960c", text)
+        self.assertIn("原标题：历史标题资料", text)
+        self.assertIn("APP 模板：群友推荐 ${translated_title}", text)
+        self.assertIn("变量已展开的完整标题骨架：群友推荐 <translated_title>", text)
         self.assertNotIn("此项没有打开的稿件。", text)
         self.assertNotIn("如果来源没有匹配，", text)
         self.assertNotIn("不得输出该视频的 V3 JSON。", text)

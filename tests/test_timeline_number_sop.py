@@ -2260,6 +2260,69 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     assert tab_receipt["extension_version"] == "1.4.1"
 
 
+def test_github_publish_exception_is_persisted_with_real_diagnostic(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "Timeline30"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    merged_prompt = run_root / "网页版GPT大搜歌提示词_V3.md"
+    merged_prompt.write_text("complete V3 prompt", encoding="utf-8")
+
+    import app.cli
+    import scripts.chatgpt_web_bridge as bridge
+    import scripts.publish_prompts_github as publish_module
+
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+    monkeypatch.setattr(timeline_sop, "_ensure_timeline_v3_prompt", lambda **_kwargs: merged_prompt)
+    monkeypatch.setattr(
+        bridge,
+        "load_bridge_settings",
+        lambda _root: {"base_url": "http://127.0.0.1:18765", "project_id": ""},
+    )
+    monkeypatch.setattr(
+        bridge,
+        "ensure_default_browser_bridge",
+        lambda **_kwargs: {"started_by_this_call": False, "health": {"extension_version": "1.4.3"}},
+    )
+    monkeypatch.setattr(
+        bridge,
+        "prepare_background_chatgpt_tab",
+        lambda **_kwargs: {
+            "request_id": "tab-request-30",
+            "timeline_number": 30,
+            "status": "ready",
+            "extension_version": "1.4.3",
+        },
+    )
+
+    def raise_publish(*_args, **_kwargs):
+        raise RuntimeError("push failed with a useful diagnostic")
+
+    monkeypatch.setattr(publish_module, "publish", raise_publish)
+
+    with pytest.raises(RuntimeError, match="push failed with a useful diagnostic"):
+        timeline_sop._prepare_publish_and_send(
+            timeline_number=30,
+            run_root=run_root,
+            sources=[{"video_id": VIDEO_ID}],
+            asr_summary={"results": [{"web_search_prompt_files": [str(source_prompt)]}]},
+            state_path=run_root / "gpt_handoff_state.json",
+            local_config_root=tmp_path,
+            run_started=datetime(2026, 10, 12, tzinfo=timezone.utc),
+        )
+
+    receipt = json.loads((run_root / "github_publish_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["pushed"] is False
+    assert receipt["failed_stage"] == "publish_call_exception"
+    assert receipt["exception_type"] == "RuntimeError"
+    assert receipt["exception_message"] == "RuntimeError: push failed with a useful diagnostic"
+    assert "raise_publish" in receipt["exception_traceback"]
+    state = json.loads((run_root / "gpt_handoff_state.json").read_text(encoding="utf-8"))
+    assert state["github_state"] == "failed"
+    assert state["github_failure"]["exception_message"] == receipt["exception_message"]
+    assert state["github_failure"]["exception_traceback"] == receipt["exception_traceback"]
+
+
 def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_every_source(tmp_path: Path, monkeypatch):
     run_root = tmp_path / "Timeline25"
     run_root.mkdir()
