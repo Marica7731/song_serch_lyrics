@@ -14,6 +14,7 @@ data/outputs/
 data/indexes/*.faiss
 data/indexes/*.npy
 config/timeline_sop.local.json
+config/feishu_timeline.local.json
 
 _lyrics_compare/
 _single_song_compare/

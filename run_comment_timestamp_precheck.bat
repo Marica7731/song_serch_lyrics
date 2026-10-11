@@ -108,7 +108,7 @@ popd
 exit /b 0
 
 :normalize_teardown
-py -3.11 -X utf8 scripts\send_feishu_notice.py --text "⚠️ 搜歌识别进程 CUDA teardown 崩溃（exit_code=%ORIGINAL_ERR%）；wrapper 已自动接管：正在严格校验并自动续跑补齐剩余切片，无需人工介入；若校验/续跑失败会再次通知。"
+py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %ORIGINAL_ERR% --event "CUDA teardown 崩溃，wrapper 自动接管"
 set "NORMALIZED_LOG=%LOG_FILE%.normalized.log"
 set "VALIDATION_OUTPUT=%LOG_ROOT%\song_serch_lyrics_asr_normalize_%ROOT_TAG%_%RANDOM%_%RANDOM%.log"
 echo.
@@ -151,7 +151,7 @@ echo Auto-resume persistent log: "%RESUME_LOG%"
 if "%RESUME_ERR%"=="0" goto auto_resume_ok
 if "%RESUME_ERR%"=="-1073740791" goto auto_resume_validate
 echo Auto-resume failed with exit code %RESUME_ERR%; notifying and keeping nonzero.
-py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %RESUME_ERR%
+py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%RESUME_LOG%" --exit-code %RESUME_ERR% --event "识别续跑失败"
 if not "%SONG_SERCH_NO_PAUSE%"=="1" pause
 popd
 exit /b %RESUME_ERR%
@@ -163,7 +163,7 @@ py -3.11 -X utf8 scripts\validate_asr_completion.py --log-file "%RESUME_LOG%" >>
 set "RESUME_VALIDATE_ERR=%ERRORLEVEL%"
 if "%RESUME_VALIDATE_ERR%"=="0" goto auto_resume_ok
 echo Auto-resume validation failed; notifying and keeping nonzero.
-py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%LOG_FILE%" --exit-code %RESUME_ERR%
+py -3.11 -X utf8 scripts\send_feishu_notice.py --log-file "%RESUME_LOG%" --exit-code %RESUME_ERR% --event "识别续跑严格校验失败"
 if not "%SONG_SERCH_NO_PAUSE%"=="1" pause
 popd
 exit /b %RESUME_ERR%

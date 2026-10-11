@@ -34,7 +34,7 @@ from app.transcribe.multi_model import (
     parse_model_specs,
 )
 from app.utils.io import ensure_dir, write_json, write_text
-from scripts.send_feishu_notice import send_feishu_text
+from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
 
 PUBLISHED_PROMPT_BACKUP_DIR = "_旧搜歌提示词备份"
@@ -72,10 +72,18 @@ def _emit_production_stage(
     if not notify:
         return
 
-    notice = (
-        f"【生产进度】{stage}｜{status}\n"
-        f"时间：{now_taipei.isoformat(timespec='seconds')}\n"
-        f"T+{elapsed_seconds:.1f}s｜{details}"
+    status_zh = {
+        "started": "开始",
+        "completed": "完成",
+        "ready": "就绪",
+        "failed": "失败",
+        "partial": "部分完成",
+    }.get(status, status)
+    notice = format_timeline_notice(
+        f"{stage}{status_zh}",
+        now_utc - timedelta(seconds=elapsed_seconds),
+        elapsed_seconds,
+        details,
     )
     script = Path(__file__).resolve().parents[1] / "scripts" / "send_feishu_notice.py"
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1565,6 +1573,8 @@ def _resolve_render_process_alive() -> bool | None:
 
 
 def _start_resolve_exit_monitor(
+    workflow_started_at: datetime,
+    workflow_started_monotonic: float,
     check_interval_seconds: float = 30.0,
     cooldown_seconds: float = 900.0,
 ) -> None:
@@ -1591,11 +1601,12 @@ def _start_resolve_exit_monitor(
                 now = time.monotonic()
                 if alive is False and previous is True and now - last_notice >= cooldown_seconds:
                     last_notice = now
-                    send_feishu_text(
-                        "⚠️ 达芬奇 Resolve 进程已退出（识别流程运行中）：\n"
-                        "请重启达芬奇；audio_first 模式的 ASR 会继续处理现有切片，"
-                        "但新渲染的切片可能缺失。"
-                    )
+                    send_feishu_text(format_timeline_notice(
+                        "达芬奇 Resolve 进程退出提醒",
+                        workflow_started_at,
+                        now - workflow_started_monotonic,
+                        "识别流程仍在运行；请重启达芬奇。audio_first 模式的 ASR 会继续处理现有切片，但新渲染切片可能缺失。",
+                    ))
                 if alive is not None:
                     previous = alive
             except Exception:  # noqa: BLE001 - the watcher must never die
@@ -2851,7 +2862,8 @@ def main() -> None:
     if args.command == "full-folder-identify":
         workflow_started_wall = time.time()
         workflow_started_monotonic = time.monotonic()
-        workflow_started_at = datetime.now(timezone.utc).isoformat()
+        workflow_started_at_dt = datetime.now(timezone.utc)
+        workflow_started_at = workflow_started_at_dt.isoformat()
         global _PRODUCTION_NOTICE_LOG
         root = Path(args.root_dir).resolve()
         _PRODUCTION_NOTICE_LOG = root / "production_feishu_notices.log"
@@ -2862,7 +2874,7 @@ def main() -> None:
             workflow_started_monotonic,
             notify=True,
         )
-        _start_resolve_exit_monitor()
+        _start_resolve_exit_monitor(workflow_started_at_dt, workflow_started_monotonic)
         print(
             f"全文件夹流程开始（UTC）：{workflow_started_at}；"
             "评论/章节核验完成后会自动进入音频物化与 ASR，不等待下一条用户命令。",

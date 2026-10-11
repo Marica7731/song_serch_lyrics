@@ -13,6 +13,7 @@ import tarfile
 import threading
 import time
 import wave
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
@@ -27,7 +28,7 @@ from app.transcribe.multi_model import (
     parse_model_specs,
 )
 from app.utils.logger import setup_logger
-from scripts.send_feishu_notice import send_feishu_text
+from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
 
 RUN_MANIFEST_NAME = "distributed_asr_run.json"
@@ -1125,6 +1126,8 @@ def run_distributed_audio_asr(
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     render_output_root: Path | None = None,
 ) -> dict[str, Any]:
+    workflow_started_at = datetime.now(timezone.utc)
+    workflow_started_monotonic = time.monotonic()
     # Retained for callers during migration; visual evidence now runs independently.
     if remote_mode not in {"auto", "off", "required"}:
         raise ValueError(f"unsupported remote ASR mode: {remote_mode}")
@@ -1535,10 +1538,12 @@ def run_distributed_audio_asr(
             "remote_cleanup_verified": remote_cleanup_verified,
         }
         remote_cleanup_state = "clean" if remote_cleanup_verified else "dirty"
-        send_feishu_text(
-            "🧹 Mac ASR 清理结果："
-            f"cleanup={remote_cleanup_state} attempts={cleanup_attempts}"
-        )
+        send_feishu_text(format_timeline_notice(
+            "Mac ASR 远端清理结果",
+            workflow_started_at,
+            time.monotonic() - workflow_started_monotonic,
+            f"清理状态={remote_cleanup_state}；尝试次数={cleanup_attempts}",
+        ))
         # 主动释放 CUDA 资源再返回：faster-whisper 的 CUDA context 在 Python
         # 退出阶段清理时容易触发 0xC0000409（STATUS_STACK_BUFFER_OVERRUN）teardown
         # 崩溃。显式同步 + 清空缓存 + 触发 GC 能显著降低该崩溃率，避免每次收尾

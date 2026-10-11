@@ -57,7 +57,7 @@
 - `app/cli.py`：`full-folder-identify` 主流程 + 大提示词合并（`_merge_gpt_prompt`/`_build_edl_timeline_text`）+ 达芬奇监控。
 - `scripts/materialize_edl_audio_slices.py`：ALE/EDL → WAV 切片。
 - `app/transcribe/distributed.py`：Windows+Mac 双机 ASR（实测吞吐动态分配 + 共享工作池）。
-- `scripts/send_feishu_notice.py`：飞书通知（复用 `G:\codex-work\feishupy_deve` hub，不改那个仓库）。
+- `scripts/send_feishu_notice.py`：飞书通知（使用专用“时间线”机器人，不复用总控 hub）；收件人标识必须在被忽略的本机配置中按应用明确设置，禁止跨应用复用 `MY_FEISHU_OPEN_ID`。
 - `scripts/fetch_comments_firefox_cookies.py`：Firefox cookie 抓评论区（解 429）。
 - `scripts/upgrade_weak_evidence_asr.py`：弱证据 large-v3 补转录。
 - `docs/send-feishu-message.md`：飞书发送说明。

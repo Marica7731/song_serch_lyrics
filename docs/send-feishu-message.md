@@ -1,19 +1,16 @@
-# 搜歌识别进程异常时发送飞书通知
+# 时间线机器人通知
 
-本项目在识别/ASR 流程异常时，会把消息发到你的飞书（默认发给本人 open_id）。
-发送链路**复用**独立仓库 `G:\codex-work\feishupy_deve` 的飞书 hub，本项目**不修改、不依赖发布** feishupy_deve 的代码，只通过 importlib 动态加载它现成的发送函数。
-
-参考文档 `G:\codex-work\feishupy_deve\docs\send-feishu-message.md` 在该仓库当前版本里不存在，
-本文档按 feishupy_deve 实际可用的入口（`feishu_yt_plus/send_codex_brief.py` +
-`feishu_yt_plus/feishu_hub.py` 的 `send_feishu_message_to_open_id`）编写。
+搜歌识别与 ASR 流程通过专用的飞书“时间线”机器人发送消息给当前用户。通知内容不经过总控机器人。
 
 ## 触发场景
 
 | 场景 | 触发点 | 消息内容 |
 | --- | --- | --- |
-| 识别命令整体失败（exit_code ≠ 0） | `run_comment_timestamp_precheck.bat` 失败分支 | `🔴 搜歌全文件夹识别失败 exit_code=N` + 持久化日志尾部 12 行 |
-| 达芬奇渲染等待时 Resolve 进程退出 | `app/cli.py` 渲染等待循环，`rendered_video` 模式下每 15 分钟冷却 | `⚠️ 达芬奇 Resolve 进程已退出…` + 待渲染视频 ID |
+| 识别命令整体失败（exit_code ≠ 0） | `run_comment_timestamp_precheck.bat` 失败分支 | 日期、中文失败事件、流程开始时间、累计耗时、退出码与持久化日志尾部 12 行 |
+| 达芬奇 Resolve 进程退出 | `app/cli.py` Resolve 监控线程，每 15 分钟冷却 | 日期、异常事件、流程开始时间、累计耗时与处理建议 |
 | CUDA teardown 后严格校验失败 | `run_comment_timestamp_precheck.bat` 的 normalize_teardown 失败分支 | 同第一条 |
+
+每条自动通知统一带有“日期、中文事件、开始时间、耗时”；ASR 阶段消息的耗时是从本轮流程开始计算的累计耗时，失败通知优先从持久化日志中的首个 `production-stage/started` 事件计算。若日志未记录开始事件，会明确标注开始时间与耗时未记录，不伪造数值。
 
 说明：
 
@@ -33,16 +30,29 @@ py -3.11 -X utf8 scripts\send_feishu_notice.py --text "自定义内容"
 
 核心逻辑（`send_feishu_text`）：
 
-1. 用 importlib 从 `G:\codex-work\feishupy_deve\feishu_yt_plus\feishu_hub.py` 加载 hub 模块（只加载，不启动其主循环）。
-2. 调用 `hub.send_feishu_message_to_open_id(text)` 发文本消息给配置好的 open_id（feishupy_deve 的 `MY_FEISHU_OPEN_ID` 或环境变量）。
-3. 任何异常只回显到 stderr，返回失败码，不影响调用方。
+1. 从 Git 忽略的 `config/feishu_timeline.local.json` 读取专用应用的 `app_id` 和 `app_secret`。
+2. 从同一份本机配置读取 `recipient_id` 与 `recipient_id_type`，用专用应用获取短期 tenant access token 并发送文本消息。不能把其他应用的 `open_id` 直接用于“时间线”机器人；优先使用同开发者下可共用的 `union_id`，或配置当前应用自己的 `open_id`。
+3. 不把 app secret、访问令牌或收件人写入源码、回执或日志；返回中只记录成功消息编号或安全错误类别。
+4. 发送异常只回显安全错误到 stderr 并返回失败码，不影响 ASR、提示词或渲染工作。
 
 `app/cli.py` 通过 `from scripts.send_feishu_notice import send_feishu_text` 直接复用同一入口。
 
 ## 前置条件
 
-- feishupy_deve 仓库保持在 `G:\codex-work\feishupy_deve`，且该环境（Python 依赖 `lark_oapi`、飞书 app 凭据）可用。该仓库自己的运行时依赖与其 README 一致。
-- 若 feishupy_deve 路径变更，修改 `scripts/send_feishu_notice.py` 顶部的 `FEISHUY_DEVE_HUB` 常量。
+- 飞书“时间线”应用已发布，并拥有 `im:message:send_as_bot` 权限。
+- `config/feishu_timeline.local.json` 必须含 `app_id`、`app_secret`、`recipient_id` 与 `recipient_id_type` 字段；该文件已加入 `.gitignore`。`recipient_id_type` 支持 `open_id`、`union_id`、`user_id`、`chat_id`。
+- 不从环境变量 `MY_FEISHU_OPEN_ID` 读取收件人，因为它可能属于其他应用。不得通过命令行参数传递 app secret。
+
+本机配置结构示例（只在本机填写真实值）：
+
+```json
+{
+  "app_id": "cli_…",
+  "app_secret": "本机应用密钥",
+  "recipient_id": "on_…",
+  "recipient_id_type": "union_id"
+}
+```
 
 ## 验证
 
@@ -52,4 +62,4 @@ py -3.11 -X utf8 scripts\send_feishu_notice.py --text "自定义内容"
 py -3.11 -X utf8 scripts\send_feishu_notice.py --text "测试：搜歌识别飞书通知链路正常"
 ```
 
-成功输出 `feishu notice sent`；失败时输出异常到 stderr 并返回退出码 2，但不会影响任何正在运行的识别流程。
+成功输出 `feishu notice sent via Timeline bot` 和可用于核对的消息编号；失败时输出不含凭据的错误并返回退出码 2，但不会影响任何正在运行的识别流程。
