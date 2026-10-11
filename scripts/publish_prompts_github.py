@@ -1,10 +1,10 @@
-"""Publish a prompt and its source-matched comments to the private GitHub repo.
+"""Publish a prompt and any available source-matched comments to the private GitHub repo.
 
-Copies the merged prompt, per-video prompts, and sanitized comment bodies into
-``published_prompts/<YYYY-MM-DD>/<batch-root>/``. A V3 prompt is not published
-unless every source ID has matching comment JSON. Unverified completeness must
-be explicitly allowed and remains labeled ``unverified``. After push, the CLI
-prints raw GitHub links for one GPT handoff.
+Copies the merged prompt, per-video prompts, and any available sanitized
+comment bodies into ``published_prompts/<YYYY-MM-DD>/<batch-root>/``. Comment
+JSON is candidate evidence only: missing or invalid comment metadata is
+reported as a warning and never blocks publishing the verified prompt. After
+push, the CLI prints raw GitHub links for one GPT handoff.
 
 Usage:
     python scripts\\publish_prompts_github.py --root E:\\clip\\a --merged "E:\\clip\\a\\网页版GPT大搜歌提示词_V3.md" --comment-json "E:\\clip\\a\\youtube_comment_raw\\videoid12345.info.json"
@@ -38,15 +38,53 @@ def _v3_video_ids(prompt: str) -> list[str] | None:
         if not isinstance(data, dict) or data.get("schema") != V3_SCHEMA:
             continue
         items = data.get("items")
-        if not isinstance(items, list) or not items:
-            raise ValueError("V3 prompt has no source items")
+        if not isinstance(items, list):
+            raise ValueError("V3 prompt items must be a list")
         video_ids = [str(item.get("video_id") or "").strip() for item in items if isinstance(item, dict)]
         if len(video_ids) != len(items) or any(not re.fullmatch(r"[A-Za-z0-9_-]{11}", value) for value in video_ids):
             raise ValueError("V3 prompt contains a missing or invalid video_id")
         if len(set(video_ids)) != len(video_ids):
             raise ValueError("V3 prompt contains duplicate video_id entries")
         return video_ids
-    raise ValueError("V3 marker exists but no valid biliup-title-naming/v3 JSON block was found")
+    # A V3 search prompt may have no matched Biliup drafts. It still needs to
+    # be published and sent so the song-search work can proceed; in that case
+    # there is no naming JSON and comments remain candidate evidence only.
+    return []
+
+
+def _v3_context_source_ids(prompt: str) -> tuple[list[str], list[str]]:
+    heading = "## 本机 Biliup V3 命名上下文"
+    start = prompt.find(heading)
+    if start < 0:
+        return [], []
+    end = prompt.find("## 输入文件", start)
+    context = prompt[start:end if end >= 0 else len(prompt)]
+    matches = list(
+        re.finditer(r"(?m)^\s*(?:\d+\.\s*)?video_id:\s*([A-Za-z0-9_-]{11})\s*$", context)
+    )
+    video_ids: list[str] = []
+    incomplete: list[str] = []
+    required_labels = ("原标题：", "APP 模板：", "变量已展开的完整标题骨架：")
+    for index, match in enumerate(matches):
+        video_id = match.group(1)
+        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
+        item_block = context[match.start():block_end]
+        video_ids.append(video_id)
+        if not all(label in item_block for label in required_labels):
+            incomplete.append(video_id)
+    return video_ids, incomplete
+
+
+def _source_prompt_video_ids(prompts: list[Path]) -> list[str]:
+    found: list[str] = []
+    pattern = re.compile(r"\[(\d{4}-\d{2}-\d{2})\]\[([A-Za-z0-9_-]{11})\]")
+    for prompt in prompts:
+        for parent in (prompt.parent, prompt.parent.parent, *prompt.parents):
+            match = pattern.search(parent.name)
+            if match:
+                found.append(match.group(2))
+                break
+    return list(dict.fromkeys(found))
 
 
 def _comment_text(item: object) -> str:
@@ -105,15 +143,68 @@ def _sanitized_comment_payload(path: Path, *, allow_unverified: bool = False) ->
 
 
 def _git(*args: str, timeout: int = 120) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(REPO_DIR), *args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+    command = ["git", "-C", str(REPO_DIR), *args]
+    try:
+        return subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else str(exc.stdout or "")
+        stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else str(exc.stderr or "")
+        return subprocess.CompletedProcess(command, 124, stdout, (stderr + f"\nGit command timed out after {timeout}s").strip())
+    except OSError as exc:
+        return subprocess.CompletedProcess(command, 127, "", f"{type(exc).__name__}: {exc}")
+
+
+def _safe_git_output(value: str) -> str:
+    text = str(value or "")
+    text = re.sub(r"(?i)(https?://)[^/@\s]+:[^/@\s]+@", r"\1[redacted]@", text)
+    text = re.sub(r"(?i)(authorization\s*:\s*|(?:token|password)\s*[=:]\s*)\S+", r"\1[redacted]", text)
+    text = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", "[redacted]", text)
+    return text[-12000:]
+
+
+def _git_failure(published: int, stage: str, args: tuple[str, ...], result: subprocess.CompletedProcess[str]) -> dict[str, object]:
+    command = ["git", "-C", str(REPO_DIR), *args]
+    stdout = _safe_git_output(result.stdout or "")
+    stderr = _safe_git_output(result.stderr or "")
+    output_parts = [f"git exited with code {result.returncode}"]
+    if stdout.strip():
+        output_parts.append(f"stdout:\n{stdout.strip()}")
+    if stderr.strip():
+        output_parts.append(f"stderr:\n{stderr.strip()}")
+    reason = "\n".join(output_parts)
+    return {
+        "published": published,
+        "pushed": False,
+        "failed_stage": stage,
+        "command": command,
+        "returncode": result.returncode,
+        "stdout": stdout,
+        "stderr": stderr,
+        "reason": reason[-1200:],
+    }
+
+
+def _is_remote_advance_rejection(result: subprocess.CompletedProcess[str]) -> bool:
+    detail = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    return any(
+        marker in detail
+        for marker in (
+            "non-fast-forward",
+            "fetch first",
+            "updates were rejected because the remote contains work",
+            "tip of your current branch is behind",
+            "cannot lock ref",
+            "but expected",
+        )
     )
 
 
@@ -134,31 +225,42 @@ def publish(
     target_root = REPO_DIR / PUBLISHED_ROOT / date_dir / batch_label
     copied: list[Path] = []
     comment_payloads: dict[str, dict[str, object]] = {}
+    warnings: list[str] = []
     if merged is not None and merged.is_file():
         try:
-            expected_video_ids = _v3_video_ids(merged.read_text(encoding="utf-8-sig"))
+            prompt_text = merged.read_text(encoding="utf-8-sig")
+            expected_video_ids = _v3_video_ids(prompt_text)
+            if expected_video_ids == []:
+                context_ids, incomplete_ids = _v3_context_source_ids(prompt_text)
+                source_ids = _source_prompt_video_ids(prompts) or context_ids
+                missing_context_ids = [video_id for video_id in source_ids if video_id not in context_ids]
+                if not context_ids or missing_context_ids or incomplete_ids:
+                    details = {
+                        "missing_context_video_ids": missing_context_ids,
+                        "incomplete_context_video_ids": incomplete_ids,
+                    }
+                    raise ValueError(f"V3 prompt is missing complete source naming context: {details}")
+            for path in comment_jsons:
+                try:
+                    payload = _sanitized_comment_payload(path, allow_unverified=allow_unverified_comments)
+                    video_id = str(payload["video_id"])
+                    if not video_id or video_id in comment_payloads:
+                        warnings.append(f"Skipped duplicate or missing comment source in {path}")
+                        continue
+                    comment_payloads[video_id] = payload
+                except ValueError as exc:
+                    warnings.append(str(exc))
             if expected_video_ids is not None:
-                if not comment_jsons:
-                    raise ValueError("V3 prompt requires one complete comment JSON for every source video")
-                for path in comment_jsons:
-                    payload = _sanitized_comment_payload(path, allow_unverified=allow_unverified_comments)
-                    video_id = str(payload["video_id"])
-                    if not video_id or video_id in comment_payloads:
-                        raise ValueError(f"missing or duplicate comment JSON video_id in {path}")
-                    comment_payloads[video_id] = payload
                 missing = [video_id for video_id in expected_video_ids if video_id not in comment_payloads]
-                extra = [video_id for video_id in comment_payloads if video_id not in expected_video_ids]
-                if missing or extra:
-                    raise ValueError(f"comment JSON set does not match V3 sources; missing={missing}, extra={extra}")
-            elif comment_jsons:
-                for path in comment_jsons:
-                    payload = _sanitized_comment_payload(path, allow_unverified=allow_unverified_comments)
-                    video_id = str(payload["video_id"])
-                    if not video_id or video_id in comment_payloads:
-                        raise ValueError(f"missing or duplicate comment JSON video_id in {path}")
-                    comment_payloads[video_id] = payload
+                if missing:
+                    warnings.append(f"Comment candidates unavailable for V3 source IDs: {missing}")
         except ValueError as exc:
-            return {"published": 0, "pushed": False, "reason": str(exc)}
+            return {
+                "published": 0,
+                "pushed": False,
+                "failed_stage": "validate_v3_prompt",
+                "reason": str(exc),
+            }
     if merged is not None and merged.is_file():
         target = target_root / merged.name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -182,32 +284,86 @@ def publish(
         return {"published": 0, "pushed": False, "reason": "no prompt files"}
 
     rel_paths = [str(p.relative_to(REPO_DIR)).replace("\\", "/") for p in copied]
-    add = _git("add", "--", *rel_paths, timeout=120)
+    add_args = ("add", "--", *rel_paths)
+    add = _git(*add_args, timeout=120)
     if add.returncode != 0:
-        return {"published": len(copied), "pushed": False, "reason": (add.stderr or "")[-300:]}
-    commit = _git(
-        "commit",
-        "--only",
-        "-m",
-        f"prompts: {batch_label} {date_dir}（{len(copied)} 个文件）",
-        "--",
-        *rel_paths,
-        timeout=120,
-    )
-    if commit.returncode != 0:
-        out = commit.stdout or ""
-        if "nothing to commit" in out:
-            return {"published": len(copied), "pushed": False, "reason": "nothing to commit"}
-        return {"published": len(copied), "pushed": False, "reason": (commit.stderr or "")[-300:]}
-    push = _git("push", "origin", "song_serch_lyrics", timeout=300)
-    if push.returncode != 0:
-        return {"published": len(copied), "pushed": False, "reason": (push.stderr or "")[-300:]}
+        return _git_failure(len(copied), "stage_prompt_files", add_args, add)
+    staged_diff_args = ("diff", "--cached", "--quiet", "--", *rel_paths)
+    staged_diff = _git(*staged_diff_args, timeout=60)
+    if staged_diff.returncode not in (0, 1):
+        return _git_failure(len(copied), "inspect_staged_prompt_files", staged_diff_args, staged_diff)
+    commit_created = staged_diff.returncode == 1
+    if commit_created:
+        commit_args = (
+            "commit",
+            "--only",
+            "-m",
+            f"prompts: {batch_label} {date_dir}（{len(copied)} 个文件）",
+            "--",
+            *rel_paths,
+        )
+        commit = _git(*commit_args, timeout=120)
+        if commit.returncode != 0:
+            after_commit_diff = _git(*staged_diff_args, timeout=60)
+            commit_detail = f"{commit.stdout or ''}\n{commit.stderr or ''}".lower()
+            if not (after_commit_diff.returncode == 0 or "nothing to commit" in commit_detail):
+                return _git_failure(len(copied), "commit_prompt_files", commit_args, commit)
+
+    branch = "song_serch_lyrics"
+    push_args = ("push", "origin", branch)
+    push_attempts: list[dict[str, object]] = []
+    push: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(1, 4):
+        push = _git(*push_args, timeout=300)
+        push_attempts.append({
+            "attempt": attempt,
+            "returncode": push.returncode,
+            "stdout": _safe_git_output(push.stdout or ""),
+            "stderr": _safe_git_output(push.stderr or ""),
+        })
+        if push.returncode == 0:
+            break
+        if not _is_remote_advance_rejection(push) or attempt == 3:
+            failure = _git_failure(
+                len(copied),
+                "push_prompt_files" if attempt == 1 else "push_prompt_files_after_remote_update",
+                push_args,
+                push,
+            )
+            failure["push_attempts"] = push_attempts
+            return failure
+
+        fetch_args = ("fetch", "origin", branch)
+        fetch = _git(*fetch_args, timeout=300)
+        if fetch.returncode != 0:
+            failure = _git_failure(len(copied), "fetch_remote_branch", fetch_args, fetch)
+            failure["push_attempts"] = push_attempts
+            return failure
+
+        rebase_args = ("rebase", "--autostash", f"origin/{branch}")
+        rebase = _git(*rebase_args, timeout=300)
+        if rebase.returncode != 0:
+            failure = _git_failure(len(copied), "rebase_remote_branch", rebase_args, rebase)
+            abort = _git("rebase", "--abort", timeout=60)
+            failure["rebase_abort_returncode"] = abort.returncode
+            failure["rebase_abort_stderr"] = _safe_git_output(abort.stderr or "")
+            failure["push_attempts"] = push_attempts
+            return failure
+
     raw_links = [
         "https://raw.githubusercontent.com/Marica7731/song_serch_lyrics/song_serch_lyrics/"
         + quote(path, safe="/")
         for path in rel_paths
     ]
-    return {"published": len(copied), "pushed": True, "target": str(target_root), "raw_links": raw_links}
+    return {
+        "published": len(copied),
+        "pushed": True,
+        "target": str(target_root),
+        "raw_links": raw_links,
+        "warnings": warnings,
+        "commit_created": commit_created,
+        "push_attempts": push_attempts,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -220,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         type=Path,
-        help="对应来源的完整 youtube_comment_raw/<video_id>.info.json，可重复；V3 必须覆盖所有来源",
+        help="可选的 youtube_comment_raw/<video_id>.info.json 候选证据，可重复；缺失或不可读时只记录警告",
     )
     parser.add_argument(
         "--allow-unverified-comment-metadata",

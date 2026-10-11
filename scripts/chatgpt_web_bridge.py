@@ -57,8 +57,10 @@ def build_gpt_handoff_message(timeline_number: int, raw_links: list[str]) -> str
     numbered_links = "\n".join(f"{index}. {link}" for index, link in enumerate(links, 1))
     return (
         f"请读取以下私有 GitHub raw 链接，完成 Timeline {timeline_number} 的搜歌与歌单整理。"
-        "以合并提示词为任务说明，评论 JSON 只作候选证据。请返回完整歌单 Markdown；"
-        "若提示词包含 Biliup V3 命名上下文，在 Markdown 末尾保留唯一且完整的 V3 JSON。"
+        "以第三版合并提示词为本轮唯一任务说明，评论 JSON 只作候选证据，不得改用 V2 或旧版格式。"
+        "请返回完整歌单 Markdown，并在末尾保留唯一且完整的 V3 JSON。"
+        "V3 JSON 必须按输入顺序完整覆盖每个 video_id；不得根据稿件链接为空、当前标签页状态或 Biliup 稿件是否匹配来省略命名项。"
+        "submission_url 为空时原样保留空字符串；每个来源都使用合并提示词提供的真实原标题、APP 模板和完整标题骨架。"
         "不要投稿、上传或修改任何外部内容。若当前会话无法访问私有链接，请明确报告无法访问，不要猜测内容。\n\n"
         f"{numbered_links}\n"
     )

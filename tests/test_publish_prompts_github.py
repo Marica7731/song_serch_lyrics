@@ -125,7 +125,7 @@ class PublishPromptsGithubTests(unittest.TestCase):
             self.assertNotIn("visitorData", sanitized)
             self.assertNotIn("must not be published", sanitized)
 
-    def test_v3_publish_rejects_missing_comment_json_before_creating_output(self):
+    def test_v3_publish_keeps_prompt_when_candidate_comment_json_is_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             repo = root / "repo"
@@ -136,17 +136,30 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
                 encoding="utf-8",
             )
+            missing_comment = root / "video123456.info.json"
             with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
-                publish_prompts_github, "_git"
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
             ) as git:
-                result = publish_prompts_github.publish(merged, [], "batch")
+                result = publish_prompts_github.publish(merged, [], "batch", [missing_comment])
 
-            self.assertFalse(result["pushed"])
-            self.assertIn("requires one complete comment JSON", result["reason"])
-            self.assertFalse((repo / "published_prompts").exists())
-            git.assert_not_called()
+            self.assertTrue(result["pushed"])
+            self.assertEqual(result["published"], 1)
+            self.assertTrue(any("cannot read comment JSON" in warning for warning in result["warnings"]))
+            self.assertTrue(any("Comment candidates unavailable" in warning for warning in result["warnings"]))
+            self.assertTrue((repo / "published_prompts").exists())
+            comments_dir = (
+                repo
+                / "published_prompts"
+                / publish_prompts_github.time.strftime("%Y-%m-%d")
+                / "batch"
+                / "comments"
+            )
+            self.assertFalse(comments_dir.exists())
+            git.assert_called()
 
-    def test_v3_publish_rejects_unfinished_or_mismatched_comment_cache(self):
+    def test_v3_publish_keeps_prompt_when_candidate_comment_cache_is_incomplete(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             repo = root / "repo"
@@ -163,14 +176,25 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
-                publish_prompts_github, "_git"
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
             ) as git:
                 result = publish_prompts_github.publish(merged, [], "batch", [comment_json])
 
-            self.assertFalse(result["pushed"])
-            self.assertIn("not marked empty", result["reason"])
-            self.assertFalse((repo / "published_prompts").exists())
-            git.assert_not_called()
+            self.assertTrue(result["pushed"])
+            self.assertEqual(result["published"], 1)
+            self.assertTrue(any("not marked empty" in warning for warning in result["warnings"]))
+            self.assertTrue((repo / "published_prompts").exists())
+            comments_dir = (
+                repo
+                / "published_prompts"
+                / publish_prompts_github.time.strftime("%Y-%m-%d")
+                / "batch"
+                / "comments"
+            )
+            self.assertFalse(comments_dir.exists())
+            git.assert_called()
 
     def test_v3_publish_can_include_comments_with_unverified_fetch_completeness(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -223,6 +247,213 @@ class PublishPromptsGithubTests(unittest.TestCase):
             self.assertNotIn("raw", comments_path.read_text(encoding="utf-8"))
             self.assertNotIn("must not be published", comments_path.read_text(encoding="utf-8"))
 
+    def test_v3_publish_keeps_extra_comment_sources_as_search_candidates(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                encoding="utf-8",
+            )
+            matched = root / "video123456.info.json"
+            unmatched = root / "other123456.info.json"
+            matched.write_text(
+                '{"id":"video123456","comments":[{"text":"matched candidate"}],"raw":{}}',
+                encoding="utf-8",
+            )
+            unmatched.write_text(
+                '{"id":"other123456","comments":[{"text":"unmatched candidate"}],"raw":{}}',
+                encoding="utf-8",
+            )
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ):
+                result = publish_prompts_github.publish(
+                    merged,
+                    [],
+                    "batch",
+                    [matched, unmatched],
+                    allow_unverified_comments=True,
+                )
+
+            self.assertTrue(result["pushed"])
+            comments_path = (
+                repo
+                / "published_prompts"
+                / publish_prompts_github.time.strftime("%Y-%m-%d")
+                / "batch"
+                / "comments"
+                / "youtube_comments_merged.json"
+            )
+            payload = json.loads(comments_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {item["video_id"] for item in payload["sources"]},
+                {"video123456", "other123456"},
+            )
+
+    def test_v3_prompt_without_open_draft_publishes_with_complete_source_context(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            video_id = "video123456"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "## 本机 Biliup V3 命名上下文\n"
+                "待命名稿件：\n"
+                f"1. video_id: {video_id}\n"
+                "稿件链接：（尚未投稿）\n"
+                "原标题：Original title\n"
+                "APP 模板：${template_title} ${translated_title}\n"
+                "变量已展开的完整标题骨架：歌切 <translated_title>\n"
+                "## 输入文件\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ):
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertTrue(result["pushed"])
+
+    def test_no_change_commit_still_pushes_existing_local_commit(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "## 本机 Biliup V3 命名上下文\n"
+                "待命名稿件：\n"
+                "1. video_id: video123456\n"
+                "原标题：Original title\n"
+                "APP 模板：${template_title} ${translated_title}\n"
+                "变量已展开的完整标题骨架：歌切 <translated_title>\n"
+                "## 输入文件\n",
+                encoding="utf-8",
+            )
+            calls: list[tuple[str, ...]] = []
+
+            def fake_git(*args: str, timeout: int = 120):
+                calls.append(args)
+                if args[0] == "commit":
+                    return subprocess.CompletedProcess(args, 1, "nothing to commit, working tree clean", "")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git", side_effect=fake_git
+            ):
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertTrue(result["pushed"])
+            self.assertFalse(result["commit_created"])
+            self.assertEqual(calls[-1], ("push", "origin", "song_serch_lyrics"))
+
+    def test_remote_advance_fetches_rebases_and_retries_push_once(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text("V3 prompt", encoding="utf-8")
+            calls: list[tuple[str, ...]] = []
+
+            def fake_git(*args: str, timeout: int = 120):
+                calls.append(args)
+                if args[0] == "push" and len([call for call in calls if call[0] == "push"]) == 1:
+                    return subprocess.CompletedProcess(
+                        args,
+                        1,
+                        "remote transaction rejected",
+                        " ! [remote rejected] song_serch_lyrics -> song_serch_lyrics "
+                        "(cannot lock ref 'refs/heads/song_serch_lyrics': is at abc123 but expected def456)",
+                    )
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git", side_effect=fake_git
+            ):
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertTrue(result["pushed"])
+            self.assertEqual(
+                [call[0] for call in calls],
+                ["add", "diff", "push", "fetch", "rebase", "push"],
+            )
+            self.assertEqual(
+                result["push_attempts"],
+                [
+                    {
+                        "attempt": 1,
+                        "returncode": 1,
+                        "stdout": "remote transaction rejected",
+                        "stderr": " ! [remote rejected] song_serch_lyrics -> song_serch_lyrics "
+                        "(cannot lock ref 'refs/heads/song_serch_lyrics': is at abc123 but expected def456)",
+                    },
+                    {"attempt": 2, "returncode": 0, "stdout": "", "stderr": ""},
+                ],
+            )
+
+    def test_failure_receipt_keeps_stdout_and_stderr_in_the_reason(self):
+        result = publish_prompts_github._git_failure(
+            2,
+            "push_prompt_files",
+            ("push", "origin", "song_serch_lyrics"),
+            subprocess.CompletedProcess(
+                ["git", "push"],
+                1,
+                "fatal: remote ref advanced",
+                "warning: CRLF will be replaced by LF\nerror: failed to push",
+            ),
+        )
+
+        self.assertIn("fatal: remote ref advanced", result["reason"])
+        self.assertIn("error: failed to push", result["reason"])
+        self.assertIn("warning: CRLF", result["stderr"])
+
+    def test_rebase_failure_receipt_keeps_actual_command_and_output(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text("V3 prompt", encoding="utf-8")
+
+            def fake_git(*args: str, timeout: int = 120):
+                if args[0] == "push":
+                    return subprocess.CompletedProcess(
+                        args, 1, "", "rejected: remote contains work; fetch first"
+                    )
+                if args[0] == "rebase":
+                    if len(args) > 1 and args[1] == "--abort":
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    return subprocess.CompletedProcess(
+                        args, 1, "Auto-merging prompt.md", "CONFLICT (content): conflict in prompt.md"
+                    )
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git", side_effect=fake_git
+            ):
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertFalse(result["pushed"])
+            self.assertEqual(result["failed_stage"], "rebase_remote_branch")
+            self.assertEqual(result["command"][:4], ["git", "-C", str(repo), "rebase"])
+            self.assertEqual(result["returncode"], 1)
+            self.assertEqual(result["stdout"], "Auto-merging prompt.md")
+            self.assertIn("CONFLICT (content)", result["stderr"])
+            self.assertIn("CONFLICT (content)", result["reason"])
+            self.assertEqual(result["rebase_abort_returncode"], 0)
 
 if __name__ == "__main__":
     unittest.main()

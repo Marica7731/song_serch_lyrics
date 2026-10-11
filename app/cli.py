@@ -46,6 +46,7 @@ MERGED_GPT_PROMPT_V3 = "网页版GPT大搜歌提示词_V3.md"
 ASR_PROMPT_STATUS_PREFIX = "__ASR_STATUS__:"
 TAIPEI_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Taipei")
 _PRODUCTION_NOTICE_LOG: Path | None = None
+_PRODUCTION_TIMELINE_NUMBER: int | None = None
 
 
 def _emit_production_stage(
@@ -61,6 +62,7 @@ def _emit_production_stage(
     elapsed_seconds = round(time.monotonic() - workflow_started_monotonic, 3)
     payload = {
         "event": "production_stage",
+        "timeline_number": _PRODUCTION_TIMELINE_NUMBER,
         "stage": stage,
         "status": status,
         "timestamp_taipei": now_taipei.isoformat(timespec="seconds"),
@@ -84,6 +86,7 @@ def _emit_production_stage(
         now_utc - timedelta(seconds=elapsed_seconds),
         elapsed_seconds,
         details,
+        timeline_number=_PRODUCTION_TIMELINE_NUMBER,
     )
     script = Path(__file__).resolve().parents[1] / "scripts" / "send_feishu_notice.py"
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -94,6 +97,7 @@ def _emit_production_stage(
             log_handle = _PRODUCTION_NOTICE_LOG.open("a", encoding="utf-8")
             log_handle.write(
                 f"[dispatch] {now_taipei.isoformat(timespec='seconds')} "
+                f"timeline_number={_PRODUCTION_TIMELINE_NUMBER or 'unknown'} "
                 f"stage={stage!r} status={status!r} elapsed_seconds={elapsed_seconds:.3f}\n"
             )
             log_handle.flush()
@@ -1076,6 +1080,8 @@ def _build_merged_gpt_prompt(
 ) -> str:
     naming_prompt = str((biliup_context or {}).get("naming_prompt") or "").strip()
     context_items = (biliup_context or {}).get("items") or []
+    if biliup_context is not None and (not naming_prompt or not context_items):
+        raise ValueError("V3 提示词必须包含每个来源的完整 Biliup 命名上下文")
     unique_video_ids = list(
         dict.fromkeys(
             str(item.get("video_id") or "").strip()
@@ -1105,7 +1111,7 @@ def _build_merged_gpt_prompt(
                 "",
                 "## 本轮协议版本",
                 "",
-                "本文件是本轮唯一的 V3 提示词。不得复用、降级到或合并 V2 命名提示词；V3 命名只能使用下方本机 Biliup 实时匹配上下文。上下文未匹配的视频仍须完成 ASR/搜歌 Markdown，但不能输出该视频的 V3 JSON。",
+                "本文件是本轮唯一的 V3 提示词。不得复用、降级到或合并 V2 命名提示词。下方命名上下文由本机 Biliup 按每个来源的实际模板路由生成；每个来源都必须使用真实原标题、APP 模板和完整标题骨架，并在末尾 V3 JSON 中保留对应命名项。",
                 "",
             ]
             if biliup_context is not None
@@ -1120,9 +1126,9 @@ def _build_merged_gpt_prompt(
         "1. 本组合提示词是唯一输出协议，优先于下方输入提示词中可能存在的旧格式要求。始终生成一个完整标准歌单 Markdown 文件，不按视频拆成多条消息。将完整正文保存并作为可下载 `.md` 附件返回，附件文件名使用短 ASCII 英文名 `songlist_vtuber_group01_merged.md`；正文第一行仍使用 `文件名：" + file_name_pattern + "`。有 V3 命名上下文时，唯一的 `biliup-title-naming/v3` JSON 代码块必须放在同一个 Markdown 文件末尾；不得另附 JSON 文件、不得只返回 JSON。不要把完整文件以内联代码块或聊天正文展开。如果当前环境无法创建可下载附件，且没有明确提供并可访问的私库上传目标，只返回单行 `ATTACHMENT_UNAVAILABLE`，不要输出文件正文、部分正文或长摘要。",
         "1.1 附件文件名使用 ASCII 仅为确保下载兼容；文件正文内部仍按标准保留三个 ` ```text ` 歌单代码块，以及末尾唯一的 ` ```json ` 代码块。",
         "1.2 英文文件名不等于英文翻译：正文中的日文原标题、艺人名和 `文件名：` 行全部保持项目标准。",
-        "1.3 只有输入含有本机 Biliup 应用生成的完整 `待命名稿件` 上下文时才生成 JSON；逐项原样使用其中的 `video_id`、`submission_url`、原标题、APP 模板、变量已展开的完整标题骨架和当前分 P 数，不得猜测。没有上下文时只输出歌单 Markdown，不臆造 v3 JSON。",
-        "1.4 对提供了 Biliup 上下文的视频，在搜歌同一轮翻译原标题并填入 `translated_title`，再按应用给出的完整标题骨架生成 `final_title`。本提示词明确要求本轮完成搜歌，因此 `part_titles` 必须逐行、一对一、按顺序复制本轮最终 Markdown 中该视频 `## 主歌单` 的 `NN. 歌名 - 歌手`，保留编号、日文官方曲名和歌手；不得翻译歌曲名、使用时间索引格式，或把直播原标题拆成句子/短语作为分 P。Biliup 上下文中的 `分 P 原标题` 如果是文件名或 V1 编号，只是源文件标识，绝不能写入 `part_titles`。该格式供 Biliup 从歌名提取歌曲标签。",
-        "1.5 `part_titles` 条数必须同时等于已确认主歌单行数和 Biliup 上下文中的当前分 P 数。若三者不一致，完成正常歌单 Markdown，但不要输出可导入的部分 JSON；仅追加一行数量不匹配诊断，禁止补写、拆分、合并、遗漏或重排歌曲。",
+        "1.3 本轮输入中的每个来源视频都必须在末尾 V3 JSON 中恰有一项，顺序与输入一致；逐项原样使用本机 Biliup 命名上下文提供的 `video_id`、`submission_url`、原标题、APP 模板和完整标题骨架，不得遗漏或猜测。打开的稿件标签页只提供现有稿件链接与分 P 数，不决定是否生成该来源的标题项。",
+        "1.4 对每个来源视频，在搜歌同一轮翻译原标题并填入 `translated_title`，再按应用给出的完整标题骨架生成 `final_title`。`part_titles` 必须逐行、一对一、按顺序复制本轮最终 Markdown 中该视频 `## 主歌单` 的 `NN. 歌名 - 歌手`，保留编号、日文官方曲名和歌手；不得翻译歌曲名、使用时间索引格式，或把直播原标题拆成句子/短语作为分 P。Biliup 上下文中的 `分 P 原标题` 如果是文件名或 V1 编号，只是源文件标识，绝不能写入 `part_titles`。该格式供 Biliup 从歌名提取歌曲标签。",
+        "1.5 `part_titles` 数量必须按本轮该视频已核实的主歌单行数生成。当前稿件分 P 数仅作对照；数量不同也必须完整保留标题、最终标题和全部主歌单分 P 名称，不得据此删减 V3 JSON。没有可用稿件链接时 `submission_url` 保持空字符串，稿件页状态不决定该来源的命名结果。",
         "2. 按来源视频顺序保留每个视频的完整 section；多视频时在每个 section 开头重复 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。单视频直接使用该视频标准文件名，不伪造组合并编号。",
         "3. 不得输出不可复制的富文本、表格、引用脚注、`[1]` 参考文献定义、拆散的文件正文或仅在聊天气泡里显示的结果；也不要输出来源、链接、查询记录或证据表。",
         "4. 每个 section 内容使用固定 Markdown 结构：标准文件名行、标题、一段主歌单 `text` 代码块、一段开始时间版索引 `text` 代码块、一段起止时间版索引 `text` 代码块。",
@@ -1191,21 +1197,6 @@ def _build_merged_gpt_prompt(
             "下列字段由 Biliup 的实际来源匹配器和 APP 模板解析器生成。只使用这些真实值；其命名规则只约束 V3 字段，最终仍遵守本组合提示词的单一 Markdown 文件协议。",
             "",
             naming_prompt,
-            "",
-        ]
-    unmatched_video_ids = [
-        str(video_id).strip()
-        for video_id in (biliup_context or {}).get("unmatched_video_ids", [])
-        if str(video_id).strip()
-    ]
-    if unmatched_video_ids:
-        input_section_index = lines.index("## 输入文件")
-        lines[input_section_index:input_section_index] = [
-            "## V3 命名上下文未匹配",
-            "",
-            "以下视频没有从 Biliup 实际匹配到已保存 APP 模板。仍须正常完成这些视频的 ASR 搜歌和标准歌单 Markdown；不得猜测或伪造模板、标题骨架、稿件链接或 V3 JSON 项。若其他视频有真实命名上下文，JSON 只包含那些上下文中明确列出的 ID。",
-            "",
-            "未匹配 video_id：" + ", ".join(unmatched_video_ids),
             "",
         ]
     if timeline_text:
@@ -2172,11 +2163,11 @@ def _build_biliup_v3_context(
     source_root = Path(render_output_root or root).resolve()
     folder_by_video_id = _folder_by_video_id(source_root)
     items = []
-    unmatched: list[dict[str, str]] = []
+    context_errors: list[dict[str, str]] = []
     for video_id in video_ids:
         folder = folder_by_video_id.get(video_id)
         if not folder:
-            unmatched.append({
+            context_errors.append({
                 "video_id": video_id,
                 "reason": f"Resolve 输出根目录中找不到对应源名称目录：{source_root}",
             })
@@ -2186,7 +2177,7 @@ def _build_biliup_v3_context(
             str(folder),
         )
         if not date_match:
-            unmatched.append({"video_id": video_id, "reason": "clipa 目录名缺少 [YYYY-MM-DD][video_id] 匹配字段"})
+            context_errors.append({"video_id": video_id, "reason": "clipa 目录名缺少 [YYYY-MM-DD][video_id] 匹配字段"})
             continue
         items.append(
             {
@@ -2195,41 +2186,37 @@ def _build_biliup_v3_context(
             }
         )
 
+    if context_errors:
+        details = "; ".join(f"{item['video_id']}: {item['reason']}" for item in context_errors)
+        raise RuntimeError(f"V3 来源资料未完整对应：{details}")
     if not items:
-        return {
-            "items": [],
-            "naming_prompt": "",
-            "unmatched_video_ids": [item["video_id"] for item in unmatched],
-            "unmatched_errors": unmatched,
-        }
+        raise RuntimeError("V3 命名上下文没有来源视频")
 
     arguments: dict[str, Any] = {"items": items}
     if uid is not None:
         arguments["uid"] = uid
-    try:
-        client = BiliupMcpClient.from_default_config()
-    except Exception as exc:  # noqa: BLE001 - ASR can still proceed without naming context.
-        unmatched.extend({"video_id": item["videoId"], "reason": str(exc)[:300]} for item in items)
-        return {
-            "items": [],
-            "naming_prompt": "",
-            "unmatched_video_ids": [item["video_id"] for item in unmatched],
-            "unmatched_errors": unmatched,
-        }
+    client = BiliupMcpClient.from_default_config()
 
     def _validated_context(value: Any, expected_ids: list[str]) -> dict[str, Any]:
         if not isinstance(value, dict):
             raise RuntimeError("Biliup MCP 没有返回结构化命名上下文")
         if not str(value.get("naming_prompt") or "").strip():
             raise RuntimeError("Biliup MCP 没有返回 V3 命名提示词")
-        returned_ids = {
-            str(item.get("video_id") or "").strip()
-            for item in value.get("items", [])
-            if isinstance(item, dict)
-        }
+        returned_items = [
+            item for item in value.get("items", [])
+            if isinstance(item, dict) and str(item.get("video_id") or "").strip()
+        ]
+        returned_ids = [str(item.get("video_id") or "").strip() for item in returned_items]
         missing_ids = [video_id for video_id in expected_ids if video_id not in returned_ids]
-        if missing_ids:
-            raise RuntimeError(f"Biliup MCP 命名上下文缺少视频：{', '.join(missing_ids)}")
+        duplicate_ids = [video_id for video_id in expected_ids if returned_ids.count(video_id) > 1]
+        unexpected_ids = [video_id for video_id in returned_ids if video_id not in expected_ids]
+        if missing_ids or duplicate_ids or unexpected_ids:
+            raise RuntimeError(
+                "Biliup MCP 命名上下文来源数量不一致："
+                f"missing={missing_ids}; duplicate={duplicate_ids}; unexpected={unexpected_ids}"
+            )
+        items_by_id = {str(item["video_id"]).strip(): item for item in returned_items}
+        value["items"] = [items_by_id[video_id] for video_id in expected_ids]
         return value
 
     try:
@@ -2237,8 +2224,8 @@ def _build_biliup_v3_context(
             client.call_tool("get_batch_title_context", arguments),
             [item["videoId"] for item in items],
         )
-    except Exception as batch_error:  # noqa: BLE001 - isolate missing source/template matches per video.
-        matched_items = []
+    except Exception as batch_error:  # noqa: BLE001 - recover each source independently, then require full coverage.
+        single_items = []
         single_contexts = []
         for item in items:
             try:
@@ -2248,20 +2235,20 @@ def _build_biliup_v3_context(
                     [item["videoId"]],
                 )
                 if single_context.get("items"):
-                    matched_items.append(item)
+                    single_items.append(item)
                     single_contexts.append(single_context)
             except Exception as item_error:  # noqa: BLE001 - report only this item's diagnostic.
-                unmatched.append({
+                context_errors.append({
                     "video_id": item["videoId"],
                     "reason": str(item_error)[:300] or str(batch_error)[:300],
                 })
 
-        if matched_items:
-            matched_arguments = {**arguments, "items": matched_items}
+        if single_items:
+            matched_arguments = {**arguments, "items": single_items}
             try:
                 context = _validated_context(
                     client.call_tool("get_batch_title_context", matched_arguments),
-                    [item["videoId"] for item in matched_items],
+                    [item["videoId"] for item in single_items],
                 )
             except Exception:  # noqa: BLE001 - individual verified contexts remain usable.
                 context = {
@@ -2280,18 +2267,20 @@ def _build_biliup_v3_context(
         else:
             context = {"items": [], "naming_prompt": ""}
 
-    returned_ids = {
-        str(item.get("video_id") or "").strip()
-        for item in context.get("items", [])
-        if isinstance(item, dict)
-    }
-    already_unmatched = {item["video_id"] for item in unmatched}
-    for item in items:
-        video_id = item["videoId"]
-        if video_id not in returned_ids and video_id not in already_unmatched:
-            unmatched.append({"video_id": video_id, "reason": "Biliup MCP 未返回该视频的模板上下文"})
-    context["unmatched_video_ids"] = [item["video_id"] for item in unmatched]
-    context["unmatched_errors"] = unmatched
+    expected_ids = [item["videoId"] for item in items]
+    try:
+        context = _validated_context(context, expected_ids)
+    except Exception as exc:  # noqa: BLE001 - never build a partial V3 prompt.
+        if context_errors:
+            details = "; ".join(
+                f"{item['video_id']}: {item['reason']}" for item in context_errors
+            )
+            raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{details}") from exc
+        raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{exc}") from exc
+    if context_errors:
+        details = "; ".join(f"{item['video_id']}: {item['reason']}" for item in context_errors)
+        raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{details}")
+    context["context_errors"] = []
     return context
 
 
@@ -2864,9 +2853,11 @@ def main() -> None:
         workflow_started_monotonic = time.monotonic()
         workflow_started_at_dt = datetime.now(timezone.utc)
         workflow_started_at = workflow_started_at_dt.isoformat()
-        global _PRODUCTION_NOTICE_LOG
+        global _PRODUCTION_NOTICE_LOG, _PRODUCTION_TIMELINE_NUMBER
         root = Path(args.root_dir).resolve()
         _PRODUCTION_NOTICE_LOG = root / "production_feishu_notices.log"
+        timeline_match = re.search(r"_Timeline(\d+)(?:_|$)", root.name)
+        _PRODUCTION_TIMELINE_NUMBER = int(timeline_match.group(1)) if timeline_match else None
         _emit_production_stage(
             "ASR 工作流",
             "started",
@@ -3608,25 +3599,25 @@ def main() -> None:
                         args.biliup_uid,
                         render_output_root=render_output_root,
                     )
-                except Exception as exc:  # noqa: BLE001 - naming metadata must not block ASR/search.
-                    biliup_title_context = {
-                        "items": [],
-                        "naming_prompt": "",
-                        "unmatched_video_ids": list(v3_video_ids),
-                        "unmatched_errors": [{"video_id": "*", "reason": str(exc)[:300]}],
-                    }
-                matched_v3_count = len(biliup_title_context.get("items", []))
-                unmatched_v3_ids = biliup_title_context.get("unmatched_video_ids", [])
+                except Exception as exc:  # noqa: BLE001 - never publish an incomplete V3 prompt.
+                    _emit_production_stage(
+                        "Biliup V3 上下文",
+                        "failed",
+                        f"source_count={len(v3_video_ids)} detail={str(exc)[:500]}",
+                        workflow_started_monotonic,
+                        notify=True,
+                    )
+                    raise RuntimeError(f"无法生成覆盖全部来源的 V3 命名上下文：{exc}") from exc
+                context_count = len(biliup_title_context.get("items", []))
                 print(
-                    f"[stage] V3 命名上下文完成：{matched_v3_count}/{len(v3_video_ids)}，"
-                    f"耗时={time.monotonic() - context_started:.3f}s；"
-                    f"未匹配={','.join(str(item) for item in unmatched_v3_ids) or '-'}",
+                    f"[stage] V3 命名上下文完成：{context_count}/{len(v3_video_ids)} 个来源完整覆盖，"
+                    f"耗时={time.monotonic() - context_started:.3f}s",
                     flush=True,
                 )
                 _emit_production_stage(
                     "Biliup V3 上下文",
                     "completed",
-                    f"matched={matched_v3_count}/{len(v3_video_ids)} unmatched={len(unmatched_v3_ids)} elapsed={time.monotonic() - context_started:.3f}s",
+                    f"covered={context_count}/{len(v3_video_ids)} elapsed={time.monotonic() - context_started:.3f}s",
                     workflow_started_monotonic,
                     notify=True,
                 )
@@ -3795,7 +3786,7 @@ def main() -> None:
                             for item in (biliup_title_context or {}).get("items", [])
                             if isinstance(item, dict)
                         ],
-                        "unmatched_video_ids": (biliup_title_context or {}).get("unmatched_video_ids", []),
+                        "context_errors": (biliup_title_context or {}).get("context_errors", []),
                     },
                     "legacy_merged_markdown_archived": legacy_merged_markdown_archived,
                     "archived_precheck": archived_precheck,

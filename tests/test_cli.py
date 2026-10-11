@@ -355,7 +355,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("只返回单行 `ATTACHMENT_UNAVAILABLE`", text)
         self.assertIn("不要输出文件正文、部分正文或长摘要", text)
         self.assertNotIn("四反引号外层 `markdown` 代码块承载整个文件", text)
-        self.assertIn("原样使用其中的 `video_id`、`submission_url`、原标题、APP 模板", text)
+        self.assertIn("逐项原样使用本机 Biliup 命名上下文提供的 `video_id`、`submission_url`", text)
         self.assertIn("APP 模板：${template_title}${index}[${date}]${translated_title}", text)
         self.assertIn("来源直播链接（仅供核对）", text)
         self.assertIn("`NN. 歌名 - 歌手`", text)
@@ -363,7 +363,8 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("或把直播原标题拆成句子/短语作为分 P", text)
         self.assertIn("必须逐行、一对一、按顺序复制本轮最终 Markdown 中该视频 `## 主歌单`", text)
         self.assertIn("如果是文件名或 V1 编号，只是源文件标识，绝不能写入 `part_titles`", text)
-        self.assertIn("完成正常歌单 Markdown，但不要输出可导入的部分 JSON", text)
+        self.assertIn("V3 JSON", text)
+        self.assertIn("每个来源视频都必须在末尾 V3 JSON 中恰有一项", text)
         self.assertIn("## 主歌单", text)
         self.assertIn("## 开始时间版索引", text)
         self.assertIn("## 起止时间版索引", text)
@@ -422,13 +423,16 @@ class BatchMergedPromptTests(unittest.TestCase):
             prompt.write_text("ASR prompt\n", encoding="utf-8")
             text = _build_merged_gpt_prompt(
                 [prompt],
-                biliup_context={"items": [], "naming_prompt": "", "unmatched_video_ids": ["bbb22222222"]},
+                biliup_context={
+                    "items": [{"video_id": "bbb22222222"}],
+                    "naming_prompt": "video_id: bbb22222222\n原标题：标题\nAPP 模板：群友推荐\n变量已展开的完整标题骨架：群友推荐 <translated_title>",
+                },
             )
 
         self.assertIn("biliup-songlist-prompt-protocol: biliup-title-naming/v3", text)
         self.assertIn("不得复用、降级到或合并 V2 命名提示词", text)
 
-    def test_build_biliup_v3_context_keeps_matches_when_another_template_is_missing(self):
+    def test_build_biliup_v3_context_recovers_every_source_after_batch_lookup_error(self):
         selected_id = "aaa11111111"
         unmatched_id = "bbb22222222"
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,10 +440,13 @@ class BatchMergedPromptTests(unittest.TestCase):
             unmatched_folder = Path(tmp) / f"[2026-10-03][{unmatched_id}] unmatched"
             client = mock.Mock()
             client.call_tool.side_effect = [
-                RuntimeError("batch has an unmatched template"),
+                RuntimeError("batch response omitted one source"),
                 {"items": [{"video_id": selected_id}], "naming_prompt": "selected prompt"},
-                RuntimeError("template missing"),
-                {"items": [{"video_id": selected_id}], "naming_prompt": "selected prompt"},
+                {"items": [{"video_id": unmatched_id}], "naming_prompt": "second prompt"},
+                {
+                    "items": [{"video_id": selected_id}, {"video_id": unmatched_id}],
+                    "naming_prompt": "selected prompt\nsecond prompt",
+                },
             ]
             with mock.patch(
                 "app.cli._folder_by_video_id",
@@ -451,28 +458,67 @@ class BatchMergedPromptTests(unittest.TestCase):
                     Path(tmp), [selected_id, unmatched_id], uid=12345
                 )
 
-        self.assertEqual([item["video_id"] for item in result["items"]], [selected_id])
-        self.assertEqual(result["naming_prompt"], "selected prompt")
-        self.assertEqual(result["unmatched_video_ids"], [unmatched_id])
+        self.assertEqual([item["video_id"] for item in result["items"]], [selected_id, unmatched_id])
+        self.assertEqual(result["naming_prompt"], "selected prompt\nsecond prompt")
+        self.assertEqual(result["context_errors"], [])
         self.assertEqual(client.call_tool.call_count, 4)
 
-    def test_merged_prompt_reports_unmatched_v3_context_without_inventing_templates(self):
+    def test_build_biliup_v3_context_never_returns_a_partial_source_set(self):
+        first_id = "aaa11111111"
+        second_id = "bbb22222222"
+        with tempfile.TemporaryDirectory() as tmp:
+            folders = {
+                first_id: Path(tmp) / f"[2026-10-03][{first_id}] first",
+                second_id: Path(tmp) / f"[2026-10-03][{second_id}] second",
+            }
+            client = mock.Mock()
+            client.call_tool.side_effect = [
+                RuntimeError("batch response omitted one source"),
+                {"items": [{"video_id": first_id}], "naming_prompt": "first prompt"},
+                RuntimeError("source context request failed"),
+                {"items": [{"video_id": first_id}], "naming_prompt": "first prompt"},
+            ]
+            with mock.patch("app.cli._folder_by_video_id", return_value=folders), mock.patch(
+                "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
+            ):
+                with self.assertRaisesRegex(RuntimeError, f"V3 命名上下文未覆盖全部来源.*{second_id}"):
+                    _build_biliup_v3_context(Path(tmp), [first_id, second_id], uid=12345)
+
+        self.assertEqual(client.call_tool.call_count, 4)
+
+    def test_v3_prompt_refuses_to_emit_without_complete_source_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "asr.txt"
+            prompt.write_text("ASR prompt\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "必须包含每个来源的完整 Biliup 命名上下文"):
+                _build_merged_gpt_prompt(
+                    [prompt],
+                    biliup_context={"items": [], "naming_prompt": ""},
+                )
+
+    def test_open_tab_status_does_not_suppress_v3_title_context(self):
         with tempfile.TemporaryDirectory() as tmp:
             prompt = Path(tmp) / "asr.txt"
             prompt.write_text("ASR prompt\n", encoding="utf-8")
             text = _build_merged_gpt_prompt(
                 [prompt],
                 biliup_context={
-                    "items": [],
-                    "naming_prompt": "",
-                    "unmatched_video_ids": ["bbb22222222"],
+                    "items": [{"video_id": "aCGpCUoInOk"}],
+                    "naming_prompt": (
+                        "video_id: aCGpCUoInOk\n"
+                        "原标题：歌枠リレーで歌う\n"
+                        "APP 模板：${template_title}${index}[${date}]${translated_title}\n"
+                        "变量已展开的完整标题骨架：【歌切】[2026-10-11]<translated_title>"
+                    ),
                 },
             )
 
-        self.assertIn("## V3 命名上下文未匹配", text)
-        self.assertIn("仍须正常完成这些视频的 ASR 搜歌和标准歌单 Markdown", text)
-        self.assertIn("不得猜测或伪造模板", text)
-        self.assertIn("bbb22222222", text)
+        self.assertIn("video_id: aCGpCUoInOk", text)
+        self.assertIn("原标题：歌枠リレーで歌う", text)
+        self.assertIn("完整标题骨架：【歌切】[2026-10-11]<translated_title>", text)
+        self.assertIn("本轮输入中的每个来源视频都必须在末尾 V3 JSON 中恰有一项", text)
+        self.assertIn("part_titles` 数量必须按本轮该视频已核实的主歌单行数生成", text)
+        self.assertIn("稿件页状态不决定该来源的命名结果", text)
 
     def test_selected_file_transcription_accepts_external_wav_slice(self):
         with tempfile.TemporaryDirectory() as tmp:

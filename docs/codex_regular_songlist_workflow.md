@@ -113,7 +113,7 @@ EDL:
    不同事件批次可以并行核对；冲突项回到待处理队列，不阻塞其他视频。
 13. 最终根目录只保留每个视频一个 `歌单_*.md` 和必要时一个 `网页版GPT评论预检大提示词.md` / `网页版GPT大搜歌提示词.md`。不要再把大量 `Codex搜歌任务_*.md`、`网页搜歌提示词_*.txt` 长期散落在根目录；需要网页版 GPT 大上下文时合成一个大提示词文件。
 14. 最终歌单与两段时间戳索引都不写作品、动画、电影、游戏、角色或版本“歌曲来源”尾注。术力口/UTAU/CeVIO 原曲的歌手栏必须统一为 `P主 feat.音源`，`feat.` 后不留空格；翻唱者不能替代原曲作者和原始音源。
-15. 全文件夹识别的生产 DOpus 命令（包括 CUDA teardown 后自动续跑）必须启用 `--biliup-title-v3`。启动时从 ALE/EDL 确认视频 ID、日期，并经本机 Biliup MCP 读取 VTUBER 来源资料与 APP 模板；批量查询失败时逐视频重试。来源/模板缺失或 MCP 暂不可用时，记录未匹配 ID 并继续 ASR、评论候选和搜歌，不得因命名预检拖停音频工作；提示词只为 MCP 实际返回的模板上下文生成 V3 命名项，缺项仍完成标准歌单但不猜 APP 模板、标题骨架或 JSON。ALE/EDL 事件数不是投稿稿件分 P 数：只有匹配到打开稿件标签页时才使用其真实 P 数，否则按核实后主歌单行数生成，最终由 Biliup 导入预览校验。大搜歌任务保留原有 ASR、评论候选、联网歌词核实和三段 Markdown；同一 Markdown 文件末尾附唯一 v3 JSON。`part_titles` 按已核实 `主歌单` 的 `NN. 歌名 - 歌手` 行一对一原样映射，让 Biliup 能提取歌曲标签；禁止拆分直播标题或凭空补分 P。条数不匹配时保留歌单但不生成部分 JSON。隔离测试可额外传 `--no-publish-github`，避免归档测试产物。
+15. 全文件夹识别的生产 DOpus 命令（包括 CUDA teardown 后续跑）必须启用 `--biliup-title-v3`。启动时从 ALE/EDL 确认视频 ID、日期，并经本机 Biliup MCP 对每个来源解析实际模板路由和完整命名上下文；批量查询失败时逐视频重试。稿件页面是否打开、当前稿件是否存在、稿件分 P 数是否已知，都不能改变 V3 输入来源集合或导致标题项缺失。缺少模板上下文时先修复实际来源路由（合集来源按合集模板；无合集来源走配置的通用推荐模板），不得将来源归入缺项列表后继续发布不完整提示词。大搜歌任务保留原有 ASR、评论候选、联网歌词核实和三段 Markdown；同一 Markdown 文件末尾附唯一 V3 JSON。`part_titles` 按已核实 `主歌单` 的 `NN. 歌名 - 歌手` 行一对一原样映射，让 Biliup 能提取歌曲标签；禁止拆分直播标题或凭空补分 P。稿件分 P 数仅用于导入前核对，不得阻止完整歌单与 V3 JSON 的生成。隔离测试可额外传 `--no-publish-github`，避免归档测试产物。
 
 ASR + 独立分控对话识别的分组粒度、长尾处理和实测效率结论见 [codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)。后续会被 `E:\clip\a` 清理掉但值得复用的疑难歌词线索，提交到 [codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)。
 

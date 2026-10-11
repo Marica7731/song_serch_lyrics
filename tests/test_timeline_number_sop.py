@@ -18,10 +18,11 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from app.biliup_mcp import BiliupMcpClient
+from app.biliup_mcp import BiliupMcpClient, BiliupMcpError
 from scripts import chatgpt_web_bridge as bridge
 from scripts import chatgpt_default_browser_bridge as default_browser_bridge
 from scripts import resolve_timeline_sop_worker as resolve_worker
+from scripts import resolve_timeline_sop_batch_worker as batch_resolve_worker
 from scripts import timeline_console_tee
 from scripts import timeline_number_sop as timeline_sop
 
@@ -380,7 +381,7 @@ def test_parse_timeline_numbers_rejects_invalid_or_duplicate_values(specificatio
 
 def test_timeline_lock_reclaims_dead_process_owner(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
-    lock_path = runs_root / ".locks" / "ActiveTimelineSop.lock"
+    lock_path = runs_root / ".locks" / "Timeline21.lock"
     lock_path.parent.mkdir(parents=True)
     lock_path.write_text("48492 2026-10-11T16:17:00.232+08:00\n", encoding="utf-8")
     monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
@@ -398,7 +399,7 @@ def test_timeline_lock_reclaims_dead_process_owner(tmp_path: Path, monkeypatch):
 
 def test_timeline_lock_keeps_live_owner_and_reports_pid(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
-    lock_path = runs_root / ".locks" / "ActiveTimelineSop.lock"
+    lock_path = runs_root / ".locks" / "Timeline21.lock"
     lock_path.parent.mkdir(parents=True)
     lock_record = "48492 2026-10-11T16:17:00.232+08:00\n"
     lock_path.write_text(lock_record, encoding="utf-8")
@@ -433,23 +434,73 @@ def test_timeline_lock_does_not_fail_when_launcher_log_is_temporarily_unavailabl
     assert "TIMELINE_SOP_LAUNCHER_LOG_FAILURE: PermissionError" in capsys.readouterr().err
 
 
-def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tmp_path: Path, monkeypatch, capsys):
-    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+def _patch_timeline_batch_fakes(tmp_path: Path, monkeypatch, *, timeline_numbers: list[int]):
     calls: list[int] = []
+    barrier = threading.Barrier(len(timeline_numbers))
 
-    def fake_run(number, *, original_t0=None, continued_from_run_ids=None, _on_run_root=None):
+    class FinishedProcess:
+        returncode = 0
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    def fake_start_worker(plan_path, state_path, _console_path):
+        plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+        jobs = []
+        for entry in plan["timelines"]:
+            run_root = Path(entry["run_root"])
+            now = datetime.now().astimezone().isoformat(timespec="milliseconds")
+            (run_root / "resolve_export_ready.json").write_text(
+                json.dumps({"timeline_number": entry["timeline_number"]}), encoding="utf-8"
+            )
+            (run_root / "resolve_render_state.json").write_text(
+                json.dumps(
+                    {
+                        "timeline_number": entry["timeline_number"],
+                        "export_state": "completed",
+                        "render_state": "completed",
+                        "render_started_at": now,
+                        "terminal": "completed",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            jobs.append({"timeline_number": entry["timeline_number"], "job_id": f"job-{entry['timeline_number']}"})
+        Path(state_path).write_text(json.dumps({"state": "completed", "jobs": jobs}), encoding="utf-8")
+        return FinishedProcess()
+
+    def fake_run(
+        number,
+        *,
+        original_t0=None,
+        continued_from_run_ids=None,
+        _on_run_root=None,
+        _prepared_run_root=None,
+        _external_resolve_worker=False,
+        _batch_id="",
+    ):
         calls.append(number)
-        run_root = tmp_path / "per-timeline" / str(number)
-        run_root.mkdir(parents=True)
-        (run_root / "timeline_sop_state.json").write_text(
-            json.dumps({"terminal": "ready_for_manual_submission" if number != 19 else "partial"}),
-            encoding="utf-8",
-        )
+        assert _external_resolve_worker is True
+        assert _batch_id
+        barrier.wait(timeout=5)
+        run_root = Path(_prepared_run_root)
+        state = {"terminal": "ready_for_manual_submission" if number != 19 else "partial"}
+        (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
         if _on_run_root:
             _on_run_root(run_root)
         return 2 if number == 19 else 0
 
+    monkeypatch.setattr(timeline_sop, "_start_resolve_batch_worker", fake_start_worker)
     monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
+    return calls
+
+
+def test_timeline_batch_queues_resolve_once_and_runs_independent_lanes_concurrently(tmp_path: Path, monkeypatch, capsys):
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+    calls = _patch_timeline_batch_fakes(tmp_path, monkeypatch, timeline_numbers=[18, 19, 20, 21])
 
     result = timeline_sop.run_timeline_batch(
         timeline_sop.parse_timeline_numbers("18-21"),
@@ -457,7 +508,7 @@ def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tm
     )
 
     assert result == 2
-    assert calls == [18, 19, 20, 21]
+    assert sorted(calls) == [18, 19, 20, 21]
     batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
     manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
     assert manifest["timeline_numbers"] == [18, 19, 20, 21]
@@ -468,26 +519,12 @@ def test_timeline_batch_runs_each_number_in_order_and_continues_after_failure(tm
 
 def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
-    calls: list[int] = []
-
-    def fake_run(number, *, original_t0=None, continued_from_run_ids=None, _on_run_root=None):
-        calls.append(number)
-        run_root = tmp_path / "per-timeline" / str(number)
-        run_root.mkdir(parents=True)
-        (run_root / "timeline_sop_state.json").write_text(
-            json.dumps({"terminal": "ready_for_manual_submission"}),
-            encoding="utf-8",
-        )
-        if _on_run_root:
-            _on_run_root(run_root)
-        return 0
-
-    monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
+    calls = _patch_timeline_batch_fakes(tmp_path, monkeypatch, timeline_numbers=[22, 23])
 
     result = timeline_sop.run_timeline_batch([22, 23], requested_spec="22,23")
 
     assert result == 0
-    assert calls == [22, 23]
+    assert sorted(calls) == [22, 23]
     batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
     manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
     assert manifest["timeline_numbers"] == [22, 23]
@@ -496,6 +533,7 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["state"] == "completed"
     assert manifest["automatic_submission_called"] is False
     assert manifest["automatic_submission_called"] is False
+    assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
 
 
 def test_render_settings_put_source_name_token_in_directory_and_keep_one_timeline_job(tmp_path: Path):
@@ -509,6 +547,220 @@ def test_render_settings_put_source_name_token_in_directory_and_keep_one_timelin
         "MarkOut": 999,
         "TargetDir": str(expected_target),
     }
+
+
+def test_resolve_batch_worker_adds_every_timeline_before_starting_one_queue(tmp_path: Path, monkeypatch):
+    from scripts import resolve_timeline_sop_worker
+
+    module_dir = tmp_path / "resolve-modules"
+    module_dir.mkdir()
+    monkeypatch.setenv("RESOLVE_SCRIPT_API", str(module_dir))
+
+    class Timeline:
+        def __init__(self, number: int):
+            self.number = number
+            self.name = f"Timeline {number}"
+
+        def GetName(self):
+            return self.name
+
+        def GetUniqueId(self):
+            return f"timeline-{self.number}"
+
+        def Export(self, path, _kind, _sidecars):
+            Path(path).write_text(f"Timeline {self.number}", encoding="utf-8")
+            return True
+
+        def SetCurrentTimecode(self, _timecode):
+            return True
+
+        def GetSetting(self, name):
+            return {
+                "timelineFrameRate": "30",
+                "timelineResolutionWidth": "1920",
+                "timelineResolutionHeight": "1080",
+            }[name]
+
+        def GetEndFrame(self):
+            return 300
+
+    class TimelineClip:
+        def GetMediaPoolItem(self):
+            return self
+
+    class MediaPool:
+        def SetSelectedClip(self, _item):
+            return True
+
+    class Project:
+        def __init__(self):
+            self.timelines = {number: Timeline(number) for number in (25, 26)}
+            self.current = self.timelines[25]
+            self.jobs = []
+            self.started = False
+            self.start_calls = []
+
+        def GetCurrentProject(self):
+            return self
+
+        def GetName(self):
+            return "Test Project"
+
+        def IsRenderingInProgress(self):
+            return False
+
+        def GetRenderPresetList(self):
+            return ["4500"]
+
+        def GetCurrentTimeline(self):
+            return self.current
+
+        def SetCurrentTimeline(self, timeline):
+            self.current = timeline
+            return True
+
+        def GetCurrentRenderMode(self):
+            return 0
+
+        def SetCurrentRenderMode(self, _mode):
+            return True
+
+        def LoadRenderPreset(self, name):
+            return name == "4500"
+
+        def GetMediaPool(self):
+            return MediaPool()
+
+        def SetRenderSettings(self, settings):
+            self.render_settings = dict(settings)
+            return True
+
+        def AddRenderJob(self):
+            number = self.current.number
+            job_id = f"job-{number}"
+            self.jobs.append({
+                **self.render_settings,
+                "JobId": job_id,
+                "TimelineName": self.current.name,
+                "FormatWidth": 1920,
+                "FormatHeight": 1080,
+            })
+            return job_id
+
+        def DeleteRenderJob(self, job_id):
+            self.jobs = [job for job in self.jobs if job["JobId"] != job_id]
+            return True
+
+        def GetRenderJobs(self):
+            return list(self.jobs)
+
+        def GetRenderJobStatus(self, _job_id):
+            return {"JobStatus": "Complete", "CompletionPercentage": 100} if self.started else {"JobStatus": "Ready"}
+
+        def StartRendering(self, job_ids):
+            # The batch must be fully prepared before the queue is launched.
+            assert len(self.jobs) == 2
+            self.start_calls.append(list(job_ids))
+            self.started = True
+            return True
+
+    class Resolve:
+        EXPORT_ALE = "ALE"
+        EXPORT_EDL = "EDL"
+        EXPORT_NONE = "NONE"
+
+        def __init__(self, project):
+            self.project = project
+
+        def GetProjectManager(self):
+            return self
+
+        def GetCurrentProject(self):
+            return self.project
+
+        def GetCurrentPage(self):
+            return "edit"
+
+        def OpenPage(self, _page):
+            return True
+
+    project = Project()
+    resolve = Resolve(project)
+    monkeypatch.setitem(
+        sys.modules,
+        "DaVinciResolveScript",
+        types.SimpleNamespace(scriptapp=lambda _name: resolve),
+    )
+    monkeypatch.setattr(
+        resolve_worker,
+        "_find_timeline_by_number",
+        lambda _project, number: (project.timelines[number], {"timeline_match_name": f"Timeline {number}"}),
+    )
+    monkeypatch.setattr(
+        resolve_worker,
+        "_resolve_sources",
+        lambda run_root: [
+            {
+                "video_id": f"video0000{int(run_root.name[-2:]):02d}",
+                "source_name": f"[2026-10-10][video0000{int(run_root.name[-2:]):02d}] clip.mp4",
+                "expected_count": 1,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        resolve_worker,
+        "_timeline_source_items",
+        lambda _timeline, sources: [
+            {
+                "item": TimelineClip(),
+                "video_id": sources[0]["video_id"],
+                "source_name": Path(sources[0]["source_name"]).stem,
+                "start_frame": 0,
+                "end_frame": 100,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        resolve_worker,
+        "_render_settings_for_timeline",
+        lambda root, start, end: (
+            Path(root) / "%{Source Name}",
+            {
+                "TargetDir": str(Path(root) / "%{Source Name}"),
+                "MarkIn": start,
+                "MarkOut": end,
+            },
+        ),
+    )
+    monkeypatch.setattr(resolve_worker, "_verify_render_job", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        resolve_worker,
+        "_verify_render_output_files",
+        lambda _root, _sources, _started: {"status": "passed", "sources": []},
+    )
+
+    run_roots = [tmp_path / "run25", tmp_path / "run26"]
+    plan = tmp_path / "plan.json"
+    plan.write_text(
+        json.dumps(
+            {
+                "batch_id": "batch-test",
+                "timelines": [
+                    {"timeline_number": number, "run_root": str(run_root)}
+                    for number, run_root in zip((25, 26), run_roots, strict=True)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    state_path = tmp_path / "queue-state.json"
+
+    result = batch_resolve_worker._run(plan, tmp_path / "render", state_path)
+
+    assert result == 0
+    assert project.start_calls == [["job-25", "job-26"]]
+    assert [len(json.loads((root / "resolve_render_state.json").read_text(encoding="utf-8"))["render_jobs"]) for root in run_roots] == [1, 1]
+    assert json.loads(state_path.read_text(encoding="utf-8"))["state"] == "completed"
 
 
 def test_render_job_verification_accepts_resolve_source_name_path_readbacks(tmp_path: Path):
@@ -841,6 +1093,12 @@ def test_gpt_handoff_message_contains_only_the_canonical_private_link_instructio
 
     assert "Timeline 18" in message
     assert RAW_LINK in message
+    assert "第三版合并提示词为本轮唯一任务说明" in message
+    assert "不得改用 V2 或旧版格式" in message
+    assert "完整覆盖每个 video_id" in message
+    assert "不得根据稿件链接为空、当前标签页状态或 Biliup 稿件是否匹配来省略命名项" in message
+    assert "submission_url 为空时原样保留空字符串" in message
+    assert "未匹配的稿件不猜测字段" not in message
     assert "PRIVATE_PROMPT_READ" not in message
     assert "不要投稿、上传或修改任何外部内容" in message
 
@@ -1585,6 +1843,40 @@ def test_inspect_run_is_read_only_safe_and_marks_ambiguous_gpt_as_do_not_retry(t
     assert "private prompt body" not in serialized
 
 
+def test_inspect_run_allows_gpt_resume_after_publish_failure_before_any_send(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "timeline-27"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"run_id": "timeline-27", "timeline_number": 27}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "run_id": "timeline-27",
+                "timeline_number": 27,
+                "terminal": "partial",
+                "lanes": {"private_publish_and_web_gpt": {"state": "failed"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "gpt_handoff_state.json").write_text(
+        json.dumps({"github_state": "failed", "chatgpt_state": "waiting"}), encoding="utf-8"
+    )
+    (run_root / "github_publish_receipt.json").write_text(
+        json.dumps({"published": 0, "pushed": False, "reason": "optional comment JSON missing"}),
+        encoding="utf-8",
+    )
+
+    summary = timeline_sop.inspect_timeline_run(run_root)
+
+    assert summary["gpt_send_receipt"] is None
+    assert summary["gpt_resume_allowed"] is True
+    assert "can be resumed alone" in summary["next_action"]["gpt"]
+
+
 def test_inspect_run_rejects_paths_outside_timeline_run_root(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
     outside = tmp_path / "outside"
@@ -1833,7 +2125,12 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     run_root.mkdir()
     source_prompt = run_root / "source-prompt.md"
     source_prompt.write_text("source prompt", encoding="utf-8")
-    merged_prompt = run_root / "网页版GPT大搜歌提示词.md"
+    merged_prompt = run_root / "网页版GPT大搜歌提示词_V3.md"
+    merged_prompt.write_text(
+        "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+        "## V3 命名上下文未匹配\n",
+        encoding="utf-8",
+    )
     published_args: list[tuple[object, list[Path]]] = []
     sent: list[dict[str, object]] = []
     prepared_tabs: list[dict[str, object]] = []
@@ -1843,10 +2140,37 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
 
     monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
 
+    naming_prompt = (
+        f"video_id: {VIDEO_ID}\n"
+        "原标题：Original title\n"
+        "APP 模板：${template_title} ${translated_title}\n"
+        "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+    )
+    monkeypatch.setattr(
+        app.cli,
+        "_build_biliup_v3_context",
+        lambda *_args, **_kwargs: {
+            "items": [{
+                "video_id": VIDEO_ID,
+                "original_title": "Original title",
+                "app_template": "${template_title} ${translated_title}",
+                "resolved_title_skeleton": "群友推荐 <translated_title>",
+            }],
+            "naming_prompt": naming_prompt,
+        "context_errors": [],
+        },
+    )
+
     def merge_prompt(_sources, *, output, timeline_text, biliup_context):
         assert timeline_text == "timeline evidence"
-        assert biliup_context is None
-        Path(output).write_text("merged prompt", encoding="utf-8")
+        assert biliup_context["items"][0]["video_id"] == VIDEO_ID
+        Path(output).write_text(
+            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+            "## 本机 Biliup V3 命名上下文\n"
+            + biliup_context["naming_prompt"]
+            + "\n## 输入文件\n",
+            encoding="utf-8",
+        )
         return {"output": str(Path(output))}
 
     monkeypatch.setattr(app.cli, "_merge_gpt_prompt", merge_prompt)
@@ -1911,7 +2235,10 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
         timeline_number=23,
         run_root=run_root,
         sources=[{"video_id": VIDEO_ID}],
-        asr_summary={"results": [{"web_search_prompt_files": [str(source_prompt)]}]},
+        asr_summary={
+            "results": [{"web_search_prompt_files": [str(source_prompt)]}],
+            "merged_markdown_prompts": [str(merged_prompt)],
+        },
         state_path=run_root / "gpt_handoff_state.json",
         local_config_root=tmp_path,
         run_started=datetime(2026, 10, 11, tzinfo=timezone.utc),
@@ -1924,11 +2251,123 @@ def test_gpt_handoff_publishes_merged_prompt_as_path_then_queues_browser_job(tmp
     assert sent[0]["prepared_tab_request_id"] == "tab-request-23"
     receipt = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
     assert receipt["status"] == "submitted"
+    assert receipt["prompt_path"] == str(merged_prompt)
     assert receipt["answer_waited"] is False
     assert receipt["extension_version"] == "1.4.1"
     tab_receipt = json.loads((run_root / "chatgpt_tab_prepare_receipt.json").read_text(encoding="utf-8"))
     assert tab_receipt["status"] == "ready"
     assert tab_receipt["extension_version"] == "1.4.1"
+
+
+def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_every_source(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "Timeline25"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    stale_prompt = run_root / "网页版GPT大搜歌提示词_V3.md"
+    stale_prompt.write_text(
+        "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+        "## V3 命名上下文未匹配\n",
+        encoding="utf-8",
+    )
+    import app.cli
+
+    context_calls = []
+    merge_calls = []
+
+    def build_context(root, video_ids, *, render_output_root=None):
+        context_calls.append((root, video_ids, render_output_root))
+        item = {
+            "video_id": VIDEO_ID,
+            "original_title": "原始直播标题",
+            "app_template": "${template_title} ${date} ${translated_title}",
+            "resolved_title_skeleton": "群友推荐 2026-10-11 <translated_title>",
+        }
+        naming_prompt = (
+            f"video_id: {VIDEO_ID}\n"
+            "原标题：原始直播标题\n"
+            "APP 模板：${template_title} ${date} ${translated_title}\n"
+            "变量已展开的完整标题骨架：群友推荐 2026-10-11 <translated_title>\n"
+        )
+        return {
+            "items": [item],
+            "naming_prompt": naming_prompt,
+            "context_errors": [],
+        }
+
+    def merge_prompt(_sources, *, output, timeline_text, biliup_context):
+        merge_calls.append(biliup_context)
+        assert timeline_text == "timeline evidence"
+        assert [item["video_id"] for item in biliup_context["items"]] == [VIDEO_ID]
+        assert not biliup_context["context_errors"]
+        Path(output).write_text(
+            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+            "## 本机 Biliup V3 命名上下文\n"
+            + biliup_context["naming_prompt"]
+            + "\n## 输入文件\n",
+            encoding="utf-8",
+        )
+        return {"output": str(Path(output))}
+
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+    monkeypatch.setattr(app.cli, "_build_biliup_v3_context", build_context)
+    monkeypatch.setattr(app.cli, "_merge_gpt_prompt", merge_prompt)
+
+    result = timeline_sop._ensure_timeline_v3_prompt(
+        run_root=run_root,
+        sources=[{"video_id": VIDEO_ID}],
+        asr_summary={"merged_markdown_prompts": [str(stale_prompt)]},
+        prompt_paths=[source_prompt],
+        timeline_text="timeline evidence",
+    )
+
+    assert result.name == "网页版GPT大搜歌提示词_V3.md"
+    assert len(context_calls) == 1
+    assert len(merge_calls) == 1
+    rebuilt_text = result.read_text(encoding="utf-8")
+    assert VIDEO_ID in rebuilt_text
+    assert "群友推荐 2026-10-11 <translated_title>" in rebuilt_text
+    assert "V3 命名上下文未匹配" not in rebuilt_text
+    context_receipt = json.loads((run_root / "biliup_v3_context.json").read_text(encoding="utf-8"))
+    assert context_receipt["complete"] is True
+    assert context_receipt["source_video_ids"] == [VIDEO_ID]
+
+
+def test_timeline_v3_prompt_requires_context_for_every_source(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "Timeline30"
+    run_root.mkdir()
+    source_prompt = run_root / "source-prompt.md"
+    source_prompt.write_text("source prompt", encoding="utf-8")
+    import app.cli
+
+    monkeypatch.setattr(
+        app.cli,
+        "_build_biliup_v3_context",
+        lambda *_args, **_kwargs: {
+            "items": [],
+            "naming_prompt": "",
+            "context_errors": [{"video_id": VIDEO_ID, "reason": "route lookup failed"}],
+        },
+    )
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+    monkeypatch.setattr(
+        app.cli,
+        "_merge_gpt_prompt",
+        lambda *_args, **_kwargs: pytest.fail("incomplete naming context must not be published"),
+    )
+
+    with pytest.raises(RuntimeError, match="V3 命名上下文未覆盖全部来源"):
+        timeline_sop._ensure_timeline_v3_prompt(
+            run_root=run_root,
+            sources=[{"video_id": VIDEO_ID}],
+            asr_summary={},
+            prompt_paths=[source_prompt],
+            timeline_text="timeline evidence",
+        )
+
+    receipt = json.loads((run_root / "biliup_v3_context.json").read_text(encoding="utf-8"))
+    assert receipt["complete"] is False
+    assert receipt["missing_video_ids"] == [VIDEO_ID]
 
 
 def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp_path: Path, monkeypatch):
@@ -1938,7 +2377,41 @@ def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp
     source_prompt.write_text("source prompt", encoding="utf-8")
     publish_calls: list[Path] = []
 
+    import app.cli
     import scripts.publish_prompts_github as publish_module
+
+    naming_prompt = (
+        f"video_id: {VIDEO_ID}\n"
+        "原标题：Original title\n"
+        "APP 模板：${template_title} ${translated_title}\n"
+        "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+    )
+    monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
+    monkeypatch.setattr(
+        app.cli,
+        "_build_biliup_v3_context",
+        lambda *_args, **_kwargs: {
+            "items": [{
+                "video_id": VIDEO_ID,
+                "original_title": "Original title",
+                "app_template": "${template_title} ${translated_title}",
+                "resolved_title_skeleton": "群友推荐 <translated_title>",
+            }],
+            "naming_prompt": naming_prompt,
+                "context_errors": [],
+        },
+    )
+    def merge_prompt(_sources, *, output, **_kwargs):
+        Path(output).write_text(
+            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+            "## 本机 Biliup V3 命名上下文\n"
+            + naming_prompt
+            + "\n## 输入文件\n",
+            encoding="utf-8",
+        )
+        return {"output": str(Path(output))}
+
+    monkeypatch.setattr(app.cli, "_merge_gpt_prompt", merge_prompt)
 
     monkeypatch.setattr(
         bridge,
@@ -1987,7 +2460,11 @@ def test_missing_ready_background_tab_fails_before_publishing_private_prompt(tmp
     assert receipt["tab_request_id"] == "tab-request-23"
     assert tab_receipt["status"] == "failed_before_send"
     assert tab_receipt["tab_request_id"] == "tab-request-23"
-    assert not (run_root / "网页版GPT大搜歌提示词.md").exists()
+    canonical_v3_prompt = run_root / "网页版GPT大搜歌提示词_V3.md"
+    assert canonical_v3_prompt.is_file()
+    prompt_text = canonical_v3_prompt.read_text(encoding="utf-8")
+    assert "biliup-title-naming/v3" in prompt_text
+    assert VIDEO_ID in prompt_text
 
 
 @pytest.mark.parametrize("url", ["https://example.com", "http://192.168.1.2:8080", "file:///tmp/bridge"])
@@ -2087,9 +2564,9 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
                 {
                     "github_state": "completed",
                     "chatgpt_state": "submitted",
-                    "prompt_path": str(run_root / "网页版GPT大搜歌提示词.md"),
+                    "prompt_path": str(run_root / "网页版GPT大搜歌提示词_V3.md"),
                     "prompt_archive_path": str(
-                        run_root / "published_prompts" / "网页版GPT大搜歌提示词.md"
+                        run_root / "published_prompts" / "网页版GPT大搜歌提示词_V3.md"
                     ),
                 }
             ),
@@ -2098,8 +2575,8 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
         return {
             "status": "submitted",
             "job_id": "browser-job-23",
-            "prompt_path": run_root / "网页版GPT大搜歌提示词.md",
-            "prompt_archive_path": run_root / "published_prompts" / "网页版GPT大搜歌提示词.md",
+            "prompt_path": run_root / "网页版GPT大搜歌提示词_V3.md",
+            "prompt_archive_path": run_root / "published_prompts" / "网页版GPT大搜歌提示词_V3.md",
         }
 
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
@@ -2112,10 +2589,10 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
     assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
     assert state["independent_lines"]["resolve_to_biliup"]["state"] == "partial"
     assert state["independent_lines"]["asr_to_gpt"]["local_prompt_path"].endswith(
-        "网页版GPT大搜歌提示词.md"
+        "网页版GPT大搜歌提示词_V3.md"
     )
     assert state["independent_lines"]["asr_to_gpt"]["private_archive_prompt_path"].endswith(
-        "published_prompts\\网页版GPT大搜歌提示词.md"
+        "published_prompts\\网页版GPT大搜歌提示词_V3.md"
     )
     assert state["automatic_submission_called"] is False
     assert state["terminal"] == "partial"
@@ -2519,6 +2996,115 @@ def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(
         "list_upload_queue",
     ]
     assert not any(name in {"submit_session", "set_session_auto_submit"} for name in names)
+
+
+def test_biliup_import_retries_only_when_mcp_restart_prevents_discovery(tmp_path: Path, monkeypatch):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (source_folder / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    client = FakeBiliupClient()
+    discovery_failures = 1
+
+    class RestartingClient:
+        def call_tool(self, name: str, arguments: dict[str, object]):
+            nonlocal discovery_failures
+            if discovery_failures:
+                discovery_failures -= 1
+                raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
+            return client.call_tool(name, arguments)
+
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: RestartingClient())
+    monkeypatch.setattr(timeline_sop.time, "sleep", lambda _seconds: None)
+
+    receipt = timeline_sop._import_source_files_with_mcp_restart_retry(
+        88, VIDEO_ID, tmp_path, source_name, 2, "2026-10-10", run_root
+    )
+
+    assert receipt["status"] == "completed"
+    assert [name for name, _arguments in client.calls] == [
+        "list_sessions",
+        "preview_universal_import",
+        "run_universal_import",
+        "list_sessions",
+        "queue_session_videos",
+        "list_upload_queue",
+    ]
+    saved = json.loads((run_root / "biliup_imports" / f"{VIDEO_ID}.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "completed"
+    assert saved["automatic_submission_called"] is False
+
+
+def test_biliup_discovery_wait_releases_shared_import_lock(tmp_path: Path, monkeypatch):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    client = FakeBiliupClient()
+    discovery_failures = 2
+    checked_waits = 0
+
+    class RestartingClient:
+        def call_tool(self, name: str, arguments: dict[str, object]):
+            nonlocal discovery_failures
+            if discovery_failures:
+                discovery_failures -= 1
+                raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
+            return client.call_tool(name, arguments)
+
+    def check_lock_is_free(_seconds: float):
+        nonlocal checked_waits
+        acquired = timeline_sop.BILIUP_IMPORT_LOCK.acquire(blocking=False)
+        assert acquired, "waiting for MCP restart must not block unrelated source imports"
+        if acquired:
+            timeline_sop.BILIUP_IMPORT_LOCK.release()
+        checked_waits += 1
+
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: RestartingClient())
+    monkeypatch.setattr(timeline_sop.time, "sleep", check_lock_is_free)
+
+    receipt = timeline_sop._import_source_files_with_mcp_restart_retry(
+        88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
+    )
+
+    assert receipt["status"] == "completed"
+    assert checked_waits == 2
+    saved = json.loads((run_root / "biliup_imports" / f"{VIDEO_ID}.json").read_text(encoding="utf-8"))
+    assert len(saved["retry_history"]) == 2
+    assert all(item["retry_safe"] for item in saved["retry_history"])
+
+
+def test_biliup_import_does_not_retry_ambiguous_post_discovery_transport_failure(
+    tmp_path: Path, monkeypatch
+):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    calls = 0
+
+    class TransportFailureClient:
+        def call_tool(self, _name: str, _arguments: dict[str, object]):
+            nonlocal calls
+            calls += 1
+            raise BiliupMcpError("Biliup MCP is unavailable on the selected localhost port")
+
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: TransportFailureClient())
+    monkeypatch.setattr(timeline_sop.time, "sleep", lambda _seconds: None)
+
+    with pytest.raises(BiliupMcpError, match="unavailable on the selected localhost port"):
+        timeline_sop._import_source_files_with_mcp_restart_retry(
+            88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
+        )
+
+    assert calls == 1
 
 
 def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_sessions(

@@ -24,13 +24,14 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
 - `biliup_imports/<video_id>.json` 显示 `completed` 时，不再重复导入。
-- 收据停在 `dispatching` 或结果不明时，先用收据中的会话、来源和稿件编号对照本机 Biliup 队列/草稿状态，确认这次导入的实际结果后再决定下一步。不要用历史同源投稿核验替代这项单次任务结果追踪，也不要盲目重放导入。
+- 收据停在 `dispatching`、`import_request_in_flight` 或 `reconciling` 时，先从实时 `list_sessions`、`get_session` 和 `list_upload_queue` 读取稿件来源、模板、分P文件名/数量与队列文件名。完整匹配后补齐回执；稿件已存在但只缺少部分文件时，仅向该会话追加实时读回确认缺少的文件；稿件完整而队列缺项时，使用应用的幂等入队操作并重新读取队列。只有连续至少 3 次成功实时读取且累计至少 20 秒确认本次稿件和队列都不存在，才允许一次受限重试。服务暂时离线时保留 `reconciling` 并在服务恢复后继续读取；不得只凭历史回执宣称结果不明，也不得因读回失败盲目重放。不要用历史同源投稿核验替代这项单次任务结果追踪。
 - 该工作线在所有成片已出现在 Biliup 上传队列时已经完成；不需要等待文件传输或投稿。
 
 ### ASR → 私库提示词 → GPT
 
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
+- 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；修复后从 GPT 续跑入口重新发布 V3 提示词并发送，不重跑 ASR、Resolve 或 Biliup 导入。
 - `chatgpt_send_receipt.json` 为 `submitted` 或 `rejected_by_server` 时，该次发送已有终态，不重发。
 - `sending`、`unknown_or_failed` 或状态不一致属于发送结果不明。按 `job_id` 只读检查本机桥任务和 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`。默认不重发；页面或扩展的精确 HTTP 响应到达后，桥会更新真实结果。若用户明确授权重复测试，可加 `--allow-ambiguous-repeat`；续跑会把旧回执移入 `chatgpt_send_attempts/` 并保留为历史，只发起这一次授权尝试，不做自动重试。
 - 仅当检查器报告 `gpt_resume_allowed: true` 时，才可从仓库根目录续接这一条工作线：
