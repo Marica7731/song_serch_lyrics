@@ -56,6 +56,13 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 "run_comment_timestamp_precheck.bat",
                 "--asr-mode needs_asr --asr-source audio_first",
             ),
+            (
+                "时间线编号SOP",
+                "时间线编号SOP",
+                "时间线编号SOP.ouc",
+                "run_timeline_number_sop.bat",
+                "",
+            ),
         )
         bat_modes: dict[str, str] = {}
         for label, command, filename, bat_name, mode in fixtures:
@@ -114,6 +121,19 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 'python -m app.cli cleanup-ignored-rendered-slices "%ROOT%" "E:\\clip\\a" --max-mb 5 --stable-seconds 8\n',
                 encoding="utf-8",
             )
+            if bat_name == "run_timeline_number_sop.bat":
+                (repo_root / bat_name).write_text(
+                    '@echo off\n'
+                    'chcp 65001 >nul\n'
+                    'set "PYTHONUTF8=1"\n'
+                    'set "PYTHONIOENCODING=utf-8"\n'
+                    'pushd "%~dp0"\n'
+                    'py -3.11 -X utf8 scripts\\timeline_number_sop.py --timeline-number "%~1"\n'
+                    'set "ERR=%ERRORLEVEL%"\n'
+                    'popd\n'
+                    'exit /b %ERR%\n',
+                    encoding="utf-8",
+                )
             if bat_name == "run_comment_timestamp_precheck.bat":
                 bat_path = repo_root / bat_name
                 bat_text = bat_path.read_text(encoding="utf-8")
@@ -135,8 +155,24 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             )
 
             self.assertEqual(report["status"], "ok")
-            self.assertEqual(len(report["checks"]), 3)
+            self.assertEqual(len(report["checks"]), 4)
             self.assertTrue(all(item["quota_independent"] for item in report["checks"]))
+
+    def test_rejects_timeline_sop_bat_without_number_forwarding(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            bat_path = repo_root / "run_timeline_number_sop.bat"
+            bat_path.write_text(
+                bat_path.read_text(encoding="utf-8").replace("--timeline-number", "--timeline-index"),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValidationError, "编号传给本地编排脚本"):
+                validate_static(
+                    repo_root,
+                    appdata_root / "Buttons" / "Applications.dop",
+                    appdata_root / "UserCommands",
+                )
 
     def test_rejects_comment_precheck_without_persistent_error_log(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -332,7 +368,9 @@ class DopusWorkflowValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             repo_root, appdata_root = self._write_fixture(Path(temp_dir))
             selected = tuple(
-                item for item in MODULE.EXPECTATIONS if item.user_command != "全文件评论获取"
+                item
+                for item in MODULE.EXPECTATIONS
+                if item.user_command not in {"全文件评论获取", "时间线编号SOP"}
             )
 
             report = validate_static(

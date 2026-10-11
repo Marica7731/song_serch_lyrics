@@ -133,13 +133,14 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 也可以直接把一个或多个“里面直接有 mp4/mkv 等视频”的歌枠文件夹拖到 [run_folder_transcribe.bat](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/run_folder_transcribe.bat) 上运行。这个入口是安全的选中文件夹入口，会拒绝 `E:\clip\a` 这类父目录，避免误扫整层目录。
 
-本项目现在只维护这 5 个 DOpus 用户命令：
+本项目现在维护以下 6 个 DOpus 用户命令：
 
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后按 ALE/EDL 生成外部 WAV，并以 `--asr-mode all --asr-source audio_first --asr-audio-format wav` 对所有匹配切片跑 ASR，不等待本地视频切片渲染稳定。需要“评论完整就跳过 ASR”的省算力模式时，用独立的 `评论优先识别` 按钮或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手切片。缺歌手但网络上没有其他同名歌时，直接补全规范歌手，不切 WAV。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
+- [时间线编号SOP.ouc](dopus_user_commands/时间线编号SOP.ouc)：输入 Resolve 时间线编号后，导出该时间线的 ALE/EDL 并启动渲染，同时启动现有音频优先识别；渲染完成后按来源编号和模板路由导入 Biliup 草稿与上传队列。识别和草稿导入完成后，发布私库提示词并直接发送 raw 链接给网页版 GPT；私链读取校验和完整歌单通过后才保存定稿并更新草稿标题。此按钮不会自动投稿，批量投稿由用户检查后手动点击。首次安装运行 `scripts/setup_chatgpt_web2api.ps1` 和 `scripts/install_timeline_sop_dopus.ps1`。工作流、计时台账和安装方法见 [时间线编号 SOP 文档](docs/timeline-number-sop.md)。
 
 旧的 `日语歌曲批量转写_(当前文件夹)`、`日语歌曲批量转写_(整层父目录)`、`搜歌任务合并为网页版GPT大提示词` 不再作为本项目维护按钮。需要同类能力时直接走 CLI，避免 DOpus 按钮越来越多。
 
@@ -381,7 +382,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - [dopus_user_commands/单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：DOpus 单曲视频文件用户命令模板；用 `command.files` 接收拖到按钮上的视频文件，用 `selected_files` 读取真实选中文件，并调用 `run_files_transcribe.bat` 生成无编号 prompt。
 - [dopus_user_commands/全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：DOpus 全文件夹识别用户命令模板；支持拖入一个根目录、选中一个根目录或当前面板目录，拒绝一次多个根目录；调用 `run_comment_timestamp_precheck.bat --asr-mode all`，作为全量 ASR 入口。评论优先省算力入口使用独立按钮 `评论优先识别`，内部调用 `全文件夹识别（评论优先）.ouc`。
 - [dopus_user_commands/全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：DOpus `评论优先识别` 用户命令模板；调用同一 wrapper，以 `--asr-mode needs_asr --asr-source audio_first` 只处理评论证据不足的目标。
-- [scripts/validate_dopus_workflow.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/validate_dopus_workflow.py)：DOpus 配置校验器；检查活动 `应用.dop`/`Applications.dop` 到已安装 UserCommand、仓库 `.ouc` 模板和 BAT/CLI 参数的关系。当前静态 EXPECTATIONS 覆盖 `全文件评论获取`、`全文件夹识别`、`评论优先识别` 三条链，不覆盖批量文件夹和单曲两个模板；对应测试为 [tests/test_validate_dopus_workflow.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/tests/test_validate_dopus_workflow.py)，full-folder 模式参数另有 `tests/test_cli.py` 用例。
+- [scripts/validate_dopus_workflow.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/validate_dopus_workflow.py)：DOpus 配置校验器；检查活动 `应用.dop`/`Applications.dop` 到已安装用户命令、仓库 `.ouc` 模板和 BAT/CLI 参数的关系。当前静态检查覆盖 `全文件评论获取`、`全文件夹识别`、`评论优先识别` 和 `时间线编号SOP` 四条链，不覆盖批量文件夹和单曲两个模板；对应测试为 [tests/test_validate_dopus_workflow.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/tests/test_validate_dopus_workflow.py)，全文件夹识别模式参数另有 `tests/test_cli.py` 用例。
 - [scripts/validate_asr_completion.py](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/scripts/validate_asr_completion.py)：`run_comment_timestamp_precheck.bat` 调用的完成态/teardown 校验器；确认产物完整后才允许将特定 CUDA teardown 退出码规范化为成功。
 
 6. 为什么现在不走 API 自动搜歌？

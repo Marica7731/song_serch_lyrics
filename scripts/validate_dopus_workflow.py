@@ -44,6 +44,12 @@ EXPECTATIONS = (
         bat_name="run_comment_timestamp_precheck.bat",
         required_text="--asr-mode needs_asr --asr-source audio_first",
     ),
+    CommandExpectation(
+        toolbar_label="时间线编号SOP",
+        user_command="时间线编号SOP",
+        filename="时间线编号SOP.ouc",
+        bat_name="run_timeline_number_sop.bat",
+    ),
 )
 
 QUOTA_DEPENDENCY_PATTERNS = (
@@ -185,7 +191,14 @@ def validate_static(
             raise ValidationError(f"BAT 未固定回到仓库目录: {bat_path}")
         if not re.search(r"exit\s+/b\s+%[A-Za-z_][A-Za-z0-9_]*%", bat_text, re.IGNORECASE):
             raise ValidationError(f"BAT 未透传 Python 退出码: {bat_path}")
-        if "python -m app.cli" not in bat_text:
+        if expected.bat_name == "run_timeline_number_sop.bat":
+            if (
+                "scripts\\timeline_number_sop.py" not in bat_text
+                or "--timeline-number" not in bat_text
+                or '"%~1"' not in bat_text
+            ):
+                raise ValidationError(f"时间线 SOP BAT 未把编号传给本地编排脚本: {bat_path}")
+        elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":
             if any(ord(char) < 32 and char not in "\r\n\t" for char in bat_text):

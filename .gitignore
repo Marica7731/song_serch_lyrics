@@ -13,6 +13,7 @@ data/cache/
 data/outputs/
 data/indexes/*.faiss
 data/indexes/*.npy
+config/timeline_sop.local.json
 
 _lyrics_compare/
 _single_song_compare/
