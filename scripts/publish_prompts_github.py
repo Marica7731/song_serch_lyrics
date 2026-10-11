@@ -80,7 +80,7 @@ def _v3_context_source_ids(prompt: str) -> tuple[list[str], list[str]]:
     required_labels = ("原标题：", "APP 模板：", "变量已展开的完整标题骨架：")
     for index, match in enumerate(matches):
         video_id = match.group(1)
-        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(context)
+        block_end = matches[index + 1].start() if index + 1 < len(matches) else len(naming_context)
         item_block = naming_context[match.start():block_end]
         video_ids.append(video_id)
         fields = [
@@ -247,25 +247,32 @@ def publish(
         try:
             prompt_text = merged.read_text(encoding="utf-8-sig")
             expected_video_ids = _v3_video_ids(prompt_text)
-            if expected_video_ids == []:
+            if expected_video_ids is not None:
                 context_ids, incomplete_ids = _v3_context_source_ids(prompt_text)
-                source_ids = _source_prompt_video_ids(prompts) or context_ids
+                input_source_ids = _source_prompt_video_ids(prompts)
+                source_ids = input_source_ids or context_ids
+                if not source_ids and not prompts:
+                    source_ids = expected_video_ids
                 missing_context_ids = [video_id for video_id in source_ids if video_id not in context_ids]
                 duplicate_context_ids = sorted(
                     {video_id for video_id in context_ids if context_ids.count(video_id) > 1}
                 )
                 unexpected_context_ids = [video_id for video_id in context_ids if video_id not in source_ids]
-                if (
+                has_source_evidence = bool(input_source_ids or context_ids)
+                context_invalid = has_source_evidence and (
                     not context_ids
                     or context_ids != source_ids
                     or missing_context_ids
                     or incomplete_ids
                     or duplicate_context_ids
                     or unexpected_context_ids
-                ):
+                )
+                json_invalid = bool(expected_video_ids) and bool(source_ids) and expected_video_ids != source_ids
+                if context_invalid or json_invalid:
                     details = {
                         "expected_source_video_ids": source_ids,
                         "context_video_ids": context_ids,
+                        "v3_json_video_ids": expected_video_ids,
                         "missing_context_video_ids": missing_context_ids,
                         "incomplete_context_video_ids": incomplete_ids,
                         "duplicate_context_video_ids": duplicate_context_ids,

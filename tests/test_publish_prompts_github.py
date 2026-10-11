@@ -46,6 +46,13 @@ class PublishPromptsGithubTests(unittest.TestCase):
             video_id = "video123456"
             merged.write_text(
                 "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "## 本机 Biliup V3 命名上下文\n"
+                "待命名稿件：\n"
+                f"1. video_id: {video_id}\n"
+                "原标题：Original title\n"
+                "APP 模板：群友推荐 ${translated_title}\n"
+                "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+                "v3 输出结构如下：\n"
                 "```json\n"
                 f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{video_id}"}}]}}\n'
                 "```\n",
@@ -350,6 +357,63 @@ class PublishPromptsGithubTests(unittest.TestCase):
 
         self.assertEqual(context_ids, [first_id, second_id])
         self.assertEqual(incomplete_ids, [])
+
+    def test_v3_context_parser_does_not_count_ids_outside_named_items(self):
+        video_id = "video123456"
+        prompt = (
+            "## 本机 Biliup V3 命名上下文\n"
+            "来源分类：\n"
+            f"1. video_id: {video_id}\n"
+            "v3 输出结构如下：\n"
+            '{"schema":"biliup-title-naming/v3"}\n'
+            "## 输入文件\n"
+        )
+
+        context_ids, incomplete_ids = publish_prompts_github._v3_context_source_ids(prompt)
+
+        self.assertEqual(context_ids, [])
+        self.assertEqual(incomplete_ids, [])
+
+    def test_v3_publish_rejects_input_id_missing_from_named_items_even_if_example_json_parses(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            first_id = "video123456"
+            second_id = "other123456"
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "## 本机 Biliup V3 命名上下文\n"
+                "来源分类：\n"
+                f"1. video_id: {second_id}\n"
+                "待命名稿件：\n"
+                f"1. video_id: {first_id}\n"
+                "原标题：First title\n"
+                "APP 模板：群友推荐 ${translated_title}\n"
+                "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+                "v3 输出结构如下：\n"
+                "```json\n"
+                f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{first_id}"}}]}}\n'
+                "```\n",
+                encoding="utf-8",
+            )
+            prompts = []
+            for video_id in (first_id, second_id):
+                prompt_dir = root / f"[2026-10-12][{video_id}] source" / "prompts"
+                prompt_dir.mkdir(parents=True)
+                prompt = prompt_dir / "search.txt"
+                prompt.write_text("source prompt", encoding="utf-8")
+                prompts.append(prompt)
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github, "_git"
+            ) as git:
+                result = publish_prompts_github.publish(merged, prompts, "batch")
+
+        self.assertFalse(result["pushed"])
+        self.assertEqual(result["failed_stage"], "validate_v3_prompt")
+        self.assertIn(second_id, result["reason"])
+        git.assert_not_called()
 
     def test_no_change_commit_still_pushes_existing_local_commit(self):
         with tempfile.TemporaryDirectory() as temp_dir:
