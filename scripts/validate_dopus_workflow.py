@@ -412,6 +412,11 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(__file__).resolve().parents[1],
     )
     parser.add_argument("--appdata-root", type=Path)
+    parser.add_argument(
+        "--toolbar-path",
+        type=Path,
+        help="Validate the selected toolbar file instead of auto-detecting one.",
+    )
     parser.add_argument("--run-mini-root", type=Path)
     parser.add_argument("--timeout-seconds", type=int, default=180)
     parser.add_argument(
@@ -436,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         report = validate_static(
             repo_root=args.repo_root,
-            toolbar_path=_find_active_toolbar(appdata_root),
+            toolbar_path=args.toolbar_path or _find_active_toolbar(appdata_root),
             installed_commands_dir=appdata_root / "UserCommands",
             require_repo_installed_identical=not args.allow_installed_template_drift,
             expectations=selected_expectations,

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -80,6 +82,64 @@ def test_private_prompt_marker_is_added_to_uploaded_prompt_but_not_handoff_messa
     assert marker in prompt.read_text(encoding="utf-8")
     assert marker not in message
     assert "仅当你确实读取该私有 raw 链接后才能回传" in message
+
+
+def test_timeline_sop_usercommand_runcommand_parses_and_passes_number():
+    repo_root = Path(timeline_sop.__file__).resolve().parents[1]
+    user_command = repo_root / "dopus_user_commands" / "时间线编号SOP.ouc"
+    root = ET.parse(user_command).getroot()
+    instructions = [
+        (node.text or "").strip()
+        for node in root.findall("./function/instruction")
+    ]
+    command_line = next(line for line in instructions if line.startswith("cmd.RunCommand"))
+
+    assert command_line == (
+        'cmd.RunCommand "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat " '
+        '& CStr(timelineNumber)'
+    )
+
+    if os.name != "nt":
+        pytest.skip("VBScript syntax validation requires Windows Script Host")
+    cscript = shutil.which("cscript.exe")
+    if not cscript:
+        pytest.skip("Windows Script Host is not installed")
+
+    temp_root = Path(r"G:\codex-work\_tmp")
+    temp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="timeline-sop-vbscript-", dir=temp_root) as directory:
+        script = Path(directory) / "timeline-sop-runcommand.vbs"
+        script.write_text(
+            "\n".join(
+                [
+                    "Option Explicit",
+                    "Class MockCommand",
+                    "    Public Captured",
+                    "    Public Sub RunCommand(ByVal value)",
+                    "        Captured = value",
+                    "    End Sub",
+                    "End Class",
+                    "Dim cmd, timelineNumber",
+                    "Set cmd = New MockCommand",
+                    "timelineNumber = 18",
+                    command_line,
+                    'If cmd.Captured <> "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat 18" Then WScript.Quit 4',
+                    "WScript.StdOut.WriteLine cmd.Captured",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [cscript, "//NoLogo", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip() == (
+        "G:\\codex-work\\song_serch_lyrics\\run_timeline_number_sop.bat 18"
+    )
 
 
 @pytest.mark.parametrize(

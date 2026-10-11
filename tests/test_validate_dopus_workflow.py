@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 import sys
 
@@ -384,6 +386,29 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 [item["user_command"] for item in report["checks"]],
                 ["全文件夹识别", "评论优先识别"],
             )
+
+    def test_cli_uses_explicit_user_toolbar_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo_root, appdata_root = self._write_fixture(Path(temp_dir))
+            toolbar_path = appdata_root / "Buttons" / "Applications.dop"
+            output = io.StringIO()
+
+            with redirect_stdout(output):
+                result = MODULE.main(
+                    [
+                        "--repo-root",
+                        str(repo_root),
+                        "--appdata-root",
+                        str(appdata_root),
+                        "--toolbar-path",
+                        str(toolbar_path),
+                        "--only-user-command",
+                        "时间线编号SOP",
+                    ]
+                )
+
+            self.assertEqual(result, 0, output.getvalue())
+            self.assertIn("DOPUS_VALIDATION_OK commands=1 mini=no", output.getvalue())
 
     def test_rejects_same_bat_filename_in_stale_directory(self):
         with tempfile.TemporaryDirectory() as temp_dir:

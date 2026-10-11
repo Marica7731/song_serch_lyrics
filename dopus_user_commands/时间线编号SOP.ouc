@@ -28,7 +28,7 @@
 		<instruction>    End If</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
 		<instruction>    DOpus.Output "启动 Timeline " &amp; CStr(timelineNumber) &amp; " SOP；运行台账和阶段日志写入 G:\codex-work\_timeline_sop_runs。"</instruction>
-		<instruction>    cmd.RunCommand "&quot;&quot;&quot;G:\codex-work\song_serch_lyrics\run_timeline_number_sop.bat&quot;&quot; " &amp; CStr(timelineNumber) &amp; "&quot;"</instruction>
+		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_timeline_number_sop.bat " &amp; CStr(timelineNumber)</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>
