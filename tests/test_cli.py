@@ -383,6 +383,8 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("或把直播原标题拆成句子/短语作为分 P", text)
         self.assertIn("必须逐行、一对一、按顺序复制本轮最终 Markdown 中该视频 `## 主歌单`", text)
         self.assertIn("如果是文件名或 V1 编号，只是源文件标识，绝不能写入 `part_titles`", text)
+        self.assertIn("V1-00xx、V1-00yy", text)
+        self.assertNotIn("V1-0032", text)
         self.assertIn("V3 JSON", text)
         self.assertIn("每个来源视频都必须在末尾 V3 JSON 中恰有一项", text)
         self.assertIn("## 主歌单", text)
