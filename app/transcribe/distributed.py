@@ -1124,7 +1124,6 @@ def run_distributed_audio_asr(
     remote_task_root: str = DEFAULT_REMOTE_TASK_ROOT,
     connect_timeout_seconds: int = 8,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
-    render_output_root: Path | None = None,
 ) -> dict[str, Any]:
     workflow_started_at = datetime.now(timezone.utc)
     workflow_started_monotonic = time.monotonic()

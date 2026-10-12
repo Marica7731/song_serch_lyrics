@@ -74,7 +74,7 @@ class T16T17CommentEvidenceTests(unittest.TestCase):
             with mock.patch(
                 "scripts.materialize_edl_audio_slices.parse_ale_rows", return_value=ale_rows
             ), mock.patch(
-                "scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 10]
+                "scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 20]
             ), mock.patch(
                 "app.songfind.comment_precheck.parse_edl_events", return_value=events
             ), mock.patch(
@@ -146,7 +146,7 @@ class T16T17CommentEvidenceTests(unittest.TestCase):
             with mock.patch(
                 "scripts.materialize_edl_audio_slices.parse_ale_rows", return_value=ale_rows
             ), mock.patch(
-                "scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 10]
+                "scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 20]
             ), mock.patch(
                 "app.songfind.comment_precheck.parse_edl_events", return_value=events
             ), mock.patch(

@@ -145,9 +145,11 @@ def test_timeline_notice_has_date_chinese_event_start_and_elapsed():
         datetime(2026, 10, 12, 3, 4, 5, tzinfo=timezone.utc),
         12.5,
         "来源数=2",
+        timeline_number=27,
     )
 
     assert "日期：2026-10-12" in message
+    assert "时间线：27" in message
     assert "事件：ASR 工作流开始" in message
     assert "开始时间：11:04:05" in message
     assert "耗时：T+12.5 秒" in message
@@ -158,7 +160,7 @@ def test_failure_notice_uses_persisted_workflow_start(tmp_path):
     log_file.write_text(
         '[production-stage] {"event":"production_stage","stage":"ASR 工作流",'
         '"status":"started","timestamp_utc":"2026-10-12T03:04:05+00:00",'
-        '"elapsed_seconds":0.0,"details":"sources=2"}\n'
+        '"elapsed_seconds":0.0,"timeline_number":27,"details":"sources=2"}\n'
         "识别异常\n",
         encoding="utf-8",
     )
@@ -166,6 +168,7 @@ def test_failure_notice_uses_persisted_workflow_start(tmp_path):
     message = notice.build_notice(str(log_file), -1, "识别流程失败")
 
     assert "日期：2026-10-12" in message
+    assert "时间线：27" in message
     assert "事件：识别流程失败" in message
     assert "开始时间：11:04:05" in message
     assert "耗时：T+" in message

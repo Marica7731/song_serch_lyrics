@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Stream timeline SOP progress to the console and a durable log.")
     parser.add_argument("--log-file", type=Path, required=True)
     parser.add_argument("--timeline-spec", required=True)
+    parser.add_argument("--resume-latest", action="store_true")
+    parser.add_argument("--launcher-id", default="")
     args = parser.parse_args(argv)
     command = [
         sys.executable,
@@ -66,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         "--timeline-spec",
         args.timeline_spec,
     ]
+    if args.launcher_id:
+        command.extend(["--launcher-id", args.launcher_id])
+    if args.resume_latest:
+        command.append("--resume-latest")
     return run_command(command, args.log_file.resolve())
 
 

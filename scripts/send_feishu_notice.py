@@ -116,6 +116,8 @@ def format_timeline_notice(
     started_at: datetime,
     elapsed_seconds: float,
     details: str = "",
+    *,
+    timeline_number: int | None = None,
 ) -> str:
     """Format a traceable timeline event in Asia/Taipei local time."""
     if started_at.tzinfo is None:
@@ -123,13 +125,14 @@ def format_timeline_notice(
     local_start = started_at.astimezone(TAIPEI_TIMEZONE)
     lines = [
         f"日期：{local_start:%Y-%m-%d}",
+        *([f"时间线：{timeline_number}"] if timeline_number is not None else []),
         f"事件：{event}",
         f"开始时间：{local_start:%H:%M:%S}",
         f"耗时：T+{max(0.0, elapsed_seconds):.1f} 秒",
     ]
     if details.strip():
         lines.append(f"详情：{details.strip()}")
-    return "【时间线通知】\n" + "\n".join(lines)
+    return "\n".join(lines)
 
 
 def _read_workflow_start(log_file: str) -> datetime | None:
@@ -150,6 +153,25 @@ def _read_workflow_start(log_file: str) -> datetime | None:
                     parsed = datetime.fromisoformat(timestamp)
                     if parsed.tzinfo is not None:
                         return parsed
+    except OSError:
+        return None
+    return None
+
+
+def _read_workflow_timeline_number(log_file: str) -> int | None:
+    try:
+        with Path(log_file).open("r", encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                marker = "[production-stage] "
+                if not line.startswith(marker):
+                    continue
+                try:
+                    event = json.loads(line[len(marker):])
+                    number = int(event.get("timeline_number"))
+                except (json.JSONDecodeError, TypeError, ValueError, AttributeError):
+                    continue
+                if 1 <= number <= 999:
+                    return number
     except OSError:
         return None
     return None
@@ -186,6 +208,7 @@ def send_feishu_text(text: str) -> bool:
 
 def build_notice(log_file: str | None, exit_code: int, event: str = "搜歌全文件夹识别失败") -> str:
     started_at = _read_workflow_start(log_file) if log_file else None
+    timeline_number = _read_workflow_timeline_number(log_file) if log_file else None
     if started_at is not None:
         elapsed_seconds = max(0.0, (datetime.now(started_at.tzinfo) - started_at).total_seconds())
         header = format_timeline_notice(
@@ -193,17 +216,22 @@ def build_notice(log_file: str | None, exit_code: int, event: str = "搜歌全�
             started_at,
             elapsed_seconds,
             f"退出码={exit_code}",
+            timeline_number=timeline_number,
         )
     else:
         now = datetime.now(TAIPEI_TIMEZONE)
-        header = (
-            "【时间线通知】\n"
-            f"日期：{now:%Y-%m-%d}\n"
-            f"事件：{event}\n"
-            "开始时间：日志未记录\n"
-            "耗时：日志未记录\n"
-            f"详情：退出码={exit_code}"
+        lines = [f"日期：{now:%Y-%m-%d}"]
+        if timeline_number is not None:
+            lines.append(f"时间线：{timeline_number}")
+        lines.extend(
+            [
+                f"事件：{event}",
+                "开始时间：日志未记录",
+                "耗时：日志未记录",
+                f"详情：退出码={exit_code}",
+            ]
         )
+        header = "\n".join(lines)
     if log_file:
         header += f"\n日志：{log_file}"
     tail = _log_tail(log_file) if log_file else ""

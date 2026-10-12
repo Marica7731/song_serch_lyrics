@@ -436,7 +436,9 @@ def test_timeline_lock_does_not_fail_when_launcher_log_is_temporarily_unavailabl
 
 def _patch_timeline_batch_fakes(tmp_path: Path, monkeypatch, *, timeline_numbers: list[int]):
     calls: list[int] = []
+    call_counts: dict[int, int] = {}
     barrier = threading.Barrier(len(timeline_numbers))
+    monkeypatch.setattr(timeline_sop, "AUTO_RESUME_RETRY_BASE_SECONDS", 0.0)
 
     class FinishedProcess:
         returncode = 0
@@ -483,15 +485,18 @@ def _patch_timeline_batch_fakes(tmp_path: Path, monkeypatch, *, timeline_numbers
         _batch_id="",
     ):
         calls.append(number)
+        call_counts[number] = call_counts.get(number, 0) + 1
         assert _external_resolve_worker is True
         assert _batch_id
-        barrier.wait(timeout=5)
+        if call_counts[number] == 1:
+            barrier.wait(timeout=5)
         run_root = Path(_prepared_run_root)
-        state = {"terminal": "ready_for_manual_submission" if number != 19 else "partial"}
+        should_fail_once = number == 19 and call_counts[number] == 1
+        state = {"terminal": "partial" if should_fail_once else "completed"}
         (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
         if _on_run_root:
             _on_run_root(run_root)
-        return 2 if number == 19 else 0
+        return 2 if should_fail_once else 0
 
     monkeypatch.setattr(timeline_sop, "_start_resolve_batch_worker", fake_start_worker)
     monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
@@ -507,13 +512,14 @@ def test_timeline_batch_queues_resolve_once_and_runs_independent_lanes_concurren
         requested_spec="18-21",
     )
 
-    assert result == 2
-    assert sorted(calls) == [18, 19, 20, 21]
+    assert result == 0
+    assert sorted(calls) == [18, 19, 19, 20, 21]
     batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
     manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
     assert manifest["timeline_numbers"] == [18, 19, 20, 21]
-    assert [item["exit_code"] for item in manifest["runs"]] == [0, 2, 0, 0]
-    assert manifest["state"] == "partial"
+    assert [item["exit_code"] for item in manifest["runs"]] == [0, 0, 0, 0]
+    assert manifest["state"] == "completed"
+    assert manifest["runs"][1]["resume_attempts"] == 1
     assert manifest["manual_submission_required"] is True
 
 
@@ -534,6 +540,203 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
     assert manifest["automatic_submission_called"] is False
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
+
+
+def test_timeline_batch_reconnects_to_existing_resolve_job_after_worker_crash(tmp_path: Path, monkeypatch, capsys):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    observer_started = threading.Event()
+    observer_calls: list[Path] = []
+
+    class FinishedProcess:
+        returncode = 3
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+    def fake_start_worker(plan_path, state_path, _console_path):
+        plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
+        run_root = Path(plan["timelines"][0]["run_root"])
+        (run_root / "resolve_render_state.json").write_text(
+            json.dumps(
+                {
+                    "timeline_number": 31,
+                    "batch_id": plan["batch_id"],
+                    "export_state": "completed",
+                    "render_state": "running",
+                    "render_job_id": "existing-job-31",
+                    "terminal": "running",
+                }
+            ),
+            encoding="utf-8",
+        )
+        jobs = [
+            {
+                "timeline_number": 31,
+                "run_root": str(run_root),
+                "job_id": "existing-job-31",
+            }
+        ]
+        Path(state_path).write_text(
+            json.dumps({"batch_id": plan["batch_id"], "state": "partial", "jobs": jobs}),
+            encoding="utf-8",
+        )
+        return FinishedProcess()
+
+    def fake_observer(state_path, _console_path):
+        state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+        run_root = Path(state["jobs"][0]["run_root"])
+        render_path = run_root / "resolve_render_state.json"
+        render = json.loads(render_path.read_text(encoding="utf-8"))
+        render.update(render_state="completed", terminal="completed", render_progress=100)
+        render_path.write_text(json.dumps(render), encoding="utf-8")
+        state.update(state="completed")
+        Path(state_path).write_text(json.dumps(state), encoding="utf-8")
+        observer_calls.append(Path(state_path))
+        observer_started.set()
+
+        class ObserverProcess(FinishedProcess):
+            returncode = 0
+
+        return ObserverProcess()
+
+    def fake_run(number, *, _prepared_run_root, _batch_id, **_kwargs):
+        run_root = Path(_prepared_run_root)
+        (run_root / "resolve_render_state.json").write_text(
+            json.dumps(
+                {
+                    "timeline_number": number,
+                    "batch_id": _batch_id,
+                    "export_state": "completed",
+                    "render_state": "running",
+                    "render_job_id": "existing-job-31",
+                    "terminal": "running",
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert observer_started.wait(timeout=5)
+        (run_root / "timeline_sop_state.json").write_text(
+            json.dumps({"terminal": "completed", "required_lane_states": {}}),
+            encoding="utf-8",
+        )
+        return 0
+
+    monkeypatch.setattr(timeline_sop, "_start_resolve_batch_worker", fake_start_worker)
+    monkeypatch.setattr(timeline_sop, "_start_resolve_batch_observer", fake_observer)
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_run)
+
+    result = timeline_sop.run_timeline_batch([31], requested_spec="31")
+
+    output = capsys.readouterr().out
+    assert result == 0
+    assert len(observer_calls) == 1
+    assert "attached read-only observer" in output
+    assert "no job will be requeued" in output
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", output).group(1))
+    manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["state"] == "completed"
+
+
+def test_timeline_batch_resume_reuses_completed_render_and_original_run_root(tmp_path: Path, monkeypatch, capsys):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    batch_root = runs_root / "_batches" / "batch-resume-test"
+    (batch_root / "logs").mkdir(parents=True)
+    run_root = runs_root / "run31"
+    (run_root / "logs").mkdir(parents=True)
+    (run_root / "resolve_render_state.json").write_text(
+        json.dumps({"render_state": "completed", "terminal": "completed"}),
+        encoding="utf-8",
+    )
+    (batch_root / "resolve_batch_queue_state.json").write_text(
+        json.dumps({"state": "completed", "jobs": [{"timeline_number": 31, "run_root": str(run_root)}]}),
+        encoding="utf-8",
+    )
+    manifest = {
+        "schema": "timeline-number-sop-batch/v1",
+        "batch_id": "batch-resume-test",
+        "requested_spec": "31",
+        "timeline_numbers": [31],
+        "started_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+        "state": "running",
+        "runs": [{"timeline_number": 31, "state": "running", "run_root": str(run_root), "exit_code": None}],
+    }
+    (batch_root / "batch_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def fail_if_render_requeued(*_args, **_kwargs):
+        raise AssertionError("completed Resolve render must be reused")
+
+    def resume_child(number, *, _prepared_run_root, _batch_id, **_kwargs):
+        assert number == 31
+        assert Path(_prepared_run_root) == run_root
+        assert _batch_id == "batch-resume-test"
+        (run_root / "timeline_sop_state.json").write_text(
+            json.dumps({"terminal": "completed", "required_lane_states": {}}),
+            encoding="utf-8",
+        )
+        return 0
+
+    monkeypatch.setattr(timeline_sop, "_start_resolve_batch_worker", fail_if_render_requeued)
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", resume_child)
+
+    resumable = timeline_sop._find_incomplete_timeline_batch([31], "31")
+    assert resumable == batch_root
+    result = timeline_sop.run_timeline_batch(
+        [31], requested_spec="31", resume_batch_root=resumable
+    )
+
+    output = capsys.readouterr().out
+    updated = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert result == 0
+    assert "recovered completed render checkpoints" in output
+    assert updated["state"] == "completed"
+    assert updated["runs"][0]["resume_attempts"] == 1
+    assert len(list((runs_root / "_batches").iterdir())) == 1
+
+
+def test_rendered_source_can_import_before_global_render_finishes():
+    assert timeline_sop._render_allows_source_import("running", 100.0)
+    assert timeline_sop._render_allows_source_import("completed", 100.0)
+    assert not timeline_sop._render_allows_source_import("starting", 100.0)
+    assert not timeline_sop._render_allows_source_import("failed", 100.0)
+    assert not timeline_sop._render_allows_source_import("running", None)
+
+
+def test_launcher_retry_recognizes_only_its_completed_batch_and_resumes_partial_state(
+    tmp_path: Path, monkeypatch
+):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    batch_root = runs_root / "_batches" / "batch-this-launch"
+    run_root = runs_root / "run31"
+    (batch_root / "logs").mkdir(parents=True)
+    (run_root / "logs").mkdir(parents=True)
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps({"terminal": "completed"}), encoding="utf-8"
+    )
+    manifest = {
+        "batch_id": "batch-this-launch",
+        "requested_spec": "31",
+        "launcher_id": "launch-1",
+        "timeline_numbers": [31],
+        "started_at": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+        "state": "completed",
+        "runs": [{"timeline_number": 31, "run_root": str(run_root), "exit_code": 0}],
+    }
+    (batch_root / "batch_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert timeline_sop._find_incomplete_timeline_batch([31], "31", "launch-1") is None
+    assert timeline_sop._find_completed_timeline_batch([31], "31", "launch-1") == batch_root
+    assert timeline_sop._find_completed_timeline_batch([31], "31", "other-launch") is None
+
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps({"terminal": "partial"}), encoding="utf-8"
+    )
+    assert timeline_sop._find_incomplete_timeline_batch([31], "31", "launch-1") == batch_root
 
 
 def test_render_settings_put_source_name_token_in_directory_and_keep_one_timeline_job(tmp_path: Path):
@@ -761,6 +964,131 @@ def test_resolve_batch_worker_adds_every_timeline_before_starting_one_queue(tmp_
     assert project.start_calls == [["job-25", "job-26"]]
     assert [len(json.loads((root / "resolve_render_state.json").read_text(encoding="utf-8"))["render_jobs"]) for root in run_roots] == [1, 1]
     assert json.loads(state_path.read_text(encoding="utf-8"))["state"] == "completed"
+
+
+def test_resolve_batch_state_write_retries_transient_windows_sharing_error(tmp_path: Path, monkeypatch):
+    target = tmp_path / "state.json"
+    original_replace = batch_resolve_worker.os.replace
+    attempts = 0
+
+    def flaky_replace(source, destination):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError("temporary Windows sharing violation")
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(batch_resolve_worker.os, "replace", flaky_replace)
+
+    batch_resolve_worker._write_json(target, {"state": "running"})
+
+    assert attempts == 3
+    assert json.loads(target.read_text(encoding="utf-8")) == {"state": "running"}
+
+
+def test_resolve_batch_observer_reconnects_to_existing_job_without_requeueing(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run31"
+    run_root.mkdir()
+    render_root = tmp_path / "render"
+    source_name = f"[2026-10-10][{VIDEO_ID}] source"
+    output_dir = render_root / source_name
+    output_dir.mkdir(parents=True)
+    (output_dir / f"V1-0001_{source_name}.mp4").write_bytes(b"rendered")
+    started_epoch = time.time() - 60
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps(
+            {
+                "sources": [
+                    {
+                        "video_id": VIDEO_ID,
+                        "source_name": source_name + ".mp4",
+                        "expected_count": 1,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "resolve_render_state.json").write_text(
+        json.dumps(
+            {
+                "timeline_number": 31,
+                "batch_id": "batch-31",
+                "project_name": "Test Project",
+                "export_state": "completed",
+                "render_state": "timed_out",
+                "render_job_id": "job-31",
+                "render_batch_started_epoch": started_epoch,
+                "render_source_groups": [
+                    {
+                        "video_id": VIDEO_ID,
+                        "target_dir": str(output_dir),
+                        "expected_count": 1,
+                    }
+                ],
+                "render_jobs": [{"job_id": "job-31", "status": {"JobStatus": "Rendering"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    queue_state = tmp_path / "queue.json"
+    queue_state.write_text(
+        json.dumps(
+            {
+                "schema": "timeline-resolve-queue/v1",
+                "batch_id": "batch-31",
+                "state": "partial",
+                "jobs": [
+                    {
+                        "timeline_number": 31,
+                        "run_root": str(run_root),
+                        "job_id": "job-31",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    modules = tmp_path / "resolve-modules"
+    modules.mkdir()
+    monkeypatch.setenv("RESOLVE_SCRIPT_API", str(modules))
+
+    class Project:
+        add_calls = 0
+        start_calls = 0
+
+        def GetName(self):
+            return "Test Project"
+
+        def GetRenderJobStatus(self, job_id):
+            assert job_id == "job-31"
+            return {"JobStatus": "Complete", "CompletionPercentage": 100}
+
+    project = Project()
+
+    class Resolve:
+        def GetProjectManager(self):
+            return self
+
+        def GetCurrentProject(self):
+            return project
+
+    monkeypatch.setitem(
+        sys.modules,
+        "DaVinciResolveScript",
+        types.SimpleNamespace(scriptapp=lambda _name: Resolve()),
+    )
+
+    result = batch_resolve_worker._observe_existing(queue_state, render_root)
+
+    final_state = json.loads(queue_state.read_text(encoding="utf-8"))
+    final_receipt = json.loads((run_root / "resolve_render_state.json").read_text(encoding="utf-8"))
+    assert result == 0
+    assert final_state["state"] == "completed"
+    assert final_receipt["render_state"] == "completed"
+    assert final_receipt["render_output_progress"]["observed_total"] == 1
+    assert project.add_calls == 0
+    assert project.start_calls == 0
 
 
 def test_render_job_verification_accepts_resolve_source_name_path_readbacks(tmp_path: Path):
@@ -2338,9 +2666,10 @@ def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_ev
 
     context_calls = []
     merge_calls = []
+    actual_merge_prompt = app.cli._merge_gpt_prompt
 
-    def build_context(root, video_ids, *, render_output_root=None):
-        context_calls.append((root, video_ids, render_output_root))
+    def build_context(root, video_ids):
+        context_calls.append((root, video_ids))
         item = {
             "video_id": VIDEO_ID,
             "original_title": "原始直播标题",
@@ -2365,14 +2694,12 @@ def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_ev
         assert timeline_text == "timeline evidence"
         assert [item["video_id"] for item in biliup_context["items"]] == [VIDEO_ID]
         assert not biliup_context["context_errors"]
-        Path(output).write_text(
-            "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
-            "## 本机 Biliup V3 命名上下文\n"
-            + biliup_context["naming_prompt"]
-            + "\n## 输入文件\n",
-            encoding="utf-8",
+        return actual_merge_prompt(
+            [str(source_prompt)],
+            output=output,
+            timeline_text=timeline_text,
+            biliup_context=biliup_context,
         )
-        return {"output": str(Path(output))}
 
     monkeypatch.setattr(app.cli, "_build_edl_timeline_text", lambda *_args: "timeline evidence")
     monkeypatch.setattr(app.cli, "_build_biliup_v3_context", build_context)
@@ -2387,7 +2714,7 @@ def test_timeline_gpt_handoff_rebuilds_stale_prompt_with_complete_context_for_ev
     )
 
     assert result.name == "网页版GPT大搜歌提示词_V3.md"
-    assert len(context_calls) == 1
+    assert context_calls == [(run_root, [VIDEO_ID])]
     assert len(merge_calls) == 1
     rebuilt_text = result.read_text(encoding="utf-8")
     assert VIDEO_ID in rebuilt_text
@@ -2624,6 +2951,19 @@ def test_run_ledger_keeps_timing_dependency_checkpoint_and_next_action(tmp_path:
     assert isinstance(lane["variance_seconds"], float)
     assert event["lane"] == "asr"
     assert isinstance(event["elapsed_seconds"], float)
+
+
+def test_run_ledger_refreshes_elapsed_time_for_running_lanes_on_checkpoint_writes(tmp_path: Path):
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 18)
+    ledger.record("asr", "running", expected_checkpoint="wait for ASR outputs")
+    initial = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    time.sleep(0.01)
+
+    ledger._write()
+
+    updated = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert updated["lanes"]["asr"]["elapsed_seconds"] > initial["lanes"]["asr"]["elapsed_seconds"]
+    assert updated["lanes"]["asr"]["variance_seconds"] > initial["lanes"]["asr"]["variance_seconds"]
 
 
 def test_finish_run_closes_any_lane_left_running(tmp_path: Path):
@@ -3024,6 +3364,32 @@ def test_run_ledger_prints_live_checkpoint_for_the_button_console(tmp_path: Path
     output = capsys.readouterr().out
     assert "[resolve_export_render] running" in output
     assert "Resolve exports Timeline 21 ALE/EDL" in output
+
+
+def test_run_ledger_keeps_emoji_template_names_from_turning_success_into_failure(tmp_path: Path, monkeypatch):
+    class StrictGbkConsole:
+        encoding = "gbk"
+
+        def __init__(self):
+            self.output: list[str] = []
+
+        def write(self, value: str) -> int:
+            value.encode(self.encoding)
+            self.output.append(value)
+            return len(value)
+
+        def flush(self):
+            return None
+
+    console = StrictGbkConsole()
+    monkeypatch.setattr(timeline_sop.sys, "stdout", console)
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 31)
+
+    ledger.record("biliup_import", "running", "template=明日夢かなえ 弾き語り🎸; parts=15")
+
+    state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert state["lanes"]["biliup_import"]["detail"].endswith("parts=15")
+    assert "\\U0001f3b8" in "".join(console.output)
 
 
 def test_run_ledger_keeps_original_t0_elapsed_offset(tmp_path: Path):

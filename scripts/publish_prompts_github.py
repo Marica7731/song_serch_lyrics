@@ -253,21 +253,31 @@ def publish(
                 source_ids = input_source_ids or context_ids
                 if not source_ids and not prompts:
                     source_ids = expected_video_ids
+                # Per-source prompt paths can be enumerated independently of
+                # the timeline's original source order. Preserve the order in
+                # the V3 prompt itself, and compare file-derived IDs by
+                # coverage so a harmless filesystem ordering cannot reject a
+                # complete prompt.
                 missing_context_ids = [video_id for video_id in source_ids if video_id not in context_ids]
                 duplicate_context_ids = sorted(
                     {video_id for video_id in context_ids if context_ids.count(video_id) > 1}
                 )
                 unexpected_context_ids = [video_id for video_id in context_ids if video_id not in source_ids]
-                has_source_evidence = bool(input_source_ids or context_ids)
+                has_source_evidence = bool(input_source_ids or context_ids or expected_video_ids)
                 context_invalid = has_source_evidence and (
                     not context_ids
-                    or context_ids != source_ids
+                    or set(context_ids) != set(source_ids)
+                    or bool(expected_video_ids) and context_ids != expected_video_ids
                     or missing_context_ids
                     or incomplete_ids
                     or duplicate_context_ids
                     or unexpected_context_ids
                 )
-                json_invalid = bool(expected_video_ids) and bool(source_ids) and expected_video_ids != source_ids
+                json_invalid = (
+                    bool(expected_video_ids)
+                    and bool(source_ids)
+                    and set(expected_video_ids) != set(source_ids)
+                )
                 if context_invalid or json_invalid:
                     details = {
                         "expected_source_video_ids": source_ids,

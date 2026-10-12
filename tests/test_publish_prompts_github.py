@@ -10,6 +10,18 @@ from unittest import mock
 from scripts import publish_prompts_github
 
 
+def _complete_v3_context(video_id: str) -> str:
+    return (
+        "## 本机 Biliup V3 命名上下文\n"
+        "待命名稿件：\n"
+        f"1. video_id: {video_id}\n"
+        "原标题：Original title\n"
+        "APP 模板：${template_title} ${translated_title}\n"
+        "变量已展开的完整标题骨架：歌切 <translated_title>\n"
+        "v3 输出结构如下：\n"
+    )
+
+
 class PublishPromptsGithubTests(unittest.TestCase):
     def test_publish_normalizes_string_paths_before_file_checks(self):
         result = publish_prompts_github.publish("missing-merged.md", ["missing-source.md"], "batch")
@@ -140,7 +152,8 @@ class PublishPromptsGithubTests(unittest.TestCase):
             merged = root / "merged.md"
             merged.write_text(
                 "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
-                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```\n'
+                + _complete_v3_context("video123456"),
                 encoding="utf-8",
             )
             missing_comment = root / "video123456.info.json"
@@ -174,7 +187,8 @@ class PublishPromptsGithubTests(unittest.TestCase):
             merged = root / "merged.md"
             merged.write_text(
                 "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
-                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```\n'
+                + _complete_v3_context("video123456"),
                 encoding="utf-8",
             )
             comment_json = root / "video123456.info.json"
@@ -214,7 +228,8 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
                 '```json\n'
                 f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{video_id}"}}]}}\n'
-                '```\n',
+                '```\n'
+                + _complete_v3_context(video_id),
                 encoding="utf-8",
             )
             comment_json = root / f"{video_id}.info.json"
@@ -262,7 +277,8 @@ class PublishPromptsGithubTests(unittest.TestCase):
             merged = root / "merged.md"
             merged.write_text(
                 "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
-                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```',
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```\n'
+                + _complete_v3_context("video123456"),
                 encoding="utf-8",
             )
             matched = root / "video123456.info.json"
@@ -330,6 +346,24 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 result = publish_prompts_github.publish(merged, [], "batch")
 
             self.assertTrue(result["pushed"])
+
+    def test_v3_prompt_with_source_json_cannot_publish_without_naming_fields(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                '```json\n{"schema":"biliup-title-naming/v3","items":[{"video_id":"video123456"}]}\n```\n',
+                encoding="utf-8",
+            )
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo):
+                result = publish_prompts_github.publish(merged, [], "batch")
+
+            self.assertFalse(result["pushed"])
+            self.assertEqual(result["failed_stage"], "validate_v3_prompt")
+            self.assertIn("missing complete source naming context", result["reason"])
 
     def test_v3_context_parser_uses_the_named_items_not_other_source_lists(self):
         first_id = "video123456"
@@ -414,6 +448,49 @@ class PublishPromptsGithubTests(unittest.TestCase):
         self.assertEqual(result["failed_stage"], "validate_v3_prompt")
         self.assertIn(second_id, result["reason"])
         git.assert_not_called()
+
+    def test_v3_publish_preserves_prompt_order_when_source_prompt_paths_are_reordered(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            first_id = "video123456"
+            second_id = "other123456"
+            merged = root / "merged.md"
+            items = [
+                {"video_id": first_id, "submission_url": "https://example.test/one", "translated_title": "First translated", "final_title": "First final", "part_titles": ["Part one"]},
+                {"video_id": second_id, "submission_url": "https://example.test/two", "translated_title": "Second translated", "final_title": "Second final", "part_titles": ["Part two"]},
+            ]
+            merged.write_text(
+                "<!-- biliup-songlist-prompt-protocol: biliup-title-naming/v3 -->\n"
+                "## 本机 Biliup V3 命名上下文\n"
+                "待命名稿件：\n"
+                f"1. video_id: {first_id}\n原标题：First\nAPP 模板：T1\n变量已展开的完整标题骨架：S1\n"
+                f"2. video_id: {second_id}\n原标题：Second\nAPP 模板：T2\n变量已展开的完整标题骨架：S2\n"
+                "v3 输出结构如下：\n```json\n"
+                + json.dumps({"schema": "biliup-title-naming/v3", "items": items})
+                + "\n```\n## 输入文件\n",
+                encoding="utf-8",
+            )
+            prompts = []
+            for video_id in (second_id, first_id):
+                prompt_dir = root / f"[2026-10-12][{video_id}] source" / "prompts"
+                prompt_dir.mkdir(parents=True)
+                prompt = prompt_dir / "search.txt"
+                prompt.write_text("source prompt", encoding="utf-8")
+                prompts.append(prompt)
+
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ):
+                result = publish_prompts_github.publish(merged, prompts, "batch")
+
+            self.assertTrue(result["pushed"])
+            published_prompt = Path(str(result["target"])) / merged.name
+            published_text = published_prompt.read_text(encoding="utf-8")
+            self.assertLess(published_text.index(first_id), published_text.index(second_id))
 
     def test_no_change_commit_still_pushes_existing_local_commit(self):
         with tempfile.TemporaryDirectory() as temp_dir:

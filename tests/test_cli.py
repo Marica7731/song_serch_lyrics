@@ -43,6 +43,7 @@ from app.cli import (
     _select_embeddable_web_prompt_files,
     _start_firefox_comment_refresh,
     _validate_video_file_targets,
+    _vtuber_source_dates,
     _write_merged_web_prompt_markdowns,
     main,
 )
@@ -52,6 +53,25 @@ from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
 
 
 class BatchMergedPromptTests(unittest.TestCase):
+    def test_vtuber_source_dates_recovers_source_video_from_nested_archive_folder(self):
+        video_id = "aaa11111111"
+        with tempfile.TemporaryDirectory() as tmp:
+            source_root = Path(tmp)
+            nested_source = (
+                source_root
+                / "2026-10-12"
+                / "channel"
+                / "originals"
+                / f"[{video_id}] source.mp4"
+            )
+            nested_source.parent.mkdir(parents=True)
+            nested_source.touch()
+
+            with mock.patch("app.cli.VTUBER_SOURCE_ROOT", source_root):
+                dates = _vtuber_source_dates([video_id])
+
+        self.assertEqual(dates, {video_id: "2026-10-12"})
+
     def test_comment_refresh_selects_only_undercovered_sources(self):
         self.assertEqual(
             _comment_refresh_video_ids({
@@ -162,10 +182,10 @@ class BatchMergedPromptTests(unittest.TestCase):
                 return_value=[{"Name": f"[2026-10-08][{video_id}]Figaro.mp4"}],
             ), mock.patch(
                 "scripts.materialize_edl_audio_slices.timecode_to_seconds",
-                side_effect=[0, 10],
+                side_effect=[0, 20],
             ), mock.patch(
                 "app.songfind.comment_precheck.parse_edl_events",
-                return_value=[{"index": 1, "src_in_timecode": "00:00:00:00", "src_out_timecode": "00:00:10:00"}],
+                return_value=[{"index": 1, "src_in_timecode": "00:00:00:00", "src_out_timecode": "00:00:20:00"}],
             ), mock.patch(
                 "app.songfind.comment_precheck.parse_ale_frame_rate",
                 return_value=60,
@@ -307,7 +327,7 @@ class BatchMergedPromptTests(unittest.TestCase):
                 {"index": 2, "src_in_timecode": "00:00:10:00", "src_out_timecode": "00:00:20:00"},
             ]
             with mock.patch("scripts.materialize_edl_audio_slices.parse_ale_rows", return_value=ale_rows), \
-                    mock.patch("scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 10, 10, 20]), \
+                    mock.patch("scripts.materialize_edl_audio_slices.timecode_to_seconds", side_effect=[0, 20, 20, 40]), \
                     mock.patch("app.songfind.comment_precheck.parse_edl_events", return_value=events), \
                     mock.patch("app.songfind.comment_precheck.parse_ale_frame_rate", return_value=60):
                 text = _build_edl_timeline_text(root, [selected_id])
@@ -429,6 +449,39 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertNotIn("若未匹配到打开的稿件，不得生成该视频的 V3 JSON", text)
         self.assertNotIn("若分P数量不匹配，不输出 V3 JSON", text)
 
+    def test_merged_gpt_prompt_removes_legacy_empty_url_title_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt = Path(tmp) / "网页搜歌提示词_第01组.txt"
+            prompt.write_text(
+                "ASR search instructions\n\n"
+                "submission_url 为空时，不得输出该视频的 V3 标题，final_title 留空。\n\n"
+                "继续联网核实歌词。\n",
+                encoding="utf-8",
+            )
+            video_id = "djQmHDF960c"
+            text = _build_merged_gpt_prompt(
+                [prompt],
+                biliup_context={
+                    "items": [{
+                        "video_id": video_id,
+                        "submission_url": "",
+                        "original_title": "原始标题",
+                        "app_template": "群友推荐 ${translated_title}",
+                        "resolved_title_skeleton": "群友推荐 <translated_title>",
+                    }],
+                    "naming_prompt": (
+                        f"待命名稿件：\nvideo_id: {video_id}\n原标题：原始标题\n"
+                        "APP 模板：群友推荐 ${translated_title}\n"
+                        "变量已展开的完整标题骨架：群友推荐 <translated_title>\n"
+                    ),
+                },
+            )
+
+        self.assertNotIn("不得输出该视频的 V3 标题", text)
+        self.assertNotIn("final_title 留空", text)
+        self.assertIn("不得因稿件链接为空、当前标签页未打开", text)
+        self.assertIn("继续联网核实歌词。", text)
+
     def test_build_biliup_v3_context_uses_clip_date_without_misusing_edl_event_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "[2026-10-03][djQmHDF960c] sample"
@@ -450,31 +503,104 @@ class BatchMergedPromptTests(unittest.TestCase):
             {"items": [{"videoId": "djQmHDF960c", "clipDate": "2026-10-03"}], "uid": 12345},
         )
 
-    def test_build_biliup_v3_context_uses_resolve_output_root_not_timeline_work_root(self):
+    def test_build_biliup_v3_context_uses_timeline_source_manifest_not_render_output(self):
         video_id = "djQmHDF960c"
         with tempfile.TemporaryDirectory() as tmp:
             timeline_root = Path(tmp) / "timeline-work"
             render_root = Path(tmp) / "resolve-output"
             timeline_root.mkdir()
             render_root.mkdir()
-            folder = render_root / f"[2026-10-07][{video_id}] source"
-            folder.mkdir()
+            (timeline_root / "timeline_sources.json").write_text(
+                json.dumps({"sources": [{"video_id": video_id, "clip_date": "2026-10-03"}]}),
+                encoding="utf-8",
+            )
+            # A conflicting render folder must not influence the V3 context.
+            (render_root / f"[2026-10-07][{video_id}] source").mkdir()
             client = mock.Mock()
             client.call_tool.return_value = {
                 "items": [{"video_id": video_id}],
                 "naming_prompt": "v3 prompt",
             }
-            with mock.patch("app.cli._folder_by_video_id", return_value={video_id: folder}) as find_folders, \
+            with mock.patch("app.cli._folder_by_video_id", side_effect=AssertionError("must not inspect render output")), \
                     mock.patch("app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client):
                 result = _build_biliup_v3_context(
                     timeline_root,
                     [video_id],
                     uid=12345,
-                    render_output_root=render_root,
                 )
 
         self.assertEqual(result["items"], [{"video_id": video_id}])
-        find_folders.assert_called_once_with(render_root.resolve())
+        client.call_tool.assert_called_once_with(
+            "get_batch_title_context",
+            {"items": [{"videoId": video_id, "clipDate": "2026-10-03"}], "uid": 12345},
+        )
+
+    def test_build_biliup_v3_context_uses_exact_video_id_fallback_only_when_date_is_missing(self):
+        video_id = "shtv2FbPF-w"
+        with tempfile.TemporaryDirectory() as tmp:
+            timeline_root = Path(tmp) / "timeline-work"
+            timeline_root.mkdir()
+            (timeline_root / "timeline_sources.json").write_text(
+                json.dumps({"sources": [{"video_id": video_id, "source_name": "source-without-date.mp4"}]}),
+                encoding="utf-8",
+            )
+            client = mock.Mock()
+            client.call_tool.return_value = {
+                "items": [{
+                    "video_id": video_id,
+                    "source_date": "2026-10-12",
+                    "source_resolution": "vtuber_folder",
+                }],
+                "naming_prompt": f"video_id: {video_id}\n来源标题：已恢复",
+            }
+            with mock.patch("app.cli._vtuber_source_dates", return_value={}), mock.patch(
+                "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
+            ):
+                result = _build_biliup_v3_context(timeline_root, [video_id], uid=12345)
+
+        client.call_tool.assert_called_once_with(
+            "get_batch_title_context",
+            {"items": [{"videoId": video_id}], "uid": 12345},
+        )
+        self.assertEqual(
+            result["source_date_recovery"],
+            [{
+                "video_id": video_id,
+                "clip_date": "2026-10-12",
+                "recovered_from": "vtuber_folder",
+                "source_name": "source-without-date.mp4",
+            }],
+        )
+
+    def test_build_biliup_v3_context_retries_exact_id_lookup_before_failing(self):
+        video_id = "shtv2FbPF-w"
+        with tempfile.TemporaryDirectory() as tmp:
+            timeline_root = Path(tmp) / "timeline-work"
+            timeline_root.mkdir()
+            (timeline_root / "timeline_sources.json").write_text(
+                json.dumps({"sources": [{"video_id": video_id, "source_name": "source-without-date.mp4"}]}),
+                encoding="utf-8",
+            )
+            client = mock.Mock()
+            client.call_tool.side_effect = [
+                RuntimeError("batch source lookup failed"),
+                RuntimeError("first ID lookup failed"),
+                RuntimeError("second ID lookup failed"),
+                {
+                    "items": [{"video_id": video_id, "source_date": "2026-10-12"}],
+                    "naming_prompt": f"video_id: {video_id}\n来源标题：已恢复",
+                },
+                RuntimeError("combined context unavailable"),
+            ]
+            with mock.patch("app.cli._vtuber_source_dates", return_value={}), mock.patch(
+                "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
+            ), mock.patch("app.cli.time.sleep"):
+                result = _build_biliup_v3_context(timeline_root, [video_id], uid=12345)
+
+        self.assertEqual(client.call_tool.call_count, 5)
+        self.assertEqual([item["video_id"] for item in result["items"]], [video_id])
+        self.assertEqual(result["naming_prompt"], f"video_id: {video_id}\n来源标题：已恢复")
+        self.assertEqual(result["context_errors"], [])
 
     def test_v3_prompt_has_non_ambiguous_protocol_marker(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -543,7 +669,7 @@ class BatchMergedPromptTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, f"V3 命名上下文未覆盖全部来源.*{second_id}"):
                     _build_biliup_v3_context(Path(tmp), [first_id, second_id], uid=12345)
 
-        self.assertEqual(client.call_tool.call_count, 4)
+        self.assertEqual(client.call_tool.call_count, 6)
 
     def test_v3_prompt_refuses_to_emit_without_complete_source_context(self):
         with tempfile.TemporaryDirectory() as tmp:
