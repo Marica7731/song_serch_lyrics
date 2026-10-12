@@ -1,0 +1,13 @@
+Prompt parts
+
+total_files=9
+split_threshold=7
+target_items_per_group=7
+parts=2
+chunk_sizes=5,4
+
+part 01: items 01-05
+G:\codex-work\_timeline_sop_runs\_asr_work\20261013T012319_938853_Timeline31_25564\[2026-10-12][qkOzDxvfSDQ]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 06-09
+G:\codex-work\_timeline_sop_runs\_asr_work\20261013T012319_938853_Timeline31_25564\[2026-10-12][qkOzDxvfSDQ]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt

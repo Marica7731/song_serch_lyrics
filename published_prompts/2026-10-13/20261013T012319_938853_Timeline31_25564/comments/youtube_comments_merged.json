@@ -1,0 +1,338 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "ZkuFxRNvUPA",
+      "source_url": "https://www.youtube.com/watch?v=ZkuFxRNvUPA&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 13,
+      "comments": [
+        {
+          "text": "🎀🎶 Today's Set List 🎀🎶\r\n0:00:00 OP\r\n0:01:22 はのは～\r\n\r\n0:04:24；0:09:09 八月、某、月明かり / ヨルシカ\r\n0:10:23；0:14:01 くらべられっ子 / ツユ\r\n0:16:02 デモーニッシュ / ツユ(アカペラ)\r\n0:18:46；0:22:13 怪物 / YOASOBI\r\n0:23:07；0:27:23 勘ぐれい / ずっと真夜中でいいのに。\r\n0:29:11；0:32:19 ヴァンパイア / DECO*27\r\n0:37:54；0:41:07 フォニイ / ツミキ\r\n0:42:51；0:46:14 神っぽいな / ピノキオピー\r\n0:51:32；0:54:11 リアライズ / 柊マグネタイト\r\n\r\n0:55:15 スパチャ読み\r\n0:59:54 エンドカード"
+        },
+        {
+          "text": "0:01:15 はのは〜！\n\n0:04:25 01. 八月、某、月明かり by ヨルシカ\n0:10:28 02. くらべられっ子 by ツユ\n0:18:46 03. 怪物 by YOASOBI\n0:23:07 04. 勘ぐれい by ずっと真夜中でいいのに。\n0:29:12 05. ヴァンパイア by DECO*27\n\n0:37:55 06. フォニイ by ツミキ\n0:42:51 07. 神っぽいな by ピノキオピー\n0:51:32 08. リアライズ by Vivid BAD SQUAD \n\n0:55:19 スパチャ読み\n0:58:43 はのは〜！"
+        },
+        {
+          "text": "歌枠配信、おつのん！\nいっぱいお歌をありがとうございます！"
+        },
+        {
+          "text": "おつかれさまでした！なんか久しぶりの曲いっぱいなセトリありがとーー！！"
+        },
+        {
+          "text": "歌枠おつのんでした！\nセトリ良すぎるし超高音もすごかった〜！"
+        },
+        {
+          "text": "短め歌枠おつのん！"
+        },
+        {
+          "text": "歌枠ありがとうー楽しかった！"
+        },
+        {
+          "text": "お疲れさまでした～\n「八月、某、月明かり」「勘ぐれい」のような、暗いマイナス感情の中から感じられる熱さや光の表現がとても良い…！\n勘ぐれいが初の歌みただったのはちょっと意外かも。聴いてきます～！"
+        },
+        {
+          "text": "おつのん^ ^🎀アーカイブにて楽しませて頂きました♪:_ハノン::_ソイちゃん:"
+        },
+        {
+          "text": "歌枠おつのんでした～！\n歌声が良すぎる～！楽しかったです！！"
+        },
+        {
+          "text": "歌枠楽しかった～！"
+        },
+        {
+          "text": "タイムスタンプありがとねー！！💗"
+        },
+        {
+          "text": "タイムスタンプありがとう～～！！💗"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Z_KnZiaRpbQ",
+      "source_url": "https://www.youtube.com/watch?v=Z_KnZiaRpbQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 11,
+      "comments": [
+        {
+          "text": "📝Time Stamp\r\n\r\n\r\n\r\n00:08:15 Hello, Worker - KEI\r\n00:13:25 ダスト - クワガタP\r\n00:18:12 君の好きな本 - TOKOTOKO（西沢さんP）"
+        },
+        {
+          "text": "歌枠リレーお疲れさまでした🕊️🌸\n選曲ももちろん、歌声も心配されていたのが嘘のように素敵だった…👏👏\n前後の出演者さんとのやり取りもあたたかく、見ていて口角が上がってしまいました:_grin:"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした！！:_uooo:\r\nさひろちゃんの歌声とっても素敵✨:_kirakira:\r\n緊張しているさひろちゃんも可愛かった:_grin:\n君の好きな本の優しい歌声、すごく素敵だった:_smile:\nHello, Workerとダストもかっこよくてめちゃよかったです！！:_kirakira:"
+        },
+        {
+          "text": "歌枠リレーおつかれさまでした:_smile:\n緊張してる様子だったけど素敵な歌声だったよー:_love:"
+        },
+        {
+          "text": ":_kirakira:"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした\n喉の調子が悪いと言っていた割には素敵な歌声でした\n前後の方とのお話も新鮮でよかったです"
+        },
+        {
+          "text": "配信ありがとうございました\r\n配信前に喉やばいって言っていて不安だったけど、個人的には今回も素敵な歌声だったと思いましたよ:_smile:\r\n前後の方とのトークも面白かったです"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした！\n選曲最高でした！！:_uooo::_saikou:"
+        },
+        {
+          "text": "歌枠リレーおつかれさまでした\nさひろちゃんのクワガタPと西沢さんPはいいね:_cool:\n今度歌枠リレーする時はオリーブオイルじゃなくてファミチキの油分を摂取しよう:_aori:"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした！:_love:"
+        },
+        {
+          "text": "お疲れ様"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "XqIXV1eAk78",
+      "source_url": "https://www.youtube.com/watch?v=XqIXV1eAk78&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 12,
+      "comments": [
+        {
+          "text": "‐‐✦✧ SETLIST ✧✦ ‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐\n0:02:29  GHOST / 星街すいせい\n         ↳ GHOST / Hoshimachi Suisei\n0:06:58  みちづれ / 星街すいせい\n         ↳ Michizure / Hoshimachi Suisei\n0:13:25  瞬間ハートビート / ReGLOSS\n         ↳ Shunkan Heartbeat / ReGLOSS\n0:16:53  もぐもぐYUMMY! / 猫又おかゆ\n         ↳ Mogu Mogu YUMMY! / Nekomata Okayu\n0:20:09  #あくあ色ぱれっと / 湊あくあ\n         ↳ Aqua Iro Palette / Minato Aqua\"\n0:29:25  I’m Your Treasure Box ＊あなたは マリンせんちょうを たからばこからみつけた。 / 宝鐘マリン\n         ↳ I’m Your Treasure Box * You have found captain Marine in a treasure chest / Houshou Marine\n0:33:34  美少女無罪♡パイレーツ / 宝鐘マリン\n         ↳ Bishoujyo Muzai♡Pirates / Houshou Marine\n0:41:06  別世界 / 天音かなた\n         ↳ Another World / Amane Kanata\n0:45:01  Fleur / 雪花ラミィ\n         ↳ Fleur / Yukihana Lamy\n0:49:29  あの日の僕らへ / Blue Journey\n         ↳ Ano Hi no Bokura e  / Dear Youthful Days - Blue Journey\n\n0:52:56  恋文前線 / 白上フブキ、百鬼あやめ、大神ミオ、さくらみこ\n         ↳ Koibumi Zensen / Frontline of Love Letters - Shirakami Fubuki, Nakiri Ayame, Ookami Mio, Sakura Miko\n1:19:40  失礼しますが、RIP♡(凛々咲 Remix) / 森カリオペ\n         ↳ Shitsurei shimasu ga, RIP♡ (Ririsya Remix) / Mori Calliope\n1:21:40  PSYCHO / Hakos Baelz\n1:24:30  HELP!! / Kobo Kanaeru\n1:27:38  VIOLET / 一伊那尓栖\n         ↳ VIOLET / Ninomae Ina'nis\n1:30:53  愛の小さな歌 / Moona Hoshinova\n         ↳ Ai no Chiisana Uta / Moona Hoshinova\n1:41:16  Palette / 常闇トワ\n         ↳ Palette / Tokoyami Towa\n1:44:43  My song / 角巻わため\n         ↳ My song / Tsunomaki Watame\n1:57:19  ビビデバ / 星街すいせい\n         ↳ BIBBIDIBA / Hoshimachi Suisei\n2:00:03  ソワレ / 星街すいせい\n         ↳ soirée / Hoshimachi Suisei\n\n2:06:02  キセキ結び / ホロライブ4期生\n         ↳ Kiseki musubi / Hololive 4th Generation\n2:10:17  Shiny Smily Story / hololive IDOL PROJECT"
+        },
+        {
+          "text": "ririsya!!!"
+        },
+        {
+          "text": "りりしゃのホロライブ愛伝わる配信でした❤"
+        },
+        {
+          "text": "Thank you for the stream Ririsya! 💜🐍🖤"
+        },
+        {
+          "text": "配信ありがとうございます！！\nりりしゃのお陰で幸せな月曜日です！！\n今日も素敵な歌枠ありがとございます"
+        },
+        {
+          "text": "Wow, I love very amazing that's so crazy imcredible @RirisyaMusic that's so was a great work excellent very good job and the good work very nice awesome cool sweet 🎉🎉🎉❤❤❤!!!"
+        },
+        {
+          "text": "おつりりしゃ〜\n素敵な歌声ありがとう!\n楽しかった!!"
+        },
+        {
+          "text": "おつりりしゃ～\n楽曲提供した2曲に みちづれ、Fleur と好きな曲を聴けて嬉しかった！\n素敵な時間をありがとう！気をつけてお出かけしてきてね～🐍💜"
+        },
+        {
+          "text": "お疲れ様❤"
+        },
+        {
+          "text": "ホロライブ曲縛り歌枠、おつりりしゃでした～！\n久し振りだったけれど、やっぱり楽しいね！\n私も最近の曲はあまり追えていないけれど、次回までに色々と聴いておきます♪\n楽しいくエモい歌枠をありがとうー！"
+        },
+        {
+          "text": "美しい ありがとう 愛しています 凛々咲 <3 <3 <3"
+        },
+        {
+          "text": "​​おつりりしゃ \n3日間、リリはいない :_PANIK:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Wij_PUblIIU",
+      "source_url": "https://www.youtube.com/watch?v=Wij_PUblIIU&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "0:04:44 声入り\r\n【 Set List 】\r\n🎤①\r\n0:14:25 優しさ / 藤井風\r\n🎤②\r\n0:21:18 旅路 / 藤井風 / ドラマ にじいろカルテ\r\n🎤③\r\n0:28:21 何なんｗ / 藤井風\r\n🎤④\r\n0:37:06 もうええわ / 藤井風\r\n🎤⑤\r\n0:43:33 まつり / 藤井風\r\n🎤⑥\r\n0:51:01 ガーデン / 藤井風\r\n🎤⑦\r\n0:57:27 死ぬのがいいわ / 藤井風\r\n🎤⑧\r\n1:00:43 青春病 / 藤井風\r\n🎤⑨\r\n1:09:08 きらり / 藤井風\r\n🎤⑩\r\n1:33:51 それでは、 / 藤井風\r\n🎤⑪\r\n1:42:41 満ちてゆく / 藤井風\r\n🎤⑫\r\n1:51:05 帰ろう / 藤井風"
+        },
+        {
+          "text": ":_otsu::_mel1::_mel2::_hao::_hao::_hao:"
+        },
+        {
+          "text": ":_otsu::_mel1::_mel2::_oyasumi::_oyasumi:"
+        },
+        {
+          "text": "お疲れ様でした〜\n今日も素敵なら時間でした！\n満ちて行くの優しく柔らかく心に染み渡る歌声が最高でした‥"
+        },
+        {
+          "text": "お疲れ様でした！\n素敵な曲たくさんですごくチルな時間を過ごせました:_oyasumi:\n全曲聞けるのも楽しみに待ってます！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "qkOzDxvfSDQ",
+      "source_url": "https://www.youtube.com/watch?v=qkOzDxvfSDQ",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-10-12T17:53:24.034187+00:00",
+      "comment_count": 39,
+      "comments": [
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとうございます！🎉🍀\nいつも素晴らしい歌声と、たくさんの可愛さを届けてくれてありがとうございます！:_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき:\n​​お誕生日おめでとう🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとう！🎉🎉🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:\nお誕生日おめでとう！！！:_ワキワキ::_ワキワキ::_ワキワキ::_ぴんくぺんら:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ:\nHappyBirthday！！！！！！！！！！"
+        },
+        {
+          "text": "お疲れ様❤"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき::_だいすき::_だいすき:\nHappy Birthday Muan!!!"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nHappyBirthday~:_だいすき::_だいすき::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": "お誕生日おめでとうございます！🎉\n明日も楽しみ~:_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:\nお誕生日おめでとう🎉\nなんか終盤お祝い感全然なかった気がするけどとにかくめでたい！\n明日は20時！覚えた！！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n誕生日おめでとう！！最高の一日にしよう！！"
+        },
+        {
+          "text": "カウントダウン配信:_おつむあ::_むむむ::_あああ::_あああ:\nお誕生日おめでとうございます🎉🎉\n歌はとても素敵でかっこよくてかわいくて、雑談面白いの反則だよｗ\n明日も楽しみ！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとうございます〜！！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n誕生日おめでとうございます！🎉🎉🎉\n明日の20時、楽しみですね～:_ワキワキ::_ワキワキ::_ワキワキ:\nこれからも素敵な一年になりますように！:_unpi:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとうございます🎉🎉:_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:改めて誕生日おめでとう👏👏👏"
+        },
+        {
+          "text": "お誕生日おめでとう！！:_むむむ::_あああ::_あああ::_あああ::_あああ::_あああ:！！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ: お誕生日おめでとうございます！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:\n誕生日おめでと〜🎉"
+        },
+        {
+          "text": "おつむあ～🥀💤\nお誕生日おめでとうございます🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき:\nお誕生日おめでとう！🥳🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとう！"
+        },
+        {
+          "text": "おつむあ！誕生日おめっととと！素敵な1年になりますよウニ！"
+        },
+        {
+          "text": "おつむあ〜！\nお誕生日おめでとうございます！🎊\nみんなからのお祝いも沢山ですごかったです！\n誕生日、沢山楽しんでください！！"
+        },
+        {
+          "text": "本とに行けちゃった😭😭😭"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ:誕生日おめでとう"
+        },
+        {
+          "text": "おつむあ〜\nお誕生日おめでとう！🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとう！！！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ:\nお誕生日おめでとう:_だいすき::_だいすき::_だいすき:"
+        },
+        {
+          "text": "お誕生日おめでとう🎉\n素敵な1年を過ごせますように"
+        },
+        {
+          "text": "otsumuan \nHappy Birthday 🎂 🎉"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:\nお誕生日おめでとう〜🎉今日も楽しみにしてる:_ワキワキ:"
+        },
+        {
+          "text": "改めてお誕生日おめでとう！！！\nいっぱい祝われて誰よりも幸せな日にしておくれ！\nギリギリにねじ込んだオリ曲も聴けて幸！！！"
+        },
+        {
+          "text": "おつむあああ〜\nお誕生日おめでとうございます!🥳🎂"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ:でした\nお誕生日おめでとー🎉\nこの一年が素晴らしい年になりますように:face-red-heart-shape:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとう🎉"
+        },
+        {
+          "text": "Otanjoubi omedeto :_むむむ::_あああ::_んんん:-chan!!!!!! :_だいすき::_だいすき::_だいすき::_だいすき::_だいすき: i'm so happy we got to celebrate your birthday this year too!!! :_かわいい::_かわいい::_かわいい::_かわいい::_かわいい:\n\n:_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ::_ぴんくぺんら:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nお誕生日おめでとう！🎉"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "9KodVr23cFY",
+      "source_url": "https://www.youtube.com/watch?v=9KodVr23cFY&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 0,
+      "comments": []
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "8HwbPto_u9E",
+      "source_url": "https://www.youtube.com/watch?v=8HwbPto_u9E&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "SetList\r\n\r\n00:14:14 #01 打上花火 / DAOKO×米津玄師\r\n                  Uchiage Hanabi / DAOKO × Kenshi Yonezu\r\n\r\n00:29:44 #02 相思相愛 / aiko\r\n                  Sou Shisou Ai / aiko\r\n\r\n00:38:43 #03 奏 / スキマスイッチ\r\n                  Kanade / Sukima Switch\r\n\r\n00:48:58 #04 勘ぐれい / ずっと真夜中でいいのに。\r\n                  Kangurei / Zutto Mayonaka de Iinoni.\r\n\r\n00:59:37 #05 FIND THE WAY / 中島美嘉\r\n                  FIND THE WAY / Mika Nakashima\r\n\r\n01:07:32 #06 タイムマシン / 40mP\r\n                  Time Machine / 40mP\r\n\r\n01:14:57 #07 メテオ / じょん\r\n                  Meteor / John\r\n\r\n01:35:09 #08 ドライフラワー / 優里\r\n                  Dry Flower / Yuuri\r\n\r\n01:46:59  #09 フォニイ / ツミキ\r\n                  Phony / Tsumiki\r\n\r\n01:53:29 #10 アイノカタチ / MISIA\r\n                  Ai no Katachi / MISIA\r\n\r\n02:04:53 #11 嵐の中で輝いて / 米倉千尋\r\n                  Arashi no Naka de Kagayaite / Chihiro Yonekura\r\n\r\n02:21:33 #12 六等星 / ざらめ\r\n                  Rokutousei / Zarame\r\n\r\n02:29:24 #13 インドア系ならトラックメイカー / Yunomi & nicamoq\r\n                  Indoor Kei Nara Trackmaker / Yunomi & nicamoq\r\n\r\n02:35:34 #14 愛♡スクリーム！ / AiScReam\r\n                  AISCREAM! / AiScReam\r\n\r\n02:47:00 #15 あぶく / ヨルシカ\r\n                  Abuku / Yorushika\r\n\r\n02:58:13 #16 トリセツ / 西野カナ\r\n                  Torisetsu / Kana Nishino\r\n\r\n03:12:54 #17 U&I / 放課後ティータイム\r\n                  U&I / After School Tea Time\r\n\r\n03:19:55 #18 summer time / cinnamons×evening cinema\r\n                  summer time / cinnamons×evening cinema\r\n\r\n03:30:19 #19 Last Night, Good Night / kz\r\n                  Last Night, Good Night / kz\r\n\r\n03:44:18 #20 ノーザンクロス / シェリル・ノーム starring May'n\r\n                  Northern Cross / Sheryl Nome starring May’n\r\n\r\n\r\nーーーーーーーーーーーーーーーーーーーーーーー\r\n00:04:48 Start\r\n00:06:06 今週はmommyたんとお出かけ\r\n00:24:46 コナンの推しキャラ（平次）\r\n01:29:05 ~ 01:31:11 AFK\r\n01:32:00 ゆれる耳\r\n01:40:33 mommyたん登場\r\n02:00:38 misiaさんのEverything\r\n02:10:07 韓国で使われてる日本語\r\n02:42:56 ミルクレア\r\n02:49:05 あぶく（キレるVer）\r\n03:04:13 トリセツの歌詞について思うこと\r\n03:58:33 10月の予定について"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_tan:"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_nakitan::_nakitan::_nakitan::_nakitan::_nakitan:"
+        },
+        {
+          "text": "01:31:59 ガチアホ毛距離"
+        },
+        {
+          "text": "お疲れ様でし:_tan::_ndndtan::_ndndtan: 一週間楽しんで過ごしてね:_lovetan: 季節の変わり目だから、体調にも気をつけてね:_zzztan:"
+        },
+        {
+          "text": ":_offu::_narae::_tan:配信となれニウムのストックをありがとう！:_lovetan:\nマミたんと楽しい時間を過ごせますように！何事もなく、雨も降らないといいね！:_ndndtan:"
+        },
+        {
+          "text": "すぱ:_narae:コール 歌ってくれてありがとう:_lovetan:もう秋だけど聴けてよかった"
+        },
+        {
+          "text": ":_offu::_narae::_lovetan:お休み楽しんできてね！:_zzztan:"
+        }
+      ]
+    }
+  ]
+}
