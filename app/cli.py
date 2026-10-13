@@ -2358,17 +2358,21 @@ def _vtuber_source_dates(video_ids: list[str]) -> dict[str, str]:
                     ),
                     None,
                 )
-                if match and match.group(1) != date_dir.name:
-                    raise RuntimeError(
-                        f"原始来源文件名与 G:\\VTUBER 日期目录不一致：{source_file}"
-                    )
-                matches[video_id].add(date_dir.name)
+                # The filename date is the source publication date. The
+                # enclosing G:\\VTUBER date folder is an archive grouping
+                # and may reflect when the file was collected instead.
+                matches[video_id].add(match.group(1) if match else date_dir.name)
 
     return {
         video_id: next(iter(dates))
         for video_id, dates in matches.items()
         if len(dates) == 1
     }
+
+
+def _weak_evidence_upgrade_device(platform_name: str | None = None) -> str:
+    """Avoid the known Windows CUDA teardown crash in the supplemental pass."""
+    return "cpu" if (platform_name or os.name) == "nt" else "cuda"
 
 
 def _append_source_context_recovery(root: Path, payload: dict[str, Any]) -> None:
@@ -4069,6 +4073,11 @@ def main() -> None:
                     / "scripts"
                     / "upgrade_weak_evidence_asr.py"
                 )
+                upgrade_device = _weak_evidence_upgrade_device()
+                print(
+                    f"弱证据补转录使用 {upgrade_device} 设备；Windows 上避开已确认会崩溃的 CUDA 进程收尾。",
+                    flush=True,
+                )
                 upgrade_result = _subprocess.run(
                     [
                         sys.executable,
@@ -4076,7 +4085,7 @@ def main() -> None:
                         "--work-root",
                         str(upgrade_work_root),
                         "--device",
-                        "cuda",
+                        upgrade_device,
                         "--language",
                         "ja",
                     ],

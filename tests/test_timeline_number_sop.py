@@ -3366,6 +3366,55 @@ def test_run_ledger_prints_live_checkpoint_for_the_button_console(tmp_path: Path
     assert "Resolve exports Timeline 21 ALE/EDL" in output
 
 
+def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
+    run_root = tmp_path / "Timeline32"
+    run_root.mkdir()
+
+    card_path = timeline_sop._emit_supervision_prompt_card(
+        32,
+        "2026-10-14T00:41:48+08:00",
+        run_root,
+        resuming=False,
+    )
+
+    card = card_path.read_text(encoding="utf-8")
+    console = capsys.readouterr().out
+    assert card.rstrip("\n") == console.rstrip("\n")
+    assert "时间线：32" in card
+    assert "启动方式：按钮启动" in card
+    assert "可直接转发：" in card
+    assert "submitted 回执" in card
+    assert "不要自动投稿" in card
+
+
+def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
+    console_path = tmp_path / "asr_wrapper_console.log"
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    first_log = log_dir / "first-attempt.log"
+    latest_log = log_dir / "latest-attempt.log"
+    first_log.write_text("first attempt", encoding="utf-8")
+    latest_log.write_text("latest attempt", encoding="utf-8")
+    console_path.write_text(
+        f"Persistent log: {first_log}\nPersistent log: {latest_log}\n",
+        encoding="utf-8",
+    )
+
+    assert timeline_sop._find_persistent_asr_log(console_path, log_dir) == latest_log
+
+
+def test_import_lane_terminal_check_requires_every_source_receipt():
+    sources = [{"video_id": "source-a"}, {"video_id": "source-b"}]
+    receipts = {
+        "source-a": {"status": "completed"},
+        "source-b": {"status": "completed_all_parts_excluded"},
+    }
+
+    assert timeline_sop._imports_terminal(sources, receipts)
+    assert not timeline_sop._imports_terminal(sources, {"source-a": receipts["source-a"]})
+    assert not timeline_sop._imports_terminal([], {})
+
+
 def test_run_ledger_keeps_emoji_template_names_from_turning_success_into_failure(tmp_path: Path, monkeypatch):
     class StrictGbkConsole:
         encoding = "gbk"

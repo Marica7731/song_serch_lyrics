@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import sys
 import time
@@ -30,6 +31,23 @@ from app.transcribe.multi_model import (
     parse_model_specs,
     write_srt,
 )
+
+
+def _release_cuda_resources(device: str = "cuda") -> None:
+    """Release only the runtime this pass actually initialized."""
+    if device.casefold().startswith("cuda"):
+        try:
+            import torch  # noqa: PLC0415
+
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001 - cleanup must not hide per-slice results.
+            pass
+    try:
+        gc.collect()
+    except Exception:  # noqa: BLE001 - cleanup must not hide per-slice results.
+        pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"=== 升级结果：替换 {len(replaced)}/{len(tasks)}，用时 {elapsed}s ===")
     for name, why in failed:
         print(f"  仍失败 {name}: {why}")
+    _release_cuda_resources(args.device)
+    print(f"补转录运行时资源已清理：device={args.device}", flush=True)
     return 0
 
 

@@ -44,6 +44,7 @@ from app.cli import (
     _start_firefox_comment_refresh,
     _validate_video_file_targets,
     _vtuber_source_dates,
+    _weak_evidence_upgrade_device,
     _write_merged_web_prompt_markdowns,
     main,
 )
@@ -71,6 +72,28 @@ class BatchMergedPromptTests(unittest.TestCase):
                 dates = _vtuber_source_dates([video_id])
 
         self.assertEqual(dates, {video_id: "2026-10-12"})
+
+    def test_vtuber_source_date_uses_filename_date_not_archive_folder_date(self):
+        video_id = "aaa11111111"
+        with tempfile.TemporaryDirectory() as tmp:
+            source_root = Path(tmp)
+            nested_source = (
+                source_root
+                / "2026-10-13"
+                / "channel"
+                / f"[2026-10-08][{video_id}] source.mp4"
+            )
+            nested_source.parent.mkdir(parents=True)
+            nested_source.touch()
+
+            with mock.patch("app.cli.VTUBER_SOURCE_ROOT", source_root):
+                dates = _vtuber_source_dates([video_id])
+
+        self.assertEqual(dates, {video_id: "2026-10-08"})
+
+    def test_weak_evidence_upgrade_avoids_cuda_on_windows(self):
+        self.assertEqual(_weak_evidence_upgrade_device("nt"), "cpu")
+        self.assertEqual(_weak_evidence_upgrade_device("posix"), "cuda")
 
     def test_comment_refresh_selects_only_undercovered_sources(self):
         self.assertEqual(

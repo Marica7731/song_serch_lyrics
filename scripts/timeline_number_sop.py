@@ -93,6 +93,55 @@ def _safe_console_print(text: str, *, file: Any = None, flush: bool = True) -> N
         print(printable, file=stream, flush=flush)
 
 
+def _supervision_prompt_card(
+    timeline_number: int,
+    started_at: str,
+    run_root: Path,
+    *,
+    resuming: bool,
+) -> str:
+    mode = "自动续跑" if resuming else "按钮启动"
+    run_path = str(run_root.resolve())
+    return (
+        "\n"
+        "========== Timeline SOP 监督目标卡 =========\n"
+        f"时间线：{timeline_number}\n"
+        f"本轮启动时间：{started_at}\n"
+        f"卡片生成时间：{_stamp()}\n"
+        f"运行目录：{run_path}\n"
+        f"启动方式：{mode}\n"
+        "说明：以下是给 Codex/飞书转发的监督目标，不是发给网页 GPT 的歌曲提示词。\n"
+        "\n"
+        "可直接转发：\n"
+        f"请监督并修正 Timeline {timeline_number} SOP（运行目录：{run_path}）。"
+        "持续跟进 Resolve、ASR、Biliup 导入和网页 GPT 提交，发现异常就修复并从已完成回执续跑，"
+        "不要把失败或跳过当作完成，也不要重复渲染、重复导入或重复提交已完成/状态不明的动作。"
+        "完成条件是 Resolve 渲染完成；ASR 与 GPT 提示词保留全部有效来源及必需字段，15 秒以下片段不进入 ASR/GPT、"
+        "其渲染成片在 Biliup 导入前清理；合集命中但无专属模板时使用独立的有合集兜底，未命中合集时使用独立的无合集兜底，"
+        "其他有效成片进入正确的 Biliup 队列；网页 GPT 有本轮新的 submitted 回执。"
+        "来源上下文正常使用运行清单与 G:\\VTUBER；只有正常映射因代码问题失败时才按视频 ID 最后兜底回查，"
+        "并保留可追溯日志。不要自动投稿。最终按实际回执报告各 lane 终态。\n"
+        "========== 监督目标卡结束 ==========\n"
+    )
+
+
+def _emit_supervision_prompt_card(
+    timeline_number: int,
+    started_at: str,
+    run_root: Path,
+    *,
+    resuming: bool,
+) -> Path:
+    card = _supervision_prompt_card(timeline_number, started_at, run_root, resuming=resuming)
+    card_path = run_root / "codex_supervision_prompt.txt"
+    _safe_console_print(card)
+    try:
+        card_path.write_text(card, encoding="utf-8")
+    except OSError as exc:
+        _safe_console_print(f"[supervision_card] 保存失败；控制台内容仍可转发：{type(exc).__name__}: {exc}")
+    return card_path
+
+
 def _configure_console_streams() -> None:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -672,7 +721,10 @@ def _find_persistent_asr_log(console_path: Path, fallback_log_dir: Path) -> Path
         lines = console_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return None
-    for line in lines:
+    # The wrapper console is append-only across automatic retries. The newest
+    # persistent-log line belongs to the latest attempt; selecting the first
+    # line can bind a successful retry to an obsolete, incomplete log.
+    for line in reversed(lines):
         match = PERSISTENT_LOG_RE.search(line.strip())
         if match:
             candidate = Path(match.group(1).strip().strip('"'))
@@ -2428,12 +2480,15 @@ def run_timeline_sop(
                 render_terminal = True
             if render_terminal and render_done_epoch is None:
                 render_done_epoch = now
-            imports_terminal = all(
-                str(source.get("video_id") or "") in import_receipts
-                and import_receipts[str(source.get("video_id") or "")].get("status")
-                in {"completed", "completed_all_parts_excluded"}
-                for source in sources
-            )
+            imports_terminal = _imports_terminal(sources, import_receipts)
+            if imports_terminal and future_import is None:
+                import_lane = ledger.state.get("lanes", {}).get("biliup_import", {})
+                if import_lane.get("state") != "completed":
+                    ledger.record(
+                        "biliup_import",
+                        "completed",
+                        f"confirmed Source Name output groups={len(sources)}/{len(sources)}; all import receipts include queue readback",
+                    )
 
             if gpt_waiting_confirmation and now >= gpt_status_retry_after:
                 try:
@@ -2565,7 +2620,8 @@ def run_timeline_sop(
         if len(import_receipts) == len(sources):
             good_count = sum(value.get("status") in {"completed", "completed_all_parts_excluded"} for value in import_receipts.values())
             if good_count == len(sources):
-                ledger.record("biliup_import", "completed", f"confirmed Source Name output groups={good_count}/{len(sources)}")
+                if ledger.state.get("lanes", {}).get("biliup_import", {}).get("state") != "completed":
+                    ledger.record("biliup_import", "completed", f"confirmed Source Name output groups={good_count}/{len(sources)}")
             else:
                 ledger.record("biliup_import", "partial", f"confirmed Source Name output groups={good_count}/{len(sources)}")
         elif import_error:
@@ -3238,6 +3294,16 @@ def _timeline_batch_runs_completed(manifest: dict[str, Any]) -> bool:
     return True
 
 
+def _imports_terminal(sources: list[dict[str, Any]], receipts: dict[str, dict[str, Any]]) -> bool:
+    """Return true only when every planned source has a completed import receipt."""
+    return bool(sources) and all(
+        str(source.get("video_id") or "") in receipts
+        and receipts[str(source.get("video_id") or "")].get("status")
+        in {"completed", "completed_all_parts_excluded"}
+        for source in sources
+    )
+
+
 def _find_incomplete_timeline_batch(
     timeline_numbers: list[int],
     requested_spec: str,
@@ -3383,6 +3449,14 @@ def run_timeline_batch(
             _atomic_json(manifest_path, manifest)
 
     save_manifest()
+
+    for number, run_root, item in zip(timeline_numbers, run_roots, manifest["runs"], strict=True):
+        _emit_supervision_prompt_card(
+            number,
+            str(item.get("started_at") or manifest.get("started_at") or _stamp()),
+            run_root,
+            resuming=resume_batch_root is not None or int(item.get("resume_attempts") or 0) > 0,
+        )
 
     plan_path = batch_root / "resolve_batch_plan.json"
     _atomic_json(

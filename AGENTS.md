@@ -51,7 +51,7 @@
 - **评论区 HTTP 429**：`scripts/fetch_comments_firefox_cookies.py --all-missing` 用 yt-dlp + Firefox cookie 抓评论，写入 `youtube_comment_raw/<id>.info.json`，再重跑评论预检即可。别用旧 `E:\DOWNLOAD\cookies.txt`（失效）。
 - **复合/插入事件缺源**：EDL 行 `src_in=00:00:00:00` 且无 `Source File Path` 时，fallback 到渲染切片 `V1-xxxx_<id>.mp4`（`build_slice_plan` 已处理：源时长超出就整片，否则 `-ss 0` 正常切）。
 - **残缺 WAV**：materialize 探测到 0 时长/无音频流自动删了重建（`CorruptOutputError`），不用管。
-- **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。要救弱证据：`python scripts/upgrade_weak_evidence_asr.py --work-root E:\clip\_asr_work\a --device cuda`（large-v3 补转录，约 8 分钟）。
+- **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。Windows 的 large-v3 弱证据补转录使用 CPU，避免 CUDA 子进程在 `ucrtbase.dll` 收尾时以 `0xC0000409` 崩溃；主 ASR 仍按原配置执行。不要把已有弱证据当作高质量结果，补转录后保留每段质量分类与原文，并要求工作流产生完整终态回执。
 
 ## 关键文件
 
