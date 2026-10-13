@@ -57,7 +57,7 @@ def _emit_production_stage(
     workflow_started_monotonic: float,
     *,
     notify: bool = False,
-) -> None:
+) -> bool:
     now_utc = datetime.now(timezone.utc)
     now_taipei = now_utc.astimezone(TAIPEI_TIMEZONE)
     elapsed_seconds = round(time.monotonic() - workflow_started_monotonic, 3)
@@ -73,7 +73,7 @@ def _emit_production_stage(
     }
     print("[production-stage] " + json.dumps(payload, ensure_ascii=False), flush=True)
     if not notify:
-        return
+        return False
 
     stage_zh = {
         "ASR": "音频识别",
@@ -127,13 +127,56 @@ def _emit_production_stage(
             close_fds=True,
         )
         print(f"[production-stage] Feishu notification dispatched: {stage}/{status}", flush=True)
+        return True
     except OSError as exc:
         print(f"[production-stage] Feishu notification spawn failed: {exc}", flush=True)
         if log_handle is not None:
             log_handle.write(f"[spawn-error] stage={stage!r} status={status!r} error={exc}\n")
+        return False
     finally:
         if log_handle is not None:
             log_handle.close()
+
+
+def _emit_production_stage_once(
+    stage: str,
+    status: str,
+    details: str,
+    workflow_started_monotonic: float,
+    *,
+    receipt_name: str,
+) -> bool:
+    """Dispatch a durable timeline notice once across child-process recovery."""
+    if _PRODUCTION_NOTICE_LOG is None:
+        return _emit_production_stage(
+            stage, status, details, workflow_started_monotonic, notify=True
+        )
+    receipt_path = _PRODUCTION_NOTICE_LOG.parent / receipt_name
+    try:
+        previous = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        previous = {}
+    if isinstance(previous, dict) and previous.get("status") == "dispatched":
+        print(f"[production-stage] Feishu notification already dispatched: {stage}/{status}", flush=True)
+        return False
+
+    dispatched = _emit_production_stage(
+        stage, status, details, workflow_started_monotonic, notify=True
+    )
+    if dispatched:
+        payload = {
+            "status": "dispatched",
+            "stage": stage,
+            "event_status": status,
+            "dispatched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        temporary = receipt_path.with_suffix(receipt_path.suffix + ".tmp")
+        try:
+            temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(temporary, receipt_path)
+        except OSError as exc:
+            print(f"[production-stage] notice dedupe receipt write failed: {exc}", flush=True)
+    return dispatched
 
 
 def _configure_stdio() -> None:
@@ -3688,7 +3731,6 @@ def main() -> None:
                 )
 
                 def distributed_progress(payload: dict) -> None:
-                    nonlocal last_feishu_heartbeat
                     event = str(payload.get("event") or "progress")
                     host = str(payload.get("host") or "-")
                     phase = str(payload.get("phase") or "-")
@@ -3741,6 +3783,17 @@ def main() -> None:
                             "双机 ASR 清理："
                             f"host={host} cleanup_verified={str(bool(payload.get('cleanup_verified'))).lower()}"
                         )
+                    elif event == "final_cleanup_result":
+                        cleanup_state = str(
+                            payload.get("cleanup_state")
+                            or ("clean" if payload.get("cleanup_verified") else "dirty")
+                        )
+                        message = (
+                            "Mac ASR 最终清理结果："
+                            f"清理状态={cleanup_state}；尝试次数={payload.get('cleanup_attempts', 0)}；"
+                            f"已完成={payload.get('completed', 0)}/{payload.get('required', 0)}；"
+                            f"未完成={payload.get('remaining', 0)}"
+                        )
                     elif event == "host_failed":
                         message = (
                             "双机 ASR 主机失败："
@@ -3755,27 +3808,17 @@ def main() -> None:
                             f"current={','.join(payload.get('current_task_ids') or []) or '-'}"
                         )
                     print(message, flush=True)
-                    now = time.monotonic()
-                    if event in {
-                        "allocation",
-                        "remote_finished",
-                        "quality_finished",
-                        "terminal_low_quality_evidence",
-                        "host_failed",
-                        "cleanup_finished",
-                    } or (event == "heartbeat" and now - last_feishu_heartbeat >= 300):
-                        _emit_production_stage(
-                            "ASR",
-                            event,
+                    if event == "final_cleanup_result":
+                        _emit_production_stage_once(
+                            "Mac ASR 远端清理结果",
+                            "completed" if payload.get("cleanup_verified") else "failed",
                             message,
                             workflow_started_monotonic,
-                            notify=True,
+                            receipt_name="mac_asr_cleanup_notice.json",
                         )
-                        last_feishu_heartbeat = now
 
                 model_specs = parse_model_specs(args.models)
                 primary_label = args.primary_model or f"{model_specs[0]['engine']}.{model_specs[0]['model_size']}"
-                last_feishu_heartbeat = time.monotonic()
                 try:
                     distributed_asr_summary = run_distributed_audio_asr(
                         asr_files_by_video_id,

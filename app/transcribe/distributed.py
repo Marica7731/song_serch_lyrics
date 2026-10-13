@@ -28,7 +28,6 @@ from app.transcribe.multi_model import (
     parse_model_specs,
 )
 from app.utils.logger import setup_logger
-from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
 
 RUN_MANIFEST_NAME = "distributed_asr_run.json"
@@ -47,6 +46,7 @@ REMOTE_MODEL_CACHE_ROOT = "/Users/be/codex-temp/song-serch-lyrics-models/hf-hub"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
 REMOTE_HEARTBEAT_SECONDS = 15.0
+_HOST_METRICS_LOCK = threading.Lock()
 
 # Calibrated on 2026-08-12 with one sequential small-model worker per host.
 # See docs/asr_single_worker_benchmark_20260812.md.  ``remote_share`` is the
@@ -261,20 +261,21 @@ def _record_host_throughput(
     """
     if host not in {"windows", "mac"}:
         return
-    path = work_root / THROUGHPUT_METRICS_NAME
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError):
-        payload = {}
-    elapsed = max(0.0, float(elapsed_seconds))
-    duration = max(0.0, float(completed_duration_seconds))
-    payload[host] = {
-        "elapsed_seconds": round(elapsed, 3),
-        "completed_duration_seconds": round(duration, 3),
-        "audio_seconds_per_wall_second": round(duration / elapsed, 4) if elapsed > 0 else 0.0,
-        "recorded_at": time.time(),
-    }
-    _atomic_write_json(path, payload)
+    with _HOST_METRICS_LOCK:
+        path = work_root / THROUGHPUT_METRICS_NAME
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+        elapsed = max(0.0, float(elapsed_seconds))
+        duration = max(0.0, float(completed_duration_seconds))
+        payload[host] = {
+            "elapsed_seconds": round(elapsed, 3),
+            "completed_duration_seconds": round(duration, 3),
+            "audio_seconds_per_wall_second": round(duration / elapsed, 4) if elapsed > 0 else 0.0,
+            "recorded_at": time.time(),
+        }
+        _atomic_write_json(path, payload)
 
 
 def _measured_remote_share(work_root: Path) -> float | None:
@@ -1477,6 +1478,21 @@ def run_distributed_audio_asr(
             if task["task_id"] not in low_quality_evidence_ids
         ]
         quality_passed_count = len(required) - len(remaining) - len(low_quality_evidence_ids)
+        remote_cleanup_state = "clean" if remote_cleanup_verified else "dirty"
+        if assignments["mac"]:
+            emit_progress(
+                {
+                    "event": "final_cleanup_result",
+                    "host": "mac",
+                    "phase": "finalize",
+                    "cleanup_state": remote_cleanup_state,
+                    "cleanup_verified": remote_cleanup_verified,
+                    "cleanup_attempts": cleanup_attempts,
+                    "required": len(required),
+                    "completed": len(required) - len(remaining),
+                    "remaining": len(remaining),
+                }
+            )
         if low_quality_evidence_ids:
             emit_progress(
                 {
@@ -1536,13 +1552,6 @@ def run_distributed_audio_asr(
             "hosts": host_results,
             "remote_cleanup_verified": remote_cleanup_verified,
         }
-        remote_cleanup_state = "clean" if remote_cleanup_verified else "dirty"
-        send_feishu_text(format_timeline_notice(
-            "Mac ASR 远端清理结果",
-            workflow_started_at,
-            time.monotonic() - workflow_started_monotonic,
-            f"清理状态={remote_cleanup_state}；尝试次数={cleanup_attempts}",
-        ))
         # 主动释放 CUDA 资源再返回：faster-whisper 的 CUDA context 在 Python
         # 退出阶段清理时容易触发 0xC0000409（STATUS_STACK_BUFFER_OVERRUN）teardown
         # 崩溃。显式同步 + 清空缓存 + 触发 GC 能显著降低该崩溃率，避免每次收尾

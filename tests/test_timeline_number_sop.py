@@ -3403,6 +3403,62 @@ def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
     assert timeline_sop._find_persistent_asr_log(console_path, log_dir) == latest_log
 
 
+def test_submitted_gpt_receipt_emits_one_chinese_feishu_notice(tmp_path: Path, monkeypatch):
+    sent: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda text: sent.append(text) or True)
+    run_started = datetime.fromisoformat("2026-10-14T00:41:48+08:00")
+    submitted_at = datetime.fromisoformat("2026-10-14T01:19:35+08:00").timestamp()
+    receipt = {
+        "status": "submitted",
+        "job_id": "timeline-32-job",
+        "browser_submitted_at": submitted_at,
+        "submission_proof": "chatgpt_api_2xx",
+        "http_status": 200,
+        "sent_link_count": 13,
+        "prompt_path": str(tmp_path / "prompt.md"),
+    }
+
+    assert timeline_sop._notify_gpt_submission_once(tmp_path, 32, run_started, receipt)
+    assert not timeline_sop._notify_gpt_submission_once(tmp_path, 32, run_started, receipt)
+
+    assert len(sent) == 1
+    assert "网页 GPT 提交成功" in sent[0]
+    assert "HTTP=200" in sent[0]
+    assert "链接数=13" in sent[0]
+    assert "[时间线通知]" not in sent[0]
+    notice_receipt = json.loads((tmp_path / "gpt_submission_notice.json").read_text(encoding="utf-8"))
+    assert notice_receipt["status"] == "sent"
+    assert notice_receipt["job_id"] == "timeline-32-job"
+
+
+def test_failed_gpt_notice_retries_from_submitted_receipt_without_resending_prompt(tmp_path: Path, monkeypatch):
+    sent: list[str] = []
+    results = iter([False, True])
+
+    def fake_send(text: str) -> bool:
+        sent.append(text)
+        return next(results)
+
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", fake_send)
+    run_started = datetime.fromisoformat("2026-10-14T00:41:48+08:00")
+    receipt = {
+        "status": "submitted",
+        "job_id": "timeline-32-job",
+        "submission_proof": "chatgpt_api_2xx",
+        "http_status": 200,
+        "prompt_path": str(tmp_path / "prompt.md"),
+    }
+
+    assert not timeline_sop._notify_gpt_submission_once(tmp_path, 32, run_started, receipt)
+    assert timeline_sop._notify_gpt_submission_once(tmp_path, 32, run_started, receipt)
+    assert not timeline_sop._notify_gpt_submission_once(tmp_path, 32, run_started, receipt)
+
+    assert len(sent) == 2
+    notice_receipt = json.loads((tmp_path / "gpt_submission_notice.json").read_text(encoding="utf-8"))
+    assert notice_receipt["status"] == "sent"
+    assert notice_receipt["attempt_count"] == 2
+
+
 def test_import_lane_terminal_check_requires_every_source_receipt():
     sources = [{"video_id": "source-a"}, {"video_id": "source-b"}]
     receipts = {

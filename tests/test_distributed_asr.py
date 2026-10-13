@@ -506,7 +506,15 @@ class DistributedAsrTests(unittest.TestCase):
                 distributed,
                 "run_remote_mac_tasks",
                 side_effect=lambda tasks, **kwargs: complete("mac", tasks),
+            ), mock.patch.object(
+                distributed,
+                "partition_tasks_by_duration",
+                side_effect=lambda tasks, _share: {
+                    "windows": list(tasks[:2]),
+                    "mac": list(tasks[2:]),
+                },
             ):
+                progress_events = []
                 result = distributed.run_distributed_audio_asr(
                     {"aaa11111111": files},
                     work_root=work_root,
@@ -520,11 +528,21 @@ class DistributedAsrTests(unittest.TestCase):
                     remote_mode="auto",
                     remote_host="mac",
                     remote_share=0.5,
+                    progress_callback=progress_events.append,
                 )
 
             self.assertFalse(seen["windows"] & seen["mac"])
             self.assertEqual(len(seen["windows"] | seen["mac"]), 4)
             self.assertTrue(result["remote_cleanup_verified"])
+            host_metrics = json.loads(
+                (work_root / distributed.THROUGHPUT_METRICS_NAME).read_text(encoding="utf-8")
+            )
+            self.assertEqual(set(host_metrics), {"windows", "mac"})
+            final_cleanup_events = [
+                event for event in progress_events if event.get("event") == "final_cleanup_result"
+            ]
+            self.assertEqual(len(final_cleanup_events), 1)
+            self.assertTrue(final_cleanup_events[0]["cleanup_verified"])
 
 
 if __name__ == "__main__":

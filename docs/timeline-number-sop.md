@@ -19,6 +19,11 @@ Biliup 标题路由必须保持两套独立设置：命中合集但没有来源�
 
 两条线分别记录开始、检查点、耗时和终态。任何一条线完成都不等待另一条线；整条运行在两条线都达到各自终态后才汇总为完成。时间线生产 SOP 不进行同源投稿核验，不以该核验阻断渲染、导入或发送。
 
+## 飞书通知
+
+- Mac ASR 只推送每条时间线一次最终远端清理结果；分配、进度、质量检查和中间清理事件留在控制台与运行日志。ASR 最终异常中断由 wrapper 通知。`mac_asr_cleanup_notice.json` 用于跨自动恢复去重。
+- 网页 GPT 在 `chatgpt_send_receipt.json` 持久化 `submitted` 后发送一次中文成功通知，含提交任务、HTTP 证据、链接数和提示词路径。`gpt_submission_notice.json` 记录通知尝试与结果；通知失败不改变 GPT 提交状态，恢复流程可补发通知但不会重复提交提示词。
+
 提示词只写入两个固定位置：合并后的本地第三版提示词位于 `G:\codex-work\_timeline_sop_runs\<run-id>\网页版GPT大搜歌提示词_V3.md`；私库副本位于仓库 `published_prompts\<YYYY-MM-DD>\<run-id>\`。ASR 产生的来源级提示词保留在各自来源目录。运行回执同时记录本地文件路径和私库目标路径；不得把提示词放到临时桌面、随机目录或其他未约定位置。
 
 流程不调用 Luna，不调用 set_session_auto_submit、submit_session 或其他投稿接口。投稿由用户检查并手动点击。Biliup 线的终态是所有成片已出现在上传队列；后续文件传输、GPT 回答和投稿状态都不延长这条线。

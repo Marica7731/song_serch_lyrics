@@ -30,6 +30,7 @@ from app.cli import (
     _comment_refresh_video_ids,
     _deleted_event_indices_by_video_id,
     _emit_production_stage,
+    _emit_production_stage_once,
     _finish_firefox_comment_refresh,
     _filter_deleted_small_asr_targets,
     _full_folder_ready_targets,
@@ -315,6 +316,33 @@ class BatchMergedPromptTests(unittest.TestCase):
 
             self.assertIn("Feishu notification spawn failed", output.getvalue())
             self.assertIn("[spawn-error]", notice_log.read_text(encoding="utf-8"))
+
+    def test_final_mac_cleanup_notice_is_dispatched_once_across_recovery(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            notice_log = Path(temp_dir) / "production_feishu_notices.log"
+            with mock.patch("app.cli._PRODUCTION_NOTICE_LOG", notice_log), mock.patch(
+                "app.cli.subprocess.Popen"
+            ) as popen, contextlib.redirect_stdout(io.StringIO()):
+                first = _emit_production_stage_once(
+                    "Mac ASR 远端清理结果",
+                    "completed",
+                    "清理状态=clean；尝试次数=0",
+                    100.0,
+                    receipt_name="mac_asr_cleanup_notice.json",
+                )
+                second = _emit_production_stage_once(
+                    "Mac ASR 远端清理结果",
+                    "completed",
+                    "清理状态=clean；尝试次数=0",
+                    100.0,
+                    receipt_name="mac_asr_cleanup_notice.json",
+                )
+
+            self.assertTrue(first)
+            self.assertFalse(second)
+            popen.assert_called_once()
+            receipt = json.loads((Path(temp_dir) / "mac_asr_cleanup_notice.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["status"], "dispatched")
 
     def test_edl_timeline_respects_selected_video_ids(self):
         selected_id = "aaa11111111"

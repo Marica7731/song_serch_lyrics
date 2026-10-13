@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
@@ -20,6 +20,8 @@ from urllib.request import Request, urlopen
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
+
 RUNS_ROOT = Path(r"G:\codex-work\_timeline_sop_runs")
 RENDER_OUTPUT_ROOT = Path(r"E:\clip\a")
 ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
@@ -158,6 +160,106 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(temporary, path)
+
+
+def _notify_gpt_submission_once(
+    run_root: Path,
+    timeline_number: int,
+    run_started: datetime,
+    receipt: dict[str, Any],
+) -> bool:
+    """Notify once after a durable submitted receipt; notification errors never change submission state."""
+    if str(receipt.get("status") or "") != "submitted":
+        return False
+    job_id = str(receipt.get("job_id") or "")
+    if not job_id:
+        return False
+
+    notice_path = run_root / "gpt_submission_notice.json"
+    previous = _read_json(notice_path) or {}
+    if previous.get("status") == "sent" and str(previous.get("job_id") or "") == job_id:
+        return False
+
+    now = datetime.now(timezone.utc).astimezone(run_started.tzinfo)
+    event_time = now
+    submitted_at = receipt.get("browser_submitted_at")
+    try:
+        if submitted_at is not None:
+            event_time = datetime.fromtimestamp(
+                float(submitted_at), tz=timezone.utc
+            ).astimezone(run_started.tzinfo)
+    except (TypeError, ValueError, OSError, OverflowError):
+        event_time = now
+    elapsed_seconds = max(0.0, (event_time - run_started).total_seconds())
+    prompt_path = str(receipt.get("prompt_path") or "")
+    details = (
+        f"job={job_id}；证据={receipt.get('submission_proof') or 'submitted'}；"
+        f"HTTP={receipt.get('http_status') or '未知'}；链接数={receipt.get('sent_link_count') or 0}；"
+        f"提示词={prompt_path}"
+    )
+    notice = format_timeline_notice(
+        "网页 GPT 提交成功",
+        event_time,
+        elapsed_seconds,
+        details,
+        timeline_number=timeline_number,
+    )
+    attempt_count = int(previous.get("attempt_count") or 0) + 1
+    try:
+        _atomic_json(
+            notice_path,
+            {
+                "status": "dispatching",
+                "job_id": job_id,
+                "attempt_count": attempt_count,
+                "updated_at": _stamp(),
+            },
+        )
+    except OSError as exc:
+        try:
+            _append_log(
+                run_root / "timeline_sop_failure.log",
+                f"[{_stamp()}] GPT 成功通知回执暂存失败：{exc}\n",
+            )
+        except OSError:
+            pass
+    try:
+        sent = bool(send_feishu_text(notice))
+        error = "" if sent else "Feishu notifier returned false"
+    except Exception as exc:  # noqa: BLE001 - a notification failure must not undo a submitted prompt.
+        sent = False
+        error = f"{type(exc).__name__}: {exc}"
+    status = "sent" if sent else "failed"
+    try:
+        _atomic_json(
+            notice_path,
+            {
+                "status": status,
+                "job_id": job_id,
+                "attempt_count": attempt_count,
+                "updated_at": _stamp(),
+                "error": error,
+            },
+        )
+    except OSError as exc:
+        try:
+            _append_log(
+                run_root / "timeline_sop_failure.log",
+                f"[{_stamp()}] GPT 成功通知结果回执写入失败：{exc}\n",
+            )
+        except OSError:
+            pass
+    error_suffix = f" error={error}" if error else ""
+    try:
+        with (run_root / "production_feishu_notices.log").open("a", encoding="utf-8") as stream:
+            stream.write(
+                f"[gpt-submission-notice] {_stamp()} timeline_number={timeline_number} "
+                f"job_id={job_id} status={status} attempt={attempt_count}"
+                f"{error_suffix}\n"
+            )
+    except OSError:
+        pass
+    return sent
 
 
 class RunLedger:
@@ -1445,6 +1547,7 @@ def _prepare_publish_and_send(
         }
     )
     _atomic_json(state_path, handoff_state)
+    _notify_gpt_submission_once(run_root, timeline_number, run_started, send_receipt)
     return {
         "status": "submitted",
         "job_id": str(response.get("job_id") or ""),
@@ -2029,6 +2132,7 @@ def run_timeline_sop(
         lock.release()
         return _finish_run(ledger, run_root)
     executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix=f"timeline-{timeline_number}")
+    notification_futures: list[Future] = []
     future_account: Future[int] | None = None
     future_import: Future[dict[str, Any]] | None = None
     future_gpt: Future[dict[str, Any]] | None = None
@@ -2050,6 +2154,15 @@ def run_timeline_sop(
             "prompt_path": str(saved_send_receipt.get("prompt_path") or ""),
             "prompt_archive_path": str(saved_send_receipt.get("prompt_archive_path") or ""),
         }
+        notification_futures.append(
+            executor.submit(
+                _notify_gpt_submission_once,
+                run_root,
+                timeline_number,
+                run_started,
+                saved_send_receipt,
+            )
+        )
     account_uid: int | None = None
     render_started_epoch: float | None = None
     resolve_console = run_root / "logs" / "resolve_render_worker.log"
@@ -2496,6 +2609,15 @@ def run_timeline_sop(
                     fresh_status = str(fresh_send_receipt.get("status") or "")
                     if fresh_status == "submitted":
                         gpt_waiting_confirmation = False
+                        notification_futures.append(
+                            executor.submit(
+                                _notify_gpt_submission_once,
+                                run_root,
+                                timeline_number,
+                                run_started,
+                                fresh_send_receipt,
+                            )
+                        )
                         gpt_result = {
                             "status": "submitted",
                             "job_id": str(fresh_send_receipt.get("job_id") or ""),
@@ -2548,6 +2670,15 @@ def run_timeline_sop(
                     send_status = str(receipt.get("status") or "")
                     if send_status == "submitted":
                         gpt_waiting_confirmation = False
+                        notification_futures.append(
+                            executor.submit(
+                                _notify_gpt_submission_once,
+                                run_root,
+                                timeline_number,
+                                run_started,
+                                receipt,
+                            )
+                        )
                         gpt_result = {
                             "status": "submitted",
                             "job_id": str(receipt.get("job_id") or ""),
