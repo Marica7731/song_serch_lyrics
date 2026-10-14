@@ -1,0 +1,16 @@
+Prompt parts
+
+total_files=16
+split_threshold=7
+target_items_per_group=7
+parts=3
+chunk_sizes=6,5,5
+
+part 01: items 01-06
+G:\codex-work\_timeline_sop_runs\_asr_work\20261015T025650_187781_Timeline36_43076\[2025-12-09][Roa7xl78Fnc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第01组.txt
+
+part 02: items 07-11
+G:\codex-work\_timeline_sop_runs\_asr_work\20261015T025650_187781_Timeline36_43076\[2025-12-09][Roa7xl78Fnc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第02组.txt
+
+part 03: items 12-16
+G:\codex-work\_timeline_sop_runs\_asr_work\20261015T025650_187781_Timeline36_43076\[2025-12-09][Roa7xl78Fnc]ASR音频切片\_lyrics_compare\网页搜歌提示词_第03组.txt
