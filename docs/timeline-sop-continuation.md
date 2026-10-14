@@ -23,6 +23,8 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 ### Resolve → Biliup
 
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
+- 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
+- 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
 - `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；低于 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
 - 收据停在 `dispatching`、`import_request_in_flight` 或 `reconciling` 时，先从实时 `list_sessions`、`get_session` 和 `list_upload_queue` 读取稿件来源、模板、分P文件名/数量与队列文件名。完整匹配后补齐回执；稿件已存在但只缺少部分文件时，仅向该会话追加实时读回确认缺少的文件；稿件完整而队列缺项时，使用应用的幂等入队操作并重新读取队列。只有连续至少 3 次成功实时读取且累计至少 20 秒确认本次稿件和队列都不存在，才允许一次受限重试。服务暂时离线时保留 `reconciling` 并在服务恢复后继续读取；不得只凭历史回执宣称结果不明，也不得因读回失败盲目重放。不要用历史同源投稿核验替代这项单次任务结果追踪。
@@ -33,9 +35,12 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；自动恢复器继续使用完整 V3 提示词，从已完成的识别检查点恢复，不重跑 Resolve 或 Biliup 导入。
-- `chatgpt_send_receipt.json` 为 `submitted` 时，该次发送已有终态，不重发。发送前失败或服务端明确拒绝时，按钮恢复器自动重试同一运行中的提示词工作线。
-- `sending`、`submitting` 或 `unknown_or_failed` 属于发送结果未确认。按钮恢复器按原 `job_id` 持续查询本机桥任务和 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`；确认已提交后记为完成，确认未提交后才开始新的重试。结果未确认期间不得创建第二个 GPT 发送任务，也不得把工作线标为完成。
+- `chatgpt_send_receipt.json` 为本轮新的 `submitted` 且带浏览器任务编号时，该次发送已有终态，不重发。
+- 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。桥暂不可读时保持未完成并继续对同一任务做状态核对。
+- 每次尝试保留独立回执与状态核对日志；只有新鲜 `submitted` 回执才能完成 GPT 工作线，失败、跳过和不确定状态都不能标为完成。
+- 每条时间线达到真实完成终态时发送一次中文完成汇总，记录到 `timeline_sop_terminal_notice.json`。父批次仍持有自动续跑时，子进程的暂时失败不得发送“流程未完成”终态消息；只记恢复日志。只有父批次自身真正结束且不能继续恢复时，才发送带实际 lane 状态和后续动作的未完成通知。
 - 子进程退出码非零时，`run_timeline_number_sop.bat` 保留本次 `launcher_id`，间隔 5 秒自动调用 `--resume-latest`；批次协调器按同一运行目录重连已完成 Resolve 作业，读取已完成识别、清理、导入和 GPT 回执，只恢复未完成部分。失败或跳过不能作为成功回执。
+- GPT 发送必须由运行目录锁串行化。拿到本轮 `submitted` 回执后立即停止：不得再打开后台页、创建任务或重复发送。收到待处理或状态不明的回执时，只轮询同一任务；只有能证明未提交才允许重试。
 - `--resume-gpt-run` 是诊断/维护入口，不是正常生产的人工续跑步骤。仅当自动恢复器本身无法运行时，维护人员才按检查器结果修复恢复器；不要绕过自动恢复去单独手工提交。
 
 若维护人员需要核对单条 GPT 工作线的状态，可使用只读检查器：

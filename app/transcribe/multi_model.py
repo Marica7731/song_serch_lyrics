@@ -525,7 +525,14 @@ def _as_bool(value: object, default: bool = False) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
-def _transcribe_with_spec(file_path: str, spec: dict, config: dict, device: str) -> dict:
+def _transcribe_with_spec(
+    file_path: str,
+    spec: dict,
+    config: dict,
+    device: str,
+    *,
+    inference_workers: int = 1,
+) -> dict:
     engine = spec["engine"]
     model_size = spec["model_size"]
     def _run() -> dict:
@@ -538,14 +545,16 @@ def _transcribe_with_spec(file_path: str, spec: dict, config: dict, device: str)
                 model_root=config.get("paths", {}).get("model_root"),
             )
         if engine == "faster_whisper":
-            result = transcribe_ja(
-                file_path,
-                engine="faster_whisper",
-                model_size=model_size,
-                language=config["asr"]["language"],
-                device=device,
-                model_root=config.get("paths", {}).get("model_root"),
-            )
+            transcription_args = {
+                "engine": "faster_whisper",
+                "model_size": model_size,
+                "language": config["asr"]["language"],
+                "device": device,
+                "model_root": config.get("paths", {}).get("model_root"),
+            }
+            if int(inference_workers) > 1:
+                transcription_args["num_workers"] = int(inference_workers)
+            result = transcribe_ja(file_path, **transcription_args)
             result["engine"] = "faster_whisper"
             result["model_size"] = model_size
             return result

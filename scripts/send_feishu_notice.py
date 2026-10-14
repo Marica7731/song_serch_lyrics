@@ -118,13 +118,17 @@ def format_timeline_notice(
     details: str = "",
     *,
     timeline_number: int | None = None,
+    event_at: datetime | None = None,
 ) -> str:
     """Format a traceable timeline event in Asia/Taipei local time."""
     if started_at.tzinfo is None:
         raise ValueError("started_at must include a timezone")
+    if event_at is not None and event_at.tzinfo is None:
+        raise ValueError("event_at must include a timezone")
     local_start = started_at.astimezone(TAIPEI_TIMEZONE)
+    local_event = (event_at or datetime.now(TAIPEI_TIMEZONE)).astimezone(TAIPEI_TIMEZONE)
     lines = [
-        f"日期：{local_start:%Y-%m-%d}",
+        f"事件时间：{local_event.isoformat(timespec='seconds').replace('T', ' ')}",
         *([f"时间线：{timeline_number}"] if timeline_number is not None else []),
         f"事件：{event}",
         f"开始时间：{local_start:%H:%M:%S}",
@@ -210,17 +214,19 @@ def build_notice(log_file: str | None, exit_code: int, event: str = "搜歌全�
     started_at = _read_workflow_start(log_file) if log_file else None
     timeline_number = _read_workflow_timeline_number(log_file) if log_file else None
     if started_at is not None:
-        elapsed_seconds = max(0.0, (datetime.now(started_at.tzinfo) - started_at).total_seconds())
+        event_at = datetime.now(started_at.tzinfo)
+        elapsed_seconds = max(0.0, (event_at - started_at).total_seconds())
         header = format_timeline_notice(
             event,
             started_at,
             elapsed_seconds,
             f"退出码={exit_code}",
             timeline_number=timeline_number,
+            event_at=event_at,
         )
     else:
         now = datetime.now(TAIPEI_TIMEZONE)
-        lines = [f"日期：{now:%Y-%m-%d}"]
+        lines = [f"事件时间：{now.isoformat(timespec='seconds').replace('T', ' ')}"]
         if timeline_number is not None:
             lines.append(f"时间线：{timeline_number}")
         lines.extend(

@@ -21,7 +21,13 @@ if "%~1"=="" (
 )
 
 set "RESUME_LATEST=0"
-set "LAUNCHER_ID=%RANDOM%-%RANDOM%-%RANDOM%"
+if "%TIMELINE_RESUME_LATEST%"=="1" set "RESUME_LATEST=1"
+if defined TIMELINE_LAUNCHER_ID (
+  set "LAUNCHER_ID=%TIMELINE_LAUNCHER_ID%"
+) else (
+  set "LAUNCHER_ID=%RANDOM%-%RANDOM%-%RANDOM%"
+)
+>>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_identity launcher_id=%LAUNCHER_ID% resume_latest=%RESUME_LATEST%
 :run_timeline_sop
 if "%RESUME_LATEST%"=="1" (
   >>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=automatic_resume_attempt timeline_spec="%~1"

@@ -27,6 +27,12 @@ from scripts import timeline_console_tee
 from scripts import timeline_number_sop as timeline_sop
 
 
+@pytest.fixture(autouse=True)
+def prevent_live_feishu_sends_from_timeline_sop_tests(monkeypatch):
+    """Keep test runs local unless a test explicitly replaces this stub."""
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda _message: True)
+
+
 VIDEO_ID = "I1evQrOVMDA"
 RAW_LINK = (
     "https://raw.githubusercontent.com/Marica7731/song_serch_lyrics/"
@@ -1128,6 +1134,45 @@ def test_render_job_verification_accepts_resolve_source_name_path_readbacks(tmp_
     assert any("TargetDir=" in item for item in mismatches)
 
 
+def test_resolve_render_status_disconnect_is_reported_as_recoverable_error():
+    class DisconnectedProject:
+        GetRenderJobStatus = None
+
+    with pytest.raises(RuntimeError, match=r"Resolve API disconnected.*job-42.*GetRenderJobStatus is unavailable"):
+        batch_resolve_worker._get_render_job_status(DisconnectedProject(), "job-42")
+
+    class FailingProject:
+        def GetRenderJobStatus(self, _job_id):
+            raise ConnectionError("Resolve scripting connection closed")
+
+    with pytest.raises(RuntimeError, match=r"Resolve API disconnected.*job-43.*ConnectionError"):
+        batch_resolve_worker._get_render_job_status(FailingProject(), "job-43")
+
+
+def test_failed_resolve_checkpoint_retries_after_bounded_backoff():
+    assert [timeline_sop._resolve_recovery_retry_delay(attempt) for attempt in range(1, 7)] == [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+    ]
+    assert [timeline_sop._auto_resume_retry_delay(attempt) for attempt in range(1, 7)] == [
+        5.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        60.0,
+    ]
+    assert timeline_sop._resolve_recovery_is_due("failed", 100.0, now_epoch=99.0) is False
+    assert timeline_sop._resolve_recovery_is_due("failed", 100.0, now_epoch=100.0) is True
+    assert timeline_sop._resolve_recovery_is_due("failed", None, now_epoch=99.0) is True
+    assert timeline_sop._resolve_recovery_is_due("timed_out", 100.0, now_epoch=1.0) is True
+    assert timeline_sop._resolve_recovery_is_due("completed", None, now_epoch=101.0) is False
+
+
 def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
     job = {
         "TimelineName": "Timeline 20",
@@ -1946,7 +1991,7 @@ def test_default_browser_http_handoff_reaches_submitted_without_waiting_for_answ
         assert observed_statuses[-1] == ("job", "submitted")
         assert any(event["event"] == "extension_pending_polled" for event in default_browser_bridge.DIAGNOSTICS.recent())
 
-        readback = extension_get("/diagnostics?limit=20")
+        readback = extension_get("/diagnostics?limit=100")
         events = [entry["event"] for entry in readback["events"]]
         assert "background_tab_created" in events
         assert "chatgpt_tab_page_ready" in events
@@ -2113,7 +2158,7 @@ def test_extension_observes_exact_chatgpt_request_id_without_intercepting_or_rea
     assert "request_ids: []" in background
 
 
-def test_inspect_run_is_read_only_safe_and_marks_ambiguous_gpt_as_do_not_retry(tmp_path: Path, monkeypatch):
+def test_inspect_run_is_read_only_safe_and_reports_unconfirmed_gpt_as_reconcile_only(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "run-23"
     (run_root / "biliup_imports").mkdir(parents=True)
@@ -2165,7 +2210,7 @@ def test_inspect_run_is_read_only_safe_and_marks_ambiguous_gpt_as_do_not_retry(t
     assert summary["lanes"]["resolve_to_biliup"]["state"] == "completed"
     assert summary["gpt_send_receipt"]["status"] == "unknown_or_failed"
     assert summary["gpt_resume_allowed"] is False
-    assert "Do not resend" in summary["next_action"]["gpt"]
+    assert "poll its exact job ID" in summary["next_action"]["gpt"]
     serialized = json.dumps(summary)
     assert RAW_LINK not in serialized
     assert "private prompt body" not in serialized
@@ -2197,12 +2242,18 @@ def test_inspect_run_allows_gpt_resume_after_publish_failure_before_any_send(tmp
         json.dumps({"published": 0, "pushed": False, "reason": "optional comment JSON missing"}),
         encoding="utf-8",
     )
+    asr_log = run_root / "asr-terminal.log"
+    asr_log.write_text(
+        json.dumps({"workflow_finished_at": "2026-10-11T18:28:31.546+08:00", "merged_markdown_prompts": ["prompt.md"]}),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(json.dumps({"path": str(asr_log)}), encoding="utf-8")
 
     summary = timeline_sop.inspect_timeline_run(run_root)
 
     assert summary["gpt_send_receipt"] is None
     assert summary["gpt_resume_allowed"] is True
-    assert "can be resumed alone" in summary["next_action"]["gpt"]
+    assert "safe to send the same complete prompt" in summary["next_action"]["gpt"]
 
 
 def test_inspect_run_rejects_paths_outside_timeline_run_root(tmp_path: Path, monkeypatch):
@@ -2953,6 +3004,49 @@ def test_run_ledger_keeps_timing_dependency_checkpoint_and_next_action(tmp_path:
     assert isinstance(event["elapsed_seconds"], float)
 
 
+def test_atomic_json_retries_transient_windows_replace_failures(tmp_path: Path, monkeypatch):
+    target = tmp_path / "state.json"
+    original_replace = timeline_sop.os.replace
+    attempts = 0
+
+    def replace_with_transient_lock(source, destination):
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError("transient Windows file lock")
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(timeline_sop.os, "replace", replace_with_transient_lock)
+    timeline_sop._atomic_json(target, {"terminal": "completed"})
+
+    assert attempts == 3
+    assert json.loads(target.read_text(encoding="utf-8")) == {"terminal": "completed"}
+    assert not list(tmp_path.glob(".state.json.*.tmp"))
+
+
+def test_run_ledger_serializes_concurrent_lane_checkpoints(tmp_path: Path):
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 35)
+    barrier = threading.Barrier(8)
+    errors: list[BaseException] = []
+
+    def record_lane(index: int) -> None:
+        try:
+            barrier.wait(timeout=2)
+            ledger.record(f"parallel_lane_{index}", "running", f"checkpoint={index}")
+        except BaseException as exc:  # expose worker failures in the test thread
+            errors.append(exc)
+
+    workers = [threading.Thread(target=record_lane, args=(index,)) for index in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=3)
+
+    assert not errors
+    state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert {f"parallel_lane_{index}" for index in range(8)} <= set(state["lanes"])
+
+
 def test_run_ledger_refreshes_elapsed_time_for_running_lanes_on_checkpoint_writes(tmp_path: Path):
     ledger = timeline_sop.RunLedger(tmp_path / "run", 18)
     ledger.record("asr", "running", expected_checkpoint="wait for ASR outputs")
@@ -2966,7 +3060,51 @@ def test_run_ledger_refreshes_elapsed_time_for_running_lanes_on_checkpoint_write
     assert updated["lanes"]["asr"]["variance_seconds"] > initial["lanes"]["asr"]["variance_seconds"]
 
 
-def test_finish_run_closes_any_lane_left_running(tmp_path: Path):
+def test_resolve_render_recovery_returns_lane_to_running_without_resetting_time(tmp_path: Path):
+    run_root = tmp_path / "run"
+    original_started = "2026-10-15T02:56:50.205+08:00"
+    initial_state = {
+        "schema": "timeline-number-sop/v1",
+        "run_id": "run",
+        "timeline_number": 36,
+        "started_at": original_started,
+        "elapsed_seconds": 3600.0,
+        "lanes": {
+            "resolve_export_render": {
+                "state": "partial",
+                "started_at": original_started,
+                "finished_at": "2026-10-15T03:48:52.147+08:00",
+                "elapsed_seconds": 3121.9,
+                "detail": "Resolve worker disconnected",
+            }
+        },
+    }
+    ledger = timeline_sop.RunLedger(run_root, 36, initial_state=initial_state)
+
+    timeline_sop._record_resolve_render_lane_state(
+        ledger,
+        {
+            "render_state": "running",
+            "render_attempt": 2,
+            "render_recovery_plan": {"valid_outputs": ["one.mp4", "two.mp4"]},
+        },
+    )
+
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    lane = state["lanes"]["resolve_export_render"]
+    assert lane["state"] == "running"
+    assert lane["started_at"] == original_started
+    assert lane["elapsed_seconds"] >= 3121.9
+    assert lane["detail"] == (
+        "Resolve render attempt=2 is running; verified existing outputs=2; "
+        "continue this saved checkpoint without repeating completed work"
+    )
+    assert "finished_at" not in lane
+
+
+def test_finish_run_closes_any_lane_left_running(tmp_path: Path, monkeypatch):
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
     ledger = timeline_sop.RunLedger(tmp_path / "run", 23)
     ledger.record("private_publish_and_web_gpt", "running", "starting handoff")
 
@@ -2977,6 +3115,186 @@ def test_finish_run_closes_any_lane_left_running(tmp_path: Path):
     assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "failed"
     assert state["terminal"] == "partial"
     assert all(item["state"] != "running" for item in state["lanes"].values())
+    assert len(notices) == 1
+    assert "时间线 SOP 未完成" in notices[0]
+
+
+def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
+    ledger = timeline_sop.RunLedger(tmp_path / "run", 35)
+    for lane in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt"):
+        ledger.record(lane, "running", f"starting {lane}")
+        ledger.record(lane, "completed", f"completed {lane}")
+
+    assert timeline_sop._finish_run(ledger, tmp_path / "run") == 0
+    receipt = json.loads((tmp_path / "run" / "timeline_sop_terminal_notice.json").read_text(encoding="utf-8"))
+    assert receipt["status"] == "sent"
+    assert receipt["terminal"] == "completed"
+    assert len(notices) == 1
+    assert "时间线 SOP 完成" in notices[0]
+
+    assert timeline_sop._finish_run(ledger, tmp_path / "run") == 0
+    assert len(notices) == 1
+
+
+def test_partial_terminal_notice_is_deferred_while_batch_will_resume(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "run-36"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    batch_root = runs_root / "_batches" / "batch-36"
+    batch_root.mkdir(parents=True)
+    (run_root / "run_manifest.json").write_text(json.dumps({"batch_id": "batch-36"}), encoding="utf-8")
+    (batch_root / "batch_manifest.json").write_text(
+        json.dumps(
+            {
+                "state": "running",
+                "runs": [{"run_root": str(run_root), "state": "running", "exit_code": None}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
+    ledger = timeline_sop.RunLedger(run_root, 36)
+    ledger.state.update(terminal="partial", finished_at=timeline_sop._stamp())
+
+    assert timeline_sop._notify_timeline_terminal(ledger, run_root) is False
+    assert notices == []
+    log = (run_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert "suppress_premature_partial_terminal_notice" in log
+
+
+def test_resolve_exit_notice_is_sent_once(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run-36"
+    (run_root / "logs").mkdir(parents=True)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"timeline_number": 36, "started_at": "2026-10-15T02:56:50+08:00"}),
+        encoding="utf-8",
+    )
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
+
+    assert timeline_sop._notify_resolve_exit_once(run_root, details="自动恢复已开始") is True
+    assert timeline_sop._notify_resolve_exit_once(run_root, details="自动恢复已开始") is False
+    assert len(notices) == 1
+    assert "达芬奇异常退出，自动恢复中" in notices[0]
+    receipt = json.loads((run_root / "logs" / "resolve_exit_notice.json").read_text(encoding="utf-8"))
+    assert receipt["status"] == "sent"
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode", "expected"),
+    [
+        (b"", 0, None),
+        (b"INFO: No tasks are running which match the specified criteria.\r\n", 0, False),
+        (b'"Resolve.exe","1234","Console","1","100,000 K"\r\n', 0, True),
+        (b"", 1, None),
+    ],
+)
+def test_resolve_process_probe_distinguishes_absent_from_failed_probe(
+    monkeypatch,
+    stdout: bytes,
+    returncode: int,
+    expected: bool | None,
+):
+    monkeypatch.setattr(timeline_sop.os, "name", "nt")
+    monkeypatch.setattr(
+        timeline_sop.subprocess,
+        "run",
+        lambda *_args, **_kwargs: types.SimpleNamespace(stdout=stdout, returncode=returncode),
+    )
+
+    assert timeline_sop._resolve_application_alive() is expected
+
+
+def test_resolve_output_reconciliation_restores_completed_checkpoint(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run-36"
+    run_root.mkdir()
+    output_root = tmp_path / "render"
+    source_name = "[2026-10-14][I1evQrOVMDA] singing.mp4"
+    folder_name = Path(source_name).stem
+    source_folder = output_root / folder_name
+    source_folder.mkdir(parents=True)
+    output = source_folder / f"V1-0001_{Path(source_name).stem}.mp4"
+    output.write_bytes(b"rendered")
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps(
+            {"sources": [{"video_id": "I1evQrOVMDA", "source_name": source_name, "folder_name": folder_name, "event_numbers": [1]}]}
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "source_import_plan.json").write_text(json.dumps({"sources": []}), encoding="utf-8")
+    monkeypatch.setattr(timeline_sop, "RENDER_OUTPUT_ROOT", output_root)
+    monkeypatch.setattr(timeline_sop, "_ffprobe_resolve_output", lambda _path: True)
+    render_state = {
+        "render_state": "failed",
+        "render_error": "stale observer failure",
+        "render_job_status": {"JobStatus": "Complete", "CompletionPercentage": 100},
+    }
+
+    result = timeline_sop._reconcile_completed_resolve_outputs(run_root, render_state)
+
+    saved = json.loads((run_root / "resolve_render_state.json").read_text(encoding="utf-8"))
+    assert result["status"] == "passed"
+    assert result["expected_outputs"] == result["valid_outputs"] == 1
+    assert saved["render_state"] == "completed"
+    assert saved["render_error"] is None
+    assert saved["render_reconciled_prior_errors"] == ["stale observer failure"]
+    assert (run_root / "logs" / "resolve_output_reconciliation.json").is_file()
+
+
+def test_resolve_output_reconciliation_does_not_complete_when_output_is_missing(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run-36"
+    run_root.mkdir()
+    monkeypatch.setattr(timeline_sop, "RENDER_OUTPUT_ROOT", tmp_path / "render")
+    monkeypatch.setattr(timeline_sop, "_ffprobe_resolve_output", lambda _path: True)
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps(
+            {"sources": [{"video_id": "I1evQrOVMDA", "source_name": "[2026-10-14][I1evQrOVMDA] singing.mp4", "folder_name": "singing", "event_numbers": [1]}]}
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "source_import_plan.json").write_text(json.dumps({"sources": []}), encoding="utf-8")
+
+    result = timeline_sop._reconcile_completed_resolve_outputs(
+        run_root,
+        {"render_state": "failed", "render_job_status": {"JobStatus": "Complete", "CompletionPercentage": 100}},
+    )
+
+    assert result["status"] == "not_reconciled"
+    assert not (run_root / "resolve_render_state.json").exists()
+
+
+def test_prepare_publish_and_send_returns_existing_submission_without_opening_tab(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run-36"
+    run_root.mkdir()
+    receipt = {"status": "submitted", "job_id": "job-already-submitted", "prompt_path": "prompt.md"}
+    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+    monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send_locked", lambda **_kwargs: pytest.fail("duplicate GPT handoff"))
+    monkeypatch.setattr(timeline_sop, "_notify_gpt_submission_once", lambda *_args: False)
+
+    result = timeline_sop._prepare_publish_and_send(
+        timeline_number=36,
+        run_root=run_root,
+        sources=[],
+        asr_summary={},
+        state_path=run_root / "gpt_handoff_state.json",
+        local_config_root=tmp_path,
+        run_started=datetime.now().astimezone(),
+    )
+
+    assert result["status"] == "submitted"
+    assert result["job_id"] == "job-already-submitted"
+    assert not (run_root / "chatgpt_tab_prepare_receipt.json").exists()
+
+
+def test_gpt_submission_lock_rejects_a_second_owner(tmp_path: Path):
+    with timeline_sop._gpt_submission_file_lock(tmp_path):
+        with pytest.raises(timeline_sop.GPTSubmissionInProgress):
+            with timeline_sop._gpt_submission_file_lock(tmp_path):
+                pytest.fail("second GPT owner acquired the lock")
 
 
 def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer(tmp_path: Path, monkeypatch):
@@ -3043,6 +3361,17 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
             ),
             encoding="utf-8",
         )
+        (run_root / "chatgpt_send_receipt.json").write_text(
+            json.dumps(
+                {
+                    "status": "submitted",
+                    "job_id": "browser-job-23",
+                    "prompt_path": str(run_root / "网页版GPT大搜歌提示词_V3.md"),
+                    "prompt_archive_path": str(run_root / "published_prompts" / "网页版GPT大搜歌提示词_V3.md"),
+                }
+            ),
+            encoding="utf-8",
+        )
         return {
             "status": "submitted",
             "job_id": "browser-job-23",
@@ -3069,40 +3398,277 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
     assert state["terminal"] == "partial"
 
 
-def test_resume_gpt_lane_refuses_an_existing_send_receipt(tmp_path: Path, monkeypatch):
-    runs_root = tmp_path / "runs"
-    run_root = runs_root / "existing-run"
-    run_root.mkdir(parents=True)
-    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
-    (run_root / "chatgpt_send_receipt.json").write_text(
-        json.dumps({"status": "unknown_or_failed", "automatic_retry": False}), encoding="utf-8"
+@pytest.mark.parametrize("status", ["not_sent", "failed_before_send", "rejected_by_server"])
+def test_gpt_send_retries_only_explicit_no_submission_statuses(status: str):
+    assert timeline_sop._gpt_send_recovery_disposition({"status": status}, {}) == "retry"
+
+
+def test_gpt_send_job_id_overrides_later_no_send_status():
+    assert timeline_sop._gpt_send_recovery_disposition(
+        {"status": "not_sent", "job_id": "job-123"}, {}
+    ) == "reconcile"
+    assert timeline_sop._gpt_send_recovery_disposition(
+        {"status": "failed_before_send"},
+        {"chatgpt_state": "failed_before_send", "chatgpt_job_id": "job-456"},
+    ) == "reconcile"
+
+
+def test_gpt_receipt_selection_prefers_queued_job_over_later_not_sent(tmp_path: Path):
+    attempts_dir = tmp_path / "chatgpt_send_attempts"
+    attempts_dir.mkdir()
+    queued = {"status": "queued", "job_id": "job-queued"}
+    not_sent = {"status": "not_sent", "error": "tab did not become ready"}
+    (attempts_dir / "attempt-001-queued.json").write_text(json.dumps(queued), encoding="utf-8")
+    (attempts_dir / "attempt-002-not_sent.json").write_text(json.dumps(not_sent), encoding="utf-8")
+
+    assert timeline_sop._latest_gpt_send_attempt(tmp_path) == queued
+    assert timeline_sop._select_gpt_send_receipt(tmp_path, not_sent) == queued
+
+
+def test_gpt_receipt_selection_reads_submitted_handoff_archive(tmp_path: Path):
+    attempts_dir = tmp_path / "gpt_handoff_attempts"
+    attempts_dir.mkdir()
+    submitted = {"chatgpt_state": "submitted", "chatgpt_job_id": "job-confirmed"}
+    (attempts_dir / "attempt-001-submitted.json").write_text(json.dumps(submitted), encoding="utf-8")
+    later_not_sent = {"status": "not_sent", "error": "stale later snapshot"}
+
+    selected = timeline_sop._select_gpt_send_receipt(tmp_path, later_not_sent)
+
+    assert selected["status"] == "submitted"
+    assert selected["job_id"] == "job-confirmed"
+
+
+def test_gpt_receipt_selection_keeps_confirmed_root_submission(tmp_path: Path):
+    attempts_dir = tmp_path / "chatgpt_send_attempts"
+    attempts_dir.mkdir()
+    (attempts_dir / "attempt-001-queued.json").write_text(
+        json.dumps({"status": "queued", "job_id": "job-older"}), encoding="utf-8"
     )
-    (run_root / "gpt_handoff_state.json").write_text(
-        json.dumps({"github_state": "completed", "chatgpt_state": "unknown_or_failed", "github_raw_links": [RAW_LINK]}),
-        encoding="utf-8",
-    )
-    (run_root / "github_publish_receipt.json").write_text(
-        json.dumps({"pushed": True, "raw_links": [RAW_LINK]}), encoding="utf-8"
+    submitted = {"status": "submitted", "job_id": "job-confirmed"}
+
+    assert timeline_sop._select_gpt_send_receipt(tmp_path, submitted) == submitted
+
+
+@pytest.mark.parametrize("status", ["queued", "sending", "submitting", "unknown_or_failed", ""])
+def test_ambiguous_gpt_send_status_requires_exact_job_reconciliation(status: str):
+    receipt = {"status": status, "job_id": "job-123"} if status else {"job_id": "job-123"}
+    assert timeline_sop._gpt_send_recovery_disposition(receipt, {}) == "reconcile"
+    assert timeline_sop._gpt_send_recovery_disposition(None, {"chatgpt_state": "unknown_or_failed"}) == "reconcile"
+
+
+def test_gpt_send_without_any_prior_attempt_is_new():
+    assert timeline_sop._gpt_send_recovery_disposition(None, None) == "new"
+    assert timeline_sop._gpt_send_recovery_disposition(
+        {"status": "submitted", "job_id": "job-123"}, {}
+    ) == "submitted"
+    assert timeline_sop._gpt_send_recovery_disposition(None, {"chatgpt_state": "submitted"}) == "reconcile"
+
+
+def test_read_default_browser_job_status_reads_only_the_requested_job(monkeypatch):
+    requested: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout):
+        requested["url"] = request.full_url
+        requested["timeout"] = timeout
+        return FakeResponse({"job_id": "job-123", "status": "submitted", "submission_proof": "proof"})
+
+    monkeypatch.setattr(bridge, "urlopen", fake_urlopen)
+    result = bridge.read_default_browser_job_status("http://127.0.0.1:18765", "job-123")
+
+    assert requested["url"] == "http://127.0.0.1:18765/jobs/job-123"
+    assert result["status"] == "submitted"
+    assert result["job_id"] == "job-123"
+
+
+def test_find_recent_default_browser_job_ids_filters_by_timeline_and_attempt_time(monkeypatch):
+    requested: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout):
+        requested["url"] = request.full_url
+        return FakeResponse(
+            {
+                "events": [
+                    {
+                        "event": "runner_job_queued",
+                        "timestamp": "2026-10-14T19:01:00+00:00",
+                        "timeline_number": 36,
+                        "job_id": "current-job",
+                    },
+                    {
+                        "event": "runner_job_queued",
+                        "timestamp": "2026-10-14T18:59:00+00:00",
+                        "timeline_number": 36,
+                        "job_id": "old-job",
+                    },
+                    {
+                        "event": "runner_job_queued",
+                        "timestamp": "2026-10-14T19:02:00+00:00",
+                        "timeline_number": 35,
+                        "job_id": "other-timeline-job",
+                    },
+                ]
+            }
+        )
+
+    monkeypatch.setattr(bridge, "urlopen", fake_urlopen)
+    candidates = bridge.find_recent_default_browser_job_ids(
+        "http://127.0.0.1:18765", 36, "2026-10-15T03:00:00+08:00"
     )
 
-    with pytest.raises(RuntimeError, match="refusing to repeat or overlap a GPT handoff"):
-        timeline_sop.resume_timeline_gpt(run_root)
+    assert requested["url"] == "http://127.0.0.1:18765/diagnostics?limit=200"
+    assert candidates == ["current-job"]
+
+
+def test_reconcile_gpt_receipt_updates_exact_job_without_creating_another(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run"
+    (run_root / "logs").mkdir(parents=True)
+    original = {"status": "unknown_or_failed", "job_id": "job-123", "automatic_retry": False}
+    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(original), encoding="utf-8")
+    monkeypatch.setattr(bridge, "load_bridge_settings", lambda _root: {"base_url": "http://127.0.0.1:18765"})
+    monkeypatch.setattr(
+        bridge,
+        "read_default_browser_job_status",
+        lambda _base, job_id: {"job_id": job_id, "status": "submitted", "submission_proof": "proof"},
+    )
+
+    updated, disposition = timeline_sop._reconcile_gpt_send_receipt(run_root, original)
+
+    assert disposition == "submitted"
+    assert updated["job_id"] == "job-123"
+    assert updated["submission_proof"] == "proof"
+    saved = json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "submitted"
+    assert json.loads((run_root / "logs" / "gpt_reconciliation.jsonl").read_text(encoding="utf-8"))["job_id"] == "job-123"
+
+
+def test_reconcile_recovers_missing_job_id_from_unique_diagnostic_event(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run"
+    (run_root / "logs").mkdir(parents=True)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"timeline_number": 36, "started_at": "2026-10-15T03:00:00+08:00"}),
+        encoding="utf-8",
+    )
+    original = {
+        "status": "unknown_or_failed",
+        "timeline_number": 36,
+        "started_at": "2026-10-15T03:01:00+08:00",
+    }
+    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(original), encoding="utf-8")
+    monkeypatch.setattr(bridge, "load_bridge_settings", lambda _root: {"base_url": "http://127.0.0.1:18765"})
+    monkeypatch.setattr(bridge, "find_recent_default_browser_job_ids", lambda *_args, **_kwargs: ["recovered-job"])
+    monkeypatch.setattr(
+        bridge,
+        "read_default_browser_job_status",
+        lambda _base, job_id: {"job_id": job_id, "status": "submitted", "submission_proof": "proof"},
+    )
+
+    updated, disposition = timeline_sop._reconcile_gpt_send_receipt(run_root, original)
+
+    assert disposition == "submitted"
+    assert updated["job_id"] == "recovered-job"
+    assert updated["job_id_recovered_from_diagnostics"] is True
+
+
+def test_interrupted_resolve_plan_preserves_valid_imported_clips_and_excludes_short_events(tmp_path: Path):
+    output_root = tmp_path / "rendered"
+    imported_dir = output_root / "[2026-10-10][sourceA]"
+    pending_dir = output_root / "[2026-10-10][sourceB]"
+    imported_dir.mkdir(parents=True)
+    pending_dir.mkdir(parents=True)
+    valid_one = imported_dir / "V1-0001_[2026-10-10][sourceA].mp4"
+    valid_two = imported_dir / "V1-0002_[2026-10-10][sourceA].mp4"
+    corrupt = pending_dir / "V1-0003_[2026-10-10][sourceB].mp4"
+    for path in (valid_one, valid_two, corrupt):
+        path.write_bytes(b"media")
+    source_groups = [
+        {"video_id": "sourceA", "source_name": "[2026-10-10][sourceA]", "target_dir": str(imported_dir)},
+        {"video_id": "sourceB", "source_name": "[2026-10-10][sourceB]", "target_dir": str(pending_dir)},
+    ]
+    items = [
+        {"video_id": "sourceA", "source_name": "[2026-10-10][sourceA]", "start_frame": 0, "end_frame": 10},
+        {"video_id": "sourceA", "source_name": "[2026-10-10][sourceA]", "start_frame": 10, "end_frame": 20},
+        {"video_id": "sourceB", "source_name": "[2026-10-10][sourceB]", "start_frame": 20, "end_frame": 30},
+        {"video_id": "sourceB", "source_name": "[2026-10-10][sourceB]", "start_frame": 30, "end_frame": 40},
+        {"video_id": "sourceB", "source_name": "[2026-10-10][sourceB]", "start_frame": 40, "end_frame": 50},
+    ]
+
+    result = batch_resolve_worker._plan_interrupted_render_ranges(
+        items,
+        source_groups,
+        render_output_root=output_root,
+        imported_video_ids={"sourceA"},
+        excluded_event_numbers={5},
+        probe_output=lambda path: path != corrupt,
+    )
+
+    assert result["valid_outputs"] == [str(valid_one.resolve()), str(valid_two.resolve())]
+    assert result["invalid_outputs"] == [str(corrupt.resolve())]
+    assert result["missing_outputs"] == [
+        str(corrupt.resolve()),
+        str((pending_dir / "V1-0004_[2026-10-10][sourceB].mp4").resolve()),
+    ]
+    assert [(item["start_index"], item["end_index"], item["video_id"]) for item in result["ranges"]] == [
+        (3, 4, "sourceB")
+    ]
+    assert valid_one.is_file() and valid_two.is_file() and corrupt.is_file()
+
+
+def test_interrupted_resolve_plan_uses_full_edl_source_name_when_resolve_name_is_truncated(tmp_path: Path):
+    output_root = tmp_path / "rendered"
+    full_source_name = "[2026-10-10][sourceA] Mr.Children clip.mp4"
+    truncated_resolve_name = "[2026-10-10][sourceA] Mr"
+    folder_name = Path(full_source_name).stem
+    target_dir = output_root / folder_name
+    target_dir.mkdir(parents=True)
+    valid_output = target_dir / f"V1-0001_{folder_name}.mp4"
+    valid_output.write_bytes(b"valid render")
+    source_groups = [
+        {
+            "video_id": "sourceA",
+            "source_name": full_source_name,
+            "target_dir": str(target_dir),
+        }
+    ]
+    items = [
+        {
+            "video_id": "sourceA",
+            "source_name": truncated_resolve_name,
+            "start_frame": 0,
+            "end_frame": 10,
+        }
+    ]
+
+    result = batch_resolve_worker._plan_interrupted_render_ranges(
+        items,
+        source_groups,
+        render_output_root=output_root,
+        imported_video_ids={"sourceA"},
+        probe_output=lambda path: path == valid_output,
+    )
+
+    assert result["valid_outputs"] == [str(valid_output.resolve())]
+    assert result["invalid_outputs"] == []
+    assert result["missing_outputs"] == []
+    assert result["ranges"] == []
 
 
 @pytest.mark.parametrize(
-    ("send_status", "handoff_status", "allow_repeat", "attempt_suffix"),
+    ("send_status", "handoff_status", "attempt_suffix", "expect_send"),
     [
-        ("not_sent", "failed_before_send", False, "not-sent"),
-        ("unknown_or_failed", "unknown_or_failed", True, "unknown_or_failed"),
+        ("not_sent", "failed_before_send", "not_sent", True),
+        ("rejected_by_server", "rejected_by_server", "rejected_by_server", True),
+        ("unknown_or_failed", "unknown_or_failed", "unknown_or_failed", False),
+        (None, "unknown_or_failed", "unknown_or_failed", False),
+        (None, "submitted", "submitted", False),
     ],
 )
-def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
+def test_resume_gpt_lane_retries_only_confirmed_unsent_attempts(
     tmp_path: Path,
     monkeypatch,
-    send_status: str,
+    send_status: str | None,
     handoff_status: str,
-    allow_repeat: bool,
     attempt_suffix: str,
+    expect_send: bool,
 ):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "existing-run"
@@ -3166,10 +3732,15 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
         "prompt_path": str(prompt_path),
         "prompt_archive_path": str(Path(publish_target) / prompt_path.name),
     }
-    send_receipt = {"status": send_status, "automatic_retry": False, "error": "browser confirmation missing"}
+    send_receipt = (
+        {"status": send_status, "automatic_retry": False, "error": "browser confirmation missing"}
+        if send_status is not None
+        else None
+    )
     (run_root / "github_publish_receipt.json").write_text(json.dumps(publish_receipt), encoding="utf-8")
     (run_root / "gpt_handoff_state.json").write_text(json.dumps(handoff_state), encoding="utf-8")
-    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(send_receipt), encoding="utf-8")
+    if send_receipt is not None:
+        (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(send_receipt), encoding="utf-8")
     sibling_run = runs_root / "timeline-22"
     sibling_run.mkdir()
     (sibling_run / "timeline_sop_state.json").write_text(
@@ -3222,7 +3793,9 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
         called.append("send")
         assert kwargs["existing_handoff_state"] == handoff_state
         assert kwargs["existing_publish_result"] == publish_receipt
-        (run_root / "chatgpt_send_receipt.json").write_text(json.dumps({"status": "completed"}), encoding="utf-8")
+        (run_root / "chatgpt_send_receipt.json").write_text(
+            json.dumps({"status": "submitted", "job_id": "browser-job-23"}), encoding="utf-8"
+        )
         (run_root / "gpt_handoff_state.json").write_text(
             json.dumps(
                 {
@@ -3241,13 +3814,27 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
 
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
 
-    assert timeline_sop.resume_timeline_gpt(run_root, allow_ambiguous_repeat=allow_repeat) == 0
+    if not expect_send:
+        monkeypatch.setattr(
+            timeline_sop,
+            "_reconcile_gpt_send_receipt",
+            lambda _run_root, receipt, _handoff_state=None: (receipt, "reconcile"),
+        )
+        monkeypatch.setattr(timeline_sop, "_finish_run", lambda _ledger, _run_root: 2)
+        assert timeline_sop.resume_timeline_gpt(run_root) == 2
+        assert called == []
+        if send_receipt is not None:
+            assert json.loads((run_root / "chatgpt_send_receipt.json").read_text(encoding="utf-8")) == send_receipt
+        assert not (run_root / "chatgpt_send_attempts").exists()
+        return
 
-    archived = json.loads(
-        (run_root / "chatgpt_send_attempts" / f"attempt-001-{attempt_suffix}.json").read_text(encoding="utf-8")
-    )
+    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+
+    archive_root = "chatgpt_send_attempts" if send_receipt is not None else "gpt_handoff_attempts"
+    archive = run_root / archive_root / f"attempt-001-{attempt_suffix}.json"
+    archived = json.loads(archive.read_text(encoding="utf-8"))
     state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
-    assert archived == send_receipt
+    assert archived == (send_receipt if send_receipt is not None else handoff_state)
     assert called == ["send"]
     assert state["terminal"] == "completed"
     assert state["independent_lines"]["asr_to_gpt"]["state"] == "completed"
@@ -3278,10 +3865,7 @@ def test_resume_gpt_lane_retries_proven_failure_or_explicit_ambiguous_repeat(
         if event.get("lane") == "private_publish_and_web_gpt"
         and event.get("state") == "running"
     )
-    if allow_repeat:
-        assert "explicitly authorized repeat after an ambiguous prior send" in resume_start["detail"]
-    else:
-        assert "receipt-proven pre-send failure" in resume_start["detail"]
+    assert "retrying the same private GPT prompt" in resume_start["detail"]
 
 
 def test_resume_gpt_lane_recovers_a_failure_before_private_publish_without_repeating_processing(
@@ -3339,12 +3923,16 @@ def test_resume_gpt_lane_recovers_a_failure_before_private_publish_without_repea
         (run_root / "gpt_handoff_state.json").write_text(
             json.dumps({"github_state": "completed", "chatgpt_state": "submitted"}), encoding="utf-8"
         )
+        (run_root / "chatgpt_send_receipt.json").write_text(
+            json.dumps({"status": "submitted", "job_id": "timeline-23-job", "prompt_path": "prompt.md"}),
+            encoding="utf-8",
+        )
         return {"status": "submitted", "job_id": "timeline-23-job", "prompt_path": "prompt.md"}
 
     monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", fake_prepare)
 
     assert timeline_sop.resume_timeline_gpt(run_root) == 0
-    archived = json.loads((run_root / "gpt_handoff_attempts" / "pre-publish-001.json").read_text(encoding="utf-8"))
+    archived = json.loads((run_root / "gpt_handoff_attempts" / "attempt-001-waiting.json").read_text(encoding="utf-8"))
     state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
     assert archived == old_handoff
     assert len(called) == 1

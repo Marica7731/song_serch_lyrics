@@ -45,7 +45,7 @@ from app.cli import (
     _start_firefox_comment_refresh,
     _validate_video_file_targets,
     _vtuber_source_dates,
-    _weak_evidence_upgrade_device,
+    _record_weak_evidence_upgrade_not_scheduled,
     _write_merged_web_prompt_markdowns,
     main,
 )
@@ -92,9 +92,22 @@ class BatchMergedPromptTests(unittest.TestCase):
 
         self.assertEqual(dates, {video_id: "2026-10-08"})
 
-    def test_weak_evidence_upgrade_avoids_cuda_on_windows(self):
-        self.assertEqual(_weak_evidence_upgrade_device("nt"), "cpu")
-        self.assertEqual(_weak_evidence_upgrade_device("posix"), "cuda")
+    def test_weak_evidence_upgrade_is_not_automatically_scheduled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_root = root / "asr"
+            run_root = root / "run"
+            with mock.patch.object(cli_module.subprocess, "Popen") as popen:
+                state = _record_weak_evidence_upgrade_not_scheduled(work_root, run_root, weak_count=16)
+
+            self.assertEqual(state["status"], "not_scheduled")
+            self.assertFalse(state["prompt_handoff_blocking"])
+            self.assertEqual(state["weak_count"], 16)
+            self.assertIn("heuristic evidence", state["reason"])
+            popen.assert_not_called()
+            saved = json.loads((run_root / "logs" / "weak_evidence_upgrade_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "not_scheduled")
+            self.assertEqual(saved["weak_count"], 16)
 
     def test_comment_refresh_selects_only_undercovered_sources(self):
         self.assertEqual(

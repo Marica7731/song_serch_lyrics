@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 import traceback
@@ -13,6 +16,8 @@ from typing import Any
 
 RENDER_TIMEOUT_SECONDS = 12 * 60 * 60
 POLL_SECONDS = 3
+RESOLVE_RECONNECT_SECONDS = 180
+RESOLVE_ACTIVE_RENDER_WAIT_SECONDS = 30 * 60
 
 
 def _stamp() -> str:
@@ -25,6 +30,22 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _get_render_job_status(project: Any, job_id: str) -> dict[str, Any]:
+    """Read a Resolve render status and turn a dropped API handle into a recoverable error."""
+    getter = getattr(project, "GetRenderJobStatus", None)
+    if not callable(getter):
+        raise RuntimeError(
+            f"Resolve API disconnected while reading render job {job_id}: GetRenderJobStatus is unavailable"
+        )
+    try:
+        status = getter(job_id)
+    except Exception as exc:  # noqa: BLE001 - Resolve's scripting proxy can fail after its app disconnects.
+        raise RuntimeError(
+            f"Resolve API disconnected while reading render job {job_id}: {type(exc).__name__}: {exc}"
+        ) from exc
+    return status if isinstance(status, dict) else {}
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -76,6 +97,233 @@ def _render_output_progress(timeline_state: dict[str, Any]) -> dict[str, Any]:
         "expected_total": sum(item["expected_count"] for item in sources),
         "observed_total": sum(item["observed_count"] for item in sources),
         "sources": sources,
+    }
+
+
+def _ffprobe_rendered_mp4(path: Path) -> bool | None:
+    """Return media validity; None means probing was unavailable, so do not replace."""
+    executable = os.environ.get("FFPROBE_PATH") or shutil.which("ffprobe")
+    if not executable:
+        fallback = Path(r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffprobe.exe")
+        executable = str(fallback) if fallback.is_file() else None
+    if not executable:
+        return None
+    try:
+        result = subprocess.run(
+            [
+                executable,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "json",
+                str(path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=45,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return False
+    try:
+        payload = json.loads(result.stdout.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return False
+    stream_types = {
+        str(item.get("codec_type") or "")
+        for item in payload.get("streams", [])
+        if isinstance(item, dict)
+    }
+    return {"video", "audio"}.issubset(stream_types)
+
+
+def _resolve_application_alive() -> bool | None:
+    if os.name != "nt":
+        return None
+    try:
+        completed = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/FO", "CSV", "/NH"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return b"RESOLVE.EXE" in completed.stdout.upper()
+
+
+def _connect_resolve_project(
+    dvr: Any,
+    expected_project_name: str,
+    *,
+    recovery_run_root: Path | None = None,
+) -> tuple[Any, Any, Any]:
+    install_root = Path(os.environ.get("RESOLVE_INSTALL_ROOT") or r"G:\DaVinci Resolve")
+    executable = Path(os.environ.get("RESOLVE_EXECUTABLE") or install_root / "Resolve.exe")
+    if _resolve_application_alive() is False:
+        if not executable.is_file():
+            raise FileNotFoundError(f"Resolve executable is missing: {executable}")
+        subprocess.Popen([str(executable)], cwd=str(install_root))
+    deadline = time.monotonic() + RESOLVE_RECONNECT_SECONDS
+    last_error = "Resolve scripting API is not ready"
+    while time.monotonic() < deadline:
+        try:
+            resolve = dvr.scriptapp("Resolve")
+            manager = resolve.GetProjectManager() if resolve else None
+            if manager is None:
+                last_error = "Resolve project manager is not available yet"
+                time.sleep(3)
+                continue
+            project = manager.GetCurrentProject()
+            if project is None:
+                if not expected_project_name:
+                    raise RuntimeError("Resolve is open but no project is loaded and the run has no saved project name")
+                project = manager.LoadProject(expected_project_name)
+            if project is None:
+                last_error = f"Resolve could not open saved project {expected_project_name!r}"
+                time.sleep(3)
+                continue
+            actual_name = str(project.GetName() or "")
+            if expected_project_name and actual_name != expected_project_name:
+                timeline_count = getattr(project, "GetTimelineCount", None)
+                pool = project.GetMediaPool()
+                root_folder = pool.GetRootFolder() if pool else None
+                root_clip_list = getattr(root_folder, "GetClipList", None) if root_folder else None
+                root_folder_list = getattr(root_folder, "GetSubFolderList", None) if root_folder else None
+                is_empty_project = (
+                    callable(timeline_count)
+                    and int(timeline_count() or 0) == 0
+                    and callable(root_clip_list)
+                    and not (root_clip_list() or [])
+                    and callable(root_folder_list)
+                    and not (root_folder_list() or [])
+                )
+                if not is_empty_project:
+                    raise RuntimeError(
+                        f"Resolve is open on project {actual_name!r}; saved Timeline SOP checkpoint belongs to "
+                        f"{expected_project_name!r}, and the current project contains user data so it was left untouched"
+                    )
+                if recovery_run_root:
+                    _append_run_recovery_log(
+                        recovery_run_root,
+                        {
+                            "event": "empty_resolve_project_replaced_with_saved_timeline_project",
+                            "previous_project": actual_name,
+                            "target_project": expected_project_name,
+                            "verified_empty": True,
+                        },
+                    )
+                project = manager.LoadProject(expected_project_name)
+                if project is None or str(project.GetName() or "") != expected_project_name:
+                    raise RuntimeError(f"Resolve failed to load saved Timeline SOP project {expected_project_name!r}")
+            return resolve, manager, project
+        except RuntimeError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Resolve can take time to expose its scripting API after launch.
+            last_error = f"{type(exc).__name__}: {exc}"
+        time.sleep(3)
+    raise TimeoutError(f"Resolve did not reconnect within {RESOLVE_RECONNECT_SECONDS}s: {last_error}")
+
+
+def _plan_interrupted_render_ranges(
+    timeline_items: list[dict[str, Any]],
+    source_groups: list[dict[str, Any]],
+    *,
+    render_output_root: Path,
+    imported_video_ids: set[str],
+    excluded_event_numbers: set[int] | None = None,
+    probe_output: Any = _ffprobe_rendered_mp4,
+) -> dict[str, Any]:
+    """Keep verified clips and return only missing/corrupt, not-yet-imported event ranges."""
+    root = render_output_root.resolve()
+    groups = {str(item.get("video_id") or ""): item for item in source_groups if isinstance(item, dict)}
+    if not timeline_items or not groups:
+        raise ValueError("Recovery requires the exact saved timeline items and source groups")
+    missing: list[dict[str, Any]] = []
+    invalid_paths: list[Path] = []
+    valid_paths: list[Path] = []
+    excluded = excluded_event_numbers or set()
+
+    for event_number, item in enumerate(timeline_items, start=1):
+        if event_number in excluded:
+            continue
+        video_id = str(item.get("video_id") or "")
+        group = groups.get(video_id)
+        if not video_id or group is None:
+            raise ValueError(f"Timeline event {event_number} has no matching saved source group")
+        # The live Resolve API can return a shortened clip name even when the
+        # ALE/EDL source group and rendered filename retain the full Source Name.
+        # Build recovery paths from the saved EDL-backed group metadata first.
+        source_name = Path(str(group.get("source_name") or item.get("source_name") or "")).stem
+        if not source_name:
+            raise ValueError(f"Timeline event {event_number} has no source name")
+        target_dir = Path(str(group.get("target_dir") or "")).resolve()
+        if target_dir.parent != root:
+            raise ValueError(f"Saved Source Name directory escapes the render root: {target_dir}")
+        expected_path = target_dir / f"V1-{event_number:04d}_{source_name}.mp4"
+        if expected_path.exists():
+            valid = probe_output(expected_path)
+            if valid is None:
+                raise RuntimeError(f"ffprobe could not verify the existing render; it was left untouched: {expected_path}")
+            if valid:
+                valid_paths.append(expected_path)
+                continue
+            invalid_paths.append(expected_path)
+        if video_id in imported_video_ids:
+            raise RuntimeError(
+                f"Source {video_id} already has an import receipt; refusing to replace or render its missing clip {expected_path}"
+            )
+        same_index = sorted(target_dir.glob(f"V1-{event_number:04d}_*.mp4")) if target_dir.is_dir() else []
+        unexpected = [path for path in same_index if path.resolve() != expected_path.resolve()]
+        if unexpected:
+            raise RuntimeError(
+                f"Conflicting numbered output exists for event {event_number}; no output was changed: "
+                + ", ".join(str(path) for path in unexpected)
+            )
+        missing.append(
+            {
+                **item,
+                "event_number": event_number,
+                "video_id": video_id,
+                "source_name": source_name,
+                "output_path": str(expected_path),
+            }
+        )
+
+    ranges: list[dict[str, Any]] = []
+    for event in missing:
+        if (
+            ranges
+            and event["event_number"] == ranges[-1]["end_index"] + 1
+            and event["video_id"] == ranges[-1]["video_id"]
+        ):
+            current = ranges[-1]
+            current["end_index"] = event["event_number"]
+            current["last_item"] = event
+            current["output_paths"].append(event["output_path"])
+        else:
+            ranges.append(
+                {
+                    "start_index": event["event_number"],
+                    "end_index": event["event_number"],
+                    "video_id": event["video_id"],
+                    "source_name": event["source_name"],
+                    "first_item": event,
+                    "last_item": event,
+                    "output_paths": [event["output_path"]],
+                }
+            )
+    return {
+        "valid_outputs": [str(path) for path in valid_paths],
+        "invalid_outputs": [str(path) for path in invalid_paths],
+        "missing_outputs": [str(item["output_path"]) for item in missing],
+        "ranges": ranges,
     }
 
 
@@ -159,7 +407,7 @@ def _observe_existing(state_path: Path, render_output_root: Path) -> int:
         for item, receipt_path, receipt, job_id in active:
             if job_id not in remaining:
                 continue
-            status = project.GetRenderJobStatus(job_id) or {}
+            status = _get_render_job_status(project, job_id)
             if not status:
                 raise RuntimeError(f"Resolve no longer returned status for recorded job {job_id}; job was not changed")
             receipt["render_job_status"] = status
@@ -343,11 +591,18 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
         sys.path.insert(0, str(resolve_modules))
         import DaVinciResolveScript as dvr
 
-        resolve = dvr.scriptapp("Resolve")
-        manager = resolve.GetProjectManager() if resolve else None
-        project = manager.GetCurrentProject() if manager else None
-        if not resolve or not project:
-            raise RuntimeError("Resolve is not running with an open project")
+        expected_projects = {
+            str((previous_render_states.get(int(entry["timeline_number"])) or {}).get("project_name") or "")
+            for entry in entries
+        }
+        expected_projects.discard("")
+        if len(expected_projects) > 1:
+            raise RuntimeError(f"Recovery batch does not resolve to exactly one saved project: {sorted(expected_projects)}")
+        resolve, manager, project = _connect_resolve_project(
+            dvr,
+            next(iter(expected_projects)) if expected_projects else "",
+            recovery_run_root=Path(str(entries[0]["run_root"])) if expected_projects else None,
+        )
         if project.IsRenderingInProgress():
             raise RuntimeError("Resolve already has an active render; batch jobs were not added")
         if "4500" not in (project.GetRenderPresetList() or []):
@@ -363,6 +618,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
 
         source_output_owners: dict[str, int] = {}
         queued: list[dict[str, Any]] = []
+        recovery_plans: dict[int, dict[str, Any]] = {}
         for entry in entries:
             number = int(entry["timeline_number"])
             _event(state_path, timeline_number=number, state="exporting", detail="matching project timeline and exporting ALE/EDL")
@@ -376,6 +632,12 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
             edl_path = run_root / f"Timeline {number}.edl"
             prior = previous_render_states.get(number) or {}
             prior_ready = _read_json(ready_path) or {}
+            expected_timeline_uid = str(prior.get("timeline_unique_id") or prior_ready.get("timeline_unique_id") or "")
+            actual_timeline_uid = str(timeline.GetUniqueId() or "")
+            if expected_timeline_uid and actual_timeline_uid != expected_timeline_uid:
+                raise RuntimeError(
+                    f"Timeline {number} identity changed: Resolve={actual_timeline_uid!r}; checkpoint={expected_timeline_uid!r}"
+                )
             exports_present = all(path.is_file() and path.stat().st_size > 0 for path in (ale_path, edl_path))
             exports_reused = False
             sources: list[dict[str, Any]] = []
@@ -513,35 +775,20 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                     video_id = str(source.get("video_id") or "")
                     import_receipt = run_root / "biliup_imports" / f"{video_id}.json"
                     if (
-                        previous.get("render_state") != "failed"
+                        previous.get("render_state") not in {"failed", "timed_out"}
                         or Path(previous_groups.get(video_id) or "").resolve() != output_dir
-                        or import_receipt.exists()
                     ):
                         raise RuntimeError(
                             f"Source output folder already contains V1 media and is not safe to retry: {output_dir} "
                             f"({len(existing_files)} files); prior_state={previous.get('render_state')}; "
                             f"import_receipt={import_receipt.exists()}"
                         )
-                    intent = {
-                        "event": "failed_render_outputs_delete_pending",
-                        "timeline_number": number,
-                        "video_id": video_id,
-                        "output_dir": str(output_dir),
-                        "files": [str(path) for path in existing_files],
-                    }
-                    _append_run_recovery_log(run_root, intent)
-                    for file_path in existing_files:
-                        if file_path.parent.resolve() != output_dir or not file_path.name.startswith("V1-"):
-                            raise RuntimeError(f"Refusing to clean a file outside the failed Resolve output folder: {file_path}")
-                        file_path.unlink()
-                    _append_run_recovery_log(
-                        run_root,
-                        {
-                            **intent,
-                            "event": "failed_render_outputs_cleaned_for_retry",
-                            "deleted_count": len(existing_files),
-                        },
-                    )
+                    if import_receipt.is_file():
+                        receipt = _read_json(import_receipt) or {}
+                        if receipt.get("status") not in {"completed", "completed_all_parts_excluded"}:
+                            raise RuntimeError(
+                                f"A source has an unfinished Biliup import receipt; output recovery will preserve it: {import_receipt}"
+                            )
                 directories.append(str(output_dir))
                 groups.append(
                     {
@@ -567,6 +814,208 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
             )
             _write_json(render_state_path, timeline_state)
 
+            previous_state = previous_render_states.get(number) or {}
+            if previous_state.get("render_state") in {"failed", "timed_out"}:
+                import_plan = _read_json(run_root / "source_import_plan.json") or {}
+                excluded_events = {
+                    int(item.get("event_number") or 0)
+                    for source in import_plan.get("sources") or []
+                    if isinstance(source, dict)
+                    for item in source.get("short_slice_events") or []
+                    if isinstance(item, dict) and int(item.get("event_number") or 0) > 0
+                }
+                imported_video_ids: set[str] = set()
+                import_receipt_dir = run_root / "biliup_imports"
+                if import_receipt_dir.is_dir():
+                    for receipt_path in import_receipt_dir.glob("*.json"):
+                        receipt = _read_json(receipt_path) or {}
+                        if receipt.get("status") in {"completed", "completed_all_parts_excluded"}:
+                            imported_video_ids.add(str(receipt.get("video_id") or receipt_path.stem))
+                recovery_plan = _plan_interrupted_render_ranges(
+                    items,
+                    groups,
+                    render_output_root=root,
+                    imported_video_ids=imported_video_ids,
+                    excluded_event_numbers=excluded_events,
+                )
+                for invalid_path_raw in recovery_plan["invalid_outputs"]:
+                    invalid_path = Path(invalid_path_raw).resolve()
+                    source_group = next(
+                        (group for group in groups if Path(str(group["target_dir"])).resolve() == invalid_path.parent),
+                        None,
+                    )
+                    if source_group is None:
+                        raise RuntimeError(f"Corrupt output is outside its saved Source Name folder: {invalid_path}")
+                    suffix = _stamp().replace(":", "-").replace("+", "-")
+                    archive_root = Path(root.anchor) / "_timeline_sop_recovery_archive"
+                    archive_dir = archive_root / run_root.name / str(source_group["video_id"])
+                    archive_dir.mkdir(parents=True, exist_ok=True)
+                    archive_path = archive_dir / invalid_path.name
+                    if archive_path.exists():
+                        archive_path = archive_dir / f"{invalid_path.stem}.corrupt-{suffix}{invalid_path.suffix}"
+                    _append_run_recovery_log(
+                        run_root,
+                        {
+                            "event": "corrupt_render_output_archive_pending",
+                            "timeline_number": number,
+                            "path": str(invalid_path),
+                            "archive_path": str(archive_path),
+                            "video_id": source_group["video_id"],
+                        },
+                    )
+                    invalid_path.replace(archive_path)
+                    _append_run_recovery_log(
+                        run_root,
+                        {
+                            "event": "corrupt_render_output_archived",
+                            "timeline_number": number,
+                            "path": str(invalid_path),
+                            "archive_path": str(archive_path),
+                        },
+                    )
+                _append_run_recovery_log(
+                    run_root,
+                    {
+                        "event": "partial_render_recovery_plan",
+                        "timeline_number": number,
+                        "attempt": timeline_state.get("render_attempt"),
+                        "valid_outputs": len(recovery_plan["valid_outputs"]),
+                        "corrupt_outputs": len(recovery_plan["invalid_outputs"]),
+                        "missing_outputs": len(recovery_plan["missing_outputs"]),
+                        "excluded_short_event_numbers": sorted(excluded_events),
+                        "already_imported_video_ids": sorted(imported_video_ids),
+                        "ranges": [
+                            {
+                                "start_index": item["start_index"],
+                                "end_index": item["end_index"],
+                                "video_id": item["video_id"],
+                            }
+                            for item in recovery_plan["ranges"]
+                        ],
+                    },
+                )
+                if not recovery_plan["ranges"]:
+                    audit = {"status": "passed", **recovery_plan}
+                    timeline_state.update(
+                        render_state="completed",
+                        terminal="completed",
+                        render_output_audit=audit,
+                        render_finished_at=_stamp(),
+                        render_recovery="existing outputs verified; no additional Resolve job required",
+                    )
+                    _write_json(render_state_path, timeline_state)
+                    _event(state_path, timeline_number=number, state="completed", detail="verified existing clips; no recovery render required")
+                    continue
+
+                recovered_jobs: list[dict[str, Any]] = []
+                for range_index, missing_range in enumerate(recovery_plan["ranges"]):
+                    first_missing = missing_range["first_item"]
+                    last_missing = missing_range["last_item"]
+                    range_start = int(first_missing["start_frame"])
+                    range_end = int(last_missing["end_frame"]) - 1
+                    if range_end < range_start:
+                        raise RuntimeError(f"Recovery range has invalid Resolve marks: {range_start}:{range_end}")
+                    hours = range_start // (fps * 3600)
+                    minutes = (range_start // (fps * 60)) % 60
+                    seconds = (range_start // fps) % 60
+                    frames = range_start % fps
+                    range_timecode = f"{hours:02d}:{minutes:02d}:{seconds:02d}:{frames:02d}"
+                    if not timeline.SetCurrentTimecode(range_timecode):
+                        raise RuntimeError(f"Could not move the playhead to recovery clip {missing_range['start_index']}")
+                    media = first_missing["item"].GetMediaPoolItem()
+                    if not media_pool.SetSelectedClip(media):
+                        raise RuntimeError(f"Could not select recovery source for event {missing_range['start_index']}")
+                    range_target, range_settings = _render_settings_for_timeline(root, range_start, range_end)
+                    if not project.SetRenderSettings(range_settings):
+                        raise RuntimeError(f"Resolve rejected recovery range {missing_range['start_index']}-{missing_range['end_index']}")
+                    job_id = project.AddRenderJob()
+                    if not job_id:
+                        raise RuntimeError(f"Resolve did not add recovery range {missing_range['start_index']}-{missing_range['end_index']}")
+                    job_id = str(job_id)
+                    added_job_ids.append(job_id)
+                    job = next(
+                        (value for value in _job_values(project.GetRenderJobs()) if str(value.get("JobId") or "") == job_id),
+                        None,
+                    )
+                    status = _get_render_job_status(project, job_id)
+                    source_name = str(missing_range["source_name"])
+                    mismatches = _verify_render_job(
+                        job,
+                        status,
+                        timeline_name=name,
+                        source_names=[source_name],
+                        expected_target_dir=str(range_target),
+                        acceptable_target_dirs=[str(root), str(root / source_name)],
+                    )
+                    if job and job.get("MarkIn") != range_start:
+                        mismatches.append("recovery MarkIn differs from the first missing clip")
+                    if job and job.get("MarkOut") != range_end:
+                        mismatches.append("recovery MarkOut differs from the last missing clip")
+                    if mismatches:
+                        if str(status.get("JobStatus") or "").lower() == "ready":
+                            project.DeleteRenderJob(job_id)
+                            added_job_ids.remove(job_id)
+                        raise RuntimeError(
+                            f"Timeline {number} recovery range {missing_range['start_index']}-{missing_range['end_index']} readback mismatch: "
+                            + "; ".join(mismatches)
+                        )
+                    job_index = len(recovered_jobs)
+                    recovered_jobs.append(
+                        {
+                            "job_id": job_id,
+                            "video_ids": [missing_range["video_id"]],
+                            "source_names": [source_name],
+                            "target_dir_template": str(range_target),
+                            "mark_in": range_start,
+                            "mark_out": range_end,
+                            "range_start_index": missing_range["start_index"],
+                            "range_end_index": missing_range["end_index"],
+                            "expected_output_paths": missing_range["output_paths"],
+                            "readback": job,
+                            "status": status,
+                        }
+                    )
+                    queued.append(
+                        {
+                            "timeline_number": number,
+                            "run_root": str(run_root),
+                            "job_id": job_id,
+                            "render_job_index": job_index,
+                            "recovery": True,
+                            "expected_output_paths": missing_range["output_paths"],
+                        }
+                    )
+                recovery_plans[number] = {
+                    "items": items,
+                    "groups": groups,
+                    "imported_video_ids": imported_video_ids,
+                    "excluded_event_numbers": excluded_events,
+                }
+                timeline_state.update(
+                    render_state="queued",
+                    render_job_id=recovered_jobs[0]["job_id"],
+                    render_job_ids=[item["job_id"] for item in recovered_jobs],
+                    render_error=None,
+                    render_target_directory=str(target_template),
+                    render_jobs=recovered_jobs,
+                    render_recovery_plan={
+                        "valid_outputs": len(recovery_plan["valid_outputs"]),
+                        "invalid_outputs": recovery_plan["invalid_outputs"],
+                        "missing_outputs": recovery_plan["missing_outputs"],
+                    },
+                )
+                _write_json(render_state_path, timeline_state)
+                state.update(jobs=queued, updated_at=_stamp())
+                _write_json(state_path, state)
+                _event(
+                    state_path,
+                    timeline_number=number,
+                    state="recovery_queued",
+                    detail=f"jobs={len(recovered_jobs)}; ranges="
+                    + ",".join(f"{item['range_start_index']}-{item['range_end_index']}" for item in recovered_jobs),
+                )
+                continue
+
             if not project.SetRenderSettings(settings):
                 raise RuntimeError(f"Resolve rejected Source Name output template {target_template}")
             job_id = project.AddRenderJob()
@@ -575,7 +1024,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
             job_id = str(job_id)
             added_job_ids.append(job_id)
             job = next((value for value in _job_values(project.GetRenderJobs()) if str(value.get("JobId") or "") == job_id), None)
-            status = project.GetRenderJobStatus(job_id) or {}
+            status = _get_render_job_status(project, job_id)
             mismatches = _verify_render_job(
                 job,
                 status,
@@ -601,6 +1050,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                 render_state="queued",
                 render_job_id=job_id,
                 render_job_ids=[job_id],
+                render_error=None,
                 render_target_directory=str(target_template),
                 render_settings_applied=settings,
                 render_job_readback=job,
@@ -624,9 +1074,20 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
             _write_json(state_path, state)
             _event(state_path, timeline_number=number, state="queued", detail=f"job={job_id}; queue_depth={len(queued)}")
 
+        if not queued:
+            completed = all(value[1].get("render_state") == "completed" for value in run_states.values())
+            state.update(
+                state="completed" if completed else "partial",
+                updated_at=_stamp(),
+                finished_at=_stamp(),
+            )
+            _write_json(state_path, state)
+            _event(state_path, timeline_number=None, state=state["state"], detail="no Resolve jobs were needed")
+            return 0 if completed else 3
+
         job_ids = [str(item["job_id"]) for item in queued]
         if not project.StartRendering(job_ids):
-            statuses = {job_id: project.GetRenderJobStatus(job_id) or {} for job_id in job_ids}
+            statuses = {job_id: _get_render_job_status(project, job_id) for job_id in job_ids}
             changed = any(
                 str(value.get("JobStatus") or "").lower()
                 not in {"ready", "queued", "pending"}
@@ -634,7 +1095,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
             )
             if not changed:
                 for job_id in list(added_job_ids):
-                    status = project.GetRenderJobStatus(job_id) or {}
+                    status = _get_render_job_status(project, job_id)
                     if str(status.get("JobStatus") or "").lower() == "ready":
                         project.DeleteRenderJob(job_id)
                 added_job_ids.clear()
@@ -664,41 +1125,86 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                 number = int(item["timeline_number"])
                 job_id = str(item["job_id"])
                 render_state_path, timeline_state = run_states[number]
-                status = project.GetRenderJobStatus(job_id) or {}
+                status = _get_render_job_status(project, job_id)
                 status_name = str(status.get("JobStatus") or "")
                 timeline_state["render_job_status"] = status
-                timeline_state["render_jobs"][0]["status"] = status
+                render_job_index = int(item.get("render_job_index") or 0)
+                timeline_state["render_jobs"][render_job_index]["status"] = status
                 timeline_state["render_progress"] = status.get("CompletionPercentage")
                 output_progress = _render_output_progress(timeline_state)
                 timeline_state["render_output_progress"] = output_progress
                 if status_name.lower() in {"complete", "completed", "render complete"}:
                     timeline_state.setdefault("render_started_at", started_at)
                     timeline_state.setdefault("render_started_epoch", started_epoch)
-                    source_receipt = _read_json(Path(item["run_root"]) / "timeline_sources.json") or {}
-                    output_audit = _verify_render_output_files(
-                        render_output_root,
-                        source_receipt.get("sources") or [],
-                        started_epoch,
-                    )
-                    timeline_state["render_output_audit"] = output_audit
-                    timeline_state["render_finished_at"] = _stamp()
-                    if output_audit["status"] == "passed":
-                        timeline_state.update(render_state="completed", terminal="completed", render_final_status=status)
+                    expected_outputs = [Path(str(value)) for value in item.get("expected_output_paths") or []]
+                    if expected_outputs:
+                        output_checks = []
+                        for output_path in expected_outputs:
+                            valid = _ffprobe_rendered_mp4(output_path) if output_path.is_file() else False
+                            output_checks.append({"path": str(output_path), "status": "passed" if valid is True else "failed" if valid is False else "unverified"})
+                        job_output_passed = bool(output_checks) and all(check["status"] == "passed" for check in output_checks)
+                        timeline_state["render_jobs"][render_job_index]["output_audit"] = {
+                            "status": "passed" if job_output_passed else "failed",
+                            "files": output_checks,
+                        }
                     else:
+                        job_output_passed = True
+                    remaining.remove(index)
+                    pending_for_timeline = any(
+                        pending_index in remaining
+                        and int(queued[pending_index].get("timeline_number") or 0) == number
+                        for pending_index in remaining
+                    )
+                    if not job_output_passed:
                         timeline_state.update(
                             render_state="failed",
                             terminal="partial",
                             render_final_status=status,
-                            render_output_error="Rendered files do not match Source Name folders and ALE/EDL counts",
+                            render_output_error="One or more recovered output files did not pass ffprobe",
+                            render_finished_at=_stamp(),
                         )
+                    elif not pending_for_timeline:
+                        if number in recovery_plans:
+                            current_plan = recovery_plans[number]
+                            final_plan = _plan_interrupted_render_ranges(
+                                current_plan["items"],
+                                current_plan["groups"],
+                                render_output_root=render_output_root,
+                                imported_video_ids=current_plan["imported_video_ids"],
+                                excluded_event_numbers=current_plan["excluded_event_numbers"],
+                            )
+                            output_audit = {
+                                "status": "passed" if not final_plan["ranges"] and not final_plan["invalid_outputs"] else "failed",
+                                **final_plan,
+                            }
+                        else:
+                            source_receipt = _read_json(Path(item["run_root"]) / "timeline_sources.json") or {}
+                            output_audit = _verify_render_output_files(
+                                render_output_root,
+                                source_receipt.get("sources") or [],
+                                started_epoch,
+                            )
+                        timeline_state["render_output_audit"] = output_audit
+                        timeline_state["render_finished_at"] = _stamp()
+                        if output_audit["status"] == "passed":
+                            timeline_state.update(render_state="completed", terminal="completed", render_final_status=status, render_error=None)
+                        else:
+                            timeline_state.update(
+                                render_state="failed",
+                                terminal="partial",
+                                render_final_status=status,
+                                render_output_error="Required rendered files remain missing or invalid after recovery",
+                            )
+                    else:
+                        timeline_state["render_state"] = "running"
                     _write_json(render_state_path, timeline_state)
                     _event(
                         state_path,
                         timeline_number=number,
                         state=timeline_state["render_state"],
-                        detail=f"job={job_id}; output_audit={output_audit['status']}",
+                        detail=f"job={job_id}; pending_for_timeline={pending_for_timeline}; "
+                        f"output_audit={timeline_state.get('render_output_audit', {}).get('status', 'pending')}",
                     )
-                    remaining.remove(index)
                 elif status_name.lower() in {"failed", "cancelled", "canceled"}:
                     timeline_state.update(
                         render_state="failed",
@@ -727,7 +1233,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                 summaries = []
                 for index in sorted(remaining):
                     item = queued[index]
-                    status = project.GetRenderJobStatus(str(item["job_id"])) or {}
+                    status = _get_render_job_status(project, str(item["job_id"]))
                     output_progress = _render_output_progress(run_states[int(item["timeline_number"])][1])
                     summaries.append(
                         f"Timeline {item['timeline_number']}={status.get('JobStatus')} {status.get('CompletionPercentage')}%; "
@@ -760,15 +1266,16 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
         return 0 if state["state"] == "completed" else 3
     except Exception as exc:  # noqa: BLE001 - preserve queue ownership and per-timeline failures.
         error = f"{type(exc).__name__}: {exc}"
+        resolve_alive = _resolve_application_alive()
         for render_state_path, timeline_state in run_states.values():
-            if timeline_state.get("render_state") in {"starting", "queued"}:
+            if timeline_state.get("render_state") in {"starting", "queued", "running"}:
                 timeline_state.update(
                     export_state=(
                         "completed"
                         if timeline_state.get("export_state") == "completed"
                         else "failed"
                     ),
-                    render_state="failed",
+                    render_state=("timed_out" if started and resolve_alive is not False else "failed"),
                     terminal="partial",
                     render_error=error,
                     updated_at=_stamp(),
@@ -782,7 +1289,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
         if not started and project is not None:
             for job_id in list(added_job_ids):
                 try:
-                    status = project.GetRenderJobStatus(job_id) or {}
+                    status = _get_render_job_status(project, job_id)
                     if str(status.get("JobStatus") or "").lower() == "ready":
                         project.DeleteRenderJob(job_id)
                 except Exception:  # noqa: BLE001

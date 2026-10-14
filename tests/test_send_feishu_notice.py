@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request
@@ -139,16 +140,17 @@ def test_missing_timeline_recipient_does_not_reuse_old_app_open_id(tmp_path, mon
     assert "test-secret" not in output.out + output.err
 
 
-def test_timeline_notice_has_date_chinese_event_start_and_elapsed():
+def test_timeline_notice_has_second_precision_event_time_and_start_and_elapsed():
     message = notice.format_timeline_notice(
         "ASR 工作流开始",
         datetime(2026, 10, 12, 3, 4, 5, tzinfo=timezone.utc),
         12.5,
         "来源数=2",
         timeline_number=27,
+        event_at=datetime(2026, 10, 12, 3, 4, 17, tzinfo=timezone.utc),
     )
 
-    assert "日期：2026-10-12" in message
+    assert "事件时间：2026-10-12 11:04:17+08:00" in message
     assert "时间线：27" in message
     assert "事件：ASR 工作流开始" in message
     assert "开始时间：11:04:05" in message
@@ -167,7 +169,7 @@ def test_failure_notice_uses_persisted_workflow_start(tmp_path):
 
     message = notice.build_notice(str(log_file), -1, "识别流程失败")
 
-    assert "日期：2026-10-12" in message
+    assert re.search(r"事件时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\+08:00", message)
     assert "时间线：27" in message
     assert "事件：识别流程失败" in message
     assert "开始时间：11:04:05" in message

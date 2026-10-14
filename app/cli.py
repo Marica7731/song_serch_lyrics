@@ -103,6 +103,7 @@ def _emit_production_stage(
         elapsed_seconds,
         details,
         timeline_number=_PRODUCTION_TIMELINE_NUMBER,
+        event_at=now_utc,
     )
     script = Path(__file__).resolve().parents[1] / "scripts" / "send_feishu_notice.py"
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -1742,6 +1743,7 @@ def _start_resolve_exit_monitor(
                         workflow_started_at,
                         now - workflow_started_monotonic,
                         "识别流程仍在运行；请重启达芬奇。audio_first 模式的 ASR 会继续处理现有切片，但新渲染切片可能缺失。",
+                        event_at=datetime.now(TAIPEI_TIMEZONE),
                     ))
                 if alive is not None:
                     previous = alive
@@ -2413,9 +2415,38 @@ def _vtuber_source_dates(video_ids: list[str]) -> dict[str, str]:
     }
 
 
-def _weak_evidence_upgrade_device(platform_name: str | None = None) -> str:
-    """Avoid the known Windows CUDA teardown crash in the supplemental pass."""
-    return "cpu" if (platform_name or os.name) == "nt" else "cuda"
+def _write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _record_weak_evidence_upgrade_not_scheduled(
+    work_root: Path,
+    run_root: Path,
+    weak_count: int,
+) -> dict[str, Any]:
+    """Keep heuristic low-quality transcripts as evidence without launching a slow retry."""
+    state_path = run_root / "logs" / "weak_evidence_upgrade_state.json"
+    recorded_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    state = {
+        "schema": "weak-evidence-upgrade/v1",
+        "status": "not_scheduled",
+        "recorded_at": recorded_at,
+        "updated_at": recorded_at,
+        "work_root": str(work_root.resolve()),
+        "model": "faster_whisper:large-v3",
+        "weak_count": int(weak_count),
+        "prompt_handoff_blocking": False,
+        "reason": (
+            "Low-quality labels are heuristic evidence, not proof that the transcript is unusable. "
+            "Keep the primary transcript and do not automatically rerun large-v3; "
+            "the optional pass previously delayed GPT with low measured replacement yield."
+        ),
+    }
+    _write_json_atomic(state_path, state)
+    return state
 
 
 def _append_source_context_recovery(root: Path, payload: dict[str, Any]) -> None:
@@ -4097,89 +4128,27 @@ def main() -> None:
                         notify=True,
                     )
                     raise RuntimeError(f"大搜歌提示词合并失败，ASR 检查点将由 Timeline SOP 自动续跑：{exc}") from exc
-        # 弱证据自动升级放到合并之后：先让用户拿到当前转写的提示词，再用
-        # large-v3+强制日语补转录弱证据（auto 会让 whisper 误判语言产生高棉语/
-        # 印尼语幻觉），升级完成后重新合并一次覆盖，最终提示词带上升级结果。
+        # 质量分类是启发式证据，不证明转写不可用。保留正文并完成提示词交接；
+        # 不自动启动耗时的 large-v3 补录，也不把它设为 GPT 的前置步骤。
         weak_count = int(
             (distributed_asr_summary or {}).get("low_quality_evidence")
             or 0
         )
         if weak_count > 0:
-            try:
-                import subprocess as _subprocess  # noqa: PLC0415
-
-                upgrade_work_root = locals().get("asr_work_root") or _default_asr_work_root(
-                    root, args.asr_work_root
-                )
-                upgrade_script = (
-                    Path(__file__).resolve().parents[1]
-                    / "scripts"
-                    / "upgrade_weak_evidence_asr.py"
-                )
-                upgrade_device = _weak_evidence_upgrade_device()
-                print(
-                    f"弱证据补转录使用 {upgrade_device} 设备；Windows 上避开已确认会崩溃的 CUDA 进程收尾。",
-                    flush=True,
-                )
-                upgrade_result = _subprocess.run(
-                    [
-                        sys.executable,
-                        str(upgrade_script),
-                        "--work-root",
-                        str(upgrade_work_root),
-                        "--device",
-                        upgrade_device,
-                        "--language",
-                        "ja",
-                    ],
-                    timeout=3600,
-                    check=False,
-                )
-                if upgrade_result.returncode != 0:
-                    raise RuntimeError(f"弱证据 ASR 升级进程退出码={upgrade_result.returncode}")
-                print(
-                    f"弱证据自动升级完成：{weak_count} 个弱证据已用 large-v3+日语补转录，重新合并大提示词…",
-                    flush=True,
-                )
-            except Exception as exc:  # noqa: BLE001 - required quality recovery must be retried.
-                _emit_production_stage(
-                    "ASR 弱证据升级",
-                    "failed",
-                    f"{type(exc).__name__}: {exc}",
-                    workflow_started_monotonic,
-                    notify=True,
-                )
-                raise RuntimeError(f"ASR 弱证据升级失败，Timeline SOP 将从 ASR 检查点续跑：{exc}") from exc
-            else:
-                if web_prompt_paths:
-                    try:
-                        merged_result = _merge_gpt_prompt(
-                            web_prompt_paths,
-                            output=merged_prompt_output,
-                            timeline_text=_build_edl_timeline_text(root, args.video_id),
-                            biliup_context=biliup_title_context,
-                        )
-                        merged_markdown_prompts = [str(merged_result["output"])]
-                        print(
-                            f"升级后大搜歌提示词已覆盖：{merged_result['output']}",
-                            flush=True,
-                        )
-                        _emit_production_stage(
-                        "V3 搜歌提示词",
-                        "weak_evidence_refresh_completed",
-                            f"path={merged_result['output']}",
-                            workflow_started_monotonic,
-                            notify=True,
-                        )
-                    except Exception as exc:  # noqa: BLE001 - do not publish a stale prompt after failed refresh.
-                        _emit_production_stage(
-                            "V3 搜歌提示词",
-                            "failed",
-                            f"升级后合并失败：{type(exc).__name__}: {exc}",
-                            workflow_started_monotonic,
-                            notify=True,
-                        )
-                        raise RuntimeError(f"弱证据升级后的搜歌提示词合并失败：{exc}") from exc
+            upgrade_work_root = locals().get("asr_work_root") or _default_asr_work_root(
+                root, args.asr_work_root
+            )
+            upgrade_state = _record_weak_evidence_upgrade_not_scheduled(
+                upgrade_work_root,
+                root,
+                weak_count,
+            )
+            print(
+                "弱质量标签已保留为原始 ASR 证据；不自动启动 large-v3 补录，V3 提示词与 GPT 交接继续。"
+                f" progress={upgrade_state.get('status')}"
+                f" state={root / 'logs' / 'weak_evidence_upgrade_state.json'}",
+                flush=True,
+            )
         # 把最终提示词（大提示词 + 各视频小提示词）发布到 GitHub 私密仓库，
         # 失败不影响已完成流程。
         if merged_markdown_prompts and not args.no_publish_github:

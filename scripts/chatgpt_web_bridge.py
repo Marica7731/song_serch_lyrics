@@ -6,10 +6,11 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -90,6 +91,82 @@ def _bridge_health(base_url: str, timeout_seconds: float = 2.0) -> dict[str, Any
     ):
         raise ChatGPTWebBridgeError("A different or unsupported service occupies the default-browser bridge address")
     return value
+
+
+def read_default_browser_job_status(
+    base_url: str,
+    job_id: str,
+    timeout_seconds: float = 5.0,
+) -> dict[str, Any]:
+    """Read one existing browser job without creating or submitting another job."""
+    base = validate_loopback_base_url(base_url)
+    job_id = str(job_id or "").strip()
+    if not job_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", job_id):
+        raise ChatGPTWebBridgeError("A valid existing browser job ID is required for reconciliation")
+    request = Request(base + "/jobs/" + quote(job_id, safe=""), headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=max(0.1, float(timeout_seconds))) as response:
+            payload = json.loads(response.read(64_001).decode("utf-8"))
+    except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ChatGPTWebBridgeError(
+            f"Could not reconcile existing browser job {job_id}; do not create a replacement job"
+        ) from exc
+    if not isinstance(payload, dict) or str(payload.get("job_id") or "") != job_id:
+        raise ChatGPTWebBridgeError(f"Browser job reconciliation returned no matching receipt for {job_id}")
+    return payload
+
+
+def find_recent_default_browser_job_ids(
+    base_url: str,
+    timeline_number: int,
+    not_before: str,
+    *,
+    tab_request_id: str = "",
+    timeout_seconds: float = 5.0,
+) -> list[str]:
+    """Find existing queued jobs from allowlisted diagnostics; this never creates a job."""
+    base = validate_loopback_base_url(base_url)
+    if not 1 <= int(timeline_number) <= 999:
+        raise ChatGPTWebBridgeError("A valid timeline number is required to recover an existing browser job")
+    try:
+        threshold = datetime.fromisoformat(str(not_before).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ChatGPTWebBridgeError("A valid attempt start time is required to recover an existing browser job") from exc
+    if threshold.tzinfo is None:
+        threshold = threshold.replace(tzinfo=timezone.utc)
+    threshold = threshold.astimezone(timezone.utc)
+    request = Request(base + "/diagnostics?limit=200", headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=max(0.1, float(timeout_seconds))) as response:
+            payload = json.loads(response.read(256_001).decode("utf-8"))
+    except (HTTPError, TimeoutError, URLError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ChatGPTWebBridgeError("Could not read browser diagnostics to recover the existing job ID") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("events"), list):
+        raise ChatGPTWebBridgeError("Browser diagnostics returned no event list")
+    if len(json.dumps(payload).encode("utf-8")) > 256_000:
+        raise ChatGPTWebBridgeError("Browser diagnostics response exceeded 256 KB")
+
+    job_ids: list[str] = []
+    for event in payload["events"]:
+        if not isinstance(event, dict) or event.get("event") != "runner_job_queued":
+            continue
+        if int(event.get("timeline_number") or 0) != int(timeline_number):
+            continue
+        event_tab_request_id = str(event.get("tab_request_id") or "")
+        if tab_request_id and event_tab_request_id and event_tab_request_id != tab_request_id:
+            continue
+        try:
+            timestamp = datetime.fromisoformat(str(event.get("timestamp") or "").replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        if timestamp.astimezone(timezone.utc) < threshold:
+            continue
+        job_id = str(event.get("job_id") or "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", job_id) and job_id not in job_ids:
+            job_ids.append(job_id)
+    return job_ids
 
 
 def ensure_default_browser_bridge(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -9,12 +10,11 @@ import sys
 import threading
 import time
 import traceback
+import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote
-from urllib.request import Request, urlopen
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,7 @@ ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
 DEFAULT_RESOLVE_INSTALL_ROOT = Path(r"G:\DaVinci Resolve")
 EXPORT_WAIT_SECONDS = 120
+RESOLVE_RECONNECT_SECONDS = 180
 ASR_TIMEOUT_SECONDS = 12 * 60 * 60
 SOURCE_STABLE_SECONDS = 8.0
 SOURCE_SETTLE_AFTER_RENDER_SECONDS = 45.0
@@ -155,11 +156,96 @@ def _configure_console_streams() -> None:
             continue
 
 
+_ATOMIC_JSON_LOCKS: dict[str, Any] = {}
+_ATOMIC_JSON_LOCKS_GUARD = threading.Lock()
+_GPT_SEND_LOCKS: dict[str, threading.Lock] = {}
+_GPT_SEND_LOCKS_GUARD = threading.Lock()
+
+
+class GPTSubmissionInProgress(RuntimeError):
+    """Another process owns this run's GPT handoff lock; do not open another tab."""
+
+
+@contextmanager
+def _gpt_submission_file_lock(run_root: Path):
+    """Serialize the whole prompt handoff across threads and processes."""
+    lock_path = run_root / "logs" / "gpt_submission.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_key = os.path.normcase(str(lock_path.resolve()))
+    with _GPT_SEND_LOCKS_GUARD:
+        thread_lock = _GPT_SEND_LOCKS.setdefault(lock_key, threading.Lock())
+    if not thread_lock.acquire(blocking=False):
+        raise GPTSubmissionInProgress(f"GPT handoff is already active for this run: {run_root.name}")
+
+    handle = None
+    file_locked = False
+    try:
+        handle = lock_path.open("a+b")
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise GPTSubmissionInProgress(
+                f"Another process owns the GPT handoff lock for run {run_root.name}; no tab was opened"
+            ) from exc
+        file_locked = True
+        yield
+    finally:
+        if handle is not None:
+            try:
+                if file_locked:
+                    handle.seek(0)
+                    if os.name == "nt":
+                        import msvcrt
+
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        import fcntl
+
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+        thread_lock.release()
+
+
 def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    lock_key = os.path.normcase(str(path.resolve()))
+    with _ATOMIC_JSON_LOCKS_GUARD:
+        path_lock = _ATOMIC_JSON_LOCKS.setdefault(lock_key, threading.RLock())
+    temporary = path.with_name(
+        f".{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
+    )
+    with path_lock:
+        try:
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            for attempt in range(6):
+                try:
+                    os.replace(temporary, path)
+                    return
+                except PermissionError:
+                    if attempt == 5:
+                        raise
+                    time.sleep(0.025 * (attempt + 1))
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def _notify_gpt_submission_once(
@@ -203,6 +289,7 @@ def _notify_gpt_submission_once(
         elapsed_seconds,
         details,
         timeline_number=timeline_number,
+        event_at=event_time,
     )
     attempt_count = int(previous.get("attempt_count") or 0) + 1
     try:
@@ -262,6 +349,83 @@ def _notify_gpt_submission_once(
     return sent
 
 
+def _notify_resolve_exit_once(
+    run_root: Path,
+    *,
+    event_at: datetime | None = None,
+    event: str = "达芬奇异常退出，自动恢复中",
+    details: str = "",
+) -> bool:
+    """Report a Resolve exit once, separately from the workflow terminal notice."""
+    receipt_path = run_root / "logs" / "resolve_exit_notice.json"
+    previous = _read_json(receipt_path) or {}
+    if previous.get("status") in {"dispatching", "sent", "failed"}:
+        return False
+    manifest = _read_json(run_root / "run_manifest.json") or {}
+    state = _read_json(run_root / "timeline_sop_state.json") or {}
+    timeline_number = int(state.get("timeline_number") or manifest.get("timeline_number") or 0)
+    try:
+        started_at = datetime.fromisoformat(
+            str(state.get("started_at") or manifest.get("started_at") or "")
+        )
+        if started_at.tzinfo is None:
+            raise ValueError("run start timestamp has no timezone")
+    except (TypeError, ValueError):
+        started_at = datetime.now().astimezone()
+    when = event_at or datetime.now().astimezone()
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=started_at.tzinfo)
+    elapsed_seconds = max(0.0, (when - started_at).total_seconds())
+    detail = details.strip() or (
+        "Resolve 在渲染作业期间退出；自动恢复器将从本轮已保存的作业和成片检查点继续，"
+        "并保留已完成的 ASR、Biliup 导入和 GPT 回执。"
+    )
+    notice = format_timeline_notice(
+        event,
+        started_at,
+        elapsed_seconds,
+        detail,
+        timeline_number=timeline_number or None,
+        event_at=when,
+    )
+    attempt_count = int(previous.get("attempt_count") or 0) + 1
+    receipt = {
+        "timeline_number": timeline_number or None,
+        "event_at": when.isoformat(timespec="milliseconds"),
+        "attempt_count": attempt_count,
+        "status": "dispatching",
+        "updated_at": _stamp(),
+    }
+    try:
+        _atomic_json(receipt_path, receipt)
+    except OSError as exc:
+        _append_log(
+            run_root / "timeline_sop_failure.log",
+            f"[{_stamp()}] Resolve退出通知暂存失败：{type(exc).__name__}: {exc}\\n",
+        )
+    try:
+        sent = bool(send_feishu_text(notice))
+        error = "" if sent else "Feishu notifier returned false"
+    except Exception as exc:  # noqa: BLE001 - event notices must not change recovery state.
+        sent = False
+        error = f"{type(exc).__name__}: {exc}"
+    receipt.update({"status": "sent" if sent else "failed", "updated_at": _stamp(), "error": error})
+    try:
+        _atomic_json(receipt_path, receipt)
+        with (run_root / "production_feishu_notices.log").open("a", encoding="utf-8") as stream:
+            stream.write(
+                f"[resolve-exit-notice] {_stamp()} timeline_number={timeline_number or 'unknown'} "
+                f"status={receipt['status']} attempt={attempt_count}"
+                f"{f' error={error}' if error else ''}\\n"
+            )
+    except OSError as exc:
+        _append_log(
+            run_root / "timeline_sop_failure.log",
+            f"[{_stamp()}] Resolve退出通知回执写入失败：{type(exc).__name__}: {exc}\\n",
+        )
+    return sent
+
+
 class RunLedger:
     def __init__(
         self,
@@ -281,6 +445,7 @@ class RunLedger:
         )
         self.state_path = run_root / "timeline_sop_state.json"
         self.events_path = run_root / "timeline_sop_events.jsonl"
+        self._lock = threading.RLock()
         self._lane_started: dict[str, float] = {}
         self.state = initial_state or {
             "schema": "timeline-number-sop/v1",
@@ -300,23 +465,35 @@ class RunLedger:
         self._write()
 
     def _write(self) -> None:
-        now = time.monotonic()
-        self.state["updated_at"] = _stamp()
-        self.state["elapsed_seconds"] = round(
-            self.elapsed_offset_seconds + now - self.started_monotonic,
-            3,
-        )
-        for lane, started in self._lane_started.items():
-            current = self.state["lanes"].get(lane)
-            if not isinstance(current, dict) or current.get("state") != "running":
-                continue
-            elapsed = round(now - started, 3)
-            current["elapsed_seconds"] = elapsed
-            target = (LANE_PLAN.get(lane) or {}).get("target_duration_seconds")
-            current["variance_seconds"] = round(elapsed - target, 3) if target is not None else None
-        _atomic_json(self.state_path, self.state)
+        with self._lock:
+            now = time.monotonic()
+            self.state["updated_at"] = _stamp()
+            self.state["elapsed_seconds"] = round(
+                self.elapsed_offset_seconds + now - self.started_monotonic,
+                3,
+            )
+            for lane, started in self._lane_started.items():
+                current = self.state["lanes"].get(lane)
+                if not isinstance(current, dict) or current.get("state") != "running":
+                    continue
+                elapsed = round(now - started, 3)
+                current["elapsed_seconds"] = elapsed
+                target = (LANE_PLAN.get(lane) or {}).get("target_duration_seconds")
+                current["variance_seconds"] = round(elapsed - target, 3) if target is not None else None
+            _atomic_json(self.state_path, self.state)
 
     def record(
+        self,
+        lane: str,
+        state: str,
+        detail: str = "",
+        expected_checkpoint: str = "",
+        next_action: str = "",
+    ) -> None:
+        with self._lock:
+            self._record_locked(lane, state, detail, expected_checkpoint, next_action)
+
+    def _record_locked(
         self,
         lane: str,
         state: str,
@@ -331,8 +508,12 @@ class RunLedger:
         current["target_duration_seconds"] = plan.get("target_duration_seconds")
         current["target_basis"] = plan.get("target_basis", "")
         if state == "running" and lane not in self._lane_started:
-            self._lane_started[lane] = now
-            current["started_at"] = _stamp()
+            previous_elapsed = max(0.0, float(current.get("elapsed_seconds") or 0.0))
+            self._lane_started[lane] = now - previous_elapsed
+            if not current.get("started_at"):
+                current["started_at"] = _stamp()
+        if state == "running":
+            current.pop("finished_at", None)
         current.update({"state": state, "updated_at": _stamp()})
         if expected_checkpoint:
             current["expected_checkpoint"] = expected_checkpoint
@@ -378,6 +559,35 @@ class RunLedger:
         _safe_console_print(
             f"[{event['timestamp']}] +{event['elapsed_seconds']:.1f}s [{lane}] {state}{suffix}"
         )
+
+
+def _record_resolve_render_lane_state(ledger: RunLedger, render_state: dict[str, Any]) -> str:
+    status = str(render_state.get("render_state") or "starting")
+    attempt = int(render_state.get("render_attempt") or 1)
+    if status in {"failed", "timed_out"}:
+        ledger.record(
+            "resolve_export_render",
+            "partial",
+            str(render_state.get("render_error") or render_state.get("error") or status),
+        )
+    elif status == "completed":
+        ledger.record(
+            "resolve_export_render",
+            "completed",
+            f"render jobs={len(render_state.get('render_jobs') or [])}; source folders="
+            f"{len(render_state.get('render_source_directories') or [])} under {RENDER_OUTPUT_ROOT}",
+        )
+    elif status in {"queued", "running"}:
+        recovery = render_state.get("render_recovery_plan") or {}
+        valid_outputs = len(recovery.get("valid_outputs") or []) if isinstance(recovery, dict) else 0
+        ledger.record(
+            "resolve_export_render",
+            "running",
+            f"Resolve render attempt={attempt} is {status}; verified existing outputs={valid_outputs}; "
+            "continue this saved checkpoint without repeating completed work",
+            expected_checkpoint="observe the active Resolve render job and keep verified output receipts",
+        )
+    return status
 
 
 class TimelineRunLock:
@@ -733,11 +943,193 @@ def _start_resolve_batch_observer(state_path: Path, console_path: Path) -> subpr
         )
 
 
+def _ffprobe_resolve_output(path: Path) -> bool | None:
+    try:
+        from scripts.resolve_timeline_sop_batch_worker import _ffprobe_rendered_mp4
+    except Exception:
+        return None
+    return _ffprobe_rendered_mp4(path)
+
+
+def _reconcile_completed_resolve_outputs(
+    run_root: Path,
+    render_state: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Restore a stale failed render receipt only when the saved Resolve job and all outputs prove completion."""
+    state = dict(render_state or _read_json(run_root / "resolve_render_state.json") or {})
+    job_status = state.get("render_final_status") or state.get("render_job_status") or {}
+    if not isinstance(job_status, dict):
+        job_status = {}
+    status_name = str(job_status.get("JobStatus") or "").strip().lower()
+    try:
+        completion = float(job_status.get("CompletionPercentage"))
+    except (TypeError, ValueError):
+        completion = -1.0
+    if status_name not in {"complete", "completed", "render complete"} or completion < 100:
+        return {"status": "not_reconciled", "reason": "Resolve job lacks a persisted Complete/100% receipt"}
+
+    sources = _read_source_manifest(run_root)
+    if not sources:
+        return {"status": "not_reconciled", "reason": "timeline_sources.json has no source entries"}
+    import_plan = _read_json(run_root / "source_import_plan.json") or {}
+    import_sources = {
+        str(item.get("video_id") or ""): item
+        for item in import_plan.get("sources", [])
+        if isinstance(item, dict)
+    }
+    expected_count = 0
+    valid_paths: list[str] = []
+    issues: list[dict[str, str]] = []
+    for source in sources:
+        video_id = str(source.get("video_id") or "")
+        source_name = Path(str(source.get("source_name") or "")).stem
+        target_dir = Path(RENDER_OUTPUT_ROOT) / str(source.get("folder_name") or source_name)
+        event_numbers = [int(value) for value in source.get("event_numbers", [])]
+        if not video_id or not source_name or not event_numbers:
+            issues.append({"video_id": video_id or "unknown", "reason": "source identity or event list is incomplete"})
+            continue
+        planned = import_sources.get(video_id) or {}
+        short_events = {
+            int(item.get("event_number") or 0)
+            for item in planned.get("short_slice_events", [])
+            if isinstance(item, dict) and int(item.get("event_number") or 0) > 0
+        }
+        cleanup = _read_json(run_root / "short_clip_cleanup" / f"{video_id}.json") or {}
+        if short_events and cleanup.get("status") != "completed":
+            issues.append({"video_id": video_id, "reason": "short-clip cleanup receipt is not complete"})
+            continue
+        for event_number in event_numbers:
+            path = target_dir / f"V1-{event_number:04d}_{source_name}.mp4"
+            if event_number in short_events:
+                if path.exists():
+                    issues.append({"video_id": video_id, "event": str(event_number), "reason": "excluded short clip still exists"})
+                continue
+            expected_count += 1
+            if not path.is_file() or path.stat().st_size <= 0:
+                issues.append({"video_id": video_id, "event": str(event_number), "reason": "expected render is missing or empty"})
+                continue
+            valid = _ffprobe_resolve_output(path)
+            if valid is not True:
+                issues.append(
+                    {
+                        "video_id": video_id,
+                        "event": str(event_number),
+                        "reason": "ffprobe failed" if valid is False else "ffprobe unavailable",
+                    }
+                )
+                continue
+            valid_paths.append(str(path))
+
+    result = {
+        "status": "passed" if expected_count > 0 and not issues and len(valid_paths) == expected_count else "not_reconciled",
+        "checked_at": _stamp(),
+        "resolve_job_status": status_name,
+        "completion_percentage": completion,
+        "expected_outputs": expected_count,
+        "valid_outputs": len(valid_paths),
+        "issues": issues,
+    }
+    if result["status"] != "passed":
+        return result
+
+    receipt_path = run_root / "logs" / "resolve_output_reconciliation.json"
+    _atomic_json(receipt_path, {**result, "valid_output_paths": valid_paths})
+    old_error = str(state.get("render_error") or state.get("error") or "")
+    prior_errors = list(state.get("render_reconciled_prior_errors") or [])
+    if old_error and old_error not in prior_errors:
+        prior_errors.append(old_error)
+    state.update(
+        {
+            "render_state": "completed",
+            "terminal": "completed",
+            "render_output_audit": result,
+            "render_reconciliation_receipt": str(receipt_path),
+            "render_reconciled_at": result["checked_at"],
+            "render_reconciled_prior_errors": prior_errors,
+            "render_finished_at": state.get("render_finished_at") or result["checked_at"],
+            "render_error": None,
+            "updated_at": _stamp(),
+        }
+    )
+    _atomic_json(run_root / "resolve_render_state.json", state)
+    _append_log(
+        run_root / "logs" / "automatic_resume.jsonl",
+        json.dumps(
+            {
+                "timestamp": _stamp(),
+                "event": "Resolve完成回执由已完成作业和全部成片复核恢复",
+                "job_status": status_name,
+                "completion_percentage": completion,
+                "expected_outputs": expected_count,
+                "valid_outputs": len(valid_paths),
+                "previous_errors_preserved": prior_errors,
+                "action": "reuse rendered outputs; do not queue another render",
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+    )
+    return result
+
+
+def _resolve_application_alive() -> bool | None:
+    """Return Resolve process presence, or None when Windows cannot be queried."""
+    if os.name != "nt":
+        return None
+    try:
+        completed = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq Resolve.exe", "/FO", "CSV", "/NH"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0 or not completed.stdout.strip():
+        return None
+    output = completed.stdout.upper()
+    if b"RESOLVE.EXE" in output:
+        return True
+    if b"NO TASKS ARE RUNNING" in output and b"CRITERIA" in output:
+        return False
+    return None
+
+
+def _auto_resume_retry_delay(attempt: int) -> float:
+    """Bound retry backoff so a failed checkpoint keeps recovering without a tight loop."""
+    exponent = min(max(int(attempt) - 1, 0), 4)
+    return min(60.0, AUTO_RESUME_RETRY_BASE_SECONDS * (2**exponent))
+
+
+def _resolve_recovery_retry_delay(_attempt: int) -> float:
+    """Recheck local Resolve recovery promptly; this is not a network request."""
+    return 1.0
+
+
+def _resolve_recovery_is_due(
+    render_status: str,
+    retry_after_epoch: float | None,
+    *,
+    now_epoch: float | None = None,
+) -> bool:
+    """Allow terminal failed render checkpoints to retry after their recorded backoff."""
+    if render_status in {"running", "queued", "timed_out"}:
+        return True
+    if render_status != "failed":
+        return False
+    if retry_after_epoch is None:
+        return True
+    now = time.time() if now_epoch is None else now_epoch
+    return now >= retry_after_epoch
+
+
 class _ResolveRunStateProcess:
     """Expose a batch worker's per-timeline receipt through the Popen poll interface."""
 
     def __init__(self, state_path: Path):
         self.state_path = state_path
+        self._next_resolve_probe = 0.0
 
     def poll(self) -> int | None:
         state = _read_json(self.state_path) or {}
@@ -746,6 +1138,38 @@ class _ResolveRunStateProcess:
             return 0
         if status in {"failed", "timed_out"}:
             return 3
+        if (
+            status in {"queued", "running"}
+            and state.get("render_job_id")
+            and (state.get("render_queue_started_at") or state.get("render_started_at"))
+            and time.monotonic() >= self._next_resolve_probe
+        ):
+            self._next_resolve_probe = time.monotonic() + 5.0
+            if _resolve_application_alive() is False:
+                detected_at = str(state.get("render_process_exit_detected_at") or _stamp())
+                state.update(
+                    render_state="failed",
+                    terminal="partial",
+                    render_error="Resolve exited while a render job was active; resuming from verified output files",
+                    render_process_exit_detected_at=detected_at,
+                    updated_at=_stamp(),
+                )
+                _atomic_json(self.state_path, state)
+                _append_log(
+                    self.state_path.parent / "logs" / "automatic_resume.jsonl",
+                    json.dumps(
+                        {
+                            "timestamp": detected_at,
+                            "event": "Resolve进程退出已检测；开始从已保存检查点自动恢复",
+                            "render_job_id": state.get("render_job_id"),
+                            "recovery_action": "reuse verified outputs and existing job receipts",
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n",
+                )
+                _notify_resolve_exit_once(self.state_path.parent, details=str(state.get("render_error") or ""))
+                return 3
         return None
 
     @property
@@ -1206,6 +1630,67 @@ def _prepare_publish_and_send(
     existing_handoff_state: dict[str, Any] | None = None,
     existing_publish_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Send one prompt at a time per run and stop immediately after any submitted receipt."""
+    with _gpt_submission_file_lock(run_root):
+        current_handoff = _read_json(state_path) or existing_handoff_state or {}
+        current_receipt = _select_gpt_send_receipt(
+            run_root,
+            _read_json(run_root / "chatgpt_send_receipt.json"),
+        )
+        disposition = _gpt_send_recovery_disposition(current_receipt, current_handoff)
+        if disposition == "reconcile":
+            current_receipt, disposition = _reconcile_gpt_send_receipt(
+                run_root,
+                current_receipt,
+                current_handoff,
+            )
+        if disposition == "submitted" and isinstance(current_receipt, dict):
+            submitted = {
+                **current_receipt,
+                "status": "submitted",
+                "job_id": str(current_receipt.get("job_id") or ""),
+            }
+            _atomic_json(run_root / "chatgpt_send_receipt.json", submitted)
+            _notify_gpt_submission_once(run_root, timeline_number, run_started, submitted)
+            return {
+                "status": "submitted",
+                "job_id": submitted["job_id"],
+                "prompt_path": str(submitted.get("prompt_path") or current_handoff.get("prompt_path") or ""),
+                "prompt_archive_path": str(
+                    submitted.get("prompt_archive_path") or current_handoff.get("prompt_archive_path") or ""
+                ),
+                "github_target": str(submitted.get("github_target") or current_handoff.get("github_target") or ""),
+                "sent_link_count": submitted.get("sent_link_count", 0),
+            }
+        if disposition == "reconcile":
+            raise RuntimeError(
+                "Existing GPT handoff is still unresolved; no new browser tab or submission was created"
+            )
+        return _prepare_publish_and_send_locked(
+            timeline_number=timeline_number,
+            run_root=run_root,
+            sources=sources,
+            asr_summary=asr_summary,
+            state_path=state_path,
+            local_config_root=local_config_root,
+            run_started=run_started,
+            existing_handoff_state=existing_handoff_state,
+            existing_publish_result=existing_publish_result,
+        )
+
+
+def _prepare_publish_and_send_locked(
+    *,
+    timeline_number: int,
+    run_root: Path,
+    sources: list[dict[str, Any]],
+    asr_summary: dict[str, Any],
+    state_path: Path,
+    local_config_root: Path,
+    run_started: datetime,
+    existing_handoff_state: dict[str, Any] | None = None,
+    existing_publish_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     from app.cli import MERGED_GPT_PROMPT_V3, _build_edl_timeline_text
     from scripts.chatgpt_web_bridge import (
         ensure_default_browser_bridge,
@@ -1496,7 +1981,7 @@ def _prepare_publish_and_send(
             timeout_seconds=90.0,
             status_observer=record_browser_status,
         )
-    except Exception as exc:  # noqa: BLE001 - never retry an ambiguous web send.
+    except Exception as exc:  # noqa: BLE001 - record this attempt; the coordinator reconciles before any resend.
         known_status = str(getattr(exc, "status", "") or "")
         send_status = known_status if known_status in {"failed_before_send", "rejected_by_server"} else "unknown_or_failed"
         send_receipt.update(
@@ -1706,7 +2191,7 @@ def _write_batch_manifest_sync_receipt(run_root: Path) -> None:
         _append_log(run_root / "timeline_sop_failure.log", "Could not write batch-manifest sync receipt.\n")
 
 
-def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False) -> int:
+def resume_timeline_gpt(run_root: Path) -> int:
     run_root = run_root.resolve()
     runs_root = RUNS_ROOT.resolve()
     try:
@@ -1715,72 +2200,40 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
         raise ValueError(f"run folder must be inside {runs_root}") from exc
 
     github_publish_receipt = _read_json(run_root / "github_publish_receipt.json")
-    previous_send_receipt = _read_json(run_root / "chatgpt_send_receipt.json")
     previous_handoff = _read_json(run_root / "gpt_handoff_state.json")
+    previous_send_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    )
+    previous_send_disposition = _gpt_send_recovery_disposition(previous_send_receipt, previous_handoff)
+    if previous_send_disposition == "reconcile":
+        previous_send_receipt, previous_send_disposition = _reconcile_gpt_send_receipt(
+            run_root, previous_send_receipt, previous_handoff
+        )
     reuse_handoff_state: dict[str, Any] | None = None
     reuse_publish_result: dict[str, Any] | None = None
-    ambiguous_repeat = False
-    if previous_send_receipt is not None:
-        ambiguous_repeat = (
-            allow_ambiguous_repeat
-            and previous_send_receipt.get("status") in {"sending", "unknown_or_failed"}
-            and previous_handoff is not None
-            and previous_handoff.get("chatgpt_state") in {"sending", "unknown_or_failed"}
-            and previous_handoff.get("github_state") == "completed"
-            and github_publish_receipt is not None
-            and github_publish_receipt.get("pushed") is True
-        )
-        safe_pre_send_failure = (
-            previous_send_receipt.get("status") in {"not_sent", "failed_before_send"}
-            and previous_send_receipt.get("automatic_retry") is False
-            and previous_handoff is not None
-            and previous_handoff.get("chatgpt_state") in {"failed_before_send", "not_sent"}
-            and previous_handoff.get("github_state") == "completed"
-            and github_publish_receipt is not None
-            and github_publish_receipt.get("pushed") is True
-        )
-        if not safe_pre_send_failure and not ambiguous_repeat:
-            raise RuntimeError("refusing to repeat or overlap a GPT handoff; the previous send is not proven unsent")
-        receipt_links = [str(item) for item in (github_publish_receipt.get("raw_links") or [])]
-        if not receipt_links or receipt_links != [
-            str(item) for item in (previous_handoff.get("github_raw_links") or [])
-        ]:
-            raise RuntimeError("refusing GPT recovery because handoff links do not match the publish receipt")
+    if previous_send_disposition == "retry" and previous_send_receipt is not None:
         attempts_dir = run_root / "chatgpt_send_attempts"
         attempts_dir.mkdir(parents=True, exist_ok=True)
         attempt_number = 1
-        suffix = "unknown_or_failed" if ambiguous_repeat else "not-sent"
+        suffix = str(previous_send_receipt.get("status") or "unconfirmed").strip().lower()
+        suffix = re.sub(r"[^a-z0-9_-]+", "_", suffix)[:48] or "unconfirmed"
         while (attempts_dir / f"attempt-{attempt_number:03d}-{suffix}.json").exists():
             attempt_number += 1
         _atomic_json(attempts_dir / f"attempt-{attempt_number:03d}-{suffix}.json", previous_send_receipt)
-        reuse_handoff_state = previous_handoff
-        reuse_publish_result = github_publish_receipt
-    elif previous_handoff is not None:
-        safe_before_send_state = (
-            previous_handoff.get("chatgpt_state") in {"waiting", "starting_bridge", "failed_before_send"}
-            and not previous_handoff.get("chatgpt_started_at")
-            and previous_handoff.get("github_state") == "completed"
-            and github_publish_receipt is not None
-            and github_publish_receipt.get("pushed") is True
-        )
-        if safe_before_send_state:
+
+    if previous_send_disposition in {"retry", "new"} and previous_handoff is not None:
+        _archive_retryable_gpt_handoff(run_root, previous_handoff)
+
+    if (
+        previous_handoff is not None
+        and github_publish_receipt is not None
+        and github_publish_receipt.get("pushed") is True
+    ):
+        receipt_links = [str(item) for item in (github_publish_receipt.get("raw_links") or [])]
+        handoff_links = [str(item) for item in (previous_handoff.get("github_raw_links") or [])]
+        if receipt_links and receipt_links == handoff_links:
             reuse_handoff_state = previous_handoff
             reuse_publish_result = github_publish_receipt
-        else:
-            safe_before_publish_state = (
-                previous_handoff.get("github_state") in {"starting", "failed", "not_attempted"}
-                and previous_handoff.get("chatgpt_state") in {"waiting", "failed_before_send", "not_sent"}
-                and not previous_handoff.get("chatgpt_started_at")
-                and (github_publish_receipt is None or github_publish_receipt.get("pushed") is not True)
-            )
-            if not safe_before_publish_state:
-                raise RuntimeError("GPT handoff state is not proven to be before-send; inspect it before recovery")
-            attempts_dir = run_root / "gpt_handoff_attempts"
-            attempts_dir.mkdir(parents=True, exist_ok=True)
-            attempt_number = 1
-            while (attempts_dir / f"pre-publish-{attempt_number:03d}.json").exists():
-                attempt_number += 1
-            _atomic_json(attempts_dir / f"pre-publish-{attempt_number:03d}.json", previous_handoff)
 
     manifest = _read_json(run_root / "run_manifest.json")
     state = _read_json(run_root / "timeline_sop_state.json")
@@ -1810,15 +2263,41 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
             timeline_number,
             initial_state=state,
         )
+        if previous_send_disposition == "submitted":
+            receipt = previous_send_receipt or {}
+            _atomic_json(run_root / "chatgpt_send_receipt.json", receipt)
+            ledger.record(
+                "private_publish_and_web_gpt",
+                "completed",
+                f"reconciled existing browser job as submitted; job={receipt.get('job_id')}; no resend",
+            )
+            ledger.record("workflow", "running", "reconciled the existing GPT submission receipt")
+            notification_receipt = _read_json(run_root / "gpt_submission_notice.json") or {}
+            if notification_receipt.get("job_id") != receipt.get("job_id"):
+                _notify_gpt_submission_once(run_root, timeline_number, run_started, receipt)
+            result_code = _finish_run(ledger, run_root)
+            _write_batch_manifest_sync_receipt(run_root)
+            return result_code
+        if previous_send_disposition == "reconcile":
+            receipt = previous_send_receipt or {}
+            job_id = str(receipt.get("job_id") or "")
+            ledger.record(
+                "private_publish_and_web_gpt",
+                "partial",
+                f"existing GPT send remains unconfirmed; preserve receipt and poll job={job_id or 'unavailable'}; do not resend",
+                next_action="Reconcile the exact saved browser job until it reports submitted or a confirmed pre-send rejection",
+            )
+            ledger.record("workflow", "partial", "GPT submission state remains ambiguous; no replacement job was created")
+            result_code = _finish_run(ledger, run_root)
+            _write_batch_manifest_sync_receipt(run_root)
+            return result_code
         ledger.record(
             "private_publish_and_web_gpt",
             "running",
             (
-                "performing an explicitly authorized repeat after an ambiguous prior send; reusing the existing private prompt and archive receipt"
-                if ambiguous_repeat
-                else "retrying a receipt-proven pre-send failure; reusing the existing private prompt and archive receipt"
-                if previous_send_receipt is not None
-                else "resuming from the verified ASR summary and existing prompt/archive before the GPT send"
+                    "retrying the same private GPT prompt because its prior attempt has no submitted receipt; preserving the previous attempt"
+                    if previous_send_receipt is not None or previous_handoff is not None
+                    else "resuming from the verified ASR summary and existing prompt/archive before the GPT send"
             ),
             expected_checkpoint="send the private prompt links and stop on browser submission confirmation within 90 seconds",
         )
@@ -1835,19 +2314,33 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
                 existing_handoff_state=reuse_handoff_state,
                 existing_publish_result=reuse_publish_result,
             )
-        except Exception as exc:  # noqa: BLE001 - preserve actual send ambiguity and never retry here.
+            receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
+            if _gpt_send_recovery_disposition(receipt, None) != "submitted":
+                raise RuntimeError(
+                    f"GPT handoff returned without a submitted receipt: {receipt.get('status') or 'missing'}"
+                )
+            result_job_id = str((result or {}).get("job_id") or "")
+            if result_job_id and result_job_id != str(receipt.get("job_id") or ""):
+                raise RuntimeError("GPT handoff result and submitted receipt refer to different jobs")
+            result = {**result, **receipt}
+        except Exception as exc:  # noqa: BLE001 - retry only when the saved receipt proves no submission occurred.
             receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
             handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
-            send_status = str(receipt.get("status") or "")
-            if send_status in {"sending", "unknown_or_failed"}:
-                lane_state = "unknown"
-                next_action = "Inspect the saved send receipt and web bridge conversation; do not resend automatically"
+            disposition = _gpt_send_recovery_disposition(receipt, handoff)
+            if disposition == "reconcile":
+                receipt, disposition = _reconcile_gpt_send_receipt(run_root, receipt, handoff)
+            if disposition == "submitted":
+                lane_state = "completed"
+                next_action = "A fresh submitted receipt is present; do not send again"
+            elif disposition == "reconcile":
+                lane_state = "partial"
+                next_action = "Poll the exact existing browser job; do not create another job while its result is ambiguous"
             elif handoff.get("github_state") == "completed":
                 lane_state = "partial"
-                next_action = "Inspect the private publish and send receipts before continuing; do not publish or send again automatically"
+                next_action = "The prior attempt is confirmed unsent; the button recovery loop may safely retry the same prompt"
             else:
                 lane_state = "failed"
-                next_action = "Inspect the saved GPT handoff failure log before resuming"
+                next_action = "Retry the GPT handoff from saved ASR and prompt checkpoints"
             _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
             ledger.record(
                 "private_publish_and_web_gpt",
@@ -1855,7 +2348,7 @@ def resume_timeline_gpt(run_root: Path, *, allow_ambiguous_repeat: bool = False)
                 f"{type(exc).__name__}: {exc}",
                 next_action=next_action,
             )
-            ledger.record("workflow", "partial", "ASR-to-GPT handoff did not reach a confirmed submitted state")
+            ledger.record("workflow", "partial", "ASR-to-GPT handoff needs another attempt; no submitted receipt was confirmed")
             result_code = _finish_run(ledger, run_root)
             _write_batch_manifest_sync_receipt(run_root)
             return result_code
@@ -1914,32 +2407,25 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
         summary["receipt_path"] = str(path)
         return summary
 
-    send = receipt_summary(
-        "chatgpt_send_receipt.json",
-        ("status", "job_id", "error_code", "submission_proof", "http_status", "extension_version", "automatic_retry"),
-    )
     handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
-    github = _read_json(run_root / "github_publish_receipt.json") or {}
-    send_status = str((send or {}).get("status") or "")
-    send_state = str(handoff.get("chatgpt_state") or "")
-    publish_done = handoff.get("github_state") == "completed" and github.get("pushed") is True
-    publish_failed_before_send = (
-        handoff.get("github_state") in {"starting", "failed", "not_attempted"}
-        and github.get("pushed") is not True
+    selected_send = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
     )
-    if send is not None:
-        gpt_resume_allowed = (
-            send_status in {"not_sent", "failed_before_send"}
-            and send.get("automatic_retry") is False
-            and send_state in {"failed_before_send", "not_sent"}
-            and publish_done
+    send = None
+    if selected_send is not None:
+        send = {
+            key: selected_send[key]
+            for key in ("status", "job_id", "error_code", "submission_proof", "http_status", "extension_version", "automatic_retry")
+            if selected_send.get(key) is not None
+        }
+        root_send = _read_json(run_root / "chatgpt_send_receipt.json")
+        send["receipt_path"] = (
+            str(run_root / "chatgpt_send_receipt.json")
+            if root_send == selected_send
+            else "highest-priority archived GPT send attempt"
         )
-    else:
-        gpt_resume_allowed = (
-            send_state in {"waiting", "starting_bridge", "failed_before_send"}
-            and not handoff.get("chatgpt_started_at")
-            and (publish_done or publish_failed_before_send)
-        )
+    github = _read_json(run_root / "github_publish_receipt.json") or {}
+    gpt_send_disposition = _gpt_send_recovery_disposition(send, handoff)
 
     imports: list[dict[str, Any]] = []
     import_dir = run_root / "biliup_imports"
@@ -1963,10 +2449,14 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
             "found_at": asr_receipt.get("found_at"),
             "receipt_path": str(run_root / "asr_log_receipt.json"),
         }
+    gpt_resume_allowed = gpt_send_disposition in {"retry", "new"} and (
+        asr_summary is not None or github.get("pushed") is True
+    )
 
     log_names = (
         "timeline_sop_events.jsonl",
         "timeline_sop_failure.log",
+        "logs/gpt_reconciliation.jsonl",
         "logs/resolve_render_worker.log",
         "logs/asr_wrapper_console.log",
         "logs/default_browser_bridge.log",
@@ -1982,12 +2472,12 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
         for path in (launcher_log, bridge_log)
     )
 
-    if send_status in {"submitted", "rejected_by_server", "failed_before_send", "not_sent"}:
-        gpt_action = "GPT has a terminal receipt; do not send again."
-    elif send_status in {"sending", "unknown_or_failed"}:
-        gpt_action = "GPT result is ambiguous; inspect the matching bridge job and diagnostics. Do not resend."
+    if gpt_send_disposition == "submitted":
+        gpt_action = "This run has a submitted receipt; do not send again."
+    elif gpt_send_disposition == "reconcile":
+        gpt_action = "An earlier browser job is unresolved; poll its exact job ID and do not create a replacement job."
     elif gpt_resume_allowed:
-        gpt_action = "Saved receipts prove this GPT lane stopped before send; it can be resumed alone."
+        gpt_action = "No submission occurred in the prior attempt; it is safe to send the same complete prompt again."
     else:
         gpt_action = "Check ASR, private-publish, and GPT receipts before choosing a continuation."
 
@@ -2018,40 +2508,234 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
     }
 
 
-def _refresh_browser_send_receipt(run_root: Path, local_config_root: Path) -> dict[str, Any]:
-    """Read a fresh status for the same GPT job; never create a second send."""
-    from scripts.chatgpt_web_bridge import load_bridge_settings
+def _gpt_send_recovery_disposition(
+    send_receipt: dict[str, Any] | None,
+    handoff_state: dict[str, Any] | None,
+) -> str:
+    """Classify the prior GPT send without treating an uncertain result as safe to resend."""
+    receipt = send_receipt if isinstance(send_receipt, dict) else {}
+    handoff = handoff_state if isinstance(handoff_state, dict) else {}
+    if (
+        str(receipt.get("status") or "").strip().lower() == "submitted"
+        and str(receipt.get("job_id") or "").strip()
+    ):
+        return "submitted"
+    if str(receipt.get("job_id") or "").strip() or str(handoff.get("chatgpt_job_id") or "").strip():
+        return "reconcile"
+    safe_to_retry = {"not_sent", "failed_before_send", "rejected_by_server", "not_attempted", "waiting"}
+    receipt_status = str(receipt.get("status") or "").strip().lower()
+    if receipt_status in safe_to_retry:
+        return "retry"
+    if receipt_status:
+        return "reconcile"
+    handoff_status = str(handoff.get("chatgpt_state") or "").strip().lower()
+    if handoff_status in safe_to_retry:
+        return "retry"
+    if handoff_status:
+        return "reconcile"
+    if receipt or handoff:
+        return "reconcile"
+    return "new"
 
-    receipt_path = run_root / "chatgpt_send_receipt.json"
-    receipt = _read_json(receipt_path) or {}
-    job_id = str(receipt.get("job_id") or "")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", job_id):
-        return receipt
-    settings = load_bridge_settings(local_config_root)
-    request = Request(
-        settings["base_url"].rstrip("/") + "/jobs/" + quote(job_id, safe=""),
-        headers={"Accept": "application/json"},
-    )
-    with urlopen(request, timeout=5.0) as response:
-        snapshot = json.loads(response.read(64_001).decode("utf-8"))
-    if not isinstance(snapshot, dict):
-        return receipt
-    status = str(snapshot.get("status") or "")
-    if status not in {"submitted", "failed_before_send", "rejected_by_server", "queued", "submitting", "unknown_or_failed"}:
-        return receipt
-    receipt.update({"status": status, "job_id": job_id, "last_status_observed_at": _stamp()})
-    for key in ("submitted_at", "submission_proof", "http_status", "error_code"):
-        if snapshot.get(key) is not None:
-            receipt[key] = snapshot[key]
-    if status == "submitted":
-        receipt["browser_submitted_at"] = snapshot.get("submitted_at")
-        receipt.pop("error", None)
-    _atomic_json(receipt_path, receipt)
-    handoff_path = run_root / "gpt_handoff_state.json"
-    handoff = _read_json(handoff_path) or {}
-    handoff.update({"chatgpt_state": status, "chatgpt_status_observed_at": receipt["last_status_observed_at"]})
-    _atomic_json(handoff_path, handoff)
-    return receipt
+
+def _latest_gpt_send_attempt(run_root: Path) -> dict[str, Any] | None:
+    candidates: list[tuple[tuple[int, int], dict[str, Any]]] = []
+    for attempts_dir, is_handoff in (
+        (run_root / "chatgpt_send_attempts", False),
+        (run_root / "gpt_handoff_attempts", True),
+    ):
+        for path in attempts_dir.glob("attempt-*.json"):
+            receipt = _read_json(path)
+            if not isinstance(receipt, dict) or not receipt:
+                continue
+            if is_handoff:
+                receipt = {
+                    **receipt,
+                    "status": str(receipt.get("chatgpt_state") or ""),
+                    "job_id": str(receipt.get("chatgpt_job_id") or ""),
+                    "handoff_attempt_path": str(path),
+                }
+            candidates.append((_gpt_send_receipt_priority(receipt, path.stat().st_mtime_ns), receipt))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[0])[1]
+
+
+def _gpt_send_receipt_priority(receipt: dict[str, Any], recency: int = 0) -> tuple[int, int]:
+    status = str(receipt.get("status") or "").strip().lower()
+    if status == "submitted" and str(receipt.get("job_id") or "").strip():
+        return (50, recency)
+    if str(receipt.get("job_id") or "").strip():
+        return (40, recency)
+    if status in {"queued", "sending", "submitting", "unknown_or_failed", "submitted"}:
+        return (30, recency)
+    if status in {"not_sent", "failed_before_send", "rejected_by_server", "not_attempted", "waiting"}:
+        return (20, recency)
+    return (10 if receipt else 0, recency)
+
+
+def _select_gpt_send_receipt(
+    run_root: Path, current_receipt: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Prefer confirmed or potentially submitted jobs over later no-send snapshots."""
+    archived = _latest_gpt_send_attempt(run_root)
+    current = current_receipt if isinstance(current_receipt, dict) and current_receipt else None
+    if current is None:
+        return archived
+    if archived is None:
+        return current
+    if _gpt_send_receipt_priority(archived)[0] > _gpt_send_receipt_priority(current)[0]:
+        return archived
+    return current
+
+
+def _reconcile_gpt_send_receipt(
+    run_root: Path,
+    send_receipt: dict[str, Any] | None,
+    handoff_state: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Refresh only the exact existing browser job; never create a replacement job here."""
+    receipt = dict(send_receipt) if isinstance(send_receipt, dict) else None
+    handoff = handoff_state if isinstance(handoff_state, dict) else {}
+    job_id = str((receipt or {}).get("job_id") or handoff.get("chatgpt_job_id") or "").strip()
+    if receipt is not None and job_id:
+        receipt["job_id"] = job_id
+    if not job_id:
+        manifest = _read_json(run_root / "run_manifest.json") or {}
+        tab_receipt = _read_json(run_root / "chatgpt_tab_prepare_receipt.json") or {}
+        timeline_number = int((receipt or {}).get("timeline_number") or manifest.get("timeline_number") or 0)
+        not_before = str(
+            (receipt or {}).get("started_at")
+            or handoff.get("chatgpt_started_at")
+            or manifest.get("started_at")
+            or ""
+        )
+        tab_request_id = str(
+            (receipt or {}).get("prepared_tab_request_id")
+            or tab_receipt.get("request_id")
+            or tab_receipt.get("tab_request_id")
+            or ""
+        )
+        if timeline_number and not_before:
+            try:
+                from scripts.chatgpt_web_bridge import find_recent_default_browser_job_ids, load_bridge_settings
+
+                bridge = load_bridge_settings(REPO_ROOT)
+                candidates = find_recent_default_browser_job_ids(
+                    bridge["base_url"],
+                    timeline_number,
+                    not_before,
+                    tab_request_id=tab_request_id,
+                )
+                if len(candidates) == 1:
+                    receipt = {
+                        **(receipt or {}),
+                        "timeline_number": timeline_number,
+                        "job_id": candidates[0],
+                        "job_id_recovered_from_diagnostics": True,
+                    }
+                    job_id = candidates[0]
+                else:
+                    _append_log(
+                        run_root / "logs" / "gpt_reconciliation.jsonl",
+                        json.dumps(
+                            {
+                                "timestamp": _stamp(),
+                                "timeline_number": timeline_number,
+                                "not_before": not_before,
+                                "tab_request_id_present": bool(tab_request_id),
+                                "candidate_count": len(candidates),
+                                "candidate_job_ids": candidates,
+                                "observed_status": "job_id_unavailable",
+                                "disposition": "reconcile",
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n",
+                    )
+            except Exception as exc:  # noqa: BLE001 - an unavailable diagnostic source must not trigger a resend.
+                _append_log(
+                    run_root / "logs" / "gpt_reconciliation.jsonl",
+                    json.dumps(
+                        {
+                            "timestamp": _stamp(),
+                            "observed_status": "job_id_unavailable",
+                            "disposition": "reconcile",
+                            "error": f"{type(exc).__name__}: {exc}",
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n",
+                )
+        if not job_id:
+            return receipt, "reconcile"
+    try:
+        from scripts.chatgpt_web_bridge import load_bridge_settings, read_default_browser_job_status
+
+        bridge = load_bridge_settings(REPO_ROOT)
+        snapshot = read_default_browser_job_status(bridge["base_url"], job_id)
+        observed_status = str(snapshot.get("status") or "").strip().lower()
+        if not observed_status:
+            raise RuntimeError("existing browser job returned an empty status")
+        updated = {
+            **(receipt or {}),
+            "job_id": job_id,
+            "status": observed_status,
+            "last_status_observed_at": _stamp(),
+        }
+        for key in ("submitted_at", "submission_proof", "http_status", "extension_version", "error_code"):
+            if key in snapshot:
+                updated[key] = snapshot[key]
+        _atomic_json(run_root / "chatgpt_send_receipt.json", updated)
+        disposition = _gpt_send_recovery_disposition(updated, None)
+        event = {
+            "timestamp": _stamp(),
+            "job_id": job_id,
+            "observed_status": observed_status,
+            "disposition": disposition,
+        }
+        logs = run_root / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        _append_log(logs / "gpt_reconciliation.jsonl", json.dumps(event, ensure_ascii=False) + "\n")
+        return updated, disposition
+    except Exception as exc:  # noqa: BLE001 - preserve ambiguity and poll the same job again later.
+        event = {
+            "timestamp": _stamp(),
+            "job_id": job_id,
+            "observed_status": "unavailable",
+            "disposition": "reconcile",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+        logs = run_root / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        _append_log(logs / "gpt_reconciliation.jsonl", json.dumps(event, ensure_ascii=False) + "\n")
+        return receipt, "reconcile"
+
+
+def _archive_retryable_gpt_receipt(run_root: Path, receipt: dict[str, Any] | None) -> None:
+    if not isinstance(receipt, dict) or _gpt_send_recovery_disposition(
+        receipt, _read_json(run_root / "gpt_handoff_state.json")
+    ) != "retry":
+        return
+    attempts_dir = run_root / "chatgpt_send_attempts"
+    attempts_dir.mkdir(parents=True, exist_ok=True)
+    attempt = 1
+    status = re.sub(r"[^a-z0-9_-]+", "_", str(receipt.get("status") or "unconfirmed").lower())[:48] or "unconfirmed"
+    while (attempts_dir / f"attempt-{attempt:03d}-{status}.json").exists():
+        attempt += 1
+    _atomic_json(attempts_dir / f"attempt-{attempt:03d}-{status}.json", receipt)
+
+
+def _archive_retryable_gpt_handoff(run_root: Path, handoff: dict[str, Any] | None) -> None:
+    if not isinstance(handoff, dict) or not handoff:
+        return
+    attempts_dir = run_root / "gpt_handoff_attempts"
+    attempts_dir.mkdir(parents=True, exist_ok=True)
+    attempt = 1
+    status = re.sub(r"[^a-z0-9_-]+", "_", str(handoff.get("chatgpt_state") or "unconfirmed").lower())[:48] or "unconfirmed"
+    while (attempts_dir / f"attempt-{attempt:03d}-{status}.json").exists():
+        attempt += 1
+    _atomic_json(attempts_dir / f"attempt-{attempt:03d}-{status}.json", handoff)
 
 
 def _read_asr_output_for_process(
@@ -2127,6 +2811,21 @@ def run_timeline_sop(
     queue_lock_held = False
     try:
         lock.acquire()
+        try:
+            _atomic_json(
+                run_root / "gpt_recovery_policy_receipt.json",
+                {
+                    "status": "active",
+                    "policy": "gpt-ambiguous-readback-no-resend/v1",
+                    "coordinator_pid": os.getpid(),
+                    "activated_at": _stamp(),
+                },
+            )
+        except OSError as exc:
+            _append_log(
+                run_root / "timeline_sop_failure.log",
+                f"[{_stamp()}] Could not persist the GPT recovery policy receipt: {type(exc).__name__}: {exc}\n",
+            )
     except Exception as exc:
         ledger.record("workflow", "failed", f"{type(exc).__name__}: {exc}")
         lock.release()
@@ -2142,12 +2841,13 @@ def run_timeline_sop(
     stability: dict[str, tuple[tuple[Any, ...], float]] = {}
     asr_summary: dict[str, Any] | None = None
     gpt_result: dict[str, Any] | None = None
-    saved_send_receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
-    saved_send_status = str(saved_send_receipt.get("status") or "")
-    gpt_waiting_confirmation = saved_send_status in {"sending", "queued", "submitting", "unknown_or_failed"}
-    gpt_status_retry_after = time.monotonic()
+    saved_handoff_receipt = _read_json(run_root / "gpt_handoff_state.json") or {}
+    saved_send_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    ) or {}
     gpt_retry_after = 0.0
-    if saved_send_status == "submitted":
+    if _gpt_send_recovery_disposition(saved_send_receipt, saved_handoff_receipt) == "submitted":
+        _atomic_json(run_root / "chatgpt_send_receipt.json", saved_send_receipt)
         gpt_result = {
             "status": "submitted",
             "job_id": str(saved_send_receipt.get("job_id") or ""),
@@ -2162,6 +2862,11 @@ def run_timeline_sop(
                 run_started,
                 saved_send_receipt,
             )
+        )
+        ledger.record(
+            "private_publish_and_web_gpt",
+            "completed",
+            f"existing submitted browser receipt restored at startup; job={saved_send_receipt.get('job_id')}; no resend",
         )
     account_uid: int | None = None
     render_started_epoch: float | None = None
@@ -2343,20 +3048,9 @@ def run_timeline_sop(
                     render_started_epoch = None
             if current_render_state != render_state_seen:
                 render_state_seen = current_render_state
-                if current_render_state in {"failed", "timed_out"}:
-                    ledger.record(
-                        "resolve_export_render",
-                        "partial",
-                        str(resolve_state.get("render_error") or resolve_state.get("error") or current_render_state),
-                    )
-                elif current_render_state == "completed":
+                current_render_state = _record_resolve_render_lane_state(ledger, resolve_state)
+                if current_render_state == "completed":
                     render_done_epoch = now
-                    ledger.record(
-                        "resolve_export_render",
-                        "completed",
-                        f"render jobs={len(resolve_state.get('render_jobs') or [])}; source folders="
-                        f"{len(resolve_state.get('render_source_directories') or [])} under {RENDER_OUTPUT_ROOT}",
-                    )
 
             if not asr_done and asr_process and asr_process.poll() is not None:
                 if asr_reader:
@@ -2603,59 +3297,91 @@ def run_timeline_sop(
                         f"confirmed Source Name output groups={len(sources)}/{len(sources)}; all import receipts include queue readback",
                     )
 
-            if gpt_waiting_confirmation and now >= gpt_status_retry_after:
-                try:
-                    fresh_send_receipt = _refresh_browser_send_receipt(run_root, REPO_ROOT)
-                    fresh_status = str(fresh_send_receipt.get("status") or "")
-                    if fresh_status == "submitted":
-                        gpt_waiting_confirmation = False
-                        notification_futures.append(
-                            executor.submit(
-                                _notify_gpt_submission_once,
-                                run_root,
-                                timeline_number,
-                                run_started,
-                                fresh_send_receipt,
-                            )
+            if asr_done and asr_summary and not future_gpt and gpt_result is None and now >= gpt_retry_after:
+                saved_handoff_state = _read_json(run_root / "gpt_handoff_state.json")
+                saved_send_receipt = _select_gpt_send_receipt(
+                    run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+                )
+                saved_publish_receipt = _read_json(run_root / "github_publish_receipt.json")
+                disposition = _gpt_send_recovery_disposition(saved_send_receipt, saved_handoff_state)
+                if disposition == "reconcile":
+                    saved_send_receipt, disposition = _reconcile_gpt_send_receipt(
+                        run_root, saved_send_receipt, saved_handoff_state
+                    )
+                if disposition == "submitted":
+                    saved_send_receipt = saved_send_receipt or {}
+                    gpt_result = {
+                        "status": "submitted",
+                        "job_id": str(saved_send_receipt.get("job_id") or ""),
+                        "prompt_path": str(saved_send_receipt.get("prompt_path") or ""),
+                        "prompt_archive_path": str(saved_send_receipt.get("prompt_archive_path") or ""),
+                    }
+                    notification_futures.append(
+                        executor.submit(
+                            _notify_gpt_submission_once,
+                            run_root,
+                            timeline_number,
+                            run_started,
+                            saved_send_receipt,
                         )
-                        gpt_result = {
-                            "status": "submitted",
-                            "job_id": str(fresh_send_receipt.get("job_id") or ""),
-                            "prompt_path": str(fresh_send_receipt.get("prompt_path") or ""),
-                            "prompt_archive_path": str(fresh_send_receipt.get("prompt_archive_path") or ""),
-                        }
-                        ledger.record("private_publish_and_web_gpt", "completed", f"同一 GPT job 新回执确认 submitted job={gpt_result['job_id']}")
-                    elif fresh_status in {"failed_before_send", "rejected_by_server"}:
-                        gpt_waiting_confirmation = False
-                        gpt_retry_after = now + 5.0
-                        ledger.record("private_publish_and_web_gpt", "running", f"同一 GPT job 明确未提交（{fresh_status}），5秒后自动重试")
-                    else:
-                        gpt_status_retry_after = now + 10.0
-                except Exception as exc:  # noqa: BLE001 - keep polling this exact job while the bridge is unavailable.
-                    gpt_status_retry_after = now + 10.0
-                    _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] GPT同一job状态回查失败，10秒后重试：{type(exc).__name__}: {exc}\n")
-
-            if asr_done and asr_summary and not future_gpt and gpt_result is None and not gpt_waiting_confirmation and now >= gpt_retry_after:
-                ledger.record(
-                    "private_publish_and_web_gpt",
-                    "running",
-                    expected_checkpoint="archive the ASR prompts and finish when the default-browser page confirms prompt submission",
-                )
-                handoff_path = run_root / "gpt_handoff_state.json"
-                future_gpt = executor.submit(
-                    _prepare_publish_and_send,
-                    timeline_number=timeline_number,
-                    run_root=run_root,
-                    sources=sources,
-                    asr_summary=asr_summary,
-                    state_path=handoff_path,
-                    local_config_root=REPO_ROOT,
-                    run_started=run_started,
-                )
+                    )
+                    ledger.record(
+                        "private_publish_and_web_gpt",
+                        "completed",
+                        f"existing browser job reconciled as submitted; job={gpt_result['job_id']}; no resend",
+                    )
+                elif disposition == "reconcile":
+                    gpt_retry_after = now + 5.0
+                    lane = ledger.state.get("lanes", {}).get("private_publish_and_web_gpt", {})
+                    if lane.get("state") != "running" or "do not resend" not in str(lane.get("detail") or ""):
+                        job_id = str((saved_send_receipt or {}).get("job_id") or "unavailable")
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "running",
+                            f"existing browser job={job_id} is not yet confirmed; poll this exact job and do not resend",
+                            next_action="Poll the saved job ID; create no replacement job unless the bridge confirms failed_before_send or rejected_by_server",
+                        )
+                else:
+                    _archive_retryable_gpt_receipt(run_root, saved_send_receipt)
+                    if not saved_send_receipt:
+                        _archive_retryable_gpt_handoff(run_root, saved_handoff_state)
+                    ledger.record(
+                        "private_publish_and_web_gpt",
+                        "running",
+                        (
+                            "prior browser attempt is confirmed unsent; retry the same complete prompt"
+                            if disposition == "retry" and (saved_send_receipt or saved_handoff_state)
+                            else "first send of the complete prompt; wait for this job's submitted receipt"
+                        ),
+                        expected_checkpoint="archive the ASR prompts and finish when the default-browser page confirms prompt submission",
+                    )
+                    handoff_path = run_root / "gpt_handoff_state.json"
+                    future_gpt = executor.submit(
+                        _prepare_publish_and_send,
+                        timeline_number=timeline_number,
+                        run_root=run_root,
+                        sources=sources,
+                        asr_summary=asr_summary,
+                        state_path=handoff_path,
+                        local_config_root=REPO_ROOT,
+                        run_started=run_started,
+                        existing_handoff_state=saved_handoff_state,
+                        existing_publish_result=(
+                            saved_publish_receipt
+                            if isinstance(saved_publish_receipt, dict) and saved_publish_receipt.get("pushed") is True
+                            else None
+                        ),
+                    )
 
             if future_gpt and future_gpt.done():
                 try:
-                    gpt_result = future_gpt.result()
+                    future_gpt.result()
+                    receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
+                    if _gpt_send_recovery_disposition(receipt, None) != "submitted":
+                        raise RuntimeError(
+                            f"GPT handoff returned without a submitted receipt: {receipt.get('status') or 'missing'}"
+                        )
+                    gpt_result = receipt
                     ledger.record(
                         "private_publish_and_web_gpt",
                         "completed",
@@ -2667,9 +3393,14 @@ def run_timeline_sop(
                     gpt_error = f"{type(exc).__name__}: {exc}"
                     _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
                     receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
-                    send_status = str(receipt.get("status") or "")
-                    if send_status == "submitted":
-                        gpt_waiting_confirmation = False
+                    disposition = _gpt_send_recovery_disposition(
+                        receipt, _read_json(run_root / "gpt_handoff_state.json")
+                    )
+                    if disposition == "reconcile":
+                        receipt, disposition = _reconcile_gpt_send_receipt(
+                            run_root, receipt, _read_json(run_root / "gpt_handoff_state.json")
+                        )
+                    if disposition == "submitted":
                         notification_futures.append(
                             executor.submit(
                                 _notify_gpt_submission_once,
@@ -2686,19 +3417,22 @@ def run_timeline_sop(
                             "prompt_archive_path": str(receipt.get("prompt_archive_path") or ""),
                         }
                         ledger.record("private_publish_and_web_gpt", "completed", f"复核到本轮 submitted 回执 job={gpt_result['job_id']}")
-                    elif send_status in {"failed_before_send", "rejected_by_server"}:
+                    elif disposition == "retry":
+                        _archive_retryable_gpt_receipt(run_root, receipt if receipt else None)
                         gpt_retry_after = now + 5.0
-                        ledger.record("private_publish_and_web_gpt", "running", f"GPT明确未提交，保留提示词并自动重试：{gpt_error}")
-                    else:
-                        gpt_waiting_confirmation = True
-                        gpt_status_retry_after = now + 2.0
                         ledger.record(
                             "private_publish_and_web_gpt",
                             "running",
-                            f"GPT发送结果待同一job新回执确认，不重复发送：{send_status or '未知'}；{gpt_error}",
-                            expected_checkpoint="自动查询同一浏览器 job，取得 submitted 或明确未发送的回执",
+                            f"浏览器回执确认本次未提交；5秒后安全重试同一完整提示词：{gpt_error}",
                         )
-                    gpt_result = None
+                    else:
+                        gpt_retry_after = now + 5.0
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "running",
+                            f"本轮结果仍不明确，保留现有回执并只轮询同一 browser job，不重发：{gpt_error}",
+                            next_action="Poll the exact saved browser job until submitted or a confirmed pre-send rejection",
+                        )
                 future_gpt = None
 
             if resolve_process.poll() is not None and "resolve_worker_exit_code" not in ledger.state:
@@ -2788,7 +3522,11 @@ def run_timeline_sop(
                     lane,
                     "unknown",
                     f"{detail}; the lane operation may still be in flight. Inspect its receipt before any retry.",
-                    next_action="Inspect the lane receipt and process state; do not retry an operation with an ambiguous result",
+                    next_action=(
+                        "If submission is ambiguous, poll the exact browser job; only retry after a confirmed pre-send rejection"
+                        if lane == "private_publish_and_web_gpt"
+                        else "Inspect the lane receipt and process state before retrying this non-GPT operation"
+                    ),
                 )
             else:
                 ledger.record(lane, "failed", detail)
@@ -3635,6 +4373,26 @@ def run_timeline_batch(
         render_path = run_root / "resolve_render_state.json"
         render_state = _read_json(render_path) or {}
         status = str(render_state.get("render_state") or "")
+        if status in {"failed", "timed_out"}:
+            reconciliation = _reconcile_completed_resolve_outputs(run_root, render_state)
+            if reconciliation.get("status") == "passed":
+                _append_log(
+                    run_root / "logs" / "automatic_resume.jsonl",
+                    json.dumps(
+                        {
+                            "timestamp": _stamp(),
+                            "event": "Resolve recovery stopped after complete output reconciliation",
+                            "attempt": attempt,
+                            "valid_outputs": reconciliation.get("valid_outputs"),
+                            "action": "continue remaining lanes from saved receipts; do not re-render",
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n",
+                )
+                return
+            render_state = _read_json(render_path) or render_state
+            status = str(render_state.get("render_state") or status)
         if status == "timed_out":
             if queue_lock_held:
                 queue_lock.release()
@@ -3656,16 +4414,51 @@ def run_timeline_batch(
                     ensure_ascii=False,
                 ),
             )
-            deadline = time.monotonic() + 120.0
+            deadline = time.monotonic() + 30.0
             while time.monotonic() < deadline:
                 current = _read_json(render_path) or {}
                 if current.get("render_state") in {"running", "completed", "failed"}:
+                    break
+                if resolve_process.poll() is not None:
                     break
                 time.sleep(0.5)
             if queue_lock_held:
                 queue_lock.release()
                 queue_lock_held = False
-            return
+            current = _read_json(render_path) or {}
+            if current.get("render_state") in {"running", "completed"}:
+                return
+            if resolve_process.poll() is None:
+                # The observer is still attached to the existing job. Keep it as
+                # the owner and let the child lane consume the fresh receipt.
+                return
+            observer_state = _read_json(active_queue_state_path) or {}
+            current.update(
+                render_state="failed",
+                terminal="partial",
+                render_error=(
+                    "Resolve observer exited without a submitted render completion: "
+                    + str(observer_state.get("error") or observer_state.get("traceback") or "no status readback")[:1200]
+                ),
+                resolve_observer_exit_detected_at=_stamp(),
+                updated_at=_stamp(),
+            )
+            _atomic_json(render_path, current)
+            _append_log(
+                run_root / "logs" / "automatic_resume.jsonl",
+                json.dumps(
+                    {
+                        "timestamp": _stamp(),
+                        "event": "resolve_observer_failed_continue_with_partial_render_recovery",
+                        "attempt": attempt,
+                        "previous_job_id": current.get("render_job_id"),
+                        "observer_state": observer_state.get("state"),
+                        "observer_error": observer_state.get("error"),
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+            status = "failed"
         if status != "failed":
             return
 
@@ -3710,7 +4503,7 @@ def run_timeline_batch(
                 ensure_ascii=False,
             ),
         )
-        deadline = time.monotonic() + EXPORT_WAIT_SECONDS
+        deadline = time.monotonic() + RESOLVE_RECONNECT_SECONDS + 60.0
         while time.monotonic() < deadline:
             current = _read_json(render_path) or {}
             queue_state = _read_json(recovery_state) or {}
@@ -3721,7 +4514,7 @@ def run_timeline_batch(
                 queue_lock_held = False
             if current.get("render_state") in {"queued", "running", "completed"}:
                 return
-            if resolve_process.poll() is not None and current.get("render_state") == "failed":
+            if resolve_process.poll() is not None and current.get("render_state") not in {"queued", "running", "completed"}:
                 break
             time.sleep(0.5)
         if queue_lock_held:
@@ -3744,6 +4537,14 @@ def run_timeline_batch(
             _read_json(run_root / "resolve_render_state.json") or {}
             for run_root in run_roots
         ]
+        if resume_batch_root is not None:
+            for run_root, receipt in zip(run_roots, render_receipts, strict=True):
+                if str(receipt.get("render_state") or "") in {"failed", "timed_out"}:
+                    _reconcile_completed_resolve_outputs(run_root, receipt)
+            render_receipts = [
+                _read_json(run_root / "resolve_render_state.json") or {}
+                for run_root in run_roots
+            ]
         if resume_batch_root is not None and render_receipts and all(
             receipt.get("render_state") == "completed" for receipt in render_receipts
         ):
@@ -3801,6 +4602,121 @@ def run_timeline_batch(
                     f"queued {len(queue_state.get('jobs') or [])}/{len(timeline_numbers)} timeline jobs",
                     flush=True,
                 )
+            queue_worker_pid = int(queue_state.get("worker_pid") or 0)
+            queue_worker_started = None
+            try:
+                queue_worker_started = datetime.fromisoformat(str(queue_state.get("started_at") or ""))
+            except ValueError:
+                pass
+            queue_worker_alive = (
+                _timeline_lock_owner_is_running(queue_worker_pid, queue_worker_started)
+                if queue_worker_pid > 0 and queue_worker_started is not None
+                else False
+            )
+            queue_terminal_failure = queue_state.get("state") in {"partial", "failed", "timed_out"}
+            if queue_terminal_failure and not queue_worker_alive:
+                for number, run_root, item in list(futures.values()):
+                    render_path = run_root / "resolve_render_state.json"
+                    render_state = _read_json(render_path) or {}
+                    render_status = str(render_state.get("render_state") or "")
+                    if render_status in {"failed", "timed_out"}:
+                        reconciliation = _reconcile_completed_resolve_outputs(run_root, render_state)
+                        if reconciliation.get("status") == "passed":
+                            item.pop("next_resolve_recovery_at", None)
+                            _append_log(
+                                run_root / "logs" / "automatic_resume.jsonl",
+                                json.dumps(
+                                    {
+                                        "timestamp": _stamp(),
+                                        "event": "Resolve worker failure classified as stale after output reconciliation",
+                                        "attempt": item.get("resolve_recovery_attempts"),
+                                        "valid_outputs": reconciliation.get("valid_outputs"),
+                                        "action": "preserve completed render; no retry job queued",
+                                    },
+                                    ensure_ascii=False,
+                                )
+                                + "\n",
+                            )
+                            continue
+                    retry_after = item.get("next_resolve_recovery_at")
+                    try:
+                        retry_after_epoch = float(retry_after) if retry_after is not None else None
+                    except (TypeError, ValueError):
+                        retry_after_epoch = None
+                    if not _resolve_recovery_is_due(
+                        render_status,
+                        retry_after_epoch,
+                    ):
+                        continue
+                    attempt = int(item.get("resolve_recovery_attempts") or 0) + 1
+                    item["resolve_recovery_attempts"] = attempt
+                    render_error = str(
+                        queue_state.get("error")
+                        or render_state.get("render_error")
+                        or "Resolve queue worker ended before the render receipt reached a terminal state"
+                    )
+                    if render_status in {"running", "queued", "timed_out"}:
+                        resolve_alive = _resolve_application_alive()
+                        recovered_status = "timed_out" if resolve_alive is not False else "failed"
+                    else:
+                        resolve_alive = None
+                        recovered_status = "failed"
+                    failure_time = _stamp()
+                    render_state.update(
+                        render_state=recovered_status,
+                        terminal="partial",
+                        render_error=render_error,
+                        render_worker_failure_detected_at=failure_time,
+                        updated_at=_stamp(),
+                    )
+                    if resolve_alive is False:
+                        render_state.setdefault("render_process_exit_detected_at", failure_time)
+                    _atomic_json(render_path, render_state)
+                    _append_log(
+                        run_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(
+                            {
+                                "timestamp": _stamp(),
+                                "event": "resolve_render_worker_failure_detected_while_child_lane_active",
+                                "attempt": attempt,
+                                "queue_state": queue_state.get("state"),
+                                "queue_error": queue_state.get("error"),
+                                "render_error": render_error[:1600],
+                                "worker_pid": queue_worker_pid,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    )
+                    if resolve_alive is False:
+                        _notify_resolve_exit_once(
+                            run_root,
+                            details="Windows 未检测到 Resolve.exe；自动恢复器正在复用已完成成片并继续同一时间线检查点。",
+                        )
+                    try:
+                        recover_resolve_checkpoint(number, run_root, attempt)
+                        item.pop("next_resolve_recovery_at", None)
+                    except Exception as recovery_exc:  # noqa: BLE001 - keep the live lane and schedule another checkpoint retry.
+                        recovery_detail = f"Resolve自动恢复失败：{type(recovery_exc).__name__}: {recovery_exc}"
+                        retry_delay = _resolve_recovery_retry_delay(attempt)
+                        item["next_resolve_recovery_at"] = (
+                            datetime.now().astimezone().timestamp() + retry_delay
+                        )
+                        _append_log(
+                            run_root / "logs" / "automatic_resume.jsonl",
+                            json.dumps(
+                                {
+                                    "timestamp": _stamp(),
+                                    "event": "resolve_active_lane_recovery_attempt_failed",
+                                    "attempt": attempt,
+                                    "error": recovery_detail[:1600],
+                                    "retry_in_seconds": retry_delay,
+                                    "next_retry_at": item["next_resolve_recovery_at"],
+                                },
+                                ensure_ascii=False,
+                            ),
+                        )
+                        _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] {recovery_detail}\n")
+                        save_manifest()
             for future, (number, run_root, item) in list(futures.items()):
                 if not future.done():
                     continue
@@ -3827,7 +4743,7 @@ def run_timeline_batch(
                     )
                 else:
                     attempt = int(item.get("resume_attempts") or 0) + 1
-                    delay = min(60.0, AUTO_RESUME_RETRY_BASE_SECONDS * (2 ** min(attempt - 1, 4)))
+                    delay = _auto_resume_retry_delay(attempt)
                     reason = failure_detail or str(
                         child_state.get("error")
                         or child_state.get("required_lane_states")
@@ -3961,6 +4877,132 @@ def run_timeline_batch(
     return 0 if complete else 2
 
 
+def _batch_child_is_resumable(run_root: Path) -> bool:
+    run_manifest = _read_json(run_root / "run_manifest.json") or {}
+    batch_id = str(run_manifest.get("batch_id") or "")
+    if not batch_id:
+        return False
+    batch_path = RUNS_ROOT / "_batches" / batch_id / "batch_manifest.json"
+    batch = _read_json(batch_path) or {}
+    if str(batch.get("state") or "").lower() not in {"running", "resuming"}:
+        return False
+    target = os.path.normcase(str(run_root.resolve()))
+    for item in batch.get("runs", []):
+        if not isinstance(item, dict) or not item.get("run_root"):
+            continue
+        try:
+            item_root = os.path.normcase(str(Path(str(item["run_root"])).resolve()))
+        except (OSError, RuntimeError):
+            continue
+        if item_root != target:
+            continue
+        return item.get("exit_code") is None or str(item.get("state") or "").lower() in {
+            "running",
+            "resuming",
+            "pending",
+        }
+    return False
+
+
+def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
+    state = ledger.state
+    terminal = str(state.get("terminal") or "partial")
+    run_id = str(state.get("run_id") or run_root.name)
+    receipt_path = run_root / "timeline_sop_terminal_notice.json"
+    previous = _read_json(receipt_path) or {}
+    if previous.get("status") == "sent" and previous.get("terminal") == terminal and previous.get("run_id") == run_id:
+        return False
+    if terminal != "completed" and _batch_child_is_resumable(run_root):
+        _append_log(
+            run_root / "logs" / "automatic_resume.jsonl",
+            json.dumps(
+                {
+                    "timestamp": _stamp(),
+                    "event": "suppress_premature_partial_terminal_notice",
+                    "reason": "parent Timeline batch still owns an automatic resume for this run",
+                    "batch_id": (_read_json(run_root / "run_manifest.json") or {}).get("batch_id"),
+                    "previous_notice_status": previous.get("status"),
+                },
+                ensure_ascii=False,
+            )
+            + "\n",
+        )
+        return False
+
+    try:
+        started_at = datetime.fromisoformat(str(state.get("started_at") or ""))
+        event_at = datetime.fromisoformat(str(state.get("finished_at") or ""))
+        if started_at.tzinfo is None or event_at.tzinfo is None:
+            raise ValueError("run timestamps must include a timezone")
+    except (TypeError, ValueError):
+        event_at = datetime.now().astimezone()
+        started_at = event_at
+    elapsed_seconds = max(0.0, float(state.get("elapsed_seconds") or 0.0))
+    lanes = state.get("required_lane_states") or {
+        name: (state.get("lanes", {}).get(name) or {}).get("state")
+        for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
+    }
+    lane_names = {
+        "resolve_export_render": "Resolve渲染",
+        "asr": "ASR识别",
+        "biliup_import": "Biliup导入",
+        "private_publish_and_web_gpt": "GPT提示词提交",
+    }
+    lane_detail = "；".join(f"{label}={lanes.get(key) or '未完成'}" for key, label in lane_names.items())
+    handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
+    prompt_path = str(handoff.get("prompt_path") or "")
+    details = f"终态={'完成' if terminal == 'completed' else '未完成'}；{lane_detail}；本地提示词={prompt_path or '无'}；投稿=待用户审核"
+    notice = format_timeline_notice(
+        "时间线 SOP 完成" if terminal == "completed" else "时间线 SOP 未完成",
+        started_at,
+        elapsed_seconds,
+        details,
+        timeline_number=int(state.get("timeline_number") or 0) or None,
+        event_at=event_at,
+    )
+    attempt_count = int(previous.get("attempt_count") or 0) + 1
+    receipt = {
+        "run_id": run_id,
+        "timeline_number": state.get("timeline_number"),
+        "terminal": terminal,
+        "attempt_count": attempt_count,
+        "status": "dispatching",
+        "updated_at": _stamp(),
+    }
+    try:
+        _atomic_json(receipt_path, receipt)
+    except OSError as exc:
+        try:
+            _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] 终态飞书通知暂存失败：{type(exc).__name__}: {exc}\n")
+        except OSError:
+            pass
+
+    try:
+        sent = bool(send_feishu_text(notice))
+        error = "" if sent else "Feishu notifier returned false"
+    except Exception as exc:  # noqa: BLE001 - notification errors must not change the run result.
+        sent = False
+        error = f"{type(exc).__name__}: {exc}"
+    receipt.update({"status": "sent" if sent else "failed", "updated_at": _stamp(), "error": error})
+    try:
+        _atomic_json(receipt_path, receipt)
+    except OSError as exc:
+        try:
+            _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] 终态飞书通知结果回执写入失败：{type(exc).__name__}: {exc}\n")
+        except OSError:
+            pass
+    try:
+        with (run_root / "production_feishu_notices.log").open("a", encoding="utf-8") as stream:
+            stream.write(
+                f"[timeline-terminal-notice] {_stamp()} timeline_number={state.get('timeline_number')} "
+                f"terminal={terminal} status={receipt['status']} attempt={attempt_count}"
+                f"{f' error={error}' if error else ''}\n"
+            )
+    except OSError:
+        pass
+    return sent
+
+
 def _finish_run(ledger: RunLedger, run_root: Path) -> int:
     for lane, lane_state in list(ledger.state.get("lanes", {}).items()):
         if lane != "workflow" and lane_state.get("state") == "running":
@@ -4014,6 +5056,7 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
         },
     }
     ledger._write()
+    _notify_timeline_terminal(ledger, run_root)
     print(f"TIMELINE_SOP_TERMINAL={'COMPLETED' if complete else 'PARTIAL'}")
     print(f"TIMELINE_SOP_RUN_ROOT={run_root}")
     print(f"TIMELINE_SOP_LOCAL_PROMPT={ledger.state['independent_lines']['asr_to_gpt']['local_prompt_path']}")
@@ -4043,11 +5086,6 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="read a run's safe lane, receipt, and log summary without changing it",
     )
-    parser.add_argument(
-        "--allow-ambiguous-repeat",
-        action="store_true",
-        help="explicitly resend a prior GPT message whose submission was attempted but not confirmed",
-    )
     parser.add_argument("--original-t0", type=datetime.fromisoformat)
     parser.add_argument("--continued-from", action="append", default=[])
     parser.add_argument(
@@ -4066,12 +5104,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(inspect_timeline_run(args.inspect_run), ensure_ascii=False, indent=2))
             return 0
         if args.resume_gpt_run is not None:
-            return resume_timeline_gpt(
-                args.resume_gpt_run,
-                allow_ambiguous_repeat=args.allow_ambiguous_repeat,
-            )
-        if args.allow_ambiguous_repeat:
-            raise ValueError("--allow-ambiguous-repeat requires --resume-gpt-run")
+            return resume_timeline_gpt(args.resume_gpt_run)
         if args.resume_latest and args.timeline_spec is None:
             raise ValueError("--resume-latest requires --timeline-spec")
         if args.timeline_spec is not None:

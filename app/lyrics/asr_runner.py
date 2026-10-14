@@ -32,10 +32,22 @@ def _collect_segments(model, segment_wav: str, language: str) -> dict:
 
 
 @lru_cache(maxsize=8)
-def _load_faster_whisper_model(model_size: str, run_device: str, compute_type: str, model_root: str | None):
+def _load_faster_whisper_model(
+    model_size: str,
+    run_device: str,
+    compute_type: str,
+    model_root: str | None,
+    num_workers: int = 1,
+):
     from faster_whisper import WhisperModel
 
-    return WhisperModel(model_size, device=run_device, compute_type=compute_type, download_root=model_root)
+    return WhisperModel(
+        model_size,
+        device=run_device,
+        compute_type=compute_type,
+        download_root=model_root,
+        num_workers=max(1, int(num_workers)),
+    )
 
 
 def transcribe_ja(
@@ -45,6 +57,7 @@ def transcribe_ja(
     language: str = "ja",
     device: str = "auto",
     model_root: str | None = None,
+    num_workers: int = 1,
 ) -> dict:
     if engine != "faster_whisper":
         raise ValueError(f"Unsupported ASR engine: {engine}")
@@ -62,7 +75,13 @@ def transcribe_ja(
     errors = []
     for run_device, compute_type in device_candidates:
         try:
-            model = _load_faster_whisper_model(model_size, run_device, compute_type, model_root)
+            model = _load_faster_whisper_model(
+                model_size,
+                run_device,
+                compute_type,
+                model_root,
+                max(1, int(num_workers)),
+            )
             result = _collect_segments(model, segment_wav, language)
             result["device"] = run_device
             return result
