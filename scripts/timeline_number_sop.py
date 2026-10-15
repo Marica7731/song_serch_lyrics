@@ -22,7 +22,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
-RUNS_ROOT = Path(r"G:\codex-work\_timeline_sop_runs")
+RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"
 RENDER_OUTPUT_ROOT = Path(r"E:\clip\a")
 ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
@@ -630,7 +630,7 @@ class TimelineRunLock:
                 )
                 raise RuntimeError(
                     f"Cannot verify the owner of the recent timeline lock: {self.path}; "
-                    "see G:\\codex-work\\_timeline_sop_runs\\dopus_launcher.log"
+                    "see G:\\codex-work\\song_serch_lyrics\\run_artifacts\\timeline_sop_runs\\dopus_launcher.log"
                 ) from exc
 
             current_record = self.path.read_text(encoding="utf-8").strip()
@@ -1226,6 +1226,8 @@ def _start_asr(run_root: Path, log_dir: Path, console_path: Path) -> tuple[subpr
         "audio_first",
         "--asr-audio-format",
         "wav",
+        "--asr-work-root",
+        str(run_root / "asr_work"),
         "--no-publish-github",
     ]
     cmdline = subprocess.list2cmdline([str(ASR_WRAPPER), str(run_root), *extra])

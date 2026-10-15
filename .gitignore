@@ -39,3 +39,4 @@ _旧搜歌提示词备份/
 !published_prompts/**
 !songlists/**
 .runtime/
+run_artifacts/

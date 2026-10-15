@@ -1070,13 +1070,21 @@ class BatchMergedPromptTests(unittest.TestCase):
             repo_root / "dopus_user_commands" / "全文件夹识别（评论优先）.ouc"
         ).read_text(encoding="utf-8")
         full_folder_wrapper = (repo_root / "run_comment_timestamp_precheck.bat").read_text(encoding="utf-8")
+        timeline_sop_source = (repo_root / "scripts" / "timeline_number_sop.py").read_text(encoding="utf-8")
 
         self.assertIn("--asr-mode all", default_command)
         self.assertIn("--asr-source audio_first", default_command)
         self.assertIn("--asr-audio-format wav", default_command)
         self.assertIn("comment_audit", default_command)
-        self.assertIn("--primary-model faster_whisper.small", full_folder_wrapper)
-        self.assertIn("--remote-asr-model mlx-community/whisper-small-mlx", full_folder_wrapper)
+        self.assertIn("--models moss:q4mix-v2", full_folder_wrapper)
+        self.assertIn("--primary-model moss.q4mix-v2", full_folder_wrapper)
+        self.assertIn("--remote-asr-model moss:q4mix-v2", full_folder_wrapper)
+        self.assertIn("--remote-asr-share 0.228", full_folder_wrapper)
+        self.assertIn("--asr-work-root", (repo_root / "scripts" / "timeline_number_sop.py").read_text(encoding="utf-8"))
+        self.assertIn('RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"', timeline_sop_source)
+        self.assertIn("run_artifacts\\asr_logs", full_folder_wrapper)
+        self.assertNotIn("faster_whisper:small", full_folder_wrapper)
+        self.assertNotIn("mlx-community/whisper-small-mlx", full_folder_wrapper)
         self.assertNotIn("--remote-asr-model mlx-community/whisper-small-mlx", default_command)
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
@@ -1088,6 +1096,18 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertNotIn(r"C:\Users\终焉\Documents\Codex\song_serch_lyrics", comment_first_command)
         self.assertNotIn("--asr-mode all", comment_first_command)
         self.assertNotIn("clickData.func.qualifiers", comment_first_command)
+
+    def test_full_folder_cli_rejects_whisper_small(self):
+        from app.cli import _base_parser
+
+        parser = _base_parser()
+        for option, value in (
+            ("--models", "faster_whisper:small"),
+            ("--primary-model", "faster_whisper.small"),
+            ("--remote-asr-model", "mlx-community/whisper-small-mlx"),
+        ):
+            with self.subTest(option=option), self.assertRaises(SystemExit):
+                parser.parse_args(["full-folder-identify", r"E:\clip\a", option, value])
 
     def test_full_folder_bat_does_not_override_button_asr_mode(self):
         repo_root = Path(__file__).resolve().parents[1]

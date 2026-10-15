@@ -312,7 +312,12 @@ def _base_parser() -> argparse.ArgumentParser:
         default=None,
         help="Resolve Source Name output root used only when --asr-source rendered_video; defaults to root_dir",
     )
-    full_folder.add_argument("--models", default=None, help="Comma list like moss:q4mix-v2")
+    full_folder.add_argument(
+        "--models",
+        default=None,
+        choices=["moss:q4mix-v2"],
+        help="Production full-folder ASR is pinned to MOSS Q4Mix-v2; other model weights are rejected.",
+    )
     full_folder.add_argument(
         "--device",
         default="auto",
@@ -322,7 +327,7 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument("--language", default="ja", choices=["ja", "en", "auto"], help="ASR 语言。full-folder 默认强制 ja：歌枠几乎全为日语歌，auto 会让 whisper 误判语言（幻觉成英语/高棉语/印尼语或中英混杂）而产出不可用转写。")
     full_folder.add_argument("--num-workers", type=int, default=None)
     full_folder.add_argument("--parallel-transcribe-workers", type=int, default=None)
-    full_folder.add_argument("--primary-model", default=None)
+    full_folder.add_argument("--primary-model", default=None, choices=["moss.q4mix-v2"])
     full_folder.add_argument("--videos-per-prompt", type=int, default=3)
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
@@ -378,7 +383,11 @@ def _base_parser() -> argparse.ArgumentParser:
             "the default is calibrated on 2026-10-15 using the same MOSS Q4Mix-v2 weights on Windows CUDA and Mac Metal."
         ),
     )
-    full_folder.add_argument("--remote-asr-model", default="moss:q4mix-v2")
+    full_folder.add_argument(
+        "--remote-asr-model",
+        default="moss:q4mix-v2",
+        choices=["moss:q4mix-v2"],
+    )
     full_folder.add_argument(
         "--remote-asr-task-root",
         default="/Users/be/codex-temp/song-serch-lyrics-tasks",

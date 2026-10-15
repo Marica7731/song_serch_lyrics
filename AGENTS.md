@@ -6,7 +6,7 @@
 
 - 把 VTuber 歌枠直播视频按 DaVinci Resolve 的 EDL/ALE 切成"每首歌一个切片"，对每个切片做 ASR 转写，再生成"网页版 GPT 搜歌提示词"（供 GPT 联网识别歌名/歌手）。
 - 用户把 ALE/EDL 丢进 `E:\clip\a`（同时达芬奇渲染出切片视频），点按钮启动。
-- 数据根目录：`E:\clip\a`（ALE/EDL、评论缓存、comment_audit、发布提示词）；ASR 工作区 `E:\clip\_asr_work\a`（外部 WAV、SRT、_lyrics_compare、distributed manifest）。
+- 数据根目录：`E:\clip\a`（ALE/EDL、评论缓存、comment_audit、发布提示词）。编号 SOP 的运行日志与 ASR 工作区统一放在仓库可见的 `run_artifacts\timeline_sop_runs\<run-id>`；普通单独识别仍可显式指定 `--asr-work-root`。
 
 ## Resolve / Biliup 并行交付
 
@@ -35,7 +35,7 @@
 
 - DOpus 按钮 `全文件夹识别` → `run_comment_timestamp_precheck.bat <root> --asr-mode all --asr-source audio_first --asr-audio-format wav`。
 - 实际命令由 `run_comment_timestamp_precheck.bat` 组装：带 `--biliup-title-v3 --render-output-root "E:\clip\a"`，ALE/EDL 工作根目录与 Resolve 源名称输出根目录分开传入。生产命令不得带 `--delete-small-direct-videos-mb`；宽泛删除默认关闭，源视频必须保留。
-- 持久化日志：`%TEMP%\song_serch_lyrics_comment_timestamp_<随机>.log`。用户会把这个日志路径发过来让"盯"。
+- 持久化日志：编号 SOP 放在 `run_artifacts\timeline_sop_runs\<run-id>\logs`；独立 wrapper 默认放在仓库 `run_artifacts\asr_logs`。用户可直接从项目目录找到并转发日志。
 
 ## "盯"流程的约定（用户明确要求）
 
@@ -53,7 +53,7 @@
 - **评论区 HTTP 429**：`scripts/fetch_comments_firefox_cookies.py --all-missing` 用 yt-dlp + Firefox cookie 抓评论，写入 `youtube_comment_raw/<id>.info.json`，再重跑评论预检即可。别用旧 `E:\DOWNLOAD\cookies.txt`（失效）。
 - **复合/插入事件缺源**：EDL 行 `src_in=00:00:00:00` 且无 `Source File Path` 时，fallback 到渲染切片 `V1-xxxx_<id>.mp4`（`build_slice_plan` 已处理：源时长超出就整片，否则 `-ss 0` 正常切）。
 - **残缺 WAV**：materialize 探测到 0 时长/无音频流自动删了重建（`CorruptOutputError`），不用管。
-- **当前 ASR 默认**：直接 Python CLI 默认使用 MOSS Transcribe-Diarize Q4Mix-v2。Windows 通过 WSL2 CUDA 运行常驻 C API worker，启动时强制 `MTD_DEVICE=cuda` 并校验运行日志实际选择 `CUDA0`；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。Windows CUDA 运行库位于被忽略的 `.runtime/moss/wsl-cuda/lib/`，需能通过 `/usr/lib/wsl/lib` 加载 Windows GPU 驱动。全文件识别批处理是明确例外：Windows 使用 `faster_whisper.small` 时，Mac 必须显式传 `--remote-asr-model mlx-community/whisper-small-mlx`；禁止遗漏该参数让远端静默回退到 MOSS。吞吐历史必须按模型和运行时配置隔离；旧 WSL CPU、small 或 MLX 数据不能覆盖 CUDA/Metal 分配。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
+- **当前 ASR 默认**：全文件识别批处理和直接 Python CLI 均显式使用 MOSS Transcribe-Diarize Q4Mix-v2（`--models moss:q4mix-v2 --primary-model moss.q4mix-v2 --remote-asr-model moss:q4mix-v2`）。Windows 通过 WSL2 CUDA 运行常驻 C API worker，启动时强制 `MTD_DEVICE=cuda` 并校验运行日志实际选择 `CUDA0`；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。Windows CUDA 运行库位于被忽略的 `.runtime/moss/wsl-cuda/lib/`，需能通过 `/usr/lib/wsl/lib` 加载 Windows GPU 驱动。全文件识别使用 Q4Mix-v2 校准的双机分配比例 0.228；不得传入 Whisper Small 或沿用其吞吐数据。吞吐历史必须按模型和运行时配置隔离；旧 WSL CPU、small 或 MLX 数据不能覆盖 CUDA/Metal 分配。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
 - **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。这些是启发式标签，不代表转写不可用；保留主 ASR 正文并把低质量标记写入提示词。
 
 ## 关键文件

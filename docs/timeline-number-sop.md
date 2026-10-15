@@ -2,7 +2,7 @@
 
 ## 入口和交付边界
 
-DOpus 工具栏按钮“时间线编号SOP”接受单个 1–999 编号、闭区间或编号列表，例如 `23`、`18-21`、`22,23`。编号按输入顺序逐条执行；Resolve 资源按顺序使用，单条运行失败会留存失败回执并继续后面的编号。每个编号有独立运行台账、日志、来源清单和提示词；批次汇总写入 `G:\codex-work\_timeline_sop_runs\_batches\<batch-id>\batch_manifest.json`，单条运行产物写入 `G:\codex-work\_timeline_sop_runs\<run-id>`。
+DOpus 工具栏按钮“时间线编号SOP”接受单个 1–999 编号、闭区间或编号列表，例如 `23`、`18-21`、`22,23`。编号按输入顺序逐条执行；Resolve 资源按顺序使用，单条运行失败会留存失败回执并继续后面的编号。每个编号有独立运行台账、日志、来源清单和提示词；批次汇总写入 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\_batches\<batch-id>\batch_manifest.json`，单条运行产物写入 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>`。本轮 ASR 外部 WAV、SRT、比较文件和分布式清单也写入同一 run 目录的 `asr_work` 子目录。
 
 每次按钮批次启动时，控制台会先输出可直接转发给 Codex 或飞书的监督目标卡片，并在对应时间线运行目录保存 `codex_supervision_prompt.txt`；自动续跑时也会重印并标注续跑状态。此卡片说明本轮目标、完成条件和禁止重复的操作，不是发给网页 GPT 的歌曲提示词。
 
@@ -24,7 +24,7 @@ Biliup 标题路由必须保持两套独立设置：命中合集但没有来源�
 - Mac ASR 只推送每条时间线一次最终远端清理结果；分配、进度、质量检查和中间清理事件留在控制台与运行日志。ASR 最终异常中断由 wrapper 通知。`mac_asr_cleanup_notice.json` 用于跨自动恢复去重。
 - 网页 GPT 在 `chatgpt_send_receipt.json` 持久化 `submitted` 后发送一次中文成功通知，含提交任务、HTTP 证据、链接数和提示词路径。`gpt_submission_notice.json` 记录通知尝试与结果；通知失败不改变 GPT 提交状态，恢复流程可补发通知但不会重复提交提示词。
 
-提示词只写入两个固定位置：合并后的本地第三版提示词位于 `G:\codex-work\_timeline_sop_runs\<run-id>\网页版GPT大搜歌提示词_V3.md`；私库副本位于仓库 `published_prompts\<YYYY-MM-DD>\<run-id>\`。ASR 产生的来源级提示词保留在各自来源目录。运行回执同时记录本地文件路径和私库目标路径；不得把提示词放到临时桌面、随机目录或其他未约定位置。
+提示词只写入两个固定位置：合并后的本地第三版提示词位于 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>\网页版GPT大搜歌提示词_V3.md`；私库副本位于仓库 `published_prompts\<YYYY-MM-DD>\<run-id>\`。ASR 产生的来源级提示词保留在对应 run 的 `asr_work` 子目录。运行回执同时记录本地文件路径和私库目标路径；不得把提示词放到临时桌面、随机目录或其他未约定位置。
 
 流程不调用 Luna，不调用 set_session_auto_submit、submit_session 或其他投稿接口。投稿由用户检查并手动点击。Biliup 线的终态是所有成片已出现在上传队列；后续文件传输、GPT 回答和投稿状态都不延长这条线。
 

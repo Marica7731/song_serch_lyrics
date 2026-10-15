@@ -7,13 +7,13 @@
 按钮输出 `TIMELINE_SOP_RUN_ROOT=...`；若黑框提前关闭，先看全局启动日志：
 
 ```powershell
-Get-Content -LiteralPath 'G:\codex-work\_timeline_sop_runs\dopus_launcher_console.log' -Tail 120
+Get-Content -LiteralPath 'G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\dopus_launcher_console.log' -Tail 120
 ```
 
 复制对应运行目录后，在仓库根目录运行只读检查器：
 
 ```powershell
-py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_sop_runs\<run-id>'
+py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>'
 ```
 
 检查器只读取台账和回执，不改文件、不发送提示词、不调用投稿接口。它显示每条工作线的状态、主要回执和日志路径；不会输出提示词正文、答案或私有 raw 链接。检查器用于核验自动恢复，不替代自动恢复。
@@ -46,14 +46,14 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 若维护人员需要核对单条 GPT 工作线的状态，可使用只读检查器：
 
 ```powershell
-py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_sop_runs\<run-id>'
+py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>'
 ```
 
 常规按钮运行不需要人工运行续跑命令。恢复器会在父批次 `batch_manifest.json` 保留续跑次数、失败原因、下一次重试时间和状态变化历史，并在运行目录写入 `automatic_resume.jsonl`；手工操作不得重复导入、重新渲染或再次发送已经提交的提示词。
 
 ## 3. 可读日志位置
 
-- `G:\codex-work\_timeline_sop_runs\dopus_launcher_console.log`：DOpus 启动器完整标准输出、标准错误和退出码，适用于黑框快速关闭后的排查。
+- `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\dopus_launcher_console.log`：DOpus 启动器完整标准输出、标准错误和退出码，适用于黑框快速关闭后的排查。
 - `<run-root>\timeline_sop_events.jsonl`：逐阶段、带时间的状态和下一步。
 - `<run-root>\timeline_sop_failure.log`：未处理异常的完整堆栈。
 - `<run-root>\batch_manifest_sync_receipt.json`：续跑后父批次汇总同步结果。
@@ -65,6 +65,6 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\_timeline_s
 
 把运行目录路径和希望继续的工作线告诉接手者，例如：
 
-> 检查 `G:\codex-work\_timeline_sop_runs\<run-id>` 的自动恢复状态。先读取台账、恢复日志和本机桥状态；保留首次 T0 与已完成工作线，不重复渲染、导入或发送。只有恢复器本身无法继续时才修复代码级恢复故障；不把人工续跑当作完成条件。
+> 检查 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>` 的自动恢复状态。先读取台账、恢复日志和本机桥状态；保留首次 T0 与已完成工作线，不重复渲染、导入或发送。只有恢复器本身无法继续时才修复代码级恢复故障；不把人工续跑当作完成条件。
 
 时间线编号、原始 T0、累计耗时和已完成工作线都以运行台账与收据为准，不从聊天时间或旧状态缓存推断。
