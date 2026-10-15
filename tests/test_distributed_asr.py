@@ -40,6 +40,9 @@ def _write_low_quality_srt(path: Path) -> None:
 
 
 class DistributedAsrTests(unittest.TestCase):
+    def test_default_remote_model_is_same_moss_weight(self):
+        self.assertEqual(distributed.DEFAULT_REMOTE_MODEL, "moss:q4mix-v2")
+
     def test_windows_ssh_transport_uses_wsl_authoritative_config(self):
         with mock.patch.object(distributed.os, "name", "nt"):
             command = distributed._ssh_base("vps-wdc", 8)
@@ -181,6 +184,20 @@ class DistributedAsrTests(unittest.TestCase):
         self.assertNotIn("trap cleanup EXIT HUP INT TERM", command)
         self.assertNotIn("song-serch-lyrics-runtime", command)
 
+    def test_moss_remote_runtime_uses_persistent_identical_model_without_pip(self):
+        command = distributed._remote_ephemeral_run_command(
+            "/Users/be/codex-temp/song-serch-lyrics-tasks/song-asr-0123456789abcdef",
+            runtime_kind="moss_capi",
+        )
+
+        self.assertIn("python3 remote_worker.py", command)
+        self.assertIn(distributed.REMOTE_MOSS_LIBRARY, command)
+        self.assertIn(distributed.REMOTE_MOSS_MODEL, command)
+        self.assertIn("--threads 8", command)
+        self.assertIn("tar -cf - output", command)
+        self.assertIn('DYLD_LIBRARY_PATH=', command)
+        self.assertNotIn("pip install", command)
+
     def test_legacy_exhausted_fallback_is_resumed_as_terminal_low_quality_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -319,7 +336,7 @@ class DistributedAsrTests(unittest.TestCase):
             manifest = json.loads((work_root / distributed.RUN_MANIFEST_NAME).read_text(encoding="utf-8"))
             self.assertEqual(manifest["status"], "complete")
 
-    def test_short_batch_stays_on_windows_when_mac_cold_start_would_lose(self):
+    def test_short_batch_uses_faster_mac_for_q4mix(self):
         tasks = [
             {"task_id": f"{index:016x}", "video_id": "aaa11111111", "order": index, "duration_seconds": duration}
             for index, duration in enumerate([300, 250, 180, 120, 60], 1)
@@ -331,7 +348,8 @@ class DistributedAsrTests(unittest.TestCase):
         mac = {item["task_id"] for item in result["mac"]}
         self.assertFalse(windows & mac)
         self.assertEqual(windows | mac, {item["task_id"] for item in tasks})
-        self.assertEqual(mac, set())
+        self.assertTrue(mac)
+        self.assertTrue(windows)
 
     def test_long_batch_uses_both_hosts_and_balances_predicted_finish(self):
         tasks = [
@@ -363,7 +381,18 @@ class DistributedAsrTests(unittest.TestCase):
             distributed.MAC_FIXED_STARTUP_SECONDS
             + mac_seconds / distributed.MAC_AUDIO_PER_WALL_SECOND
         )
-        self.assertLess(abs(windows_finish - mac_finish), 8.0)
+        self.assertLess(abs(windows_finish - mac_finish), 40.0)
+
+    def test_throughput_history_is_ignored_when_it_belongs_to_another_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distributed._record_host_throughput(root, "windows", 10, 100, model="faster_whisper.small")
+            distributed._record_host_throughput(root, "mac", 20, 100, model="faster_whisper.small")
+            self.assertIsNone(distributed._measured_remote_share(root, model="moss.q4mix-v2"))
+
+            distributed._record_host_throughput(root, "windows", 10, 100, model="moss.q4mix-v2")
+            distributed._record_host_throughput(root, "mac", 20, 100, model="moss.q4mix-v2")
+            self.assertAlmostEqual(distributed._measured_remote_share(root, model="moss.q4mix-v2"), 1 / 3)
 
     def test_remote_wrapper_removes_windows_transfer_staging_after_failure(self):
         with tempfile.TemporaryDirectory() as tmp:

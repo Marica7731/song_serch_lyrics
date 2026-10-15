@@ -498,7 +498,7 @@ def ensure_segments_for_srt(transcription: dict, media_path: str) -> list[dict]:
 def parse_model_specs(raw_specs: str | None) -> list[dict]:
     if not raw_specs:
         return [
-            {"engine": "openai_whisper", "model_size": "medium"},
+            {"engine": "moss", "model_size": "q4mix-v2"},
         ]
     specs = []
     for item in raw_specs.split(","):
@@ -544,6 +544,18 @@ def _transcribe_with_spec(
                 device=device,
                 model_root=config.get("paths", {}).get("model_root"),
             )
+        if engine == "moss":
+            result = transcribe_ja(
+                file_path,
+                engine="moss",
+                model_size=model_size,
+                language=config["asr"]["language"],
+                device=device,
+                model_root=config.get("paths", {}).get("model_root"),
+            )
+            result["engine"] = "moss"
+            result["model_size"] = model_size
+            return result
         if engine == "faster_whisper":
             transcription_args = {
                 "engine": "faster_whisper",
@@ -758,7 +770,7 @@ def _transcribe_with_quality_retry(
     current_language = str(config.get("asr", {}).get("language", "ja")).lower()
     retry_variants: list[tuple[str, dict, dict]] = []
     retry_models_raw = str(
-        songfind_cfg.get("quality_retry_models", "faster_whisper:large-v3")
+        songfind_cfg.get("quality_retry_models", "")
         or ""
     ).strip()
     retry_model_specs = (
@@ -766,6 +778,18 @@ def _transcribe_with_quality_retry(
         if retry_models_raw
         else []
     )
+    retired_specs = [
+        retry_spec
+        for retry_spec in retry_model_specs
+        if retry_spec["engine"].strip().lower() in {"faster_whisper", "openai_whisper"}
+        and retry_spec["model_size"].strip().lower() == "large-v3"
+    ]
+    if retired_specs:
+        retry_model_specs = [spec for spec in retry_model_specs if spec not in retired_specs]
+        logger.warning(
+            "ignoring retired automatic Whisper large-v3 retry for %s; configured retry models are not run",
+            video.name,
+        )
     auto_config = _config_with_language(config, "auto")
     if current_language != "auto":
         retry_variants.append((original_path, auto_config, spec))

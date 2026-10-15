@@ -77,7 +77,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             ["ja", "auto"],
         )
 
-    def test_auto_language_retry_can_fall_through_to_larger_model(self):
+    def test_auto_language_retry_ignores_retired_large_v3(self):
         bad = {
             "text": "お疲れ様でした" * 12,
             "engine": "faster_whisper",
@@ -88,14 +88,6 @@ class ParallelPromptIndexTests(unittest.TestCase):
         }
         still_bad = dict(bad)
         still_bad["language"] = "ko"
-        good = {
-            "text": "외로운 날들이여 모두 다 안녕",
-            "engine": "faster_whisper",
-            "model_size": "large-v3",
-            "language": "ko",
-            "confidence": 0.8,
-            "segments": [],
-        }
         config = {
             "asr": {"language": "ja"},
             "songfind": {
@@ -109,7 +101,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
         with mock.patch.object(
             multi_model,
             "_transcribe_with_spec",
-            side_effect=[bad, still_bad, good],
+            side_effect=[bad, still_bad],
         ) as transcribe:
             result, _result_path, retry = multi_model._transcribe_with_quality_retry(
                 Path("V1-0001_sample.wav"),
@@ -120,13 +112,17 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 mock.Mock(),
             )
 
-        self.assertEqual(result["model_size"], "large-v3")
-        self.assertEqual(result["language"], "ko")
-        self.assertEqual(retry["rerun_model"], "faster_whisper.large-v3")
-        self.assertEqual(retry["rerun_language"], "ko")
+        self.assertEqual(result["model_size"], "medium")
+        self.assertEqual(result["language"], "ja")
+        self.assertFalse(retry["rerun_used"])
+        self.assertEqual(retry["rerun_model"], "")
+        self.assertEqual(
+            [call.args[1]["model_size"] for call in transcribe.call_args_list],
+            ["medium", "medium"],
+        )
         self.assertEqual(
             [call.kwargs["config"]["asr"]["language"] for call in transcribe.call_args_list],
-            ["ja", "auto", "auto"],
+            ["ja", "auto"],
         )
 
     def test_audio_input_skips_extract_before_separation(self):
@@ -231,12 +227,12 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 files.append(str(video))
             for video in files[:4]:
                 write_srt(
-                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    _primary_srt_path(srt_root, video, "moss.q4mix-v2"),
                     [{"start": 0.0, "end": 1.0, "text": "ok"}],
                 )
 
             self.assertEqual(
-                _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
+                _resume_start_index_from_existing_srts(files, srt_root, "moss.q4mix-v2"),
                 4,
             )
 
@@ -431,7 +427,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 files.append(str(video))
             for video in files[:4]:
                 write_srt(
-                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    _primary_srt_path(srt_root, video, "moss.q4mix-v2"),
                     [{"start": 0.0, "end": 1.0, "text": "ok"}],
                 )
             processed = []
@@ -471,7 +467,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0005_sample.mp4", prompt_text)
-            self.assertIn("existing_srt.openai_whisper.medium", prompt_text)
+            self.assertIn("existing_srt.moss.q4mix-v2", prompt_text)
             self.assertNotIn("前面第 1 到", prompt_text)
 
     def test_existing_srt_prefill_preserves_exact_complete_prompt_bytes(self):
@@ -525,7 +521,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 files.append(str(video))
             for video in [files[0], files[2], files[3]]:
                 write_srt(
-                    _primary_srt_path(srt_root, video, "openai_whisper.medium"),
+                    _primary_srt_path(srt_root, video, "moss.q4mix-v2"),
                     [{"start": 0.0, "end": 1.0, "text": "ok"}],
                 )
             processed = []

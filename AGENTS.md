@@ -53,7 +53,8 @@
 - **评论区 HTTP 429**：`scripts/fetch_comments_firefox_cookies.py --all-missing` 用 yt-dlp + Firefox cookie 抓评论，写入 `youtube_comment_raw/<id>.info.json`，再重跑评论预检即可。别用旧 `E:\DOWNLOAD\cookies.txt`（失效）。
 - **复合/插入事件缺源**：EDL 行 `src_in=00:00:00:00` 且无 `Source File Path` 时，fallback 到渲染切片 `V1-xxxx_<id>.mp4`（`build_slice_plan` 已处理：源时长超出就整片，否则 `-ss 0` 正常切）。
 - **残缺 WAV**：materialize 探测到 0 时长/无音频流自动删了重建（`CorruptOutputError`），不用管。
-- **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。这些是启发式标签，不代表转写不可用；保留主 ASR 正文并把低质量标记写入提示词。large-v3 补录不由按钮流程自动启动，也不得成为提示词或 GPT 的前置条件；只有用户明确需要针对特定片段改善时才单独运行，并记录每段原文、分类、结果和耗时。
+- **当前 ASR 默认**：使用 MOSS Transcribe-Diarize Q4Mix-v2。Windows 通过 WSL2 CPU 8 线程运行常驻 C API worker；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
+- **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。这些是启发式标签，不代表转写不可用；保留主 ASR 正文并把低质量标记写入提示词。
 
 ## 关键文件
 
@@ -63,7 +64,7 @@
 - `app/transcribe/distributed.py`：Windows+Mac 双机 ASR（实测吞吐动态分配 + 共享工作池）。
 - `scripts/send_feishu_notice.py`：飞书通知（使用专用“时间线”机器人，不复用总控 hub）；收件人标识必须在被忽略的本机配置中明确设置，可使用当前应用 `open_id`、同开发者 `union_id`、`user_id`、`email` 或 `chat_id`，禁止跨应用复用 `MY_FEISHU_OPEN_ID`。
 - `scripts/fetch_comments_firefox_cookies.py`：Firefox cookie 抓评论区（解 429）。
-- `scripts/upgrade_weak_evidence_asr.py`：弱证据 large-v3 补转录。
+- `scripts/upgrade_weak_evidence_asr.py`：对弱证据片段做定向补转录，默认使用 MOSS Q4Mix-v2。
 - `docs/send-feishu-message.md`：飞书发送说明。
 
 ## 完成判据

@@ -18,8 +18,8 @@ separation:
   model: htdemucs
 
 asr:
-  engine: faster_whisper
-  model_size: small
+  engine: moss
+  model_size: q4mix-v2
   language: ja
 
 melody:
@@ -75,7 +75,7 @@ songfind:
   parallel_job_timeout_sec: 600
   quality_retry_max_attempts: 2
   quality_retry_time_budget_sec: 120
-  quality_retry_models: "faster_whisper:large-v3"
+  quality_retry_models: ""
   cleanup_parallel_chunks: true
   export_transcription_summary: false
   export_screenshot_manifest_json: false

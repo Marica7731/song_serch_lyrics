@@ -6,7 +6,7 @@ from app.lyrics.ja_normalize import normalize_ja_lyrics
 
 
 class FasterWhisperFallback(FallbackEngine):
-    def __init__(self, model_size: str = "large-v3", language: str = "ja"):
+    def __init__(self, model_size: str = "medium", language: str = "ja"):
         self.model_size = model_size
         self.language = language
 

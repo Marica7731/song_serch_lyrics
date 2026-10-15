@@ -2,13 +2,14 @@
 
 > 2026-07-27：DOpus 的 `全文件夹识别` 与 `评论优先识别` 均改为外部 WAV 音频优先链路。前者固定传入 `--asr-mode all --asr-source audio_first`，一次性批量恢复全部有效 EDL 事件后自动跑完全量 ASR；后者固定传入 `--asr-mode needs_asr --asr-source audio_first`，只恢复评论缺口/冲突事件。两者都不等待 DaVinci 视频切片，也不在生产目录生成 MKV/MP4 中间产物。`全文件评论获取` 仍保持只抓评论。
 
-本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前实用主线已经收敛到 Windows + Python CLI 下的 `openai_whisper.small` 单模型转写，并保留后端扩展接口。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
+本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前默认 ASR 为 MOSS Transcribe-Diarize Q4Mix-v2：Windows 经 WSL2 常驻 CPU worker 推理，Mac 经 Metal worker 推理，两端使用 SHA256 相同的权重；Faster-Whisper 与 OpenAI Whisper 仍可显式指定作对照。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
 
 Resolve 渲染、ALE/EDL→ASR/GPT 与 Biliup 文件上传的并行生产流程见 [并行生产 SOP](docs/parallel-production-sop.md)。ASR 可在 ALE/EDL 就绪后先行；Biliup 应在每个成品文件夹完成后立即开始上传，无需等待 GPT 命名或整批渲染结束。投稿是独立于文件上传的步骤。
 
 ## 当前实现状态
 
 - 已实现：目录扫描、FFmpeg 抽音频、Demucs runner 封装、Silero VAD 分段、Whisper 歌词转写、歌词检索、旋律分支基础实现、双通道融合、失败歌词导出、CSV/JSON/TXT 输出、缓存与断点续跑
+- 当前 ASR 默认权重是 `moss:q4mix-v2`；其原生时间戳写入 SRT，Windows 的 WSL worker 在同一 Python 进程内复用已加载模型，Mac 远端批次也复用同一 C API 模型上下文。
 - 已做降级：如果 `demucs` 不在 PATH，会直接回退为使用原始音频；如果 RMVPE 未接入，旋律分支用 `librosa.pyin` 做基础 F0 提取；如果索引只有歌词，也能工作
 - 后续建议增强：真正接入 RMVPE 官方推理、FAISS 持久化索引、多进程批处理、FunASR/SenseVoice 原生 backend、评测脚本细化
 
@@ -194,7 +195,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。网页模型应自行用具有合理置信度的网站校正标题、歌手和术力口音源，但最终歌单不附 URL、来源、查询记录或证据表。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
 - 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会进入联网核验输入。音乐平台、视频投稿、歌词库和可信曲目档案等均可用于内部判断，不要求官网或固定来源数量，也不能只凭评论定稿。
-- ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 重检语种，再按配置用 large-v3 自动语言重跑；因此韩语等非日语切片不会继续被强制按 `ja` 转写。
+- ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 对同一 MOSS Q4Mix-v2 权重复核；Whisper large-v3 已从自动质量重试中退役，不再增加无界等待。韩语等非日语切片仍可通过自动语言复核识别。
 - 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全；存在同名歧义，或搜索后仍无法区分而明确写入 `needs_asr: true` 时，仅把该事件加入 WAV/ASR。尚未核对的缺歌手事件会单独跳过，不再阻塞其他已有 `needs_asr` 决定的切片继续物化和转写。
 - 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。批次启动还会识别本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD` 与 `retry_*_YYYYMMDD` 工作根：只有严格命名、生成结构完整、扫描完成且不含本轮视频 ID 时才整目录移入回收站；未知目录、结构不完整目录和当前批次产物一律保留，并在 `workspace_batch_prune.json` 记录。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词要求网页模型将完整合并 Markdown 保存为可下载附件，附件使用短 ASCII 文件名，正文继续保留标准中文文件名行、日文原标题及固定歌单结构；无法创建附件时只返回短状态，不得把大文件以内联文本展开。文件内每个视频是一个 `# [YYYY-MM-DD][VIDEO_ID] VTuber` section。每个 section 只能包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和三个 `text` 代码块；不得追加来源、修正备注、人工核对节或未确定汇总。三段条目数必须严格等于 EDL source in/out 对齐条数，额外评论不得擅自增加分 P；同一场不会被拆到两个大 MD。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
@@ -220,7 +221,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。确实无法判断的条目只在三段歌单的原编号位置统一写 `未确定`，不另加人工核对节或未确定汇总
 - `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；普通 `全文件夹识别` 按 `--asr-mode all` 全量跑 ASR，程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹队列。`评论优先识别` 按 `--asr-mode needs_asr --asr-source audio_first` 运行，先按 ALE/EDL 的视频 ID 抓取评论/简介并写入 `<root>\youtube_comment_raw\<VIDEO_ID>.info.json`，再用原始 JSON 候选逐条对照 EDL `source in/source out`；评论完整覆盖且歌名歌手/术力口音源齐全的切片不进入 ASR 队列，缺口则从 ALE `Source File Path` 直接生成外部 `E:\clip\_asr_work\a` 下的 WAV 后立即转写，不等待达芬奇。评论缺失、缺歌手、缺歌名、缺音源、原始 JSON 与预检摘要冲突或时间对不上的切片，只加入对应事件的外部音频队列，不因为局部错位把整场误投递。只有显式 `--asr-source rendered_video` 才恢复视频切片等待/稳定检查；ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套评论预检 MD。评论优先模式启动后会先输出 ASR 队列概览，显示每个视频的 `EDL/use_comment/needs_asr/extra/ASR/global`；如果没有可跳过的视频，会明确提示本轮实际等同全量 ASR。ASR 控制台进度会在 `prompt ready`、`started transcription job` 和 `progress` 行显示 `video=...`、`folder=当前文件夹/总文件夹`、`folder_progress=当前文件夹 ASR 切片进度` 和 `total_progress=整批 ASR 切片队列总进度`。
 - 批量/全文件夹 ASR 中途闪退后再次点击按钮会逐切片扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，可用 SRT 会直接转换成 prompt item 回填到原顺序位置，只对缺失或不可用的切片重新跑 ASR；不会再因为第 2 首缺失就把第 3 首以后的已有 SRT 全部重跑。明显污染的 SRT，例如日文段落混入多段外语/西里尔字母或同一长句循环，会被视为不可用并只重跑该切片，避免脏结果继续回填进 MD。`全文件夹识别` 在初始评论预检后会把本轮 ASR 队列内目标的可用 SRT 同步进预检 MD，并写明 `ASR 未完成：已回填可用 SRT NN/MM；仍缺 MM 个切片`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
-- Windows 上的远端 ASR SSH 调用固定使用 `wsl.exe --exec ssh`，以 WSL `~/.ssh/config`、agent 和密钥链为准；禁止用 Windows OpenSSH 的失败结果判断 Mac/WDC 不可达。2026-08-12 单 worker 实测中，Windows CUDA、Mac MLX、WDC CPU 的 small 模型稳态倍率分别为约 69.98x、65.05x、2.59x；Mac/WDC 均完成冷启动、回传和零残留验证。默认调度根据实测吞吐与固定冷启动成本预测完成时间：短批次可全部留在 Windows，当前 309 段则约按 Windows 174 段/11.99 小时、Mac 135 段/8.62 小时分配；WDC 对整批只减少约 9.6 秒，因此保持默认 0%。完整原始结果见 [docs/asr_single_worker_benchmark_20260812.md](docs/asr_single_worker_benchmark_20260812.md)。
+- Windows 上的远端 ASR SSH 调用固定使用 `wsl.exe --exec ssh`，以 WSL `~/.ssh/config`、agent 和密钥链为准；禁止用 Windows OpenSSH 的失败结果判断 Mac 不可达。旧 small/MLX 吞吐记录仅为历史数据，不用于 MOSS 分配。2026-10-15 同一 Q4Mix-v2 权重、Windows WSL2 CPU 与 Mac M5 Metal 四首完整歌曲实测分别为 1.45 与 5.07 倍实时；调度按该模型单独记录的实测吞吐更新分配，不复用旧模型的速度历史。完整识别质量与时间轴结果见 `G:\codex-work\asr_candidate_bench\REPORT.md`。
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 

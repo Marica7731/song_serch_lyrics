@@ -210,12 +210,12 @@ def _base_parser() -> argparse.ArgumentParser:
     export_lyrics = subparsers.add_parser("export-unidentified-lyrics", help="Only export fallback lyrics for files")
     export_lyrics.add_argument("root_dir")
     export_lyrics.add_argument("--recursive", action="store_true")
-    export_lyrics.add_argument("--engine", default="faster_whisper")
+    export_lyrics.add_argument("--engine", default="moss")
 
     transcribe = subparsers.add_parser("batch-transcribe-lyrics", help="Transcribe lyrics without identification")
     transcribe.add_argument("root_dir")
     transcribe.add_argument("--recursive", action="store_true")
-    transcribe.add_argument("--engine", default="faster_whisper")
+    transcribe.add_argument("--engine", default="moss")
 
     compare = subparsers.add_parser("batch-transcribe-compare", help="Compare multiple ASR models on a folder")
     compare.add_argument("root_dirs", nargs="*", help="One or more folders to process sequentially")
@@ -312,7 +312,7 @@ def _base_parser() -> argparse.ArgumentParser:
         default=None,
         help="Resolve Source Name output root used only when --asr-source rendered_video; defaults to root_dir",
     )
-    full_folder.add_argument("--models", default=None, help="Comma list like openai_whisper:medium")
+    full_folder.add_argument("--models", default=None, help="Comma list like moss:q4mix-v2")
     full_folder.add_argument(
         "--device",
         default="auto",
@@ -372,13 +372,13 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument(
         "--remote-asr-share",
         type=float,
-        default=0.482,
+        default=0.777,
         help=(
-            "Mac steady-state ASR capacity share before measured cold-start adjustment; "
-            "the 2026-08-12 single-worker benchmark default is 0.482."
+            "Mac steady-state ASR capacity share before measured startup adjustment; "
+            "the default is calibrated on 2026-10-15 using the same MOSS Q4Mix-v2 weights on both hosts."
         ),
     )
-    full_folder.add_argument("--remote-asr-model", default="mlx-community/whisper-small-mlx")
+    full_folder.add_argument("--remote-asr-model", default="moss:q4mix-v2")
     full_folder.add_argument(
         "--remote-asr-task-root",
         default="/Users/be/codex-temp/song-serch-lyrics-tasks",
@@ -437,14 +437,12 @@ def _full_folder_runner_config_overrides(args: argparse.Namespace) -> dict | Non
         songfind_overrides = overrides.setdefault("songfind", {})
         if parallel_workers is None:
             songfind_overrides["parallel_transcribe_workers"] = 2
-        # Do one bounded auto-language retry for a low-quality first pass.
-        # The default config's large-v3 retry is not a safe bulk default here:
-        # it can load a missing/incomplete model and serialise the whole queue.
-        # Low-quality items remain marked for targeted follow-up and web
-        # identity verification instead of silently being treated as final.
+        # Permit one bounded language-detection retry with the selected primary model.
+        # Do not enqueue a second model pass automatically; low-quality items remain
+        # visible for targeted follow-up and web identity verification.
         songfind_overrides["quality_retry_max_attempts"] = 1
         songfind_overrides["quality_retry_time_budget_sec"] = 60
-        songfind_overrides["quality_retry_models"] = "openai_whisper:small"
+        songfind_overrides["quality_retry_models"] = ""
     return overrides or None
 
 
@@ -2436,13 +2434,13 @@ def _record_weak_evidence_upgrade_not_scheduled(
         "recorded_at": recorded_at,
         "updated_at": recorded_at,
         "work_root": str(work_root.resolve()),
-        "model": "faster_whisper:large-v3",
+        "model": "moss:q4mix-v2",
         "weak_count": int(weak_count),
         "prompt_handoff_blocking": False,
         "reason": (
             "Low-quality labels are heuristic evidence, not proof that the transcript is unusable. "
-            "Keep the primary transcript and do not automatically rerun large-v3; "
-            "the optional pass previously delayed GPT with low measured replacement yield."
+            "Keep the primary MOSS transcript and do not automatically start a second model pass; "
+            "the optional large-v3 pass was retired after unacceptable measured runtime."
         ),
     }
     _write_json_atomic(state_path, state)
@@ -4129,7 +4127,7 @@ def main() -> None:
                     )
                     raise RuntimeError(f"大搜歌提示词合并失败，ASR 检查点将由 Timeline SOP 自动续跑：{exc}") from exc
         # 质量分类是启发式证据，不证明转写不可用。保留正文并完成提示词交接；
-        # 不自动启动耗时的 large-v3 补录，也不把它设为 GPT 的前置步骤。
+        # 不自动启动第二模型补录，也不把它设为 GPT 的前置步骤。
         weak_count = int(
             (distributed_asr_summary or {}).get("low_quality_evidence")
             or 0
@@ -4144,7 +4142,7 @@ def main() -> None:
                 weak_count,
             )
             print(
-                "弱质量标签已保留为原始 ASR 证据；不自动启动 large-v3 补录，V3 提示词与 GPT 交接继续。"
+                "弱质量标签已保留为原始 ASR 证据；不自动启动第二模型补录，V3 提示词与 GPT 交接继续。"
                 f" progress={upgrade_state.get('status')}"
                 f" state={root / 'logs' / 'weak_evidence_upgrade_state.json'}",
                 flush=True,

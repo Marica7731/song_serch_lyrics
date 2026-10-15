@@ -38,26 +38,29 @@ REMOTE_RUNTIME_PACKAGE = "mlx-whisper==0.4.3"
 # pypi.org 直连在 Mac 家庭网络下会被 SSL 重置（SSLEOFError，2026-09-10 复现），
 # 默认源失败后回退到国内镜像重试一次。
 REMOTE_PIP_MIRROR_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
-DEFAULT_REMOTE_MODEL = "mlx-community/whisper-small-mlx"
+DEFAULT_REMOTE_MODEL = "moss:q4mix-v2"
+REMOTE_MOSS_LIBRARY = "/Users/be/codex-temp/song-serch-lyrics-moss-runtime-5ad56ad2/build/libmoss_td.dylib"
+REMOTE_MOSS_LIBRARY_ROOT = "/Users/be/codex-temp/song-serch-lyrics-moss-runtime-5ad56ad2/build"
+REMOTE_MOSS_MODEL = "/Users/be/codex-temp/song-serch-lyrics-models/moss-transcribe-base-q4mix-v2.gguf"
+MOSS_MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2"
 DEFAULT_REMOTE_TASK_ROOT = "/Users/be/codex-temp/song-serch-lyrics-tasks"
-# 持久模型缓存：Mac 直连 huggingface.co / hf-mirror.com 均会被 SSL 重置（2026-09-11），
-# 由 Windows 侧下载 whisper-small-mlx 后上传到该目录；存在时远端离线加载，不再联网拉模型。
+# 旧 MLX Whisper 运行时的模型缓存保留给显式指定的兼容路径；默认 MOSS Q4Mix-v2
+# 使用下方固定模型文件，并在 Mac 侧校验 SHA256 后直接运行。
 REMOTE_MODEL_CACHE_ROOT = "/Users/be/codex-temp/song-serch-lyrics-models/hf-hub"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
 REMOTE_HEARTBEAT_SECONDS = 15.0
 _HOST_METRICS_LOCK = threading.Lock()
 
-# Calibrated on 2026-08-12 with one sequential small-model worker per host.
-# See docs/asr_single_worker_benchmark_20260812.md.  ``remote_share`` is the
-# Mac steady-state capacity share; the fixed startup costs below then reduce
-# its actual allocation for short/cold batches automatically.
-WINDOWS_AUDIO_PER_WALL_SECOND = 69.9843
-MAC_AUDIO_PER_WALL_SECOND = 65.0534
+# Calibrated from 2026-10-15 four-song official-lyrics run of the same Q4Mix-v2
+# weights: Windows WSL2 CPU 8 threads and Mac M5 Metal. Recalibrate when either
+# runtime or weights change; throughput history is keyed by primary model.
+WINDOWS_AUDIO_PER_WALL_SECOND = 945.649 / 650.860553
+MAC_AUDIO_PER_WALL_SECOND = 945.6499 / 186.4644
 COMBINED_AUDIO_PER_WALL_SECOND = WINDOWS_AUDIO_PER_WALL_SECOND + MAC_AUDIO_PER_WALL_SECOND
 DEFAULT_REMOTE_SHARE = MAC_AUDIO_PER_WALL_SECOND / COMBINED_AUDIO_PER_WALL_SECOND
-WINDOWS_FIXED_STARTUP_SECONDS = 6.46
-MAC_FIXED_STARTUP_SECONDS = 145.759
+WINDOWS_FIXED_STARTUP_SECONDS = 9.39
+MAC_FIXED_STARTUP_SECONDS = 7.453
 
 
 class DistributedAsrError(RuntimeError):
@@ -252,6 +255,7 @@ def _record_host_throughput(
     host: str,
     elapsed_seconds: float,
     completed_duration_seconds: float,
+    model: str = "",
 ) -> None:
     """Persist one host's measured throughput for the next allocation.
 
@@ -270,6 +274,7 @@ def _record_host_throughput(
         elapsed = max(0.0, float(elapsed_seconds))
         duration = max(0.0, float(completed_duration_seconds))
         payload[host] = {
+            "model": str(model),
             "elapsed_seconds": round(elapsed, 3),
             "completed_duration_seconds": round(duration, 3),
             "audio_seconds_per_wall_second": round(duration / elapsed, 4) if elapsed > 0 else 0.0,
@@ -278,7 +283,7 @@ def _record_host_throughput(
         _atomic_write_json(path, payload)
 
 
-def _measured_remote_share(work_root: Path) -> float | None:
+def _measured_remote_share(work_root: Path, model: str | None = None) -> float | None:
     """Remote share implied by the last completed runs on both hosts."""
     path = work_root / THROUGHPUT_METRICS_NAME
     try:
@@ -287,6 +292,8 @@ def _measured_remote_share(work_root: Path) -> float | None:
         return None
     win = payload.get("windows") or {}
     mac = payload.get("mac") or {}
+    if model and (str(win.get("model") or "") != model or str(mac.get("model") or "") != model):
+        return None
     win_elapsed = float(win.get("elapsed_seconds") or 0.0)
     win_duration = float(win.get("completed_duration_seconds") or 0.0)
     mac_elapsed = float(mac.get("elapsed_seconds") or 0.0)
@@ -635,6 +642,7 @@ def _build_remote_bundle(
     language: str,
     primary_label: str,
     job_id: str,
+    runtime: dict[str, str] | None = None,
 ) -> tuple[Path, dict[str, Any]]:
     staging.mkdir(parents=True, exist_ok=True)
     items: list[dict[str, Any]] = []
@@ -656,6 +664,7 @@ def _build_remote_bundle(
         "model": model,
         "language": language,
         "primary_label": primary_label,
+        "runtime": dict(runtime or {}),
         "items": items,
     }
     manifest_path = staging / "job.json"
@@ -664,6 +673,8 @@ def _build_remote_bundle(
     with tarfile.open(archive, "w") as bundle:
         bundle.add(manifest_path, arcname="job.json")
         bundle.add(worker_script, arcname="remote_worker.py")
+        if worker_script.name == "moss_capi_worker.py":
+            bundle.add(worker_script.with_name("moss_capi_common.py"), arcname="moss_capi_common.py")
         for task in tasks:
             bundle.add(task["file_path"], arcname=f"audio/{task['task_id']}.wav", recursive=False)
     return archive, manifest
@@ -694,13 +705,34 @@ def _cleanup_remote_task(
     return completed.returncode == 0
 
 
-def _remote_ephemeral_run_command(remote_task_dir: str) -> str:
+def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx_whisper") -> str:
     """Build a stdout-clean command whose every writable path is task-scoped."""
     task_dir = _validate_remote_root(remote_task_dir, "song-serch-lyrics-tasks")
     task_root = _validate_remote_root(
         str(PurePosixPath(task_dir).parent),
         "song-serch-lyrics-tasks",
     )
+    if runtime_kind == "moss_capi":
+        library = shlex.quote(REMOTE_MOSS_LIBRARY)
+        model = shlex.quote(REMOTE_MOSS_MODEL)
+        library_root = shlex.quote(REMOTE_MOSS_LIBRARY_ROOT)
+        return (
+            "set -u; "
+            f"task={shlex.quote(task_dir)}; root={shlex.quote(task_root)}; "
+            "cleanup(){ rm -rf -- \"$task\"; rmdir \"$root\" 2>/dev/null || true; }; "
+            "trap cleanup EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
+            "cd \"$task\" || exit 70; tar -xf input.tar || exit 71; "
+            "mkdir -p output home tmp; "
+            "export HOME=\"$task/home\" TMPDIR=\"$task/tmp\" PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1; "
+            f"export DYLD_LIBRARY_PATH={library_root}:${{DYLD_LIBRARY_PATH:-}}; "
+            "export MTD_THREADS=8 OMP_NUM_THREADS=8 MT_KV_F16=1 MT_KV_EVICT_S=45; "
+            "mkfifo \"$task/worker.stderr.pipe\"; "
+            "tee output/worker.stderr.log <\"$task/worker.stderr.pipe\" >&2 & tee_pid=$!; "
+            f"python3 remote_worker.py --manifest job.json --output-dir output --library {library} --model {model} --threads 8 --kv-evict-seconds 45 "
+            ">output/worker.stdout.log 2>\"$task/worker.stderr.pipe\"; code=$?; "
+            "wait \"$tee_pid\" || true; rm -f -- \"$task/worker.stderr.pipe\"; "
+            "tar -cf - output; exit $code"
+        )
     package = shlex.quote(REMOTE_RUNTIME_PACKAGE)
     mirror = shlex.quote(REMOTE_PIP_MIRROR_INDEX)
     pip_install = (
@@ -790,14 +822,24 @@ def _run_remote_mac_tasks_impl(
     if staging.exists():
         shutil.rmtree(staging)
     emit("remote_stage", phase="bundle")
+    runtime_kind = "moss_capi" if model == "moss:q4mix-v2" else "mlx_whisper"
+    worker_script = repo_root / "scripts" / (
+        "moss_capi_worker.py" if runtime_kind == "moss_capi" else "remote_mlx_whisper_worker.py"
+    )
+    runtime = (
+        {"kind": runtime_kind, "library": REMOTE_MOSS_LIBRARY, "model": REMOTE_MOSS_MODEL}
+        if runtime_kind == "moss_capi"
+        else {"kind": runtime_kind}
+    )
     archive, _manifest = _build_remote_bundle(
         staging,
         tasks,
-        repo_root / "scripts" / "remote_mlx_whisper_worker.py",
+        worker_script,
         model=model,
         language=language,
         primary_label=primary_label,
         job_id=job_id,
+        runtime=runtime,
     )
     emit("remote_stage", phase="cleanup_previous")
     _cleanup_remote_task(host, remote_task_dir, connect_timeout_seconds=connect_timeout_seconds)
@@ -831,7 +873,7 @@ def _run_remote_mac_tasks_impl(
             + _ssh_stderr_text(uploaded.stderr)[-1000:]
         )
     result_tar = staging / "result.tar"
-    run_command = _remote_ephemeral_run_command(remote_task_dir)
+    run_command = _remote_ephemeral_run_command(remote_task_dir, runtime_kind=runtime_kind)
     remote_completed: subprocess.CompletedProcess | None = None
     emit("remote_stage", phase="runtime_setup")
     try:
@@ -869,6 +911,8 @@ def _run_remote_mac_tasks_impl(
         stderr = _ssh_stderr_text(remote_completed.stderr)[-800:] if remote_completed is not None else ""
         raise DistributedAsrError(f"Mac ASR 结果缺少 result.json：{runtime_tail}ssh_stderr={stderr}")
     result = json.loads(result_path.read_text(encoding="utf-8"))
+    if runtime_kind == "moss_capi" and str(result.get("model_sha256") or "").lower() != MOSS_MODEL_SHA256:
+        raise DistributedAsrError("Mac MOSS model hash does not match the deployed Q4Mix v2 weights")
     result_items = list(result.get("items", []))
     remote_completed_count = sum(1 for row in result_items if row.get("status") == "complete")
     remote_failed_count = max(0, len(tasks) - remote_completed_count)
@@ -903,7 +947,7 @@ def _run_remote_mac_tasks_impl(
             _copy_atomic(srt_source, srt_target)
         provenance = {
             "schema_version": 1,
-            "engine": "mlx_whisper",
+            "engine": runtime_kind,
             "model": model,
             "remote_host": host,
             "job_id": job_id,
@@ -956,8 +1000,9 @@ def _run_remote_mac_tasks_impl(
         "cleanup_verified": cleanup_verified,
         "remote_task_dir": remote_task_dir,
         "runtime": {
-            "scope": "single_task_ephemeral",
-            "package": REMOTE_RUNTIME_PACKAGE,
+            "scope": "persistent_model_and_runtime" if runtime_kind == "moss_capi" else "single_task_ephemeral",
+            "package": "RapidSpeech.cpp MOSS C API" if runtime_kind == "moss_capi" else REMOTE_RUNTIME_PACKAGE,
+            "model_sha256": result.get("model_sha256", ""),
             "cache_root": remote_task_dir,
         },
         "return_code": remote_completed.returncode if remote_completed is not None else -1,
@@ -1307,6 +1352,7 @@ def run_distributed_audio_asr(
                 host,
                 elapsed_seconds=float(result.get("elapsed_seconds") or 0.0),
                 completed_duration_seconds=done_duration,
+                model=primary_label,
             )
 
         pool: list[dict[str, Any]] = []

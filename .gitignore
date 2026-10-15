@@ -38,3 +38,4 @@ _旧搜歌提示词备份/
 # GitHub 发布的提示词快照例外
 !published_prompts/**
 !songlists/**
+.runtime/
