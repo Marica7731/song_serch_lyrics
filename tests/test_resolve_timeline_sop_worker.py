@@ -1,9 +1,14 @@
+import json
 from pathlib import Path
 
 import pytest
 
 from scripts import resolve_timeline_sop_batch_worker
-from scripts.resolve_timeline_sop_worker import _verify_preexisting_render_outputs
+from scripts import resolve_timeline_sop_worker
+from scripts.resolve_timeline_sop_worker import (
+    _load_verified_existing_exports,
+    _verify_preexisting_render_outputs,
+)
 
 
 def _source(source_name: str) -> dict:
@@ -47,3 +52,107 @@ def test_renders_when_no_preexisting_output_exists(tmp_path: Path):
     source_name = "[2026-10-15][AAAAAAAAAAA] example"
 
     assert _verify_preexisting_render_outputs(tmp_path, [_source(source_name)]) is None
+
+
+def test_reuses_existing_exports_only_when_live_timeline_and_manifest_match(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    source = _source("[2026-10-15][AAAAAAAAAAA] example")
+    timeline_number = 36
+    timeline_name = "Timeline 36"
+    project_name = "Test Project"
+    timeline_unique_id = "timeline-unique-id"
+    ale_path = tmp_path / "Timeline 36.ale"
+    edl_path = tmp_path / "Timeline 36.edl"
+    ale_path.write_text("ALE", encoding="utf-8")
+    edl_path.write_text("EDL", encoding="utf-8")
+    ready = {
+        "timestamp": "2026-10-15T20:51:38+08:00",
+        "timeline_number": timeline_number,
+        "timeline_name": timeline_name,
+        "project_name": project_name,
+        "timeline_unique_id": timeline_unique_id,
+        "ale_path": str(ale_path),
+        "edl_path": str(edl_path),
+        "source_count": 1,
+        "event_count": 2,
+        "unknown_event_count": 0,
+    }
+    (tmp_path / "resolve_export_ready.json").write_text(json.dumps(ready), encoding="utf-8")
+    (tmp_path / "timeline_sources.json").write_text(
+        json.dumps(
+            {
+                "timeline_number": timeline_number,
+                "project_name": project_name,
+                "timeline_unique_id": timeline_unique_id,
+                "exports": [
+                    {"path": str(ale_path), "bytes": ale_path.stat().st_size},
+                    {"path": str(edl_path), "bytes": edl_path.stat().st_size},
+                ],
+                "sources": [source],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(resolve_timeline_sop_worker, "_resolve_sources", lambda _root: [source])
+    monkeypatch.setattr(resolve_timeline_sop_worker, "_group_all_events_for_unknown", lambda _root: [])
+
+    result = _load_verified_existing_exports(
+        tmp_path,
+        timeline_number=timeline_number,
+        timeline_name=timeline_name,
+        project_name=project_name,
+        timeline_unique_id=timeline_unique_id,
+    )
+
+    assert result == (ready, [source])
+
+
+def test_refuses_to_reuse_exports_from_a_different_live_timeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    source = _source("[2026-10-15][AAAAAAAAAAA] example")
+    ale_path = tmp_path / "Timeline 36.ale"
+    edl_path = tmp_path / "Timeline 36.edl"
+    ale_path.write_text("ALE", encoding="utf-8")
+    edl_path.write_text("EDL", encoding="utf-8")
+    ready = {
+        "timeline_number": 36,
+        "timeline_name": "Timeline 36",
+        "project_name": "Test Project",
+        "timeline_unique_id": "old-timeline-id",
+        "ale_path": str(ale_path),
+        "edl_path": str(edl_path),
+        "source_count": 1,
+        "event_count": 2,
+        "unknown_event_count": 0,
+    }
+    (tmp_path / "resolve_export_ready.json").write_text(json.dumps(ready), encoding="utf-8")
+    (tmp_path / "timeline_sources.json").write_text(
+        json.dumps(
+            {
+                "timeline_number": 36,
+                "project_name": "Test Project",
+                "timeline_unique_id": "old-timeline-id",
+                "exports": [
+                    {"path": str(ale_path), "bytes": ale_path.stat().st_size},
+                    {"path": str(edl_path), "bytes": edl_path.stat().st_size},
+                ],
+                "sources": [source],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(resolve_timeline_sop_worker, "_resolve_sources", lambda _root: [source])
+    monkeypatch.setattr(resolve_timeline_sop_worker, "_group_all_events_for_unknown", lambda _root: [])
+
+    with pytest.raises(RuntimeError, match="does not match the live Resolve timeline"):
+        _load_verified_existing_exports(
+            tmp_path,
+            timeline_number=36,
+            timeline_name="Timeline 36",
+            project_name="Test Project",
+            timeline_unique_id="new-timeline-id",
+        )

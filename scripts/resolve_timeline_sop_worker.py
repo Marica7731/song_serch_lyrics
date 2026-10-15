@@ -26,7 +26,14 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(temporary, path)
+    for attempt in range(5):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.1)
 
 
 def _write_event(path: Path, *, started_monotonic: float, lane: str, state: str, detail: str = "") -> None:
@@ -445,6 +452,89 @@ def _export_ready_payload(
     }
 
 
+def _source_signature(sources: list[dict[str, Any]]) -> tuple[tuple[Any, ...], ...]:
+    return tuple(
+        sorted(
+            (
+                str(item.get("video_id") or ""),
+                str(item.get("source_name") or ""),
+                int(item.get("expected_count") or 0),
+                tuple(sorted(int(value) for value in item.get("event_numbers", []))),
+            )
+            for item in sources
+        )
+    )
+
+
+def _load_verified_existing_exports(
+    run_root: Path,
+    *,
+    timeline_number: int,
+    timeline_name: str,
+    project_name: str,
+    timeline_unique_id: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    """Reuse only exports whose receipt, live timeline identity, and parsed events agree."""
+    ready_path = run_root / "resolve_export_ready.json"
+    sources_path = run_root / "timeline_sources.json"
+    ale_path = run_root / f"Timeline {timeline_number}.ale"
+    edl_path = run_root / f"Timeline {timeline_number}.edl"
+    if not any(path.exists() for path in (ready_path, sources_path, ale_path, edl_path)):
+        return None
+    if not all(path.is_file() for path in (ready_path, sources_path, ale_path, edl_path)):
+        raise RuntimeError("Existing timeline exports are incomplete; refusing to overwrite them")
+
+    try:
+        ready = json.loads(ready_path.read_text(encoding="utf-8"))
+        saved_sources = json.loads(sources_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Existing timeline export receipts are unreadable: {type(exc).__name__}") from exc
+    if not isinstance(ready, dict) or not isinstance(saved_sources, dict):
+        raise RuntimeError("Existing timeline export receipts have an invalid schema")
+    if (
+        int(ready.get("timeline_number") or 0) != timeline_number
+        or str(ready.get("timeline_name") or "") != timeline_name
+        or str(ready.get("project_name") or "") != project_name
+        or str(ready.get("timeline_unique_id") or "") != timeline_unique_id
+    ):
+        raise RuntimeError("Existing timeline export receipt does not match the live Resolve timeline")
+    if (
+        Path(str(ready.get("ale_path") or "")).resolve() != ale_path.resolve()
+        or Path(str(ready.get("edl_path") or "")).resolve() != edl_path.resolve()
+        or ale_path.stat().st_size <= 0
+        or edl_path.stat().st_size <= 0
+    ):
+        raise RuntimeError("Existing ALE/EDL paths or files do not match their export receipt")
+    if (
+        int(saved_sources.get("timeline_number") or 0) != timeline_number
+        or str(saved_sources.get("project_name") or "") != project_name
+        or str(saved_sources.get("timeline_unique_id") or "") != timeline_unique_id
+    ):
+        raise RuntimeError("Existing source manifest does not match the live Resolve timeline")
+    saved_exports = saved_sources.get("exports")
+    if not isinstance(saved_exports, list):
+        raise RuntimeError("Existing source manifest has no export file receipt")
+    export_rows = {str(item.get("path") or ""): item for item in saved_exports if isinstance(item, dict)}
+    for path in (ale_path, edl_path):
+        row = export_rows.get(str(path))
+        if not row or int(row.get("bytes") or 0) != path.stat().st_size:
+            raise RuntimeError(f"Existing source manifest does not verify {path.name}")
+
+    sources = _resolve_sources(run_root)
+    saved_list = saved_sources.get("sources")
+    if not isinstance(saved_list, list) or _source_signature(saved_list) != _source_signature(sources):
+        raise RuntimeError("Existing timeline source manifest does not match freshly parsed ALE/EDL events")
+    event_count = sum(int(item["expected_count"]) for item in sources)
+    unknown_event_count = len(_group_all_events_for_unknown(run_root))
+    if (
+        int(ready.get("source_count") or 0) != len(sources)
+        or int(ready.get("event_count") or 0) != event_count
+        or int(ready.get("unknown_event_count") or 0) != unknown_event_count
+    ):
+        raise RuntimeError("Existing timeline export counts do not match freshly parsed ALE/EDL events")
+    return ready, sources
+
+
 def _run(args: argparse.Namespace) -> int:
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
@@ -520,50 +610,65 @@ def _run(args: argparse.Namespace) -> int:
         )
         _write_json(state_path, state)
 
-        ale_type = getattr(resolve, "EXPORT_ALE", None)
-        edl_type = getattr(resolve, "EXPORT_EDL", None)
-        none_type = getattr(resolve, "EXPORT_NONE", None)
-        if ale_type is None or edl_type is None or none_type is None:
-            raise RuntimeError("Resolve ALE/EDL export constants are unavailable")
         ale_path = run_root / f"Timeline {args.timeline_number}.ale"
         edl_path = run_root / f"Timeline {args.timeline_number}.edl"
-        for path, export_type in ((ale_path, ale_type), (edl_path, edl_type)):
-            if path.exists():
-                raise RuntimeError(f"Refusing to overwrite an existing timeline export: {path}")
-            accepted = bool(timeline.Export(str(path), export_type, none_type))
-            if not accepted or not path.is_file() or path.stat().st_size == 0:
-                raise RuntimeError(f"Resolve did not produce a complete export: {path.name}")
-        sources = _resolve_sources(run_root)
-        _write_json(
-            run_root / "timeline_sources.json",
-            {
-                "timeline_number": args.timeline_number,
-                "project_name": str(project.GetName()),
-                "timeline_unique_id": str(timeline.GetUniqueId()),
-                "exports": [
-                    {"path": str(ale_path), "bytes": ale_path.stat().st_size},
-                    {"path": str(edl_path), "bytes": edl_path.stat().st_size},
-                ],
-                "sources": sources,
-            },
+        project_name = str(project.GetName())
+        timeline_unique_id = str(timeline.GetUniqueId())
+        existing_exports = _load_verified_existing_exports(
+            run_root,
+            timeline_number=args.timeline_number,
+            timeline_name=timeline_name,
+            project_name=project_name,
+            timeline_unique_id=timeline_unique_id,
         )
-        _write_json(
-            ready_path,
-            _export_ready_payload(
+        if existing_exports is not None:
+            export_receipt, sources = existing_exports
+            state["export_reused_existing_files"] = True
+            state["export_original_timestamp"] = export_receipt.get("timestamp")
+        else:
+            ale_type = getattr(resolve, "EXPORT_ALE", None)
+            edl_type = getattr(resolve, "EXPORT_EDL", None)
+            none_type = getattr(resolve, "EXPORT_NONE", None)
+            if ale_type is None or edl_type is None or none_type is None:
+                raise RuntimeError("Resolve ALE/EDL export constants are unavailable")
+            if any(path.exists() for path in (ale_path, edl_path, run_root / "timeline_sources.json", ready_path)):
+                raise RuntimeError("Unreceipted timeline exports already exist; refusing to overwrite them")
+            for path, export_type in ((ale_path, ale_type), (edl_path, edl_type)):
+                accepted = bool(timeline.Export(str(path), export_type, none_type))
+                if not accepted or not path.is_file() or path.stat().st_size == 0:
+                    raise RuntimeError(f"Resolve did not produce a complete export: {path.name}")
+            sources = _resolve_sources(run_root)
+            _write_json(
+                run_root / "timeline_sources.json",
+                {
+                    "timeline_number": args.timeline_number,
+                    "project_name": project_name,
+                    "timeline_unique_id": timeline_unique_id,
+                    "exports": [
+                        {"path": str(ale_path), "bytes": ale_path.stat().st_size},
+                        {"path": str(edl_path), "bytes": edl_path.stat().st_size},
+                    ],
+                    "sources": sources,
+                },
+            )
+            export_receipt = _export_ready_payload(
                 timeline_number=args.timeline_number,
                 timeline_name=timeline_name,
-                project_name=str(project.GetName()),
-                timeline_unique_id=str(timeline.GetUniqueId()),
+                project_name=project_name,
+                timeline_unique_id=timeline_unique_id,
                 timeline_match=timeline_match,
                 ale_path=ale_path,
                 edl_path=edl_path,
                 sources=sources,
                 unknown_event_count=len(_group_all_events_for_unknown(run_root)),
-            ),
-        )
+            )
+            _write_json(ready_path, export_receipt)
         update(
             export_state="completed",
-            detail=f"timeline_exports={ale_path.name},{edl_path.name}; sources={len(sources)}",
+            detail=(
+                f"timeline_exports={ale_path.name},{edl_path.name}; sources={len(sources)}; "
+                f"reused={existing_exports is not None}"
+            ),
         )
 
         try:
@@ -631,6 +736,8 @@ def _start_and_wait_render(
     started_monotonic: float,
     update: Any,
 ) -> None:
+    run_root = state_path.parent
+    timeline_number = int(state.get("timeline_number") or 0)
     if project.IsRenderingInProgress():
         raise RuntimeError("Resolve already has an active render; this workflow will not alter its queue")
     if "4500" not in (project.GetRenderPresetList() or []):
