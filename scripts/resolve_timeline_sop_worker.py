@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import re
@@ -320,6 +321,78 @@ def _verify_render_output_files(
     }
 
 
+def _verify_preexisting_render_outputs(
+    output_root: str | Path,
+    sources: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Reuse only a complete, correctly named, non-empty, ffprobe-valid prior render set."""
+    root = Path(output_root).expanduser().resolve()
+    files_by_source: list[tuple[dict[str, Any], list[Path]]] = []
+    all_files: list[Path] = []
+    for source in sources:
+        video_id = str(source.get("video_id") or "")
+        source_name = Path(str(source.get("source_name") or "")).stem
+        expected_count = int(source.get("expected_count") or 0)
+        source_folder = (root / source_name).resolve()
+        if not video_id or not source_name or source_folder.parent != root:
+            raise RuntimeError(f"Invalid existing render source path: {source_folder}")
+        files = sorted(path for path in source_folder.glob("V1-*.mp4") if path.is_file())
+        if files:
+            event_numbers = [int(value) for value in source.get("event_numbers", [])]
+            if event_numbers:
+                expected_names = {f"V1-{number:04d}_{source_name}.mp4" for number in event_numbers}
+                if {path.name for path in files} != expected_names:
+                    raise RuntimeError(
+                        f"Existing render names do not match the timeline event manifest for {video_id}"
+                    )
+            if len(files) != expected_count:
+                raise RuntimeError(
+                    f"Existing render count is incomplete for {video_id}: expected={expected_count} actual={len(files)}"
+                )
+            if any(path.stat().st_size <= 0 for path in files):
+                raise RuntimeError(f"Existing render contains an empty file for {video_id}")
+        files_by_source.append((source, files))
+        all_files.extend(files)
+
+    if not any(files for _source, files in files_by_source):
+        return None
+    if any(not files for _source, files in files_by_source):
+        raise RuntimeError("Existing renders are present for only some sources; refusing a mixed reuse/render run")
+    if not all_files:
+        raise RuntimeError("Existing render folders contain no reusable V1 media")
+
+    first_output_mtime = min(path.stat().st_mtime for path in all_files)
+    audit = _verify_render_output_files(root, sources, first_output_mtime - 2)
+    if audit.get("status") != "passed":
+        raise RuntimeError("Existing rendered files failed source-folder and event-count validation")
+
+    try:
+        from scripts.resolve_timeline_sop_batch_worker import _ffprobe_rendered_mp4
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"Could not load ffprobe validation: {type(exc).__name__}") from exc
+    probe_results: dict[str, bool | None] = {}
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        pending = {executor.submit(_ffprobe_rendered_mp4, path): path for path in all_files}
+        for future in as_completed(pending):
+            path = pending[future]
+            try:
+                probe_results[str(path)] = future.result()
+            except Exception:  # noqa: BLE001
+                probe_results[str(path)] = False
+    invalid = [path for path, status in probe_results.items() if status is not True]
+    if invalid:
+        raise RuntimeError(f"Existing render failed ffprobe for {len(invalid)} of {len(all_files)} files")
+
+    audit["ffprobe"] = {"checked": len(probe_results), "valid": len(probe_results), "status": "passed"}
+    audit["reused_existing_outputs"] = True
+    return {
+        "audit": audit,
+        "files": [str(path.resolve()) for path in sorted(all_files, key=lambda item: (item.parent.name, item.name))],
+        "first_output_mtime": first_output_mtime,
+        "last_output_mtime": max(path.stat().st_mtime for path in all_files),
+    }
+
+
 def _find_timeline_by_number(project: Any, timeline_number: int) -> tuple[Any, dict[str, Any]]:
     pattern = re.compile(rf"\s*Timeline[\s_-]*0*{timeline_number}\s*", re.IGNORECASE)
     timeline_matches: list[tuple[int, Any]] = []
@@ -625,12 +698,6 @@ def _start_and_wait_render(
             source_folder = (root / source_name).resolve()
             if not source_name or source_folder.parent != root:
                 raise RuntimeError(f"Invalid Source Name output folder for {source!r}: {source_folder}")
-            existing = sorted(path.name for path in source_folder.glob("V1-*.mp4")) if source_folder.is_dir() else []
-            if existing:
-                raise RuntimeError(
-                    f"Source output folder already contains V1 media; refusing to overwrite: {source_folder} "
-                    f"({len(existing)} files)"
-                )
             source_directories.append(str(source_folder))
             source_groups.append(
                 {
@@ -651,6 +718,54 @@ def _start_and_wait_render(
             render_jobs=[],
         )
         _write_json(state_path, state)
+
+        reused = _verify_preexisting_render_outputs(root, sources)
+        if reused is not None:
+            first_output_mtime = float(reused["first_output_mtime"])
+            output_mtime = datetime.fromtimestamp(first_output_mtime).astimezone().isoformat(timespec="milliseconds")
+            reuse_receipt = {
+                "status": "passed",
+                "reuse_mode": "existing_render_outputs",
+                "checked_at": _stamp(),
+                "timeline_number": timeline_number,
+                "timeline_unique_id": state.get("timeline_unique_id"),
+                "run_root": str(run_root),
+                "output_root": str(root),
+                "new_render_job_started": False,
+                "render_duration_measured_this_run": False,
+                "first_output_mtime": first_output_mtime,
+                "last_output_mtime": float(reused["last_output_mtime"]),
+                "file_count": len(reused["files"]),
+                "output_audit": reused["audit"],
+            }
+            _write_json(run_root / "resolve_existing_outputs_reuse_receipt.json", reuse_receipt)
+            state.update(
+                render_state="completed",
+                render_reused_existing_outputs=True,
+                render_reuse_receipt=str(run_root / "resolve_existing_outputs_reuse_receipt.json"),
+                render_started_at=output_mtime,
+                render_started_epoch=first_output_mtime,
+                render_finished_at=_stamp(),
+                render_final_status={"JobStatus": "ReusedExistingOutputs", "CompletionPercentage": 100},
+                render_job_status={"JobStatus": "ReusedExistingOutputs", "CompletionPercentage": 100},
+                render_output_audit=reused["audit"],
+                render_output_progress={
+                    "checked_at": reuse_receipt["checked_at"],
+                    "expected_total": len(reused["files"]),
+                    "observed_total": len(reused["files"]),
+                    "reused_existing_outputs": True,
+                },
+                render_jobs=[],
+            )
+            _write_json(state_path, state)
+            update(
+                render_state="completed",
+                detail=(
+                    f"reused and ffprobe-verified existing outputs={len(reused['files'])}; "
+                    "no new Resolve render job ran, so this run has no fresh render-duration measurement"
+                ),
+            )
+            return 0
 
         deadline = time.monotonic() + RENDER_TIMEOUT_SECONDS
         last_report = 0.0

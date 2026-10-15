@@ -7,6 +7,7 @@
 - 全文件识别包装器的双机模型必须匹配：Windows WSL2 CUDA 与 Mac Metal 使用同一份 MOSS Transcribe-Diarize Q4Mix-v2 GGUF，SHA256 必须为 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`。包装器显式传入本地与远端模型名及 Q4Mix 校准的 Mac 分配比例 `0.228`；双机计时必须确认两端实际均有任务完成。Whisper Small 不属于生产或自动回退模型。
 - Biliup 上传与 Bilibili 投稿是两个独立动作。`autoUpload` / `autoStart` 控制文件上传；自动投稿是另一项设置。不要把“暂不投稿”解释成“暂不上传”，也不要为等待标题而关闭上传开关。
 - DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染；每条时间线只建立一个完整时间线渲染任务。`TargetDir` 使用 `E:\clip\a\%{Source Name}`，Resolve 按每个片段的 Source Name 展开到对应来源名称文件夹。保留预设的 Source Name 文件名及 `V1-` 编号规则，不创建 `_delivery_*` 或别名目录，也不重命名视频文件。Biliup 从对应来源文件夹导入。
+- 若全部来源目录已有 V1 成片，只在逐项核对 ALE/EDL 事件数、文件名、非空状态和 ffprobe 后回用；部分来源已存在或核验失败时保留现场并停止该渲染线。回用时注明本轮没有新的达芬奇渲染耗时。
 - 分辨率保持 `Timeline Resolution`。时间线 228 为横屏，229 为竖屏。4500 预设中的 MP4、AV1/NVIDIA、网络优化和 4500 Kb/s 等现有值不为本流程临时改写。
 - Biliup、提示词和稿件的匹配一律使用完整 11 位 YouTube 视频 ID；不截短、不依赖可能重复的标题。
 - 只用本批 ALE/EDL 生成的全新 DOpus V3 ASR+标题提示词向 GPT 生成本批新 Markdown。不能拿旧提示词或旧歌单代替这一步。

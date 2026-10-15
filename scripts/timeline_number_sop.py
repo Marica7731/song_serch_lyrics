@@ -571,11 +571,20 @@ def _record_resolve_render_lane_state(ledger: RunLedger, render_state: dict[str,
             str(render_state.get("render_error") or render_state.get("error") or status),
         )
     elif status == "completed":
+        if render_state.get("render_reused_existing_outputs"):
+            detail = (
+                f"reused and verified existing output folders={len(render_state.get('render_source_directories') or [])} "
+                "under E:\\clip\\a; no new render job ran and no fresh render duration was measured"
+            )
+        else:
+            detail = (
+                f"render jobs={len(render_state.get('render_jobs') or [])}; source folders="
+                f"{len(render_state.get('render_source_directories') or [])} under {RENDER_OUTPUT_ROOT}"
+            )
         ledger.record(
             "resolve_export_render",
             "completed",
-            f"render jobs={len(render_state.get('render_jobs') or [])}; source folders="
-            f"{len(render_state.get('render_source_directories') or [])} under {RENDER_OUTPUT_ROOT}",
+            detail,
         )
     elif status in {"queued", "running"}:
         recovery = render_state.get("render_recovery_plan") or {}
