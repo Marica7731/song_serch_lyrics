@@ -1124,6 +1124,16 @@ def _resolve_recovery_is_due(
     return now >= retry_after_epoch
 
 
+def _resolve_queue_worker_requires_recovery(queue_state: dict[str, Any], worker_alive: bool) -> bool:
+    """Recover terminal queue failures and workers that exited before writing a terminal receipt."""
+    if worker_alive:
+        return False
+    state = str(queue_state.get("state") or "")
+    if state in {"partial", "failed", "timed_out"}:
+        return True
+    return state in {"preparing", "running"} and int(queue_state.get("worker_pid") or 0) > 0
+
+
 class _ResolveRunStateProcess:
     """Expose a batch worker's per-timeline receipt through the Popen poll interface."""
 
@@ -4613,8 +4623,8 @@ def run_timeline_batch(
                 if queue_worker_pid > 0 and queue_worker_started is not None
                 else False
             )
-            queue_terminal_failure = queue_state.get("state") in {"partial", "failed", "timed_out"}
-            if queue_terminal_failure and not queue_worker_alive:
+            queue_terminal_failure = _resolve_queue_worker_requires_recovery(queue_state, queue_worker_alive)
+            if queue_terminal_failure:
                 for number, run_root, item in list(futures.values()):
                     render_path = run_root / "resolve_render_state.json"
                     render_state = _read_json(render_path) or {}
@@ -4661,6 +4671,11 @@ def run_timeline_batch(
                     else:
                         resolve_alive = None
                         recovered_status = "failed"
+                    if queue_state.get("state") in {"preparing", "running"} and not queue_state.get("error"):
+                        render_error = (
+                            "Resolve queue worker exited before writing a terminal state; "
+                            "the saved render checkpoint is being reconciled"
+                        )
                     failure_time = _stamp()
                     render_state.update(
                         render_state=recovered_status,

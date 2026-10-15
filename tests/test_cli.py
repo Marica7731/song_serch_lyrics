@@ -1069,11 +1069,15 @@ class BatchMergedPromptTests(unittest.TestCase):
         comment_first_command = (
             repo_root / "dopus_user_commands" / "全文件夹识别（评论优先）.ouc"
         ).read_text(encoding="utf-8")
+        full_folder_wrapper = (repo_root / "run_comment_timestamp_precheck.bat").read_text(encoding="utf-8")
 
         self.assertIn("--asr-mode all", default_command)
         self.assertIn("--asr-source audio_first", default_command)
         self.assertIn("--asr-audio-format wav", default_command)
         self.assertIn("comment_audit", default_command)
+        self.assertIn("--primary-model faster_whisper.small", full_folder_wrapper)
+        self.assertIn("--remote-asr-model mlx-community/whisper-small-mlx", full_folder_wrapper)
+        self.assertNotIn("--remote-asr-model mlx-community/whisper-small-mlx", default_command)
         self.assertNotIn("clickData.func.qualifiers", default_command)
         self.assertIn("--asr-mode needs_asr", comment_first_command)
         self.assertIn("--asr-source audio_first", comment_first_command)

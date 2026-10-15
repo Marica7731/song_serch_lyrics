@@ -4,6 +4,7 @@
 
 ## 不可变约定
 
+- 全文件识别包装器的双机模型必须匹配：Windows CUDA 使用 `faster_whisper.small`，Mac MLX 显式使用 `mlx-community/whisper-small-mlx`。两端运行时和权重格式不同，计时按这对 Whisper small 部署记录；不能省略远端模型参数而落回通用 CLI 的 MOSS 默认值。直接使用 Python CLI 时仍按显式参数选择模型。
 - Biliup 上传与 Bilibili 投稿是两个独立动作。`autoUpload` / `autoStart` 控制文件上传；自动投稿是另一项设置。不要把“暂不投稿”解释成“暂不上传”，也不要为等待标题而关闭上传开关。
 - DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染；每条时间线只建立一个完整时间线渲染任务。`TargetDir` 使用 `E:\clip\a\%{Source Name}`，Resolve 按每个片段的 Source Name 展开到对应来源名称文件夹。保留预设的 Source Name 文件名及 `V1-` 编号规则，不创建 `_delivery_*` 或别名目录，也不重命名视频文件。Biliup 从对应来源文件夹导入。
 - 分辨率保持 `Timeline Resolution`。时间线 228 为横屏，229 为竖屏。4500 预设中的 MP4、AV1/NVIDIA、网络优化和 4500 Kb/s 等现有值不为本流程临时改写。

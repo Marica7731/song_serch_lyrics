@@ -74,8 +74,8 @@ set "LOG_FILE=%LOG_ROOT%\song_serch_lyrics_comment_timestamp_%ROOT_TAG%_%RANDOM%
 echo Persistent log: "%LOG_FILE%"
 >"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
 >>"%LOG_FILE%" echo [wrapper] root=%ROOT%
->>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS%
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
+>>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --remote-asr-model mlx-community/whisper-small-mlx %EXTRA_ARGS%
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --remote-asr-model mlx-community/whisper-small-mlx %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
 
 set "ERR=%ERRORLEVEL%"
 set "ORIGINAL_ERR=%ERR%"
@@ -143,8 +143,8 @@ echo Strict completion validation failed; automatically resuming once to fill ga
 echo Validation output is preserved at "%VALIDATION_OUTPUT%".
 set "RESUME_LOG=%LOG_FILE%.auto_resume.log"
 >"%RESUME_LOG%" echo [wrapper] auto_resume after teardown validation failure
->>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav
-python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
+>>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --remote-asr-model mlx-community/whisper-small-mlx --asr-mode all --asr-source audio_first --asr-audio-format wav
+python -m app.cli full-folder-identify "%ROOT%" --models faster_whisper:small --primary-model faster_whisper.small --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.482 --remote-asr-model mlx-community/whisper-small-mlx --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
 set "RESUME_ERR=%ERRORLEVEL%"
 >>"%RESUME_LOG%" echo [wrapper] exit_code=%RESUME_ERR%
 echo Auto-resume persistent log: "%RESUME_LOG%"

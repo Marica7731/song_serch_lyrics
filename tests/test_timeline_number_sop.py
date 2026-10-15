@@ -1173,6 +1173,13 @@ def test_failed_resolve_checkpoint_retries_after_bounded_backoff():
     assert timeline_sop._resolve_recovery_is_due("completed", None, now_epoch=101.0) is False
 
 
+def test_resolve_supervisor_recovers_worker_exit_with_stale_running_state():
+    assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 55492}, False)
+    assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "failed", "worker_pid": 55492}, False)
+    assert not timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 55492}, True)
+    assert not timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 0}, False)
+
+
 def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
     job = {
         "TimelineName": "Timeline 20",
@@ -3650,6 +3657,35 @@ def test_interrupted_resolve_plan_uses_full_edl_source_name_when_resolve_name_is
     assert result["invalid_outputs"] == []
     assert result["missing_outputs"] == []
     assert result["ranges"] == []
+
+
+def test_interrupted_resolve_without_imports_uses_one_full_timeline_recovery_job():
+    plan = {
+        "valid_outputs": ["E:/clip/a/source/V1-0001.mp4"],
+        "invalid_outputs": [],
+        "missing_outputs": ["E:/clip/a/source/V1-0002.mp4"],
+    }
+
+    assert batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        plan,
+        imported_video_ids=set(),
+        excluded_event_numbers=set(),
+    )
+    assert not batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        plan,
+        imported_video_ids={"sourceA"},
+        excluded_event_numbers=set(),
+    )
+    assert not batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        plan,
+        imported_video_ids=set(),
+        excluded_event_numbers={12},
+    )
+    assert not batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        {"valid_outputs": ["existing.mp4"], "invalid_outputs": [], "missing_outputs": []},
+        imported_video_ids=set(),
+        excluded_event_numbers=set(),
+    )
 
 
 @pytest.mark.parametrize(

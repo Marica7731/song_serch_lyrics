@@ -520,6 +520,16 @@ def _event(state_path: Path, *, timeline_number: int | None, state: str, detail:
     print(f"[{timestamp}]{suffix} [resolve_queue] {state} | {detail}", flush=True)
 
 
+def _can_recover_as_one_full_timeline_job(
+    recovery_plan: dict[str, Any],
+    *,
+    imported_video_ids: set[str],
+    excluded_event_numbers: set[int],
+) -> bool:
+    """Use the SOP's single Individual Clips job when the run has no outputs to preserve."""
+    return bool(recovery_plan.get("missing_outputs")) and not imported_video_ids and not excluded_event_numbers
+
+
 def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
@@ -905,6 +915,149 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                     )
                     _write_json(render_state_path, timeline_state)
                     _event(state_path, timeline_number=number, state="completed", detail="verified existing clips; no recovery render required")
+                    continue
+
+                if _can_recover_as_one_full_timeline_job(
+                    recovery_plan,
+                    imported_video_ids=imported_video_ids,
+                    excluded_event_numbers=excluded_events,
+                ):
+                    recovery_archive_root = root.parent / f"_{run_root.name}_full_timeline_recovery"
+                    archived_outputs: list[dict[str, Any]] = []
+                    for output_path_raw in recovery_plan["valid_outputs"]:
+                        output_path = Path(str(output_path_raw)).resolve()
+                        source_group = next(
+                            (group for group in groups if Path(str(group["target_dir"])).resolve() == output_path.parent),
+                            None,
+                        )
+                        if source_group is None:
+                            raise RuntimeError(f"Verified recovery output is outside its run-owned source folder: {output_path}")
+                        archive_dir = recovery_archive_root / str(source_group["video_id"])
+                        archive_dir.mkdir(parents=True, exist_ok=True)
+                        archive_path = archive_dir / output_path.name
+                        if archive_path.exists():
+                            raise RuntimeError(f"Full-timeline recovery archive destination already exists: {archive_path}")
+                        size_bytes = output_path.stat().st_size
+                        output_path.replace(archive_path)
+                        archived_outputs.append(
+                            {
+                                "source": str(output_path),
+                                "archive": str(archive_path),
+                                "bytes": size_bytes,
+                            }
+                        )
+                    expected_output_paths = sorted(
+                        set(recovery_plan["valid_outputs"] + recovery_plan["missing_outputs"])
+                    )
+                    if archived_outputs:
+                        archive_manifest_path = run_root / "logs" / f"full_timeline_recovery_archive_attempt{timeline_state.get('render_attempt')}.json"
+                        _write_json(
+                            archive_manifest_path,
+                            {
+                                "created_at": _stamp(),
+                                "archive_root": str(recovery_archive_root),
+                                "files": archived_outputs,
+                                "file_count": len(archived_outputs),
+                                "total_bytes": sum(int(item["bytes"]) for item in archived_outputs),
+                            },
+                        )
+                        _append_run_recovery_log(
+                            run_root,
+                            {
+                                "event": "unimported_partial_outputs_archived_for_full_timeline_retry",
+                                "timeline_number": number,
+                                "manifest": str(archive_manifest_path),
+                                "archive_root": str(recovery_archive_root),
+                                "files": len(archived_outputs),
+                                "bytes": sum(int(item["bytes"]) for item in archived_outputs),
+                            },
+                        )
+                    if not project.SetRenderSettings(settings):
+                        raise RuntimeError(f"Resolve rejected full-timeline recovery settings for Timeline {number}")
+                    job_id = project.AddRenderJob()
+                    if not job_id:
+                        raise RuntimeError(f"Resolve did not add one full-timeline recovery job for Timeline {number}")
+                    job_id = str(job_id)
+                    added_job_ids.append(job_id)
+                    job = next(
+                        (value for value in _job_values(project.GetRenderJobs()) if str(value.get("JobId") or "") == job_id),
+                        None,
+                    )
+                    status = _get_render_job_status(project, job_id)
+                    mismatches = _verify_render_job(
+                        job,
+                        status,
+                        timeline_name=name,
+                        source_names=[str(item.get("source_name") or "") for item in sources],
+                        expected_target_dir=str(target_template),
+                        acceptable_target_dirs=[str(root), str(root / Path(str(sources[0]["source_name"])).stem)],
+                    )
+                    if job and job.get("MarkIn") != first_frame:
+                        mismatches.append("recovery MarkIn differs from the first timeline clip")
+                    if job and job.get("MarkOut") != mark_out:
+                        mismatches.append("recovery MarkOut does not cover the full timeline")
+                    if mismatches:
+                        if str(status.get("JobStatus") or "").lower() == "ready":
+                            project.DeleteRenderJob(job_id)
+                            added_job_ids.remove(job_id)
+                        raise RuntimeError(
+                            f"Timeline {number} full-timeline recovery readback mismatch: " + "; ".join(mismatches)
+                        )
+                    recovered_job = {
+                        "job_id": job_id,
+                        "video_ids": [str(item.get("video_id") or "") for item in sources],
+                        "source_names": [Path(str(item.get("source_name") or "")).stem for item in sources],
+                        "target_dir_template": str(target_template),
+                        "mark_in": first_frame,
+                        "mark_out": mark_out,
+                        "range_start_index": 1,
+                        "range_end_index": len(items),
+                        "expected_output_paths": expected_output_paths,
+                        "readback": job,
+                        "status": status,
+                    }
+                    recovered_jobs = [recovered_job]
+                    queued.append(
+                        {
+                            "timeline_number": number,
+                            "run_root": str(run_root),
+                            "job_id": job_id,
+                            "render_job_index": 0,
+                            "recovery": True,
+                            "expected_output_paths": expected_output_paths,
+                        }
+                    )
+                    recovery_plans[number] = {
+                        "items": items,
+                        "groups": groups,
+                        "imported_video_ids": imported_video_ids,
+                        "excluded_event_numbers": excluded_events,
+                    }
+                    timeline_state.update(
+                        render_state="queued",
+                        render_job_id=job_id,
+                        render_job_ids=[job_id],
+                        render_error=None,
+                        render_target_directory=str(target_template),
+                        render_settings_applied=settings,
+                        render_job_readback=job,
+                        render_jobs=recovered_jobs,
+                        render_recovery_plan={
+                            "valid_outputs": [],
+                            "invalid_outputs": [],
+                            "missing_outputs": expected_output_paths,
+                            "mode": "one_full_timeline_individual_clips_job",
+                        },
+                    )
+                    _write_json(render_state_path, timeline_state)
+                    state.update(jobs=queued, updated_at=_stamp())
+                    _write_json(state_path, state)
+                    _event(
+                        state_path,
+                        timeline_number=number,
+                        state="recovery_queued",
+                        detail=f"jobs=1; mode=full-timeline Individual Clips; outputs={len(recovery_plan['missing_outputs'])}",
+                    )
                     continue
 
                 recovered_jobs: list[dict[str, Any]] = []
