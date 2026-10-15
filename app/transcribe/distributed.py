@@ -52,14 +52,15 @@ REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
 REMOTE_HEARTBEAT_SECONDS = 15.0
 _HOST_METRICS_LOCK = threading.Lock()
 
-# Calibrated from 2026-10-15 four-song official-lyrics run of the same Q4Mix-v2
-# weights: Windows WSL2 CPU 8 threads and Mac M5 Metal. Recalibrate when either
-# runtime or weights change; throughput history is keyed by primary model.
-WINDOWS_AUDIO_PER_WALL_SECOND = 945.649 / 650.860553
+# Calibrated from 2026-10-15 four-song official-lyrics runs of the same Q4Mix-v2
+# weights: Windows WSL2 CUDA (RTX 5070 Ti) and Mac M5 Metal. The Windows rate
+# uses the production worker's measured inference time; one-time worker startup
+# is modeled separately. Recalibrate when either runtime or weights change.
+WINDOWS_AUDIO_PER_WALL_SECOND = 945.6499 / 54.9452
 MAC_AUDIO_PER_WALL_SECOND = 945.6499 / 186.4644
 COMBINED_AUDIO_PER_WALL_SECOND = WINDOWS_AUDIO_PER_WALL_SECOND + MAC_AUDIO_PER_WALL_SECOND
 DEFAULT_REMOTE_SHARE = MAC_AUDIO_PER_WALL_SECOND / COMBINED_AUDIO_PER_WALL_SECOND
-WINDOWS_FIXED_STARTUP_SECONDS = 9.39
+WINDOWS_FIXED_STARTUP_SECONDS = 8.528
 MAC_FIXED_STARTUP_SECONDS = 7.453
 
 
@@ -305,6 +306,13 @@ def _measured_remote_share(work_root: Path, model: str | None = None) -> float |
     if win_rate <= 0 or mac_rate <= 0:
         return None
     return min(0.9, max(0.1, mac_rate / (mac_rate + win_rate)))
+
+
+def _throughput_model_key(primary_label: str, remote_model: str) -> str:
+    """Keep old CPU calibration from overriding the CUDA/Metal profile."""
+    if primary_label == "moss.q4mix-v2" and remote_model == DEFAULT_REMOTE_MODEL:
+        return "moss.q4mix-v2|windows-wsl2-cuda|mac-metal"
+    return primary_label
 
 
 # 每台主机初始只领走这个比例的任务，其余进共享池；先完成的一方从池中
@@ -1205,6 +1213,7 @@ def run_distributed_audio_asr(
             for task in pending_tasks(required)
             if task["task_id"] not in carried_low_quality_task_ids
         ]
+        throughput_model = _throughput_model_key(primary_label, remote_model)
         probe = {"host": remote_host, "available": False, "error": "remote disabled"}
         if remote_mode != "off" and pending:
             probe = probe_remote_mac(remote_host, connect_timeout_seconds)
@@ -1217,7 +1226,7 @@ def run_distributed_audio_asr(
                 connect_timeout_seconds=connect_timeout_seconds,
             )
 
-        measured_share = _measured_remote_share(work_root)
+        measured_share = _measured_remote_share(work_root, model=throughput_model)
         effective_share = (
             measured_share if measured_share is not None else remote_share
         )
@@ -1259,6 +1268,7 @@ def run_distributed_audio_asr(
             "started_at": time.time(),
             "remote_share_used": effective_share,
             "remote_share_measured": measured_share,
+            "throughput_model_key": throughput_model,
             "hosts": {
                 host: {
                     "planned": len(tasks),
@@ -1352,7 +1362,7 @@ def run_distributed_audio_asr(
                 host,
                 elapsed_seconds=float(result.get("elapsed_seconds") or 0.0),
                 completed_duration_seconds=done_duration,
-                model=primary_label,
+                model=throughput_model,
             )
 
         pool: list[dict[str, Any]] = []

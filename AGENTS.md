@@ -53,7 +53,7 @@
 - **评论区 HTTP 429**：`scripts/fetch_comments_firefox_cookies.py --all-missing` 用 yt-dlp + Firefox cookie 抓评论，写入 `youtube_comment_raw/<id>.info.json`，再重跑评论预检即可。别用旧 `E:\DOWNLOAD\cookies.txt`（失效）。
 - **复合/插入事件缺源**：EDL 行 `src_in=00:00:00:00` 且无 `Source File Path` 时，fallback 到渲染切片 `V1-xxxx_<id>.mp4`（`build_slice_plan` 已处理：源时长超出就整片，否则 `-ss 0` 正常切）。
 - **残缺 WAV**：materialize 探测到 0 时长/无音频流自动删了重建（`CorruptOutputError`），不用管。
-- **当前 ASR 默认**：使用 MOSS Transcribe-Diarize Q4Mix-v2。Windows 通过 WSL2 CPU 8 线程运行常驻 C API worker；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
+- **当前 ASR 默认**：使用 MOSS Transcribe-Diarize Q4Mix-v2。Windows 通过 WSL2 CUDA 运行常驻 C API worker，启动时强制 `MTD_DEVICE=cuda` 并校验运行日志实际选择 `CUDA0`；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。Windows CUDA 运行库位于被忽略的 `.runtime/moss/wsl-cuda/lib/`，需能通过 `/usr/lib/wsl/lib` 加载 Windows GPU 驱动。吞吐历史必须按模型和运行时配置隔离；旧 WSL CPU、small 或 MLX 数据不能覆盖 CUDA/Metal 分配。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
 - **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。这些是启发式标签，不代表转写不可用；保留主 ASR 正文并把低质量标记写入提示词。
 
 ## 关键文件

@@ -372,10 +372,10 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument(
         "--remote-asr-share",
         type=float,
-        default=0.777,
+        default=0.228,
         help=(
             "Mac steady-state ASR capacity share before measured startup adjustment; "
-            "the default is calibrated on 2026-10-15 using the same MOSS Q4Mix-v2 weights on both hosts."
+            "the default is calibrated on 2026-10-15 using the same MOSS Q4Mix-v2 weights on Windows CUDA and Mac Metal."
         ),
     )
     full_folder.add_argument("--remote-asr-model", default="moss:q4mix-v2")

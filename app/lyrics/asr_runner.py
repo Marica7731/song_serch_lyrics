@@ -77,6 +77,8 @@ class _MossWslServer:
         self._stdout_lines: queue.Queue[str | None] = queue.Queue()
         self._stderr_tail: list[str] = []
         self._stderr_lock = threading.Lock()
+        self._backend_event = threading.Event()
+        self._selected_backend: str | None = None
         self._worker_path: str | None = None
         self._model_path: str | None = None
         self._library_path: str | None = None
@@ -107,6 +109,9 @@ class _MossWslServer:
             with self._stderr_lock:
                 target_tail.append(line.rstrip())
                 del target_tail[:-40]
+                if "backend:" in line.casefold():
+                    self._selected_backend = line.rstrip()
+                    self._backend_event.set()
 
     def _next_json(self, timeout: float) -> dict:
         try:
@@ -133,13 +138,15 @@ class _MossWslServer:
         stderr_tail: list[str] = []
         self._stdout_lines = stdout_lines
         self._stderr_tail = stderr_tail
+        self._backend_event.clear()
+        self._selected_backend = None
         self._model_path = str(model_path.resolve())
         self._library_path = str(library_path.resolve())
         self._worker_path = str(worker_path.resolve())
         command = [
             "wsl.exe", "--exec", "env",
-            f"LD_LIBRARY_PATH={_windows_path_to_wsl(library_path.parent)}",
-            "MT_KV_F16=1", "MT_KV_EVICT_S=45", "MTD_THREADS=8", "OMP_NUM_THREADS=8",
+            f"LD_LIBRARY_PATH={_windows_path_to_wsl(library_path.parent)}:/usr/lib/wsl/lib",
+            "MTD_DEVICE=cuda", "MT_KV_F16=1", "MT_KV_EVICT_S=45", "MTD_THREADS=8", "OMP_NUM_THREADS=8",
             "python3", "-u", _windows_path_to_wsl(worker_path),
             "--library", _windows_path_to_wsl(library_path),
             "--model", _windows_path_to_wsl(model_path),
@@ -163,9 +170,21 @@ class _MossWslServer:
         threading.Thread(target=self._read_stdout, args=(self._process, stdout_lines), daemon=True).start()
         threading.Thread(target=self._read_stderr, args=(self._process, stderr_tail), daemon=True).start()
         ready = self._next_json(timeout=300)
-        if not ready.get("ready") or ready.get("model_sha256") != "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2":
+        if (
+            not ready.get("ready")
+            or ready.get("model_sha256") != "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2"
+            or ready.get("device") != "wsl2-cuda"
+        ):
             self._stop()
             raise RuntimeError("MOSS WSL worker did not verify the expected Q4Mix v2 model")
+        if not self._backend_event.wait(timeout=10):
+            self._stop()
+            raise RuntimeError("MOSS WSL CUDA backend did not report its selected device")
+        with self._stderr_lock:
+            backend_line = self._selected_backend or ""
+        if "backend: cuda0" not in backend_line.casefold():
+            self._stop()
+            raise RuntimeError(f"MOSS WSL expected CUDA0 but selected another backend: {backend_line[-300:]}")
 
     def request(
         self,
@@ -215,7 +234,7 @@ def _transcribe_moss_wsl(
     root = Path(model_root or r"D:\music_id_models").resolve()
     model_path = root / model_files[model_size]
     repo_root = Path(__file__).resolve().parents[2]
-    library_path = repo_root / ".runtime" / "moss" / "wsl" / "lib" / "libmoss_td.so"
+    library_path = repo_root / ".runtime" / "moss" / "wsl-cuda" / "lib" / "libmoss_td.so"
     worker_path = repo_root / "scripts" / "moss_capi_worker.py"
     for required in (model_path, library_path, worker_path, Path(segment_wav)):
         if not required.is_file():
@@ -237,7 +256,7 @@ def _transcribe_moss_wsl(
     )
     if not result.get("text") or not result.get("segments"):
         raise RuntimeError("MOSS returned no timestamped transcription segments")
-    result.update({"engine": "moss", "model_size": model_size, "device": "wsl2-cpu"})
+    result.update({"engine": "moss", "model_size": model_size, "device": "wsl2-cuda"})
     return result
 
 

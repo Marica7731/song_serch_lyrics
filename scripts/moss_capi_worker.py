@@ -18,6 +18,12 @@ ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
 MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2"
 
 
+def _device_name() -> str:
+    if sys.platform == "darwin":
+        return "metal"
+    return "wsl2-cuda" if os.environ.get("MTD_DEVICE", "").lower() == "cuda" else "wsl2-cpu"
+
+
 def _emit_event(event: str, **payload: Any) -> None:
     print(EVENT_PREFIX + json.dumps({"event": event, **payload}, ensure_ascii=False), file=sys.stderr, flush=True)
 
@@ -84,7 +90,7 @@ def _single(args: argparse.Namespace) -> int:
         result = _transcribe(library, context, audio_path, args.language)
     finally:
         library.moss_transcribe_capi_free(context)
-    result.update({"engine": "moss_capi", "model": "moss:q4mix-v2", "model_file": Path(args.model).name, "engine_revision": ENGINE_REVISION, "model_load_seconds": round(load_seconds, 4), "audio_seconds": round(_audio_seconds(audio_path), 4), "device": "wsl2-cpu" if sys.platform != "darwin" else "metal"})
+    result.update({"engine": "moss_capi", "model": "moss:q4mix-v2", "model_file": Path(args.model).name, "engine_revision": ENGINE_REVISION, "model_load_seconds": round(load_seconds, 4), "audio_seconds": round(_audio_seconds(audio_path), 4), "device": _device_name()})
     print(json.dumps(result, ensure_ascii=False), flush=True)
     return 0
 
@@ -95,7 +101,7 @@ def _serve(args: argparse.Namespace) -> int:
     if model_hash != MODEL_SHA256:
         raise RuntimeError(f"unexpected MOSS model SHA256: {model_hash}")
     library, context, load_seconds = _load_context(Path(args.library), model_path, args.threads, args.kv_evict_seconds)
-    print(json.dumps({"ready": True, "model_sha256": model_hash, "model_load_seconds": round(load_seconds, 4)}, ensure_ascii=False), flush=True)
+    print(json.dumps({"ready": True, "model_sha256": model_hash, "model_load_seconds": round(load_seconds, 4), "device": _device_name()}, ensure_ascii=False), flush=True)
     try:
         for line in sys.stdin:
             request: dict[str, Any] = {}
@@ -111,7 +117,7 @@ def _serve(args: argparse.Namespace) -> int:
                     "engine_revision": ENGINE_REVISION,
                     "model_load_seconds": round(load_seconds, 4),
                     "audio_seconds": round(_audio_seconds(audio_path), 4),
-                    "device": "wsl2-cpu",
+                    "device": _device_name(),
                 })
                 print(json.dumps({"id": request.get("id"), "ok": True, "result": result}, ensure_ascii=False), flush=True)
             except Exception as exc:  # noqa: BLE001 - return one task failure without losing the loaded context.

@@ -394,6 +394,17 @@ class DistributedAsrTests(unittest.TestCase):
             distributed._record_host_throughput(root, "mac", 20, 100, model="moss.q4mix-v2")
             self.assertAlmostEqual(distributed._measured_remote_share(root, model="moss.q4mix-v2"), 1 / 3)
 
+    def test_q4mix_cuda_profile_does_not_reuse_old_cpu_calibration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            distributed._record_host_throughput(root, "windows", 10, 100, model="moss.q4mix-v2")
+            distributed._record_host_throughput(root, "mac", 20, 100, model="moss.q4mix-v2")
+            profile = distributed._throughput_model_key("moss.q4mix-v2", "moss:q4mix-v2")
+
+            self.assertNotEqual(profile, "moss.q4mix-v2")
+            self.assertIsNone(distributed._measured_remote_share(root, model=profile))
+            self.assertAlmostEqual(distributed.DEFAULT_REMOTE_SHARE, 0.2276, places=3)
+
     def test_remote_wrapper_removes_windows_transfer_staging_after_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             work_root = Path(tmp) / "work"
