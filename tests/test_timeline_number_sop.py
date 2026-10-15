@@ -4027,6 +4027,23 @@ def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
     assert timeline_sop._find_persistent_asr_log(console_path, log_dir) == latest_log
 
 
+def test_terminal_moss_no_transcript_requires_completed_auto_language_review(tmp_path: Path):
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    console_path = tmp_path / "asr_wrapper_console.log"
+    persistent_log = log_dir / "latest-attempt.log"
+    console_path.write_text(f"Persistent log: {persistent_log}\n", encoding="utf-8")
+
+    persistent_log.write_text(
+        "MOSS returned no timestamped transcription segments after one language=auto review\n",
+        encoding="utf-8",
+    )
+    assert timeline_sop._terminal_asr_no_transcript_detail(console_path, log_dir)
+
+    persistent_log.write_text("MOSS returned no timestamped transcription segments\n", encoding="utf-8")
+    assert timeline_sop._terminal_asr_no_transcript_detail(console_path, log_dir) is None
+
+
 def test_submitted_gpt_receipt_emits_one_chinese_feishu_notice(tmp_path: Path, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda text: sent.append(text) or True)

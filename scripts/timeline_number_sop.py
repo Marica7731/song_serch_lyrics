@@ -46,6 +46,9 @@ MCP_IMPORT_MAX_ATTEMPTS = 2
 VIDEO_ID_RE = re.compile(r"\[([A-Za-z0-9_-]{11})\]")
 DATE_ID_RE = re.compile(r"\[(\d{4}-\d{2}-\d{2})\]\[([A-Za-z0-9_-]{11})\]")
 PERSISTENT_LOG_RE = re.compile(r'Persistent log:\s*"?(.+?)"?\s*$', re.IGNORECASE)
+TERMINAL_ASR_NO_TRANSCRIPT_MARKER = (
+    "MOSS returned no timestamped transcription segments after one language=auto review"
+)
 TERMINAL_ASR_KEYS = {
     "root_dir",
     "workflow_finished_at",
@@ -1283,6 +1286,22 @@ def _find_persistent_asr_log(console_path: Path, fallback_log_dir: Path) -> Path
         reverse=True,
     )
     return candidates[0] if candidates else None
+
+
+def _terminal_asr_no_transcript_detail(console_path: Path, fallback_log_dir: Path) -> str | None:
+    log_path = _find_persistent_asr_log(console_path, fallback_log_dir)
+    if not log_path:
+        return None
+    try:
+        text = log_path.read_text(encoding="utf-8-sig", errors="replace")[-250_000:]
+    except OSError:
+        return None
+    if TERMINAL_ASR_NO_TRANSCRIPT_MARKER not in text:
+        return None
+    return (
+        "MOSS produced no timestamped transcript after its single same-weight language=auto review; "
+        f"the unresolved task is retained in {log_path}"
+    )
 
 
 def _parse_asr_terminal_json(log_path: Path, expected_root: Path) -> dict[str, Any]:
@@ -3011,6 +3030,23 @@ def run_timeline_sop(
                 ledger.record("asr", "completed", "复用同一运行目录中已验证的 ASR 终态回执")
             except Exception as exc:  # noqa: BLE001 - rebuild only an invalid/incomplete ASR checkpoint.
                 asr_error = f"saved ASR checkpoint needs recovery: {type(exc).__name__}: {exc}"
+                terminal_detail = _terminal_asr_no_transcript_detail(asr_console, log_dir)
+                if terminal_detail:
+                    asr_done = True
+                    asr_error = terminal_detail
+                    ledger.record(
+                        "asr",
+                        "failed",
+                        terminal_detail,
+                        next_action="Keep the task unresolved; only retry after an explicit model or decoding change.",
+                    )
+                    ledger.record(
+                        "private_publish_and_web_gpt",
+                        "failed",
+                        "The full-source ASR prompt was not sent because one task has no transcript; no partial prompt was submitted.",
+                        next_action="Resume this same run only after the missing task has a verified transcript.",
+                    )
+                    gpt_result = {"status": "failed", "reason": terminal_detail}
         if not asr_done:
             asr_attempt += 1
             try:
@@ -3090,8 +3126,26 @@ def run_timeline_sop(
                     asr_error = f"{type(exc).__name__}: {exc}"
                     asr_process = None
                     asr_reader = None
-                    asr_retry_after = now + 5.0
-                    ledger.record("asr", "running", f"ASR未产出完整终态回执，5秒后自动续跑 attempt={asr_attempt}: {asr_error}")
+                    terminal_detail = _terminal_asr_no_transcript_detail(asr_console, log_dir)
+                    if terminal_detail:
+                        asr_done = True
+                        asr_error = terminal_detail
+                        ledger.record(
+                            "asr",
+                            "failed",
+                            terminal_detail,
+                            next_action="Keep the task unresolved; only retry after an explicit model or decoding change.",
+                        )
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "failed",
+                            "The full-source ASR prompt was not sent because one task has no transcript; no partial prompt was submitted.",
+                            next_action="Resume this same run only after the missing task has a verified transcript.",
+                        )
+                        gpt_result = {"status": "failed", "reason": terminal_detail}
+                    else:
+                        asr_retry_after = now + 5.0
+                        ledger.record("asr", "running", f"ASR未产出完整终态回执，5秒后自动续跑 attempt={asr_attempt}: {asr_error}")
                 no_progress_since = now
             elif not asr_done and asr_process and now - asr_start_monotonic > ASR_TIMEOUT_SECONDS:
                 try:
@@ -3481,7 +3535,7 @@ def run_timeline_sop(
             asr_terminal = asr_done
             resolve_terminal = resolve_process.poll() is not None
             gpt_state = (ledger.state["lanes"].get("private_publish_and_web_gpt") or {}).get("state")
-            gpt_terminal = gpt_result is not None and gpt_result.get("status") == "submitted"
+            gpt_terminal = gpt_result is not None and gpt_result.get("status") in {"submitted", "failed"}
             if (
                 resolve_terminal
                 and asr_terminal

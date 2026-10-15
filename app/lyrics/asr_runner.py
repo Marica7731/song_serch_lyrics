@@ -255,7 +255,24 @@ def _transcribe_moss_wsl(
         timeout=timeout,
     )
     if not result.get("text") or not result.get("segments"):
-        raise RuntimeError("MOSS returned no timestamped transcription segments")
+        if str(language).strip().lower() != "auto":
+            print(
+                f"ASR_LANGUAGE_AUTO_REVIEW source={audio_path.name} reason=no_timestamped_segments",
+                flush=True,
+            )
+            result = _MOSS_WSL_SERVER.request(
+                audio_path,
+                "auto",
+                model_path=model_path,
+                library_path=library_path,
+                worker_path=worker_path,
+                timeout=timeout,
+            )
+        if not result.get("text") or not result.get("segments"):
+            raise RuntimeError(
+                "MOSS returned no timestamped transcription segments after one language=auto review"
+            )
+        result["language_review"] = "auto_after_empty_output"
     result.update({"engine": "moss", "model_size": model_size, "device": "wsl2-cuda"})
     return result
 

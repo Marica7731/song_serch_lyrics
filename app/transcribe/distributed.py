@@ -185,6 +185,35 @@ def pending_tasks(tasks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return [task for task in tasks if not _is_resume_srt_usable(Path(task["srt_path"]))]
 
 
+def _terminal_no_transcript_task_ids(host_results: dict[str, Any]) -> set[str]:
+    marker = "MOSS returned no timestamped transcription segments after one language=auto review"
+    task_ids: set[str] = set()
+    for host_result in host_results.values():
+        if not isinstance(host_result, dict):
+            continue
+        for failure in host_result.get("failures") or []:
+            if not isinstance(failure, dict) or marker not in str(failure.get("error") or ""):
+                continue
+            task_id = str(failure.get("task_id") or "").strip()
+            if task_id:
+                task_ids.add(task_id)
+    return task_ids
+
+
+def _windows_fallback_tasks(
+    required: Iterable[dict[str, Any]],
+    carried_low_quality_task_ids: set[str],
+    host_results: dict[str, Any],
+) -> list[dict[str, Any]]:
+    terminal_no_transcript_ids = _terminal_no_transcript_task_ids(host_results)
+    return [
+        task
+        for task in pending_tasks(required)
+        if task["task_id"] not in carried_low_quality_task_ids
+        and task["task_id"] not in terminal_no_transcript_ids
+    ]
+
+
 def _previous_terminal_low_quality_task_ids(
     previous: dict[str, Any],
     fingerprint: str,
@@ -204,6 +233,10 @@ def _previous_terminal_low_quality_task_ids(
     if previous.get("status") == "complete_with_low_quality":
         candidate_ids.update(str(value) for value in previous.get("low_quality_evidence_task_ids", []))
     elif previous.get("status") == "incomplete" and previous.get("finished_at"):
+        # A run can be incomplete because one task produced no SRT even though
+        # other tasks already have retained weak-evidence SRTs. Carry those
+        # outputs forward instead of spending another pass on them.
+        candidate_ids.update(str(value) for value in previous.get("low_quality_evidence_task_ids", []))
         remaining_ids = {str(value) for value in previous.get("remaining_task_ids", [])}
         fallback = (previous.get("hosts") or {}).get("windows_fallback") or {}
         fallback_planned = int(fallback.get("planned") or 0)
@@ -1466,11 +1499,18 @@ def run_distributed_audio_asr(
                     run_manifest.setdefault("hosts", {})[host] = host_results[host]
                     _atomic_write_json(manifest_path, run_manifest)
 
-        still_pending = [
-            task
-            for task in pending_tasks(required)
-            if task["task_id"] not in carried_low_quality_task_ids
-        ]
+        terminal_no_transcript_ids = _terminal_no_transcript_task_ids(host_results)
+        still_pending = _windows_fallback_tasks(required, carried_low_quality_task_ids, host_results)
+        if terminal_no_transcript_ids:
+            emit_progress(
+                {
+                    "event": "terminal_no_transcript_fallback_suppressed",
+                    "host": "coordinator",
+                    "phase": "fallback",
+                    "planned": len(terminal_no_transcript_ids),
+                    "task_ids": sorted(terminal_no_transcript_ids),
+                }
+            )
         fallback_result: dict[str, Any] = {"planned": 0, "completed": 0, "failed": 0}
         if still_pending:
             emit_progress(
@@ -1571,6 +1611,7 @@ def run_distributed_audio_asr(
                     "low_quality_evidence_count": len(low_quality_evidence_ids),
                     "low_quality_evidence_task_ids": sorted(low_quality_evidence_ids),
                     "remaining_task_ids": [task["task_id"] for task in remaining],
+                    "terminal_no_transcript_task_ids": sorted(terminal_no_transcript_ids),
                     "status": (
                         "complete_with_low_quality"
                         if not remaining and remote_cleanup_verified and low_quality_evidence_ids

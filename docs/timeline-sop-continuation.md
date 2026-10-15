@@ -33,6 +33,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 ### ASR → 私库提示词 → GPT
 
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
+- ASR 回执不完整时，续跑复用已落盘的低质量弱证据 SRT，并仅补跑没有可用 SRT 的任务；弱证据标记继续进入提示词。
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；自动恢复器继续使用完整 V3 提示词，从已完成的识别检查点恢复，不重跑 Resolve 或 Biliup 导入。
 - `chatgpt_send_receipt.json` 为本轮新的 `submitted` 且带浏览器任务编号时，该次发送已有终态，不重发。

@@ -250,6 +250,80 @@ class DistributedAsrTests(unittest.TestCase):
             self.assertEqual(manifest["remaining_task_ids"], [])
             self.assertEqual(manifest["low_quality_evidence_task_ids"], [task["task_id"]])
 
+    def test_incomplete_run_reuses_low_quality_evidence_and_only_retries_missing_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_root = root / "work"
+            audio_paths = [
+                work_root / "video" / "V1-0001_aaa11111111.wav",
+                work_root / "video" / "V1-0002_aaa11111111.wav",
+            ]
+            for audio in audio_paths:
+                _write_wav(audio, 1)
+            required = distributed.build_required_tasks(
+                {"aaa11111111": [str(audio) for audio in audio_paths]},
+                "moss.q4mix-v2",
+            )
+            weak_task, missing_task = required
+            _write_low_quality_srt(Path(weak_task["srt_path"]))
+            fingerprint = distributed.required_task_fingerprint(required, "moss.q4mix-v2")
+            previous = {
+                "task_fingerprint": fingerprint,
+                "status": "incomplete",
+                "finished_at": 1.0,
+                "low_quality_evidence_task_ids": [weak_task["task_id"]],
+                "remaining_task_ids": [missing_task["task_id"]],
+                "hosts": {"windows_fallback": {"planned": 1, "failed": 1}},
+            }
+
+            carried = distributed._previous_terminal_low_quality_task_ids(previous, fingerprint, required)
+            pending = [
+                task
+                for task in distributed.pending_tasks(required)
+                if task["task_id"] not in carried
+            ]
+
+            self.assertEqual(carried, {weak_task["task_id"]})
+            self.assertEqual([task["task_id"] for task in pending], [missing_task["task_id"]])
+
+    def test_auto_review_no_transcript_failure_is_not_sent_to_same_model_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_root = root / "work"
+            audio_paths = [
+                work_root / "video" / "V1-0001_aaa11111111.wav",
+                work_root / "video" / "V1-0002_aaa11111111.wav",
+            ]
+            for audio in audio_paths:
+                _write_wav(audio, 1)
+            required = distributed.build_required_tasks(
+                {"aaa11111111": [str(audio) for audio in audio_paths]},
+                "moss.q4mix-v2",
+            )
+            terminal_task, retryable_task = required
+            host_results = {
+                "windows": {
+                    "failures": [
+                        {
+                            "task_id": terminal_task["task_id"],
+                            "error": (
+                                "RuntimeError: MOSS returned no timestamped transcription segments "
+                                "after one language=auto review"
+                            ),
+                        }
+                    ]
+                }
+            }
+
+            self.assertEqual(
+                distributed._terminal_no_transcript_task_ids(host_results),
+                {terminal_task["task_id"]},
+            )
+            self.assertEqual(
+                [task["task_id"] for task in distributed._windows_fallback_tasks(required, set(), host_results)],
+                [retryable_task["task_id"]],
+            )
+
     def test_windows_progress_reports_active_task_and_terminal_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
