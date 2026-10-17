@@ -1,0 +1,106 @@
+[
+  {
+    "clip_id": "V1-0109",
+    "video_id": "iKffRAFnBi8",
+    "title": "渋谷川",
+    "artist": "ゆいちゃんず(欅坂46)",
+    "stage": 1,
+    "issue": "新版整段标点，完全没有有效歌词",
+    "anchors": [
+      "忘れられたように都会の隅で",
+      "バス通りを歩きながら古川橋"
+    ],
+    "lyrics_url": "https://api.uta-net.com/song/205636/"
+  },
+  {
+    "clip_id": "V1-0114",
+    "video_id": "iKffRAFnBi8",
+    "title": "W-KEYAKIZAKAの詩",
+    "artist": "欅＆けやき坂組(欅坂46)",
+    "stage": 1,
+    "issue": "新版逗号循环，没有有效歌词",
+    "anchors": [
+      "どこで僕は坂を上り始めたんだろう",
+      "平坦だと信じていた目の前の道"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/227213/"
+  },
+  {
+    "clip_id": "V1-0092",
+    "video_id": "RA-jwd8B4xY",
+    "title": "群青",
+    "artist": "YOASOBI",
+    "stage": 1,
+    "issue": "新版重复无意义标签但保留部分有效歌词",
+    "anchors": [
+      "渋谷の街に朝が降る",
+      "本当の声を響かせてよ"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/290004/"
+  },
+  {
+    "clip_id": "V1-0064",
+    "video_id": "bA7oVacBruQ",
+    "title": "くだらないの中に",
+    "artist": "星野源",
+    "stage": 1,
+    "issue": "正常对照：新版部分歌词较清楚",
+    "anchors": [
+      "髪の毛の匂いを嗅ぎあって",
+      "僕は時代のものじゃなくて"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/109570/"
+  },
+  {
+    "clip_id": "V1-0149",
+    "video_id": "VlOs6c77jIU",
+    "title": "Family Song",
+    "artist": "星野源",
+    "stage": 2,
+    "issue": "新版标点循环，没有有效歌词",
+    "anchors": [
+      "救急車のサイレンが",
+      "夕方のメロディに"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/234134/"
+  },
+  {
+    "clip_id": "V1-0013",
+    "video_id": "MSlCD1TGqiE",
+    "title": "空の青さを知る人よ",
+    "artist": "あいみょん",
+    "stage": 2,
+    "issue": "新版连字符及音节循环但保留少量歌词",
+    "anchors": [
+      "ホラー映画とキャラメル味のキス",
+      "君の横顔を探している"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/274155/"
+  },
+  {
+    "clip_id": "V1-0046",
+    "video_id": "Ow8Nzfiad6k",
+    "title": "今すぐKiss Me",
+    "artist": "LINDBERG",
+    "stage": 2,
+    "issue": "新版大段英文乱码但仍有明确歌词",
+    "anchors": [
+      "ドキドキすることやめられない",
+      "身に付けた変化球も"
+    ],
+    "lyrics_url": "https://www.uta-net.com/song/731/"
+  },
+  {
+    "clip_id": "V1-0058",
+    "video_id": "Ow8Nzfiad6k",
+    "title": "蛍",
+    "artist": "サザンオールスターズ",
+    "stage": 2,
+    "issue": "短片段对照，考查少量歌词的可检索性",
+    "anchors": [
+      "愛の歌が途絶えるように",
+      "青空は悲しい空"
+    ],
+    "lyrics_url": "https://southernallstars.jp/lyrics/detail/527/"
+  }
+]
