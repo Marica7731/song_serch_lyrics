@@ -28,7 +28,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
 - `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；低于 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
-- 多时间线批次保留每条时间线独立可复制的 V3 小提示词；父批次发送时必须按原输入顺序聚合全部子时间线来源 ID。用户复制其中一条提示词不代表生产聚合缺来源，验收以父批次 V3、`included_timelines`/`source_video_ids` 清单和新的 `submitted` 回执为准。批次完成报告使用 `timeline_batch_timing_report.md`，分别列出 Resolve 实际渲染、排队等待、Biliup 最终队列回读和 GPT 提交时刻。
+- 多时间线批次保留每条时间线独立可复制的 V3 小提示词。若实际使用父批次合并提交，按原输入顺序聚合全部子时间线来源 ID，并核对父级清单、完整上下文和新的 `submitted` 回执；若按子时间线分别提交，则逐条核对子提示词、上下文和各自新的 `submitted` 回执，不要求不存在的父级合并文件或回执。无论采用哪条路径，缺少一个子时间线的有效回执都不能算整批 GPT 完成。批次完成报告使用 `timeline_batch_timing_report.md`，分别列出 Resolve 实际渲染、排队等待、Biliup 最终队列回读和 GPT 提交时刻。
 - 收据停在 `dispatching`、`import_request_in_flight` 或 `reconciling` 时，先从实时 `list_sessions`、`get_session` 和 `list_upload_queue` 读取稿件来源、模板、分P文件名/数量与队列文件名。完整匹配后补齐回执；稿件已存在但只缺少部分文件时，仅向该会话追加实时读回确认缺少的文件；稿件完整而队列缺项时，使用应用的幂等入队操作并重新读取队列。只有连续至少 3 次成功实时读取且累计至少 20 秒确认本次稿件和队列都不存在，才允许一次受限重试。服务暂时离线时保留 `reconciling` 并在服务恢复后继续读取；不得只凭历史回执宣称结果不明，也不得因读回失败盲目重放。不要用历史同源投稿核验替代这项单次任务结果追踪。
 - 该工作线在所有成片已出现在 Biliup 上传队列时已经完成；不需要等待文件传输或投稿。
 

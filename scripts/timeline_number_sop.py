@@ -6239,6 +6239,8 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         lane = (state.get("lanes") or {}).get("biliup_import") or {}
         prompt_path = run_root / "网页版GPT大搜歌提示词_V3.md"
         prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.is_file() else ""
+        child_context = _read_json(run_root / "biliup_v3_context.json")
+        child_gpt_receipt = _read_json(run_root / "chatgpt_send_receipt.json")
         child_prompt_source_count = sum(source_id in prompt_text for source_id in source_ids)
         child_prompt_covers_sources = bool(source_ids) and all(source_id in prompt_text for source_id in source_ids)
         run_rows.append({
@@ -6252,6 +6254,8 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             "import_timing": import_timing,
             "lane_finished_at": lane.get("finished_at"),
             "child_prompt_path": prompt_path if prompt_text else None,
+            "child_context": child_context,
+            "child_gpt_receipt": child_gpt_receipt,
             "child_prompt_source_count": child_prompt_source_count,
             "child_prompt_covers_sources": child_prompt_covers_sources,
         })
@@ -6292,17 +6296,45 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         gpt_prompt_text,
         all_source_ids,
     )
+    aggregate_manifest_matches = bool(
+        aggregate_manifest
+        and {int(value) for value in aggregate_manifest.get("included_timelines", []) if str(value).isdigit()}
+        == expected_timeline_set
+        and str(aggregate_manifest.get("batch_id") or "") == str(manifest.get("batch_id") or "")
+    )
+    aggregate_submission_receipt = (
+        isinstance(gpt_receipt, dict)
+        and gpt_receipt.get("status") == "submitted"
+        and bool(gpt_receipt.get("job_id"))
+    )
+    aggregate_submission_covers_batch = bool(
+        aggregate_manifest_matches
+        and aggregate_ids_match
+        and aggregate_prompt_covers_sources
+        and aggregate_field_coverage["complete"]
+        and aggregate_submission_receipt
+    )
     for row in run_rows:
         child_path = row.get("child_prompt_path")
         child_text = child_path.read_text(encoding="utf-8") if isinstance(child_path, Path) and child_path.is_file() else ""
         child_field_coverage = _v3_prompt_context_coverage(
-            aggregate_context,
+            row.get("child_context"),
             child_text,
             list(row["source_ids"]),
         )
         row["child_prompt_source_count"] = child_field_coverage["covered_count"]
         row["child_prompt_covers_sources"] = child_field_coverage["complete"]
-    submitted = isinstance(gpt_receipt, dict) and gpt_receipt.get("status") == "submitted" and bool(gpt_receipt.get("job_id"))
+        child_receipt = row.get("child_gpt_receipt")
+        child_submitted = (
+            isinstance(child_receipt, dict)
+            and child_receipt.get("status") == "submitted"
+            and bool(child_receipt.get("job_id"))
+        )
+        row["child_gpt_submitted"] = child_submitted or aggregate_submission_covers_batch
+        row["child_gpt_receipt_origin"] = "child" if child_submitted else "parent" if aggregate_submission_covers_batch else "none"
+        row["child_gpt_effective_receipt"] = child_receipt if child_submitted else gpt_receipt if aggregate_submission_covers_batch else {}
+    child_submitted_count = sum(bool(row["child_gpt_submitted"]) for row in run_rows)
+    timeline_label = ",".join(str(value) for value in timeline_numbers)
     child_prompt_coverage = "; ".join(
         f"Timeline {row['timeline_number']} {row['child_prompt_source_count']}/{len(row['source_ids'])}"
         for row in run_rows
@@ -6375,18 +6407,38 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
 
     lines.extend([
         "",
-        "## 41/42 提示词与网页 GPT 覆盖",
+        f"## Timeline {timeline_label} 提示词与网页 GPT 覆盖",
         "",
-        f"- 子时间线 V3 提示词按时间线分别保留；来源覆盖 {child_prompt_coverage or '未测得'}；"
+        f"- 子时间线 V3 提示词按时间线分别保留；必需字段覆盖 {child_prompt_coverage or '未测得'}；"
         f"各自完整：{'是' if all(row['child_prompt_covers_sources'] for row in run_rows) else '否'}。",
-        f"- 父批次清单覆盖时间线 `{(aggregate_manifest or {}).get('included_timelines') or '未找到'}`；"
-        f"来源 ID 顺序与 41/42 输入完全一致：{'是' if aggregate_ids_match else '否'}。",
-        f"- 合并 V3 正文包含全部 {len(all_source_ids)} 个来源 ID：{'是' if aggregate_prompt_covers_sources else '否'}。",
-        f"- 父批次 V3 命名上下文必需字段覆盖：{aggregate_field_coverage['covered_count']}/{aggregate_field_coverage['required_count']}；"
-        f"上下文完整且顺序匹配：{'是' if aggregate_field_coverage['complete'] else '否'}。",
-        f"- 本轮 GPT submitted：{'是' if submitted else '否'}；job=`{(gpt_receipt or {}).get('job_id') or '未找到'}`；"
-        f"HTTP={((gpt_receipt or {}).get('http_status') or '未记录')}；时间=`{(gpt_receipt or {}).get('finished_at') or '未记录'}`。",
-        f"- 合并提示词：`{gpt_prompt_path or '未找到'}`。",
+        f"- 本轮网页 GPT 子时间线 submitted：{child_submitted_count}/{len(run_rows)}。",
+    ])
+    for row in run_rows:
+        child_receipt = row.get("child_gpt_effective_receipt") or {}
+        lines.append(
+            f"- Timeline {row['timeline_number']}：GPT submitted：{'是' if row['child_gpt_submitted'] else '否'}；"
+            f"job=`{child_receipt.get('job_id') or '未找到'}`；HTTP={child_receipt.get('http_status') or '未记录'}；"
+            f"时间=`{child_receipt.get('finished_at') or '未记录'}`；回执来源={row['child_gpt_receipt_origin']}。"
+        )
+    if aggregate_manifest:
+        lines.extend([
+            f"- 父批次清单覆盖时间线 `{aggregate_manifest.get('included_timelines') or '未记录'}`；"
+            f"来源 ID 顺序与父批次输入完全一致：{'是' if aggregate_ids_match else '否'}。",
+            f"- 父批次合并 V3 正文包含全部 {len(all_source_ids)} 个来源 ID：{'是' if aggregate_prompt_covers_sources else '否'}。",
+            f"- 父批次 V3 命名上下文必需字段覆盖：{aggregate_field_coverage['covered_count']}/{aggregate_field_coverage['required_count']}；"
+            f"上下文完整且顺序匹配：{'是' if aggregate_field_coverage['complete'] else '否'}。",
+            f"- 父批次 GPT receipt submitted：{'是' if aggregate_submission_receipt else '否'}；"
+            f"覆盖本批全部来源且可作为子提交证据：{'是' if aggregate_submission_covers_batch else '否'}；"
+            f"job=`{(gpt_receipt or {}).get('job_id') or '未找到'}`；HTTP={((gpt_receipt or {}).get('http_status') or '未记录')}；"
+            f"时间=`{(gpt_receipt or {}).get('finished_at') or '未记录'}`。",
+            f"- 父批次合并提示词：`{gpt_prompt_path or '未找到'}`。",
+        ])
+    else:
+        lines.extend([
+            "- 父批次合并清单/提示词：本轮未使用；按子时间线提示词分别提交。",
+            "- 父批次 GPT receipt：不适用（无父级合并提交）。",
+        ])
+    lines.extend([
         "",
         "以上以本地生产回执、队列回读事件、Resolve 渲染回执和本轮 GPT submitted 回执为准；不重做任何已完成生产动作。",
     ])

@@ -4288,6 +4288,10 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
             },
         )
         (run_root / "网页版GPT大搜歌提示词_V3.md").write_text(context_text(source_ids), encoding="utf-8")
+        write_json(
+            run_root / "biliup_v3_context.json",
+            {"complete": True, "source_video_ids": source_ids, "items": [context_item(source_id) for source_id in source_ids]},
+        )
         event_rows = [
             {"timestamp": dispatch_starts[index], "lane": "biliup_import", "state": "running", "detail": f"dispatching source={source_ids[0]}"},
             {
@@ -4434,11 +4438,13 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
     assert "32:00" in report
     assert "5.346 秒" in report
     assert "2.526 秒" in report
-    assert "来源 ID 顺序与 41/42 输入完全一致：是" in report
+    assert "来源 ID 顺序与父批次输入完全一致：是" in report
     assert "合并 V3 正文包含全部 5 个来源 ID：是" in report
-    assert "来源覆盖 Timeline 41 2/2; Timeline 42 3/3；各自完整：是" in report
+    assert "必需字段覆盖 Timeline 41 2/2; Timeline 42 3/3；各自完整：是" in report
     assert "父批次 V3 命名上下文必需字段覆盖：5/5；上下文完整且顺序匹配：是" in report
-    assert "本轮 GPT submitted：是；job=`batch-gpt-job`" in report
+    assert "Timeline 41：GPT submitted：是；job=`batch-gpt-job`" in report
+    assert "Timeline 42：GPT submitted：是；job=`batch-gpt-job`" in report
+    assert "父批次 GPT receipt submitted：是；覆盖本批全部来源且可作为子提交证据：是" in report
     assert "GPT 提交单独列出，不并入 Resolve→Biliup 用时" in report
     assert "4648.642 秒（01:17:28）" in report
     assert "2240.907 秒（00:37:20）" in report
@@ -4468,6 +4474,84 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
     assert "末次双机完成回执及尾差" in single_report
     assert "后续检查点已恢复至 29/29，缺失 0、队列 0" in single_report
     assert "待查异常：" not in single_report
+
+
+def test_batch_timing_report_accepts_separate_child_gpt_submissions(tmp_path: Path):
+    batch_root = tmp_path / "_batches" / "batch-43-44"
+    batch_root.mkdir(parents=True)
+    run_roots = [tmp_path / "Timeline43", tmp_path / "Timeline44"]
+    source_sets = [["AAAAAAAAAAA", "BBBBBBBBBBB"], ["CCCCCCCCCCC"]]
+
+    def write_json(path: Path, value: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    def context_item(source_id: str) -> dict[str, str]:
+        return {
+            "video_id": source_id,
+            "original_title": f"Title-{source_id}",
+            "app_template": f"Template-{source_id}",
+            "resolved_title_skeleton": f"Skeleton-{source_id}",
+        }
+
+    def context_text(source_ids: list[str]) -> str:
+        return " ".join(
+            value
+            for source_id in source_ids
+            for value in (
+                source_id,
+                context_item(source_id)["original_title"],
+                context_item(source_id)["app_template"],
+                context_item(source_id)["resolved_title_skeleton"],
+            )
+        )
+
+    for timeline, run_root, source_ids in zip((43, 44), run_roots, source_sets, strict=True):
+        run_root.mkdir(parents=True)
+        write_json(
+            run_root / "timeline_sources.json",
+            {"timeline_number": timeline, "sources": [{"video_id": source_id} for source_id in source_ids]},
+        )
+        write_json(
+            run_root / "timeline_sop_state.json",
+            {
+                "started_at": "2026-10-21T02:00:00+08:00",
+                "lanes": {"biliup_import": {"state": "completed", "finished_at": "2026-10-21T02:10:00+08:00"}},
+            },
+        )
+        (run_root / "网页版GPT大搜歌提示词_V3.md").write_text(context_text(source_ids), encoding="utf-8")
+        write_json(
+            run_root / "biliup_v3_context.json",
+            {"complete": True, "source_video_ids": source_ids, "items": [context_item(source_id) for source_id in source_ids]},
+        )
+        write_json(
+            run_root / "chatgpt_send_receipt.json",
+            {
+                "status": "submitted",
+                "job_id": f"timeline-{timeline}-job",
+                "http_status": 200,
+                "finished_at": f"2026-10-21T02:{timeline - 30:02d}:00+08:00",
+            },
+        )
+
+    manifest = {
+        "batch_id": "batch-43-44",
+        "started_at": "2026-10-21T02:00:00+08:00",
+        "state": "completed",
+        "runs": [
+            {"timeline_number": timeline, "run_root": str(run_root)}
+            for timeline, run_root in zip((43, 44), run_roots, strict=True)
+        ],
+    }
+
+    report = timeline_sop._write_batch_timing_report(batch_root, manifest).read_text(encoding="utf-8")
+    assert "## Timeline 43,44 提示词与网页 GPT 覆盖" in report
+    assert "必需字段覆盖 Timeline 43 2/2; Timeline 44 1/1；各自完整：是" in report
+    assert "本轮网页 GPT 子时间线 submitted：2/2" in report
+    assert "Timeline 43：GPT submitted：是；job=`timeline-43-job`；HTTP=200" in report
+    assert "Timeline 44：GPT submitted：是；job=`timeline-44-job`；HTTP=200" in report
+    assert "父批次合并清单/提示词：本轮未使用；按子时间线提示词分别提交。" in report
+    assert "父批次 GPT receipt：不适用（无父级合并提交）。" in report
 
 
 def test_partial_terminal_notice_is_deferred_while_batch_will_resume(tmp_path: Path, monkeypatch):
