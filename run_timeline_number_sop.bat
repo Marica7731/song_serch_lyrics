@@ -21,6 +21,7 @@ if "%~1"=="" (
 )
 
 set "RESUME_LATEST=0"
+set "AUTO_RESUME_ATTEMPTS=0"
 if "%TIMELINE_RESUME_LATEST%"=="1" set "RESUME_LATEST=1"
 if defined TIMELINE_LAUNCHER_ID (
   set "LAUNCHER_ID=%TIMELINE_LAUNCHER_ID%"
@@ -39,10 +40,10 @@ set "ERR=%ERRORLEVEL%"
 if "%ERR%"=="0" goto timeline_sop_complete
 if "%ERR%"=="75" goto timeline_sop_no_checkpoint
 if "%ERR%"=="9009" goto timeline_sop_terminal
+set /a AUTO_RESUME_ATTEMPTS+=1
 set "RESUME_LATEST=1"
-echo [%DATE% %TIME%] 自动恢复中：exit_code=%ERR%；保留原检查点，5秒后续跑。
->>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=automatic_resume_scheduled exit_code=%ERR% retry_after_seconds=5
-timeout /t 5 /nobreak >nul
+echo [%DATE% %TIME%] 自动恢复中：exit_code=%ERR%；保留原检查点，立即续跑。
+>>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=automatic_resume_scheduled exit_code=%ERR% attempt=%AUTO_RESUME_ATTEMPTS% retry_policy=immediate_unbounded_checkpoint_recovery retry_after_seconds=0
 goto run_timeline_sop
 
 :timeline_sop_complete
@@ -50,13 +51,11 @@ goto run_timeline_sop
 echo [%DATE% %TIME%] 时间线 SOP 结束：exit_code=%ERR%；日志：%CONSOLE_LOG%
 popd
 exit /b %ERR%
-
 :timeline_sop_no_checkpoint
-echo [%DATE% %TIME%] 本轮尚无已保存检查点，5秒后从入口自动重试；日志：%CONSOLE_LOG%
->>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=automatic_restart_scheduled reason=no_checkpoint_for_launcher launcher_id=%LAUNCHER_ID% retry_after_seconds=5 timeline_spec="%~1"
-set "RESUME_LATEST=0"
-timeout /t 5 /nobreak >nul
-goto run_timeline_sop
+>>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_terminal_no_checkpoint exit_code=%ERR% reason=no_matching_saved_batch timeline_spec="%~1"
+echo [%DATE% %TIME%] 没有可续跑的检查点；为避免重复创建生产批次而停止。日志：%CONSOLE_LOG%
+popd
+exit /b %ERR%
 
 :timeline_sop_terminal
 >>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_terminal exit_code=%ERR% timeline_spec="%~1"

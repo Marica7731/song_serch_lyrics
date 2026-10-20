@@ -50,6 +50,7 @@ REMOTE_MODEL_CACHE_ROOT = "/Users/be/codex-temp/song-serch-lyrics-models/hf-hub"
 TASK_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 REMOTE_EVENT_PREFIX = "SONG_ASR_EVENT "
 REMOTE_HEARTBEAT_SECONDS = 15.0
+REMOTE_RESULT_FETCH_TIMEOUT_SECONDS = 30
 _HOST_METRICS_LOCK = threading.Lock()
 
 # Calibrated from 2026-10-15 four-song official-lyrics runs of the same Q4Mix-v2
@@ -539,6 +540,75 @@ def _run_ssh(
     )
 
 
+def _fetch_remote_session_result_archive(
+    host: str,
+    execution_dir: str,
+    result_tar: Path,
+    *,
+    connect_timeout_seconds: int,
+    job_id: str,
+    batch_number: int | None,
+    progress_callback: Callable[[dict[str, Any]], None] | None,
+) -> tuple[subprocess.CompletedProcess, int]:
+    """Retry only the readback of a terminal Mac result; never rerun its ASR batch."""
+    remote_command = f"tar -cf - -C {shlex.quote(execution_dir)} output"
+    attempt = 0
+    while True:
+        attempt += 1
+        fetch: subprocess.CompletedProcess | None = None
+        error = ""
+        try:
+            with result_tar.open("wb") as destination:
+                fetch = _run_ssh(
+                    host,
+                    remote_command,
+                    connect_timeout_seconds=connect_timeout_seconds,
+                    timeout_seconds=REMOTE_RESULT_FETCH_TIMEOUT_SECONDS,
+                    stdout=destination,
+                )
+            size = result_tar.stat().st_size
+            if fetch.returncode == 0 and size > 0:
+                if progress_callback:
+                    progress_callback(
+                        {
+                            "schema_version": 1,
+                            "job_id": job_id,
+                            "event": "remote_result_readback_complete",
+                            "host": "mac",
+                            "phase": "result_readback",
+                            "batch_number": batch_number,
+                            "readback_attempts": attempt,
+                            "bytes": size,
+                            "retry_policy": "immediate_unbounded_readback_only",
+                        }
+                    )
+                return fetch, attempt
+            if fetch.returncode != 0:
+                error = f"ssh_exit={fetch.returncode}: {_ssh_stderr_text(fetch.stderr)[-600:]}"
+            else:
+                error = f"empty_result_archive={size} bytes"
+        except (OSError, subprocess.SubprocessError) as exc:
+            error = f"{type(exc).__name__}: {exc}"
+
+        if progress_callback:
+            progress_callback(
+                {
+                    "schema_version": 1,
+                    "job_id": job_id,
+                    "event": "remote_result_readback_retry",
+                    "host": "mac",
+                    "phase": "result_readback",
+                    "batch_number": batch_number,
+                    "readback_attempt": attempt,
+                    "timeout_seconds": REMOTE_RESULT_FETCH_TIMEOUT_SECONDS,
+                    "retry_after_seconds": 0,
+                    "retry_policy": "immediate_unbounded_readback_only",
+                    "remote_task_preserved": True,
+                    "error": error[-1000:],
+                }
+            )
+
+
 def _run_ssh_streaming(
     host: str,
     remote_command: str,
@@ -553,7 +623,7 @@ def _run_ssh_streaming(
 ) -> subprocess.CompletedProcess:
     """Run remote SSH while forwarding structured stderr events and heartbeats.
 
-    Stdout remains byte-for-byte reserved for the returned tar archive.  The
+    Stdout carries a tar only in legacy stream mode; recovery mode redirects it.  The
     remote worker writes ``SONG_ASR_EVENT`` JSON lines to stderr; all other
     diagnostics are retained only as a bounded tail for error reporting.
     """
@@ -746,13 +816,20 @@ def _cleanup_remote_task(
     return completed.returncode == 0
 
 
-def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx_whisper") -> str:
+def _remote_ephemeral_run_command(
+    remote_task_dir: str,
+    runtime_kind: str = "mlx_whisper",
+    *,
+    preserve_output: bool = False,
+) -> str:
     """Build a stdout-clean command whose every writable path is task-scoped."""
     task_dir = _validate_remote_root(remote_task_dir, "song-serch-lyrics-tasks")
     task_root = _validate_remote_root(
         str(PurePosixPath(task_dir).parent),
         "song-serch-lyrics-tasks",
     )
+    cleanup_trap = "" if preserve_output else "trap cleanup EXIT; "
+    archive_stdout = "" if preserve_output else "tar -cf - output; "
     if runtime_kind == "moss_capi":
         library = shlex.quote(REMOTE_MOSS_LIBRARY)
         model = shlex.quote(REMOTE_MOSS_MODEL)
@@ -761,7 +838,7 @@ def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx
             "set -u; "
             f"task={shlex.quote(task_dir)}; root={shlex.quote(task_root)}; "
             "cleanup(){ rm -rf -- \"$task\"; rmdir \"$root\" 2>/dev/null || true; }; "
-            "trap cleanup EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
+            f"{cleanup_trap}trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
             "cd \"$task\" || exit 70; tar -xf input.tar || exit 71; "
             "mkdir -p output home tmp; "
             "export HOME=\"$task/home\" TMPDIR=\"$task/tmp\" PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1; "
@@ -772,7 +849,7 @@ def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx
             f"python3 remote_worker.py --manifest job.json --output-dir output --library {library} --model {model} --threads 8 --kv-evict-seconds 45 "
             ">output/worker.stdout.log 2>\"$task/worker.stderr.pipe\"; code=$?; "
             "wait \"$tee_pid\" || true; rm -f -- \"$task/worker.stderr.pipe\"; "
-            "tar -cf - output; exit $code"
+            f"{archive_stdout}exit $code"
         )
     package = shlex.quote(REMOTE_RUNTIME_PACKAGE)
     mirror = shlex.quote(REMOTE_PIP_MIRROR_INDEX)
@@ -786,7 +863,7 @@ def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx
         "set -u; "
         f"task={shlex.quote(task_dir)}; root={shlex.quote(task_root)}; "
         "cleanup(){ rm -rf -- \"$task\"; rmdir \"$root\" 2>/dev/null || true; }; "
-        "trap cleanup EXIT; "
+        f"{cleanup_trap}"
         "trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM; "
         "cd \"$task\" || exit 70; tar -xf input.tar || exit 71; "
         "mkdir -p output home hf cache tmp pycache pip-cache mlx-cache; "
@@ -811,7 +888,7 @@ def _remote_ephemeral_run_command(remote_task_dir: str, runtime_kind: str = "mlx
         ">output/worker.stdout.log 2>\"$task/worker.stderr.pipe\"; code=$?; "
         "wait \"$tee_pid\" || true; rm -f -- \"$task/worker.stderr.pipe\"; "
         "else code=$?; fi; set -e; "
-        "tar -cf - output; exit $code"
+        f"{archive_stdout}exit $code"
     )
 
 
@@ -914,28 +991,43 @@ def _run_remote_mac_tasks_impl(
             + _ssh_stderr_text(uploaded.stderr)[-1000:]
         )
     result_tar = staging / "result.tar"
-    run_command = _remote_ephemeral_run_command(remote_task_dir, runtime_kind=runtime_kind)
+    run_command = _remote_ephemeral_run_command(
+        remote_task_dir, runtime_kind=runtime_kind, preserve_output=True
+    )
     remote_completed: subprocess.CompletedProcess | None = None
     emit("remote_stage", phase="runtime_setup")
+    remote_exchange_started = time.monotonic()
     try:
-        with result_tar.open("wb") as destination:
-            remote_completed = _run_ssh_streaming(
-                host,
-                run_command,
-                connect_timeout_seconds=connect_timeout_seconds,
-                timeout_seconds=timeout_seconds,
-                stdout=destination,
-                job_id=job_id,
-                planned=len(tasks),
-                progress_callback=progress_callback,
-            )
-    finally:
-        cleanup_verified = _cleanup_remote_task(
+        remote_completed = _run_ssh_streaming(
+            host,
+            run_command,
+            connect_timeout_seconds=connect_timeout_seconds,
+            timeout_seconds=timeout_seconds,
+            stdout=subprocess.DEVNULL,
+            job_id=job_id,
+            planned=len(tasks),
+            progress_callback=progress_callback,
+        )
+        _fetch_remote_session_result_archive(
             host,
             remote_task_dir,
+            result_tar,
             connect_timeout_seconds=connect_timeout_seconds,
+            job_id=job_id,
+            batch_number=None,
+            progress_callback=progress_callback,
         )
-        emit("cleanup_finished", phase="cleanup", cleanup_verified=cleanup_verified)
+    finally:
+        remote_exchange_seconds = round(time.monotonic() - remote_exchange_started, 4)
+        if not result_tar.is_file() or result_tar.stat().st_size <= 0:
+            emit(
+                "remote_result_preserved_for_recovery",
+                phase="result_readback",
+                remote_task_dir=remote_task_dir,
+                reason="no non-empty local result archive was received",
+                remote_task_preserved=True,
+                remote_exchange_seconds=remote_exchange_seconds,
+            )
     emit(
         "remote_stage",
         phase="return",
@@ -954,6 +1046,19 @@ def _run_remote_mac_tasks_impl(
     result = json.loads(result_path.read_text(encoding="utf-8"))
     if runtime_kind == "moss_capi" and str(result.get("model_sha256") or "").lower() != MOSS_MODEL_SHA256:
         raise DistributedAsrError("Mac MOSS model hash does not match the deployed Q4Mix v2 weights")
+    cleanup_started = time.monotonic()
+    cleanup_verified = _cleanup_remote_task(
+        host,
+        remote_task_dir,
+        connect_timeout_seconds=connect_timeout_seconds,
+    )
+    emit(
+        "cleanup_finished",
+        phase="cleanup",
+        cleanup_verified=cleanup_verified,
+        cleanup_seconds=round(time.monotonic() - cleanup_started, 4),
+        remote_exchange_seconds=remote_exchange_seconds,
+    )
     result_items = list(result.get("items", []))
     remote_completed_count = sum(1 for row in result_items if row.get("status") == "complete")
     remote_failed_count = max(0, len(tasks) - remote_completed_count)

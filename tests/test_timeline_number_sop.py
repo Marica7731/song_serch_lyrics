@@ -15,6 +15,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest import mock
 
 import pytest
 
@@ -444,7 +445,6 @@ def _patch_timeline_batch_fakes(tmp_path: Path, monkeypatch, *, timeline_numbers
     calls: list[int] = []
     call_counts: dict[int, int] = {}
     barrier = threading.Barrier(len(timeline_numbers))
-    monkeypatch.setattr(timeline_sop, "AUTO_RESUME_RETRY_BASE_SECONDS", 0.0)
 
     class FinishedProcess:
         returncode = 0
@@ -676,14 +676,14 @@ def test_timeline_batch_keeps_retrying_when_asr_is_done_but_gpt_is_not_submitted
     assert "automatic_resume_suppressed_attempt_limit" not in log
 
 
-def test_batch_retry_backoff_stays_bounded_without_capping_attempt_count():
+def test_batch_checkpoint_retry_is_immediate_without_capping_attempt_count():
     assert [timeline_sop._auto_resume_retry_delay(attempt) for attempt in (1, 2, 3, 4, 5, 100)] == [
-        5.0,
-        10.0,
-        20.0,
-        40.0,
-        60.0,
-        60.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
     ]
 
 
@@ -694,13 +694,111 @@ def test_asr_wrapper_retries_checkpoint_without_attempt_limit():
     assert timeline_sop._asr_wrapper_retry_allowed(100)
     assert not timeline_sop._asr_wrapper_retry_allowed(0)
     assert [timeline_sop._asr_wrapper_retry_delay(attempt) for attempt in range(1, 7)] == [
-        5.0,
-        10.0,
-        20.0,
-        40.0,
-        60.0,
-        60.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
     ]
+
+
+def test_biliup_terminal_time_uses_verified_source_readbacks(tmp_path: Path):
+    run_root = tmp_path / "run"
+    (run_root / "biliup_imports").mkdir(parents=True)
+    sources = [{"video_id": "abcdefghijk"}, {"video_id": "lmnopqrstuv"}]
+    receipts = [
+        {
+            "video_id": "abcdefghijk",
+            "status": "completed",
+            "finished_at": "2026-10-20T05:04:08.267+08:00",
+            "part_count": 2,
+            "queue_readback_count": 2,
+        },
+        {
+            "video_id": "lmnopqrstuv",
+            "status": "completed",
+            "finished_at": "2026-10-20T05:10:05.340+08:00",
+            "part_count": 3,
+            "queue_readback_count": 3,
+        },
+    ]
+    for receipt in receipts:
+        (run_root / "biliup_imports" / f"{receipt['video_id']}.json").write_text(
+            json.dumps(receipt), encoding="utf-8"
+        )
+    (run_root / "timeline_sop_events.jsonl").write_text(
+        json.dumps(
+            {
+                "timestamp": "2026-10-20T05:10:07.870+08:00",
+                "lane": "biliup_import",
+                "state": "completed",
+                "detail": "confirmed Source Name output groups=2/2; all import receipts include queue readback",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    timing = timeline_sop._biliup_import_timing(run_root, sources)
+    assert timing["complete"] is True
+    assert timing["source_receipt_finished_at"] == "2026-10-20T05:10:05.340+08:00"
+    assert timing["group_verified_at"] == "2026-10-20T05:10:07.870+08:00"
+    assert timeline_sop._biliup_import_terminal_at(run_root, sources, {}) == "2026-10-20T05:10:07.870+08:00"
+
+
+def test_run_ledger_keeps_receipt_terminal_wall_time(tmp_path: Path):
+    started_at = "2026-10-20T04:58:54.730+08:00"
+    finished_at = "2026-10-20T05:10:07.870+08:00"
+    ledger = timeline_sop.RunLedger(
+        tmp_path / "run",
+        41,
+        started_at=started_at,
+        initial_state={
+            "started_at": started_at,
+            "lanes": {
+                "biliup_import": {
+                    "state": "running",
+                    "started_at": started_at,
+                    "elapsed_seconds": 0.0,
+                }
+            },
+        },
+    )
+    ledger.record("biliup_import", "running")
+    ledger.record("biliup_import", "completed", "queue readback verified", finished_at=finished_at)
+
+    lane = ledger.state["lanes"]["biliup_import"]
+    assert lane["finished_at"] == finished_at
+    assert lane["elapsed_seconds"] == timeline_sop._timing_delta(started_at, finished_at)
+
+
+def test_resumed_lane_terminal_elapsed_uses_original_wall_clock_start(tmp_path: Path):
+    started_at = "2026-10-20T04:58:56.188+08:00"
+    finished_at = "2026-10-20T05:36:17.096+08:00"
+    ledger = timeline_sop.RunLedger(
+        tmp_path / "run",
+        42,
+        started_at=started_at,
+        initial_state={
+            "started_at": started_at,
+            "lanes": {
+                "asr": {
+                    "state": "running",
+                    "started_at": started_at,
+                    "elapsed_seconds": 1553.531,
+                }
+            },
+        },
+    )
+
+    with mock.patch.object(timeline_sop, "_stamp", return_value=finished_at):
+        ledger.record("asr", "running", "resume existing ASR checkpoint")
+        ledger.record("asr", "completed", "reused transcript checkpoints")
+
+    lane = ledger.state["lanes"]["asr"]
+    assert lane["finished_at"] == finished_at
+    assert lane["elapsed_seconds"] == timeline_sop._timing_delta(started_at, finished_at)
 
 
 def test_timeline_launcher_restarts_checkpoints_without_attempt_limit():
@@ -709,7 +807,9 @@ def test_timeline_launcher_restarts_checkpoints_without_attempt_limit():
     assert "MAX_AUTO_RESUME_ATTEMPTS" not in text
     assert "timeline_sop_retry_limit" not in text
     assert 'if "%ERR%"=="76"' not in text
-    assert "retry_policy=unbounded_checkpoint_recovery" in text
+    assert "retry_policy=immediate_unbounded_checkpoint_recovery" in text
+    assert "retry_after_seconds=0" in text
+    assert "timeout /t" not in text
     assert "status=launcher_terminal_no_checkpoint" in text
 
 
@@ -1420,7 +1520,7 @@ def test_resolve_render_status_disconnect_is_reported_as_recoverable_error():
         batch_resolve_worker._get_render_job_status(FailingProject(), "job-43")
 
 
-def test_failed_resolve_checkpoint_retries_after_bounded_backoff():
+def test_failed_resolve_checkpoint_and_batch_recovery_timing():
     assert [timeline_sop._resolve_recovery_retry_delay(attempt) for attempt in range(1, 7)] == [
         1.0,
         1.0,
@@ -1430,12 +1530,12 @@ def test_failed_resolve_checkpoint_retries_after_bounded_backoff():
         1.0,
     ]
     assert [timeline_sop._auto_resume_retry_delay(attempt) for attempt in range(1, 7)] == [
-        5.0,
-        10.0,
-        20.0,
-        40.0,
-        60.0,
-        60.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
     ]
     assert timeline_sop._resolve_recovery_is_due("failed", 100.0, now_epoch=99.0) is False
     assert timeline_sop._resolve_recovery_is_due("failed", 100.0, now_epoch=100.0) is True
@@ -3868,6 +3968,253 @@ def test_timing_report_scopes_host_wall_to_reconciled_successful_dispatch(tmp_pa
     assert "40.000 秒（00:00:40）" not in report
     assert "提交回执时间 `2026-10-20T06:48:04.859+08:00`" in report
     assert "提交回执时间 `1792450084.8495`" not in report
+
+
+def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: Path):
+    batch_root = tmp_path / "_batches" / "batch-41-42"
+    batch_root.mkdir(parents=True)
+    run_roots = [tmp_path / "Timeline41", tmp_path / "Timeline42"]
+    source_sets = [
+        ["TRoDBACLeBw", "GJ7OxAZHT8M"],
+        ["4aAOcJP1ogo", "Vs-3c5aOhTk", "Rie6VQ8RGa8"],
+    ]
+    render_times = [
+        ("2026-10-20T04:58:58.766+08:00", "2026-10-20T05:09:47.749+08:00"),
+        ("2026-10-20T05:09:47.869+08:00", "2026-10-20T05:35:45.088+08:00"),
+    ]
+    lane_finishes = [
+        "2026-10-20T05:10:05.344+08:00",
+        "2026-10-20T05:36:06.067+08:00",
+    ]
+    source_finishes = [
+        ["2026-10-20T05:04:08.267+08:00", "2026-10-20T05:10:05.340+08:00"],
+        [
+            "2026-10-20T05:20:05.078+08:00",
+            "2026-10-20T05:25:27.158+08:00",
+            "2026-10-20T05:36:00.429+08:00",
+        ],
+    ]
+    group_finishes = ["2026-10-20T05:10:07.870+08:00", "2026-10-20T05:36:00.721+08:00"]
+    dispatch_starts = ["2026-10-20T05:04:00+08:00", "2026-10-20T05:19:55+08:00"]
+    all_ids: list[str] = []
+
+    def write_json(path: Path, value: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    for index, (timeline, run_root, source_ids) in enumerate(zip((41, 42), run_roots, source_sets, strict=True)):
+        run_root.mkdir(parents=True)
+        all_ids.extend(source_ids)
+        write_json(
+            run_root / "timeline_sources.json",
+            {"timeline_number": timeline, "sources": [{"video_id": source_id} for source_id in source_ids]},
+        )
+        write_json(
+            run_root / "resolve_render_state.json",
+            {"render_state": "completed", "render_started_at": render_times[index][0], "render_finished_at": render_times[index][1]},
+        )
+        write_json(
+            run_root / "timeline_sop_state.json",
+            {
+                "started_at": "2026-10-20T04:58:53.662+08:00",
+                "lanes": {
+                    "biliup_import": {"state": "completed", "finished_at": lane_finishes[index]},
+                    "asr": {
+                        "state": "completed",
+                        "started_at": (
+                            "2026-10-20T04:58:54.719+08:00"
+                            if timeline == 41
+                            else "2026-10-20T04:58:56.188+08:00"
+                        ),
+                        "finished_at": (
+                            "2026-10-20T06:16:23.360+08:00"
+                            if timeline == 41
+                            else "2026-10-20T05:36:17.095+08:00"
+                        ),
+                        "detail": (
+                            "reconciled complete distributed-ASR summary"
+                            if timeline == 41
+                            else "elapsed=8.889s; folders=3; prompts=1"
+                        ),
+                    },
+                },
+            },
+        )
+        (run_root / "网页版GPT大搜歌提示词_V3.md").write_text(" ".join(source_ids), encoding="utf-8")
+        event_rows = [
+            {"timestamp": dispatch_starts[index], "lane": "biliup_import", "state": "running", "detail": f"dispatching source={source_ids[0]}"},
+            {
+                "timestamp": group_finishes[index],
+                "lane": "biliup_import",
+                "state": "completed",
+                "detail": f"confirmed Source Name output groups={len(source_ids)}/{len(source_ids)}; all import receipts include queue readback",
+            },
+        ]
+        if timeline == 42:
+            event_rows.extend(
+                [
+                    {
+                        "timestamp": "2026-10-20T05:17:20.856+08:00",
+                        "lane": "asr",
+                        "state": "running",
+                        "detail": "ASR wrapper attempt=1/2 failed; one checkpoint restart remains in 5s",
+                    },
+                    {
+                        "timestamp": "2026-10-20T05:24:38.669+08:00",
+                        "lane": "asr",
+                        "state": "failed",
+                        "detail": "ASR wrapper failed after 2/2 attempts; no further automatic restart",
+                    },
+                ]
+            )
+        (run_root / "timeline_sop_events.jsonl").write_text(
+            "".join(json.dumps(event) + "\n" for event in event_rows), encoding="utf-8"
+        )
+        for source_id, finished_at in zip(source_ids, source_finishes[index], strict=True):
+            write_json(
+                run_root / "biliup_imports" / f"{source_id}.json",
+                {
+                    "video_id": source_id,
+                    "status": "completed",
+                    "finished_at": finished_at,
+                    "part_count": 1,
+                    "queue_readback_count": 1,
+                },
+            )
+
+    write_json(
+        run_roots[0] / "asr_completion_reconciliation_receipt.json",
+        {
+            "status": "complete",
+            "verified_task_count": 29,
+            "required_task_count": 29,
+            "workflow_started_at": "2026-10-20T04:58:54.719+08:00",
+            "workflow_finished_at": "2026-10-20T06:16:23.360+08:00",
+            "workflow_elapsed_seconds": 4648.642,
+            "windows_task_ids": [f"win-{index}" for index in range(21)],
+            "mac_task_ids": [f"mac-{index}" for index in range(3)],
+            "windows_host_wall_seconds": 86.094,
+            "mac_host_wall_seconds": 94.985,
+            "windows_attempted_audio_seconds": 5314.333,
+            "mac_attempted_audio_seconds": 532.733,
+            "windows_audio_seconds_per_wall_second": 61.7271,
+            "mac_audio_seconds_per_wall_second": 5.6086,
+            "windows_finished_at": "2026-10-20T06:14:39.804+08:00",
+            "mac_finished_at": "2026-10-20T06:14:48.688+08:00",
+            "final_queue_remaining": 0,
+            "anomalies": [
+                "Windows/CUDA Whisper-JA 760M model-load timeout at 2026-10-20T05:00:14.040+08:00.",
+                "Mac remote result readback stalled; next ASR dispatch at 2026-10-20T06:04:30.466+08:00 after 3856.426s (64.274 min).",
+                "Prior Windows batch recorded 6 failed tasks; later checkpoint runs resolved the full 29-task input set.",
+                "The outer timeline state last updated at 2026-10-20T05:51:34.465+08:00; V3 prompt and parent GPT submitted receipts continued later and were reconciled from their own evidence.",
+                "Final successful dispatch ended Windows at 2026-10-20T06:14:39.804+08:00 and Mac at 2026-10-20T06:14:48.688+08:00; the measured tail is 8.884s with no remaining queue.",
+            ],
+        },
+    )
+    write_json(
+        run_roots[0] / "asr_work" / "distributed_mac_recovery_receipt.json",
+        {
+            "recovered_at": "2026-10-20T06:03:28.299+08:00",
+            "job_id": "08049688beaafe2a",
+            "host": "mac/mps",
+            "task_id": "b2ba5a417da931c1",
+            "source_name": "V1-0021_GJ7OxAZHT8M.wav",
+            "status": "complete",
+            "reason": "Remote result.json confirmed task completion while local result.tar remained empty.",
+        },
+    )
+    terminal_log_path = run_roots[1] / "asr-terminal.json"
+    write_json(
+        terminal_log_path,
+        {
+            "root_dir": str(run_roots[1]),
+            "workflow_started_at": "2026-10-20T05:36:08.206+08:00",
+            "workflow_finished_at": "2026-10-20T05:36:17.095+08:00",
+            "workflow_elapsed_seconds": 8.889,
+            "merged_markdown_prompts": ["prompt.md"],
+            "results": [{"video_id": "4aAOcJP1ogo"}],
+            "distributed_asr": {
+                "status": "complete_with_low_quality",
+                "required": 65,
+                "resolved_count": 65,
+                "remaining_count": 0,
+                "terminal_missing_count": 0,
+                "manifest": str(run_roots[1] / "distributed_asr_run.json"),
+            },
+        },
+    )
+    write_json(
+        run_roots[1] / "asr_log_receipt.json",
+        {"path": str(terminal_log_path)},
+    )
+    write_json(
+        run_roots[1] / "distributed_asr_run.json",
+        {
+            "resumed_count": 65,
+            "assignments": {"windows": [], "mac": []},
+            "queue_remaining_count": 0,
+        },
+    )
+
+    aggregate_root = batch_root / "gpt_batch_41_42"
+    write_json(
+        aggregate_root / "run_manifest.json",
+        {"batch_id": "batch-41-42", "included_timelines": [41, 42], "source_video_ids": all_ids},
+    )
+    (aggregate_root / "网页版GPT大搜歌提示词_V3.md").write_text(" ".join(all_ids), encoding="utf-8")
+    write_json(
+        aggregate_root / "chatgpt_send_receipt.json",
+        {"status": "submitted", "job_id": "batch-gpt-job", "http_status": 200, "finished_at": "2026-10-20T06:48:04.859+08:00"},
+    )
+    manifest = {
+        "batch_id": "batch-41-42",
+        "started_at": "2026-10-20T04:58:53.662+08:00",
+        "state": "completed",
+        "runs": [
+            {"timeline_number": timeline, "run_root": str(run_root)}
+            for timeline, run_root in zip((41, 42), run_roots, strict=True)
+        ],
+    }
+
+    report_path = timeline_sop._write_batch_timing_report(batch_root, manifest)
+    report = report_path.read_text(encoding="utf-8")
+    assert "37:07" in report
+    assert "36:46" in report
+    assert "32:00" in report
+    assert "5.346 秒" in report
+    assert "2.526 秒" in report
+    assert "来源 ID 顺序与 41/42 输入完全一致：是" in report
+    assert "合并 V3 正文包含全部 5 个来源 ID：是" in report
+    assert "本轮 GPT submitted：是；job=`batch-gpt-job`" in report
+    assert "GPT 提交单独列出，不并入 Resolve→Biliup 用时" in report
+    assert "4648.642 秒（01:17:28）" in report
+    assert "2240.907 秒（00:37:20）" in report
+    assert "8.889 秒（00:00:08）" in report
+    assert "检查点复用 65 项" in report
+    assert "Windows 当前分配 0 项" in report
+    assert "Mac 当前分配 0 项" in report
+    assert "3856.426s (64.274 min)" in report
+    assert "Windows/CUDA Whisper-JA 760M model-load timeout" in report
+    assert "Mac remote result readback stalled" in report
+    assert "Remote result.json confirmed task completion while local result.tar remained empty" in report
+    assert "Windows/CUDA 的 60 秒模型加载失败是早期单项异常" in report
+    assert "失败后立即无次数上限重读同一 output" in report
+    assert "5314.333 音频秒" in report
+    assert "532.733 音频秒" in report
+    assert "2/2 attempts" in report
+    assert "5s" in report
+    assert "末批本身未显示明显失衡" in report
+    assert "64.274 分钟恢复长尾，属于已修复的恢复器异常" in report
+    assert "提示词生成不作为 GPT 完成态" in report
+
+    single_state = json.loads((run_roots[0] / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    single_report_path = timeline_sop._write_timing_report(types.SimpleNamespace(state=single_state), run_roots[0])
+    single_report = single_report_path.read_text(encoding="utf-8")
+    assert "已恢复的历史失败尝试" in single_report
+    assert "台账状态滞后，后续 ASR/GPT 回执已完成对账" in single_report
+    assert "末次双机完成回执及尾差" in single_report
+    assert "后续检查点已恢复至 29/29，缺失 0、队列 0" in single_report
+    assert "待查异常：" not in single_report
 
 
 def test_partial_terminal_notice_is_deferred_while_batch_will_resume(tmp_path: Path, monkeypatch):
