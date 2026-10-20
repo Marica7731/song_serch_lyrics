@@ -548,6 +548,221 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
 
 
+def test_timeline_batch_keeps_retrying_unresolved_asr_checkpoint_until_complete(
+    tmp_path: Path, monkeypatch, capsys
+):
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+    monkeypatch.setattr(timeline_sop, "_auto_resume_retry_delay", lambda _attempt: 0.0)
+    calls = _patch_timeline_batch_fakes(tmp_path, monkeypatch, timeline_numbers=[36])
+
+    def fake_terminal_asr_run(number, *, _prepared_run_root=None, **_kwargs):
+        calls.append(number)
+        run_root = Path(_prepared_run_root)
+        retry_count = len(calls)
+        if retry_count >= 4:
+            state = {
+                "terminal": "completed",
+                "required_lane_states": {
+                    "resolve_export_render": "completed",
+                    "asr": "completed",
+                    "biliup_import": "completed",
+                    "private_publish_and_web_gpt": "completed",
+                },
+                "lanes": {"asr": {"state": "completed"}},
+            }
+            (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
+            return 0
+        state = {
+            "terminal": "partial",
+            "required_lane_states": {
+                "resolve_export_render": "completed",
+                "asr": "failed",
+                "biliup_import": "completed",
+                "private_publish_and_web_gpt": "failed",
+            },
+            "lanes": {
+                "asr": {
+                    "state": "failed",
+                    "detail": (
+                        timeline_sop.TERMINAL_ASR_NO_TRANSCRIPT_MARKER
+                        if retry_count == 1
+                        else "ASR child exited before writing a validated terminal receipt"
+                    ),
+                    "next_action": "Retry the same ASR checkpoint automatically until a validated receipt exists.",
+                }
+            },
+        }
+        (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
+        return 2
+
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", fake_terminal_asr_run)
+
+    result = timeline_sop.run_timeline_batch([36], requested_spec="36")
+
+    assert result == 0
+    assert calls == [36] * 4
+    output = capsys.readouterr().out
+    assert "no attempt limit" in output
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", output).group(1))
+    manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["runs"][0]["state"] == "completed"
+    log = (batch_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert log.count("asr_checkpoint_retry_scheduled") == 3
+
+
+def test_timeline_batch_keeps_retrying_when_asr_is_done_but_gpt_is_not_submitted(
+    tmp_path: Path, monkeypatch, capsys
+):
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", tmp_path / "runs")
+    monkeypatch.setattr(timeline_sop, "_auto_resume_retry_delay", lambda _attempt: 0.0)
+    calls = _patch_timeline_batch_fakes(tmp_path, monkeypatch, timeline_numbers=[36])
+
+    def gpt_incomplete_until_fourth_run(number, *, _prepared_run_root=None, **_kwargs):
+        calls.append(number)
+        run_root = Path(_prepared_run_root)
+        retry_count = len(calls)
+        (run_root / "网页版GPT大搜歌提示词_V3.md").write_text("V3 prompt ready", encoding="utf-8")
+        if retry_count >= 4:
+            state = {
+                "terminal": "completed",
+                "required_lane_states": {
+                    "resolve_export_render": "completed",
+                    "asr": "completed",
+                    "biliup_import": "completed",
+                    "private_publish_and_web_gpt": "completed",
+                },
+                "lanes": {"asr": {"state": "completed"}, "private_publish_and_web_gpt": {"state": "completed"}},
+            }
+            (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
+            (run_root / "chatgpt_send_receipt.json").write_text(
+                json.dumps({"status": "submitted", "job_id": "fresh-test-job"}), encoding="utf-8"
+            )
+            return 0
+        state = {
+            "terminal": "partial",
+            "required_lane_states": {
+                "resolve_export_render": "completed",
+                "asr": "completed",
+                "biliup_import": "completed",
+                "private_publish_and_web_gpt": "failed",
+            },
+            "lanes": {
+                "asr": {"state": "completed"},
+                "private_publish_and_web_gpt": {
+                    "state": "failed",
+                    "detail": "prompt generated but no submitted receipt exists",
+                },
+            },
+        }
+        (run_root / "timeline_sop_state.json").write_text(json.dumps(state), encoding="utf-8")
+        assert not (run_root / "chatgpt_send_receipt.json").exists()
+        return 2
+
+    monkeypatch.setattr(timeline_sop, "run_timeline_sop", gpt_incomplete_until_fourth_run)
+    result = timeline_sop.run_timeline_batch([36], requested_spec="36")
+
+    assert result == 0
+    assert calls == [36] * 4
+    output = capsys.readouterr().out
+    assert "no attempt limit" in output
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", output).group(1))
+    manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    item = manifest["runs"][0]
+    assert item["state"] == "completed"
+    assert item["exit_code"] == 0
+    assert item["resume_attempts"] == 3
+    log = (batch_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert log.count("incomplete_checkpoint_retry_scheduled") == 3
+    assert "automatic_resume_suppressed_attempt_limit" not in log
+
+
+def test_batch_retry_backoff_stays_bounded_without_capping_attempt_count():
+    assert [timeline_sop._auto_resume_retry_delay(attempt) for attempt in (1, 2, 3, 4, 5, 100)] == [
+        5.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        60.0,
+    ]
+
+
+def test_asr_wrapper_retries_checkpoint_without_attempt_limit():
+    assert timeline_sop._asr_wrapper_retry_allowed(1)
+    assert timeline_sop._asr_wrapper_retry_allowed(2)
+    assert timeline_sop._asr_wrapper_retry_allowed(3)
+    assert timeline_sop._asr_wrapper_retry_allowed(100)
+    assert not timeline_sop._asr_wrapper_retry_allowed(0)
+    assert [timeline_sop._asr_wrapper_retry_delay(attempt) for attempt in range(1, 7)] == [
+        5.0,
+        10.0,
+        20.0,
+        40.0,
+        60.0,
+        60.0,
+    ]
+
+
+def test_timeline_launcher_restarts_checkpoints_without_attempt_limit():
+    launcher = Path(__file__).resolve().parents[1] / "run_timeline_number_sop.bat"
+    text = launcher.read_text(encoding="utf-8")
+    assert "MAX_AUTO_RESUME_ATTEMPTS" not in text
+    assert "timeline_sop_retry_limit" not in text
+    assert 'if "%ERR%"=="76"' not in text
+    assert "retry_policy=unbounded_checkpoint_recovery" in text
+    assert "status=launcher_terminal_no_checkpoint" in text
+
+
+def test_asr_checkpoint_is_unresolved_until_validated_complete_state():
+    assert timeline_sop._has_unresolved_asr_checkpoint(
+        {"required_lane_states": {"asr": "failed"}, "lanes": {"asr": {"state": "failed"}}}
+    )
+    assert timeline_sop._has_unresolved_asr_checkpoint(
+        {"required_lane_states": {"asr": "running"}, "lanes": {"asr": {"state": "running"}}}
+    )
+    assert timeline_sop._has_unresolved_asr_checkpoint(
+        {"required_lane_states": {"asr": "completed"}, "lanes": {"asr": {"state": "failed"}}}
+    )
+    assert not timeline_sop._has_unresolved_asr_checkpoint(
+        {"required_lane_states": {"asr": "completed"}, "lanes": {"asr": {"state": "completed"}}}
+    )
+    assert not timeline_sop._has_unresolved_asr_checkpoint({"required_lane_states": {}, "lanes": {}})
+
+
+def test_asr_terminal_summary_rejects_partial_distributed_receipt(tmp_path: Path):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    log_path = tmp_path / "asr.log"
+    summary = {
+        "root_dir": str(run_root),
+        "workflow_finished_at": "2026-10-20T12:00:00+00:00",
+        "workflow_elapsed_seconds": 60,
+        "merged_markdown_prompts": [str(tmp_path / "prompt.md")],
+        "results": [{"video_id": "aaa11111111"}],
+        "distributed_asr": {
+            "status": "complete_with_terminal_missing",
+            "required": 3,
+            "resolved_count": 2,
+            "remaining_count": 1,
+            "terminal_missing_count": 1,
+        },
+    }
+    log_path.write_text(json.dumps(summary), encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="not complete"):
+        timeline_sop._parse_asr_terminal_json(log_path, run_root)
+
+    summary["distributed_asr"] = {
+        "status": "complete_with_low_quality",
+        "required": 3,
+        "resolved_count": 3,
+        "remaining_count": 0,
+        "terminal_missing_count": 0,
+    }
+    log_path.write_text(json.dumps(summary), encoding="utf-8")
+    assert timeline_sop._parse_asr_terminal_json(log_path, run_root) == summary
+
+
 def test_timeline_batch_reconnects_to_existing_resolve_job_after_worker_crash(tmp_path: Path, monkeypatch, capsys):
     runs_root = tmp_path / "runs"
     monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
@@ -722,7 +937,21 @@ def test_launcher_retry_recognizes_only_its_completed_batch_and_resumes_partial_
     (batch_root / "logs").mkdir(parents=True)
     (run_root / "logs").mkdir(parents=True)
     (run_root / "timeline_sop_state.json").write_text(
-        json.dumps({"terminal": "completed"}), encoding="utf-8"
+        json.dumps(
+            {
+                "terminal": "completed",
+                "required_lane_states": {
+                    "resolve_export_render": "completed",
+                    "asr": "completed",
+                    "biliup_import": "completed",
+                    "private_publish_and_web_gpt": "completed",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "fresh-job-31"}), encoding="utf-8"
     )
     manifest = {
         "batch_id": "batch-this-launch",
@@ -738,6 +967,10 @@ def test_launcher_retry_recognizes_only_its_completed_batch_and_resumes_partial_
     assert timeline_sop._find_incomplete_timeline_batch([31], "31", "launch-1") is None
     assert timeline_sop._find_completed_timeline_batch([31], "31", "launch-1") == batch_root
     assert timeline_sop._find_completed_timeline_batch([31], "31", "other-launch") is None
+
+    (run_root / "chatgpt_send_receipt.json").unlink()
+    assert timeline_sop._find_incomplete_timeline_batch([31], "31", "launch-1") == batch_root
+    assert timeline_sop._find_completed_timeline_batch([31], "31", "launch-1") is None
 
     (run_root / "timeline_sop_state.json").write_text(
         json.dumps({"terminal": "partial"}), encoding="utf-8"
@@ -1095,6 +1328,44 @@ def test_resolve_batch_observer_reconnects_to_existing_job_without_requeueing(tm
     assert final_receipt["render_output_progress"]["observed_total"] == 1
     assert project.add_calls == 0
     assert project.start_calls == 0
+
+
+def test_resolve_observer_reuses_live_process_for_shared_batch(tmp_path: Path):
+    class FakeProcess:
+        def __init__(self, exit_code=None):
+            self.exit_code = exit_code
+
+        def poll(self):
+            return self.exit_code
+
+    state_path = tmp_path / "batch.json"
+    starts = []
+    existing = FakeProcess()
+    process, started = timeline_sop._reuse_or_start_resolve_observer(
+        existing,
+        state_path,
+        state_path,
+        lambda: starts.append(FakeProcess()) or starts[-1],
+    )
+
+    assert process is existing
+    assert started is False
+    assert starts == []
+
+    process, started = timeline_sop._reuse_or_start_resolve_observer(
+        FakeProcess(exit_code=3),
+        state_path,
+        state_path,
+        lambda: starts.append(FakeProcess()) or starts[-1],
+    )
+    assert process is starts[0]
+    assert started is True
+    assert len(starts) == 1
+
+
+def test_ready_resolve_job_maps_to_queued_render_state():
+    assert batch_resolve_worker._render_state_from_observed_status("Ready", "timed_out") == "queued"
+    assert batch_resolve_worker._render_state_from_observed_status("Rendering", "queued") == "running"
 
 
 def test_render_job_verification_accepts_resolve_source_name_path_readbacks(tmp_path: Path):
@@ -3126,6 +3397,342 @@ def test_finish_run_closes_any_lane_left_running(tmp_path: Path, monkeypatch):
     assert "时间线 SOP 未完成" in notices[0]
 
 
+def test_finish_run_does_not_treat_generated_prompt_as_gpt_submission(tmp_path: Path, monkeypatch):
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    (run_root / "网页版GPT大搜歌提示词_V3.md").write_text("complete prompt", encoding="utf-8")
+    ledger = timeline_sop.RunLedger(run_root, 41)
+    for lane in ("resolve_export_render", "asr", "biliup_import"):
+        ledger.record(lane, "running", f"starting {lane}")
+        ledger.record(lane, "completed", f"completed {lane}")
+    ledger.record("private_publish_and_web_gpt", "running", "V3 prompt generated; awaiting submitted receipt")
+
+    result = timeline_sop._finish_run(ledger, run_root)
+
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert result == 2
+    assert state["terminal"] == "partial"
+    assert state["required_lane_states"]["asr"] == "completed"
+    assert state["required_lane_states"]["private_publish_and_web_gpt"] == "failed"
+    assert state["independent_lines"]["asr_to_gpt"]["state"] == "partial"
+    assert not (run_root / "chatgpt_send_receipt.json").exists()
+    assert "时间线 SOP 未完成" in notices[0]
+
+
+def test_finish_run_does_not_treat_completed_gpt_lane_without_submitted_receipt_as_complete(
+    tmp_path: Path, monkeypatch
+):
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
+    run_root = tmp_path / "run-no-gpt-receipt"
+    ledger = timeline_sop.RunLedger(run_root, 41)
+    for lane in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt"):
+        ledger.record(lane, "running", f"starting {lane}")
+        ledger.record(lane, "completed", f"completed {lane}")
+
+    assert timeline_sop._finish_run(ledger, run_root) == 2
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert state["terminal"] == "partial"
+    assert state["required_lane_states"]["private_publish_and_web_gpt"] == "partial"
+    assert not (run_root / "timeline_sop_timing_report.md").exists()
+    assert "时间线 SOP 未完成" in notices[0]
+
+
+def test_reopen_false_completed_checkpoint_preserves_receipts_and_invalidates_report(tmp_path: Path):
+    run_root = tmp_path / "run-stale-completed"
+    run_root.mkdir()
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "terminal": "completed",
+                "lanes": {
+                    "resolve_export_render": {"state": "completed"},
+                    "asr": {"state": "completed"},
+                    "biliup_import": {"state": "completed"},
+                    "private_publish_and_web_gpt": {"state": "completed"},
+                },
+                "finished_at": "2026-10-20T06:16:23+08:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "timeline_sop_timing_report.md").write_text("stale report", encoding="utf-8")
+    (run_root / "asr_log_receipt.json").write_text('{"status":"completed"}', encoding="utf-8")
+
+    reopened = timeline_sop._reopen_false_completed_run(
+        run_root, json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    )
+
+    assert reopened is not None
+    assert reopened["terminal"] == "partial"
+    assert reopened["lanes"]["private_publish_and_web_gpt"]["state"] == "partial"
+    assert reopened["required_lane_states"]["private_publish_and_web_gpt"] == "partial"
+    assert reopened["invalidated_timing_report_path"]
+    assert not (run_root / "timeline_sop_timing_report.md").exists()
+    assert Path(reopened["invalidated_timing_report_path"]).exists()
+    assert (run_root / "asr_log_receipt.json").exists()
+    events = (run_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert "stale_completed_checkpoint_reopened" in events
+
+
+def test_parent_batch_submitted_receipt_requires_matching_timeline_and_all_source_ids(
+    tmp_path: Path, monkeypatch
+):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    batch_id = "batch-41-42"
+    run_root = runs_root / "timeline-41"
+    batch_root = runs_root / "_batches" / batch_id
+    aggregate_root = batch_root / "gpt_batch_41_42"
+    run_root.mkdir(parents=True)
+    aggregate_root.mkdir(parents=True)
+
+    def write_json(path: Path, value: dict):
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    write_json(run_root / "run_manifest.json", {"batch_id": batch_id, "timeline_number": 41})
+    write_json(
+        run_root / "timeline_sources.json",
+        {"sources": [{"video_id": "TRoDBACLeBw"}, {"video_id": "GJ7OxAZHT8M"}]},
+    )
+    write_json(
+        batch_root / "batch_manifest.json",
+        {
+            "batch_id": batch_id,
+            "runs": [{"timeline_number": 41, "run_root": str(run_root)}],
+        },
+    )
+    aggregate_manifest = {
+        "batch_id": batch_id,
+        "included_timelines": [41, 42],
+        "source_video_ids": ["TRoDBACLeBw", "GJ7OxAZHT8M", "4aAOcJP1ogo"],
+    }
+    write_json(aggregate_root / "run_manifest.json", aggregate_manifest)
+    write_json(
+        aggregate_root / "chatgpt_send_receipt.json",
+        {"status": "submitted", "job_id": "aggregate-job-41-42"},
+    )
+    completed_state = {
+        "terminal": "completed",
+        "required_lane_states": {
+            "resolve_export_render": "completed",
+            "asr": "completed",
+            "biliup_import": "completed",
+            "private_publish_and_web_gpt": "completed",
+        },
+    }
+
+    assert timeline_sop._has_submitted_gpt_receipt(run_root)
+    assert timeline_sop._timeline_run_has_valid_completion(run_root, completed_state)
+
+    aggregate_manifest["included_timelines"] = [42]
+    write_json(aggregate_root / "run_manifest.json", aggregate_manifest)
+    assert not timeline_sop._has_submitted_gpt_receipt(run_root)
+
+    aggregate_manifest["included_timelines"] = [41, 42]
+    aggregate_manifest["source_video_ids"] = ["TRoDBACLeBw"]
+    write_json(aggregate_root / "run_manifest.json", aggregate_manifest)
+    assert not timeline_sop._has_submitted_gpt_receipt(run_root)
+
+
+def test_resume_uses_parent_batch_submitted_receipt_without_resending(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    batch_id = "batch-41-42"
+    run_root = runs_root / "timeline-41"
+    batch_root = runs_root / "_batches" / batch_id
+    aggregate_root = batch_root / "gpt_batch_41_42"
+    run_root.mkdir(parents=True)
+    aggregate_root.mkdir(parents=True)
+    started_at = "2026-10-20T04:58:53+08:00"
+    source_id = "TRoDBACLeBw"
+    (run_root / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "batch_id": batch_id,
+                "timeline_number": 41,
+                "started_at": started_at,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": source_id}]}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "terminal": "partial",
+                "lanes": {
+                    "resolve_export_render": {"state": "completed"},
+                    "asr": {"state": "running", "started_at": started_at},
+                    "biliup_import": {"state": "completed"},
+                    "private_publish_and_web_gpt": {"state": "partial"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    asr_summary_path = run_root / "asr_terminal.json"
+    asr_summary_path.write_text(
+        json.dumps(
+            {
+                "root_dir": str(run_root),
+                "workflow_started_at": started_at,
+                "workflow_finished_at": "2026-10-20T06:16:23+08:00",
+                "workflow_elapsed_seconds": 4648.64,
+                "merged_markdown_prompts": ["prompt.md"],
+                "results": [],
+                "distributed_asr": {
+                    "status": "complete",
+                    "required": 0,
+                    "resolved_count": 0,
+                    "remaining_count": 0,
+                    "terminal_missing_count": 0,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(
+        json.dumps({"path": str(asr_summary_path)}), encoding="utf-8"
+    )
+    (batch_root / "batch_manifest.json").write_text(
+        json.dumps(
+            {
+                "batch_id": batch_id,
+                "runs": [{"timeline_number": 41, "run_root": str(run_root)}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (aggregate_root / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "batch_id": batch_id,
+                "included_timelines": [41, 42],
+                "source_video_ids": [source_id, "GJ7OxAZHT8M", "4aAOcJP1ogo"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (aggregate_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "submitted",
+                "job_id": "aggregate-job-41-42",
+                "started_at": "2026-10-20T06:47:40.767+08:00",
+                "finished_at": "2026-10-20T06:48:04.859+08:00",
+                "prompt_path": str(aggregate_root / "prompt.md"),
+                "prompt_archive_path": str(aggregate_root / "published_prompt.md"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    sent: list[str] = []
+    notices: list[str] = []
+    monkeypatch.setattr(timeline_sop, "_prepare_publish_and_send", lambda **_kwargs: sent.append("send"))
+    monkeypatch.setattr(timeline_sop, "_notify_timeline_terminal", lambda *_args: None)
+    monkeypatch.setattr(timeline_sop, "_write_batch_manifest_sync_receipt", lambda _run_root: None)
+    monkeypatch.setattr(
+        timeline_sop, "_notify_gpt_submission_once", lambda *_args: notices.append("notice") or True
+    )
+
+    assert timeline_sop.resume_timeline_gpt(run_root) == 0
+
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    gpt_events = [
+        json.loads(line)
+        for line in (run_root / "timeline_sop_events.jsonl").read_text(encoding="utf-8").splitlines()
+        if json.loads(line).get("lane") == "private_publish_and_web_gpt"
+    ]
+    assert sent == []
+    assert notices == []
+    assert not (run_root / "chatgpt_send_receipt.json").exists()
+    assert state["lanes"]["asr"]["state"] == "completed"
+    assert state["lanes"]["asr"]["finished_at"] == "2026-10-20T06:16:23+08:00"
+    assert state["lanes"]["private_publish_and_web_gpt"]["state"] == "completed"
+    assert state["lanes"]["private_publish_and_web_gpt"]["finished_at"] == "2026-10-20T06:48:04.859+08:00"
+    assert state["independent_lines"]["asr_to_gpt"]["local_prompt_path"] == str(aggregate_root / "prompt.md")
+    assert state["independent_lines"]["asr_to_gpt"]["private_archive_prompt_path"] == str(aggregate_root / "published_prompt.md")
+    assert "parent-batch browser job as submitted" in gpt_events[-1]["detail"]
+
+
+def test_parent_batch_sync_reopens_completed_child_without_submitted_receipt(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    run_root = runs_root / "timeline-41"
+    batch_root = runs_root / "_batches" / "batch-41-42"
+    run_root.mkdir(parents=True)
+    batch_root.mkdir(parents=True)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"batch_id": "batch-41-42", "timeline_number": 41}), encoding="utf-8"
+    )
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": "TRoDBACLeBw"}]}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps(
+            {
+                "terminal": "completed",
+                "lanes": {
+                    "resolve_export_render": {"state": "completed"},
+                    "asr": {"state": "completed"},
+                    "biliup_import": {"state": "completed"},
+                    "private_publish_and_web_gpt": {"state": "completed"},
+                },
+                "required_lane_states": {
+                    "resolve_export_render": "completed",
+                    "asr": "completed",
+                    "biliup_import": "completed",
+                    "private_publish_and_web_gpt": "completed",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    batch_manifest = {
+        "batch_id": "batch-41-42",
+        "state": "completed",
+        "runs": [{"timeline_number": 41, "state": "completed", "run_root": str(run_root)}],
+    }
+    (batch_root / "batch_manifest.json").write_text(json.dumps(batch_manifest), encoding="utf-8")
+
+    result = timeline_sop._sync_parent_batch_manifest_after_resume(run_root)
+
+    child_state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    refreshed_batch = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert result["state"] == "partial"
+    assert child_state["terminal"] == "partial"
+    assert child_state["lanes"]["private_publish_and_web_gpt"]["state"] == "partial"
+    assert refreshed_batch["state"] == "partial"
+    assert refreshed_batch["runs"][0]["state"] == "partial"
+
+    submitted_at = "2026-10-20T06:48:04.859+08:00"
+    completed_lane_states = {
+        "resolve_export_render": "completed",
+        "asr": "completed",
+        "biliup_import": "completed",
+        "private_publish_and_web_gpt": "completed",
+    }
+    child_state["terminal"] = "completed"
+    child_state["finished_at"] = submitted_at
+    child_state["required_lane_states"] = completed_lane_states
+    (run_root / "timeline_sop_state.json").write_text(json.dumps(child_state), encoding="utf-8")
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "job-41", "finished_at": submitted_at}),
+        encoding="utf-8",
+    )
+
+    completed_result = timeline_sop._sync_parent_batch_manifest_after_resume(run_root)
+    completed_batch = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
+    assert completed_result["state"] == "completed"
+    assert completed_batch["state"] == "completed"
+    assert completed_batch["finished_at"] == submitted_at
+
+
 def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
     notices: list[str] = []
     monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
@@ -3133,9 +3740,19 @@ def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
     for lane in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt"):
         ledger.record(lane, "running", f"starting {lane}")
         ledger.record(lane, "completed", f"completed {lane}")
+    submitted_at = "2026-10-20T06:48:04.859+08:00"
+    (tmp_path / "run" / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "fresh-job-35", "finished_at": submitted_at}),
+        encoding="utf-8",
+    )
+    ledger.state["timing_report_error"] = "UnboundLocalError from an earlier report attempt"
 
     assert timeline_sop._finish_run(ledger, tmp_path / "run") == 0
+    state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
     receipt = json.loads((tmp_path / "run" / "timeline_sop_terminal_notice.json").read_text(encoding="utf-8"))
+    assert state["finished_at"] == submitted_at
+    assert state["lanes"]["workflow"]["finished_at"] == submitted_at
+    assert "timing_report_error" not in state
     assert receipt["status"] == "sent"
     assert receipt["terminal"] == "completed"
     assert len(notices) == 1
@@ -3143,6 +3760,114 @@ def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
 
     assert timeline_sop._finish_run(ledger, tmp_path / "run") == 0
     assert len(notices) == 1
+
+
+def test_timing_report_scopes_host_wall_to_reconciled_successful_dispatch(tmp_path: Path):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    manifest_path = run_root / "distributed_asr_run.json"
+    events_path = run_root / "distributed_asr_events.jsonl"
+    manifest_path.write_text(json.dumps({"queue_remaining_count": 0}), encoding="utf-8")
+    events = [
+        {"event": "host_dispatch_started", "host": "mac", "job_id": "old-job", "timestamp": 1000},
+        {"event": "host_dispatch_finished", "host": "mac", "job_id": "old-job", "timestamp": 1040},
+        {"event": "task_finished", "host": "windows", "job_id": "failed-job", "task_id": "failed-task", "success": False, "timestamp": 1500},
+        {"event": "host_dispatch_started", "host": "windows", "job_id": "success-job", "timestamp": 2000},
+        {"event": "host_dispatch_started", "host": "mac", "job_id": "success-job", "timestamp": 2000},
+        {"event": "host_batch_finished", "host": "windows", "job_id": "success-job", "elapsed_seconds": 10, "attempted_audio_seconds": 100},
+        {"event": "host_batch_finished", "host": "mac", "job_id": "success-job", "elapsed_seconds": 12, "attempted_audio_seconds": 120},
+        {"event": "task_finished", "host": "windows", "job_id": "success-job", "task_id": "task-w", "success": True, "timestamp": 2009},
+        {"event": "task_finished", "host": "mac", "job_id": "success-job", "task_id": "task-m", "success": True, "timestamp": 2011},
+        {"event": "host_dispatch_finished", "host": "windows", "job_id": "success-job", "timestamp": 2010},
+        {"event": "host_dispatch_finished", "host": "mac", "job_id": "success-job", "timestamp": 2012},
+    ]
+    events_path.write_text("\n".join(json.dumps(event) for event in events), encoding="utf-8")
+    summary_path = run_root / "asr_terminal_reconciliation.json"
+    summary_path.write_text(
+        json.dumps(
+            {
+                "root_dir": str(run_root),
+                "workflow_started_at": "2026-10-20T04:58:54+08:00",
+                "workflow_finished_at": "2026-10-20T06:16:23+08:00",
+                "workflow_elapsed_seconds": 4649,
+                "merged_markdown_prompts": ["prompt.md"],
+                "results": [{"task_id": "task-w"}, {"task_id": "task-m"}],
+                "distributed_asr": {
+                    "status": "complete",
+                    "required": 2,
+                    "resolved_count": 2,
+                    "remaining_count": 0,
+                    "terminal_missing_count": 0,
+                    "manifest": str(manifest_path),
+                    "events_path": str(events_path),
+                    "hosts": {
+                        "windows": {"planned": 1, "completed": 1, "failed": 0, "failures": [{"error": "model load timed out after 60 seconds"}]},
+                        "mac": {"planned": 1, "completed": 1, "failed": 0},
+                    },
+                    "assignments": {"windows": ["task-w"], "mac": ["task-m"]},
+                    "assignment_seconds": {"windows": 100, "mac": 120},
+                    "queue_remaining_count": 0,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_log_receipt.json").write_text(
+        json.dumps(
+            {
+                "receipt_type": "reconciled_from_distributed_outputs",
+                "path": str(summary_path),
+                "source_log_path": str(run_root / "original-asr.log"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "asr_completion_reconciliation_receipt.json").write_text(
+        json.dumps(
+            {
+                "final_successful_dispatch_job_id": "success-job",
+                "verified_task_count": 2,
+                "required_task_count": 2,
+                "source_events_path": str(events_path),
+                "anomalies": ["60-second CUDA model-load timeout"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "submitted",
+                "job_id": "report-job",
+                "started_at": "2026-10-20T06:47:40.767+08:00",
+                "browser_submitted_at": 1792450084.8495,
+                "finished_at": "2026-10-20T06:48:04.859+08:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {
+        "run_id": "run",
+        "timeline_number": 41,
+        "started_at": "2026-10-20T04:58:53+08:00",
+        "finished_at": "2026-10-20T06:48:04+08:00",
+        "terminal": "completed",
+        "elapsed_seconds": 3160,
+        "lanes": {},
+    }
+
+    report_path = timeline_sop._write_timing_report(types.SimpleNamespace(state=state), run_root)
+    report = report_path.read_text(encoding="utf-8")
+
+    assert "Windows 与 Mac 的端间完成尾差：最大 2.000 秒（00:00:02）" in report
+    assert "| Windows/CUDA | 1 | 100.000 秒（00:01:40） | 1/0 | 10.000 秒（00:00:10） |" in report
+    assert "| Mac/MPS | 1 | 120.000 秒（00:02:00） | 1/0 | 12.000 秒（00:00:12） |" in report
+    assert "协调器已持久化的累计计时短于完整 T0 到终态墙钟" in report
+    assert "双机墙钟、分配数和速度表按最终成功派发 job `success-job`" in report
+    assert "60-second CUDA model-load timeout" in report
+    assert "40.000 秒（00:00:40）" not in report
+    assert "提交回执时间 `2026-10-20T06:48:04.859+08:00`" in report
+    assert "提交回执时间 `1792450084.8495`" not in report
 
 
 def test_partial_terminal_notice_is_deferred_while_batch_will_resume(tmp_path: Path, monkeypatch):
@@ -3343,6 +4068,13 @@ def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer
                 "workflow_elapsed_seconds": 140,
                 "merged_markdown_prompts": ["prompt.md"],
                 "results": [],
+                "distributed_asr": {
+                    "status": "complete",
+                    "required": 0,
+                    "resolved_count": 0,
+                    "remaining_count": 0,
+                    "terminal_missing_count": 0,
+                },
             }
         ),
         encoding="utf-8",
@@ -3751,6 +4483,13 @@ def test_resume_gpt_lane_retries_only_confirmed_unsent_attempts(
                 "workflow_elapsed_seconds": 140,
                 "merged_markdown_prompts": ["prompt.md"],
                 "results": [],
+                "distributed_asr": {
+                    "status": "complete",
+                    "required": 0,
+                    "resolved_count": 0,
+                    "remaining_count": 0,
+                    "terminal_missing_count": 0,
+                },
             }
         ),
         encoding="utf-8",
@@ -3784,10 +4523,18 @@ def test_resume_gpt_lane_retries_only_confirmed_unsent_attempts(
             {
                 "terminal": "completed",
                 "finished_at": "2026-10-11T18:28:31.545+08:00",
-                "required_lane_states": {"asr": "completed", "private_publish_and_web_gpt": "completed"},
+                "required_lane_states": {
+                    "resolve_export_render": "completed",
+                    "asr": "completed",
+                    "biliup_import": "completed",
+                    "private_publish_and_web_gpt": "completed",
+                },
             }
         ),
         encoding="utf-8",
+    )
+    (sibling_run / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "browser-job-22"}), encoding="utf-8"
     )
     batch_root = runs_root / "_batches" / "batch-22-23"
     batch_root.mkdir(parents=True)
@@ -3943,6 +4690,13 @@ def test_resume_gpt_lane_recovers_a_failure_before_private_publish_without_repea
                 "workflow_elapsed_seconds": 63.5,
                 "merged_markdown_prompts": ["prompt.md"],
                 "results": [],
+                "distributed_asr": {
+                    "status": "complete",
+                    "required": 0,
+                    "resolved_count": 0,
+                    "remaining_count": 0,
+                    "terminal_missing_count": 0,
+                },
             }
         ),
         encoding="utf-8",
@@ -4009,6 +4763,10 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
     assert "可直接转发：" in card
     assert "submitted 回执" in card
     assert "不要自动投稿" in card
+    assert "Windows/CUDA 与 Mac/MPS 时间分配" in card
+    assert "空闲端仍有可领取的未开始任务" in card
+    assert "空闲尾差" in card
+    assert "不抢占或重复派发运行中、已完成任务" in card
 
 
 def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):

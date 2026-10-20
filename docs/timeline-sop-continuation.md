@@ -22,6 +22,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### Resolve → Biliup
 
+- MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
 - 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
@@ -34,13 +35,15 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - ASR 回执不完整时，续跑复用已落盘的低质量弱证据 SRT，并仅补跑没有可用 SRT 的任务；弱证据标记继续进入提示词。
+- MOSS 单曲时限按同一运行时此前首轮成功样本的加权 RTF 计算，预算为当前音频的预计推理秒数乘 2，冷启动默认最多 300 秒；只有实际超时才允许同一输入重试一次，第二次超时记终态。弱质量、已有 SRT 或单纯缺时间戳不触发重识别。ASR 包装进程与父级批次协调器不设自动尝试次数上限。进程失败、超时或无正文结果都从同一运行目录持续恢复，只补缺少可用 SRT 的输入并复用已完成结果；退避按 5/10/20/40/60 秒递增，之后每 60 秒继续重试。ASR lane 仅在完整性校验通过的终态回执到达后完成，未完成时不发布/提交 GPT；任何失败或跳过都不能作为完成。
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；自动恢复器继续使用完整 V3 提示词，从已完成的识别检查点恢复，不重跑 Resolve 或 Biliup 导入。
 - `chatgpt_send_receipt.json` 为本轮新的 `submitted` 且带浏览器任务编号时，该次发送已有终态，不重发。
 - 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。桥暂不可读时保持未完成并继续对同一任务做状态核对。
 - 每次尝试保留独立回执与状态核对日志；只有新鲜 `submitted` 回执才能完成 GPT 工作线，失败、跳过和不确定状态都不能标为完成。
 - 每条时间线达到真实完成终态时发送一次中文完成汇总，记录到 `timeline_sop_terminal_notice.json`。父批次仍持有自动续跑时，子进程的暂时失败不得发送“流程未完成”终态消息；只记恢复日志。只有父批次自身真正结束且不能继续恢复时，才发送带实际 lane 状态和后续动作的未完成通知。
-- 子进程退出码非零时，`run_timeline_number_sop.bat` 保留本次 `launcher_id`，间隔 5 秒自动调用 `--resume-latest`；批次协调器按同一运行目录重连已完成 Resolve 作业，读取已完成识别、清理、导入和 GPT 回执，只恢复未完成部分。失败或跳过不能作为成功回执。
+- 子进程退出码非零时，`run_timeline_number_sop.bat` 保留本次 `launcher_id`，批次协调器按同一运行目录重连已完成 Resolve 作业，读取已完成识别、清理、导入和 GPT 回执，只恢复未完成部分。自动恢复不设尝试次数上限；退避按 5/10/20/40/60 秒增长，之后每 60 秒继续检查。失败或跳过不能作为成功回执。
+- `terminal=completed` 不是单独的完成证据。最终化与续跑器必须同时验证 Resolve、ASR、Biliup 导入、网页 GPT 四个必需 lane 已完成，且存在网页桥确认的 `submitted` 回执。普通单时间线使用本运行目录回执；合并提示词允许使用父批次聚合回执，但必须匹配 `batch_id`、`included_timelines` 中的子时间线编号，并覆盖子运行清单的全部 `source_video_ids`。聚合回执只作为同一提交的证据，不复制成子回执、不重复发送或重复通知。父批次同步逐个重验子运行；恢复已提交子运行时，`finished_at` 和批次完成时间取实际提交回执时间，`updated_at` 保留当前对账时间。旧检查点只有提示词或提前写入 `completed` 时，恢复器保留已有产物与回执，将其重开为 partial 并从已完成检查点续跑，不能跳过这轮，也不能重做已确认完成的生产动作。
 - GPT 发送必须由运行目录锁串行化。拿到本轮 `submitted` 回执后立即停止：不得再打开后台页、创建任务或重复发送。收到待处理或状态不明的回执时，只轮询同一任务；只有能证明未提交才允许重试。
 - `--resume-gpt-run` 是诊断/维护入口，不是正常生产的人工续跑步骤。仅当自动恢复器本身无法运行时，维护人员才按检查器结果修复恢复器；不要绕过自动恢复去单独手工提交。
 
@@ -64,8 +67,30 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ## 4. 跨会话交接
 
-把运行目录路径和希望继续的工作线告诉接手者，例如：
+把运行目录路径和希望继续的工作线告诉接手者，并说明正式 SOP、当前回执和代码入口，例如：
 
 > 检查 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>` 的自动恢复状态。先读取台账、恢复日志和本机桥状态；保留首次 T0 与已完成工作线，不重复渲染、导入或发送。只有恢复器本身无法继续时才修复代码级恢复故障；不把人工续跑当作完成条件。
 
 时间线编号、原始 T0、累计耗时和已完成工作线都以运行台账与收据为准，不从聊天时间或旧状态缓存推断。
+
+### 耗时报告的维护路由
+
+从 README 的“时间线编号SOP.ouc”入口进入 [时间线编号 SOP](timeline-number-sop.md)，本指南只负责中断后的读回与续跑。最终报告应由 `scripts/timeline_number_sop.py` 在 `_finish_run` 确认所有必需工作线终态后生成；改报告内容先检查 `_write_timing_report`、`RunLedger.record` 和 `inspect_timeline_run`。双机 ASR 的任务/批次事件来自 `app/transcribe/distributed.py` 的 `emit_progress` 和 `distributed_asr_events.jsonl`；上传、预传、模型加载和推理拆分应按原始字段分别报告。
+
+- 若外层状态落后，但 `distributed_asr_run.json` 显示完整且每个必需 SRT 与 V3 提示词仍在，可用 `asr_completion_reconciliation_receipt.json` 记录逐项校验、来源哈希和异常；不要伪造或覆盖原始 worker 日志。基于重建摘要续跑时，只有通过 `_parse_asr_terminal_json` 的完整性校验才能完成 ASR lane。
+- 若恢复回执提供 `final_successful_dispatch_job_id`，主机分配数、速度和墙钟表只统计该成功派发；失败/重试/超时仍按完整原始事件日志累计，端间尾差仍标作待核。保留原始事件路径，并在报告里说明重建依据。
+
+接手相关代码时，先读取当前 SOP、此处的交接路由、目标运行目录的 `timeline_sop_state.json`、ASR 终态日志及 `distributed_asr_run.json`/事件日志，再决定要改哪一层。只修改报告或计时行为时，不重跑 Resolve、Biliup 导入或网页 GPT；不批量回填历史运行。若用户当前要求修正本轮报告，且运行回执证明计时字段错误，可重生成本轮报告并明确保留更正依据。完成代码变更后同步更新 [SOP 的日志与计时章节](timeline-number-sop.md#日志与计时) 和 README 的入口说明，并在交接中写明具体函数、回执路径、已做改动与下一步。
+
+### 2026-10-19 Timeline40 ASR 调度交接
+
+- 本轮路径：`G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\20261019T102604_662805_Timeline40_50844`。Resolve、ASR、Biliup 导入和 GPT 均已有本轮完成回执；不要续跑或重放这些 lane。
+- ASR 事件 `asr_work\distributed_asr_events.jsonl` 显示 Mac 首批锁定 3 项；随后在 Mac 仍有长批次运行时，预传锁定 167.767 音频秒任务，而 Windows 预计 7.948 秒结束当前批次、实测速率约 41.72 音频秒/墙钟秒，Mac 当时约 5.42。最终 Windows/Mac 主机墙钟约 69.641/170.954 秒，空闲尾差 101.316 秒，属于待查失衡。没有失败、超时或重试；任务都已有转写证据。
+- 本地修复入口：`app/transcribe/distributed.py` 的 `_take_initial_batches`、`_claim_next_batch`、`_claim_shared_batch` 和 `_batch_progress`；Mac 首批收敛到单项速度探针，预传要把当前批剩余 ETA 从对端 ETA 扣除且不得超额预传，远端累计进度不得超过本批计划数。事件 `host_pool_prefetch_deferred` 记录被保留在共享队列的决定。报告修复入口为 `scripts/timeline_number_sop.py` 的 `_write_timing_report`：Windows 推理 0 秒改为未测得、有效事件日志中 0 次重试显示为 0，并从单项批次墙钟补缺失的单曲结束样本。
+- 当前运行报告按回执更正并标记调度核查；下次运行检查新预传事件、队列与两端 ETA。仓库原先有多处未提交改动，接手时先检查 `git status` 和本轮 diff，不要清理、重置或提交无关文件。
+
+### 2026-10-20 ASR 自动恢复修复交接
+
+- ASR 包装器与父级批次协调器不设 ASR 尝试次数上限。修复入口是 `scripts/timeline_number_sop.py`：`_asr_wrapper_retry_allowed`、`_asr_wrapper_retry_delay`、`run_timeline_sop` 内的 `schedule_asr_wrapper_retry`，以及 `_has_unresolved_asr_checkpoint` 和 `run_timeline_batch`。失败、超时、无正文或缺少有效终态回执时，沿用同一 run_root 持续续跑；退避为 5/10/20/40/60 秒，之后每 60 秒重试，只补缺少可用 SRT 的输入。仅完整性校验通过的 ASR 终态回执能结束 ASR 并允许进入 GPT。
+- 回归入口：`tests/test_timeline_number_sop.py`。验证连续三次失败后第四次成功仍可完成，尝试计数 100 仍允许检查点续跑；当前文件全量结果为 150 passed。修改后需重新跑该文件及 `git diff --check`。
+- Timeline42 本轮目录 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\20261020T045853_662583_Timeline42_25492` 已有 Resolve completed、ASR completed、Biliup 三个来源导入 completed、GPT 新鲜 submitted 回执；不要重渲染、重导入或重提交。当前工作树有大量既存未提交改动，接手先核对 `git status` 与目标 diff，不重置、不混提无关内容。

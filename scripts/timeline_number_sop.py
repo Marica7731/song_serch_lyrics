@@ -28,12 +28,12 @@ ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
 DEFAULT_RESOLVE_INSTALL_ROOT = Path(r"G:\DaVinci Resolve")
 EXPORT_WAIT_SECONDS = 120
-RESOLVE_RECONNECT_SECONDS = 180
 ASR_TIMEOUT_SECONDS = 12 * 60 * 60
 SOURCE_STABLE_SECONDS = 8.0
 SOURCE_SETTLE_AFTER_RENDER_SECONDS = 45.0
 MAIN_POLL_SECONDS = 1.0
 AUTO_RESUME_RETRY_BASE_SECONDS = 5.0
+
 BILIUP_IMPORT_LOCK = threading.Lock()
 MCP_STARTUP_RETRY_SECONDS = 10 * 60.0
 MCP_STARTUP_RETRY_INTERVAL_SECONDS = 2.0
@@ -122,6 +122,10 @@ def _supervision_prompt_card(
         f"请监督并修正 Timeline {timeline_number} SOP（运行目录：{run_path}）。"
         "持续跟进 Resolve、ASR、Biliup 导入和网页 GPT 提交，发现异常就修复并从已完成回执续跑，"
         "不要把失败或跳过当作完成，也不要重复渲染、重复导入或重复提交已完成/状态不明的动作。"
+        "同时重点监控 ASR 的 Windows/CUDA 与 Mac/MPS 时间分配：每次一端完成批次或转为空闲时，核对两端实测速度、队列余量、当前任务及预计剩余时间；"
+        "若空闲端仍有可领取的未开始任务，立即让它继续领取，不要空等；若队列已空但另一端仍在处理，核对其批次/单曲耗时、上传与预传等待、模型加载、超时和重试。"
+        "把明显的单端长尾或空闲尾差当作待查异常，不得直接判为正常；只调整未开始任务，不抢占或重复派发运行中、已完成任务。"
+        "最终报告两端各自墙钟、空闲尾差、任务分配和是否发现失衡。"
         "完成条件是 Resolve 渲染完成；ASR 与 GPT 提示词保留全部有效来源及必需字段，15 秒以下片段不进入 ASR/GPT、"
         "其渲染成片在 Biliup 导入前清理；合集命中但无专属模板时使用独立的有合集兜底，未命中合集时使用独立的无合集兜底，"
         "其他有效成片进入正确的 Biliup 队列；网页 GPT 有本轮新的 submitted 回执。"
@@ -955,6 +959,19 @@ def _start_resolve_batch_observer(state_path: Path, console_path: Path) -> subpr
         )
 
 
+def _reuse_or_start_resolve_observer(
+    process: Any,
+    active_state_path: Path | None,
+    state_path: Path,
+    start_observer: Callable[[], Any],
+) -> tuple[Any, bool]:
+    """Reuse the live observer for a shared Resolve batch instead of spawning one per timeline."""
+    same_state = active_state_path is not None and active_state_path.resolve() == state_path.resolve()
+    if process is not None and same_state and process.poll() is None:
+        return process, False
+    return start_observer(), True
+
+
 def _ffprobe_resolve_output(path: Path) -> bool | None:
     try:
         from scripts.resolve_timeline_sop_batch_worker import _ffprobe_rendered_mp4
@@ -1111,6 +1128,17 @@ def _resolve_application_alive() -> bool | None:
 def _auto_resume_retry_delay(attempt: int) -> float:
     """Bound retry backoff so a failed checkpoint keeps recovering without a tight loop."""
     exponent = min(max(int(attempt) - 1, 0), 4)
+    return min(60.0, AUTO_RESUME_RETRY_BASE_SECONDS * (2**exponent))
+
+
+def _asr_wrapper_retry_allowed(current_attempt: int) -> bool:
+    """Keep retrying the same incomplete ASR checkpoint after any failed attempt."""
+    return int(current_attempt) > 0
+
+
+def _asr_wrapper_retry_delay(current_attempt: int) -> float:
+    """Increase automatic ASR retry spacing, then continue at a 60-second cadence."""
+    exponent = min(max(int(current_attempt) - 1, 0), 4)
     return min(60.0, AUTO_RESUME_RETRY_BASE_SECONDS * (2**exponent))
 
 
@@ -1330,6 +1358,29 @@ def _parse_asr_terminal_json(log_path: Path, expected_root: Path) -> dict[str, A
         raise RuntimeError("The ASR log has no terminal summary for this exact timeline run")
     if not isinstance(found.get("results"), list) or not found.get("merged_markdown_prompts"):
         raise RuntimeError("The ASR terminal summary is incomplete or contains no merged prompt")
+    distributed = found.get("distributed_asr")
+    if not isinstance(distributed, dict):
+        raise RuntimeError("The ASR terminal summary has no distributed-ASR completion receipt")
+    try:
+        required_count = int(distributed.get("required"))
+        resolved_count = int(distributed.get("resolved_count"))
+        remaining_count = int(distributed.get("remaining_count"))
+        terminal_missing_count = int(distributed.get("terminal_missing_count") or 0)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("The distributed-ASR completion receipt has invalid task counts") from exc
+    distributed_status = str(distributed.get("status") or "").lower()
+    if (
+        distributed_status not in {"complete", "complete_with_low_quality"}
+        or remaining_count != 0
+        or resolved_count != required_count
+        or terminal_missing_count != 0
+    ):
+        raise RuntimeError(
+            "The distributed-ASR receipt is not complete: "
+            f"status={distributed_status or 'missing'} "
+            f"resolved={resolved_count}/{required_count} remaining={remaining_count} "
+            f"terminal_missing={terminal_missing_count}"
+        )
     return found
 
 
@@ -1417,7 +1468,11 @@ def _append_short_clip_cleanup_log(run_root: Path, event: dict[str, Any]) -> Non
 
 
 def _prepare_short_slice_import_plan(run_root: Path, sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from app.songfind.short_slice_policy import short_slice_details, timeline_event_durations
+    from app.songfind.short_slice_policy import (
+        MINIMUM_ASR_SLICE_SECONDS,
+        short_slice_details,
+        timeline_event_durations,
+    )
 
     source_ids = {str(item.get("video_id") or "") for item in sources}
     durations = timeline_event_durations(run_root, source_ids, require_all_selected=True)
@@ -1443,7 +1498,7 @@ def _prepare_short_slice_import_plan(run_root: Path, sources: list[dict[str, Any
             "render_expected_count": raw_count,
             "short_slice_events": short_events,
             "import_expected_count": raw_count - len(short_events),
-            "short_slice_threshold_seconds": 15,
+            "short_slice_threshold_seconds": MINIMUM_ASR_SLICE_SECONDS,
         }
         if planned_source["import_expected_count"] < 0:
             raise RuntimeError(f"短片段数量超过渲染事件数：{video_id}")
@@ -1458,6 +1513,8 @@ def _cleanup_short_rendered_clips(
     source: dict[str, Any],
 ) -> dict[str, Any]:
     """Delete only the planned short Resolve output clips before Universal Import."""
+    from app.songfind.short_slice_policy import MINIMUM_ASR_SLICE_SECONDS
+
     video_id = str(source.get("video_id") or "")
     source_name = str(source.get("source_name") or "")
     raw_expected = int(source.get("render_expected_count") or source.get("expected_count") or 0)
@@ -1480,7 +1537,7 @@ def _cleanup_short_rendered_clips(
         "video_id": video_id,
         "source_name": source_name,
         "output_folder": str(folder),
-        "threshold_seconds": 15,
+        "threshold_seconds": MINIMUM_ASR_SLICE_SECONDS,
         "render_expected_count": raw_expected,
         "import_expected_count": import_expected,
         "status": "cleaning",
@@ -1493,7 +1550,7 @@ def _cleanup_short_rendered_clips(
     for short_event in short_events:
         event_number = int(short_event.get("event_number") or 0)
         duration = float(short_event.get("edl_duration_seconds") or 0.0)
-        if event_number <= 0 or duration >= 15:
+        if event_number <= 0 or duration > MINIMUM_ASR_SLICE_SECONDS:
             raise RuntimeError(f"短片段清单无效：{video_id} {short_event}")
         matches = [
             path for path in output_files
@@ -2130,7 +2187,11 @@ def _sync_parent_batch_manifest_after_resume(run_root: Path) -> dict[str, Any]:
             if not isinstance(child_state, dict):
                 all_children_completed = False
                 continue
+            child_state = _reopen_false_completed_run(child_root, child_state)
             terminal = str(child_state.get("terminal") or "")
+            if terminal == "completed" and not _timeline_run_has_valid_completion(child_root, child_state):
+                child_state = _reopen_false_completed_run(child_root, child_state)
+                terminal = str((child_state or {}).get("terminal") or "")
             if terminal != "completed":
                 all_children_completed = False
             if terminal == "completed":
@@ -2181,6 +2242,18 @@ def _sync_parent_batch_manifest_after_resume(run_root: Path) -> dict[str, Any]:
                 "reconciled_timelines": [],
             }
         now = _stamp()
+        batch_finished_at = now
+        if batch_complete:
+            child_finished_at: list[datetime] = []
+            for item in runs:
+                child_state = _read_json(Path(str(item["run_root"])) / "timeline_sop_state.json")
+                try:
+                    parsed_finished = datetime.fromisoformat(str((child_state or {}).get("finished_at") or ""))
+                except ValueError:
+                    continue
+                child_finished_at.append(parsed_finished)
+            if child_finished_at:
+                batch_finished_at = max(child_finished_at).isoformat(timespec="milliseconds")
         manifest.setdefault("continuation_history", []).append(
             {
                 "at": now,
@@ -2194,10 +2267,10 @@ def _sync_parent_batch_manifest_after_resume(run_root: Path) -> dict[str, Any]:
         )
         manifest["state"] = next_batch_state
         manifest["updated_at"] = now
-        manifest["finished_at"] = now
+        manifest["finished_at"] = batch_finished_at
         try:
             started = datetime.fromisoformat(str(manifest.get("started_at") or ""))
-            finished = datetime.fromisoformat(now)
+            finished = datetime.fromisoformat(batch_finished_at)
             manifest["elapsed_seconds"] = round((finished - started).total_seconds(), 3)
         except ValueError:
             pass
@@ -2245,6 +2318,11 @@ def resume_timeline_gpt(run_root: Path) -> int:
         run_root, _read_json(run_root / "chatgpt_send_receipt.json")
     )
     previous_send_disposition = _gpt_send_recovery_disposition(previous_send_receipt, previous_handoff)
+    parent_aggregate_receipt = _find_parent_batch_submitted_gpt_receipt(run_root)
+    parent_aggregate_receipt_path: Path | None = None
+    if previous_send_disposition != "submitted" and parent_aggregate_receipt is not None:
+        previous_send_receipt, parent_aggregate_receipt_path = parent_aggregate_receipt
+        previous_send_disposition = "submitted"
     if previous_send_disposition == "reconcile":
         previous_send_receipt, previous_send_disposition = _reconcile_gpt_send_receipt(
             run_root, previous_send_receipt, previous_handoff
@@ -2277,13 +2355,16 @@ def resume_timeline_gpt(run_root: Path) -> int:
 
     manifest = _read_json(run_root / "run_manifest.json")
     state = _read_json(run_root / "timeline_sop_state.json")
+    state = _reopen_false_completed_run(run_root, state)
     source_records = _read_source_manifest(run_root)
     if not manifest or not state or not source_records:
         raise RuntimeError("run folder is missing its manifest, state, or timeline source list")
     timeline_number = int(manifest.get("timeline_number") or 0)
     if not 1 <= timeline_number <= 999:
         raise RuntimeError("run manifest has an invalid timeline number")
-    if state.get("terminal") in {"completed", "ready_for_manual_submission"}:
+    if state.get("terminal") == "completed" and _timeline_run_has_valid_completion(run_root, state):
+        raise RuntimeError("this timeline run is already complete")
+    if state.get("terminal") == "ready_for_manual_submission":
         raise RuntimeError("this timeline run is already complete")
     asr_receipt = _read_json(run_root / "asr_log_receipt.json")
     asr_path = Path(str((asr_receipt or {}).get("path") or ""))
@@ -2305,16 +2386,49 @@ def resume_timeline_gpt(run_root: Path) -> int:
         )
         if previous_send_disposition == "submitted":
             receipt = previous_send_receipt or {}
-            _atomic_json(run_root / "chatgpt_send_receipt.json", receipt)
+            if parent_aggregate_receipt_path is None:
+                _atomic_json(run_root / "chatgpt_send_receipt.json", receipt)
+            submitted_at = _gpt_receipt_submitted_at(receipt)
+            asr_lane = (ledger.state.get("lanes") or {}).get("asr") or {}
+            if asr_lane.get("state") != "completed":
+                ledger.record(
+                    "asr",
+                    "completed",
+                    "reconciled the complete distributed-ASR terminal summary without rerunning ASR",
+                )
+                asr_lane = ledger.state["lanes"]["asr"]
+            if asr_summary.get("workflow_started_at"):
+                asr_lane["started_at"] = str(asr_summary["workflow_started_at"])
+            if asr_summary.get("workflow_finished_at"):
+                asr_lane["finished_at"] = str(asr_summary["workflow_finished_at"])
+            asr_elapsed = _timing_delta(asr_lane.get("started_at"), asr_lane.get("finished_at"))
+            if asr_elapsed is not None:
+                asr_lane["elapsed_seconds"] = round(asr_elapsed, 3)
+            _atomic_json(ledger.state_path, ledger.state)
             ledger.record(
                 "private_publish_and_web_gpt",
                 "completed",
-                f"reconciled existing browser job as submitted; job={receipt.get('job_id')}; no resend",
+                (
+                    f"reconciled parent-batch browser job as submitted; job={receipt.get('job_id')}; "
+                    f"receipt={parent_aggregate_receipt_path}; no resend"
+                    if parent_aggregate_receipt_path is not None
+                    else f"reconciled existing browser job as submitted; job={receipt.get('job_id')}; no resend"
+                ),
             )
+            gpt_lane = ledger.state["lanes"]["private_publish_and_web_gpt"]
+            if submitted_at:
+                gpt_lane["finished_at"] = submitted_at
+            if receipt.get("started_at"):
+                gpt_lane["started_at"] = str(receipt["started_at"])
+            gpt_elapsed = _timing_delta(gpt_lane.get("started_at"), submitted_at)
+            if gpt_elapsed is not None:
+                gpt_lane["elapsed_seconds"] = round(gpt_elapsed, 3)
+            _atomic_json(ledger.state_path, ledger.state)
             ledger.record("workflow", "running", "reconciled the existing GPT submission receipt")
-            notification_receipt = _read_json(run_root / "gpt_submission_notice.json") or {}
-            if notification_receipt.get("job_id") != receipt.get("job_id"):
-                _notify_gpt_submission_once(run_root, timeline_number, run_started, receipt)
+            if parent_aggregate_receipt_path is None:
+                notification_receipt = _read_json(run_root / "gpt_submission_notice.json") or {}
+                if notification_receipt.get("job_id") != receipt.get("job_id"):
+                    _notify_gpt_submission_once(run_root, timeline_number, run_started, receipt)
             result_code = _finish_run(ledger, run_root)
             _write_batch_manifest_sync_receipt(run_root)
             return result_code
@@ -2505,6 +2619,7 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
         {"path": str(run_root / name), "exists": (run_root / name).is_file()}
         for name in log_names
     ]
+    timing_report_path = run_root / "timeline_sop_timing_report.md"
     launcher_log = RUNS_ROOT / "dopus_launcher_console.log"
     bridge_log = Path(r"G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl")
     logs.extend(
@@ -2527,6 +2642,11 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
         "timeline_number": manifest.get("timeline_number") or state.get("timeline_number"),
         "terminal": state.get("terminal"),
         "elapsed_seconds": state.get("elapsed_seconds"),
+        "timing_report": {
+            "state": state.get("timing_report_state") or ("present_without_state_receipt" if timing_report_path.is_file() else "not_generated"),
+            "path": str(timing_report_path),
+            "exists": timing_report_path.is_file(),
+        },
         "lanes": lanes,
         "resolve_receipt": receipt_summary(
             "resolve_render_state.json",
@@ -2627,6 +2747,200 @@ def _select_gpt_send_receipt(
     if _gpt_send_receipt_priority(archived)[0] > _gpt_send_receipt_priority(current)[0]:
         return archived
     return current
+
+
+def _find_parent_batch_submitted_gpt_receipt(
+    run_root: Path,
+) -> tuple[dict[str, Any], Path] | None:
+    """Return a submitted parent-batch receipt only when its exact scope covers this child."""
+    child_manifest = _read_json(run_root / "run_manifest.json") or {}
+    batch_id = str(child_manifest.get("batch_id") or "").strip()
+    try:
+        timeline_number = int(child_manifest.get("timeline_number") or 0)
+    except (TypeError, ValueError):
+        return None
+    source_ids = {
+        str(item.get("video_id") or "").strip()
+        for item in _read_source_manifest(run_root)
+        if str(item.get("video_id") or "").strip()
+    }
+    if not batch_id or not 1 <= timeline_number <= 999 or not source_ids:
+        return None
+
+    batch_root = RUNS_ROOT / "_batches" / batch_id
+    batch_manifest = _read_json(batch_root / "batch_manifest.json") or {}
+    if str(batch_manifest.get("batch_id") or "").strip() != batch_id:
+        return None
+    target_key = os.path.normcase(str(run_root.resolve()))
+    exact_child = False
+    for item in batch_manifest.get("runs") or []:
+        if not isinstance(item, dict) or not item.get("run_root"):
+            continue
+        try:
+            item_key = os.path.normcase(str(Path(str(item["run_root"])).resolve()))
+            item_timeline = int(item.get("timeline_number") or 0)
+        except (OSError, TypeError, ValueError, RuntimeError):
+            continue
+        if item_key == target_key and item_timeline == timeline_number:
+            exact_child = True
+            break
+    if not exact_child:
+        return None
+
+    matches: list[tuple[dict[str, Any], Path]] = []
+    for aggregate_manifest_path in batch_root.glob("gpt_batch_*/run_manifest.json"):
+        aggregate_manifest = _read_json(aggregate_manifest_path) or {}
+        if str(aggregate_manifest.get("batch_id") or "").strip() != batch_id:
+            continue
+        try:
+            included_timelines = {int(value) for value in aggregate_manifest.get("included_timelines") or []}
+        except (TypeError, ValueError):
+            continue
+        aggregate_source_ids = {
+            str(value).strip()
+            for value in aggregate_manifest.get("source_video_ids") or []
+            if str(value).strip()
+        }
+        if timeline_number not in included_timelines or not source_ids.issubset(aggregate_source_ids):
+            continue
+        aggregate_root = aggregate_manifest_path.parent
+        receipt = _read_json(aggregate_root / "chatgpt_send_receipt.json")
+        if _gpt_send_recovery_disposition(receipt, None) == "submitted":
+            matches.append((receipt or {}, aggregate_root / "chatgpt_send_receipt.json"))
+    return matches[0] if len(matches) == 1 else None
+
+
+def _has_submitted_gpt_receipt(run_root: Path) -> bool:
+    send_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    )
+    handoff_state = _read_json(run_root / "gpt_handoff_state.json")
+    if _gpt_send_recovery_disposition(send_receipt, handoff_state) == "submitted":
+        return True
+    return _find_parent_batch_submitted_gpt_receipt(run_root) is not None
+
+
+def _gpt_receipt_submitted_at(receipt: dict[str, Any] | None) -> str | None:
+    if not isinstance(receipt, dict):
+        return None
+    for key in ("finished_at", "submitted_at"):
+        value = str(receipt.get(key) or "").strip()
+        if value:
+            try:
+                return datetime.fromisoformat(value).isoformat(timespec="milliseconds")
+            except ValueError:
+                continue
+    for key in ("browser_submitted_at", "submitted_at_epoch"):
+        try:
+            epoch = float(receipt.get(key))
+        except (TypeError, ValueError):
+            continue
+        try:
+            return datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="milliseconds")
+        except (OverflowError, OSError, ValueError):
+            continue
+    return None
+
+
+def _timeline_run_has_valid_completion(run_root: Path, state: dict[str, Any] | None = None) -> bool:
+    """Trust a completed run only when all required lanes and its GPT receipt agree."""
+    current = state if isinstance(state, dict) else (_read_json(run_root / "timeline_sop_state.json") or {})
+    if current.get("terminal") != "completed":
+        return False
+    required = current.get("required_lane_states")
+    if not isinstance(required, dict):
+        lanes = current.get("lanes") if isinstance(current.get("lanes"), dict) else {}
+        required = {
+            name: (lanes.get(name) or {}).get("state")
+            for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
+        }
+    if any(
+        required.get(name) != "completed"
+        for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
+    ):
+        return False
+    return _has_submitted_gpt_receipt(run_root)
+
+
+def _reopen_false_completed_run(run_root: Path, state: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Reopen a stale completed checkpoint whose required GPT submitted receipt is absent."""
+    if not isinstance(state, dict) or state.get("terminal") != "completed":
+        return state
+    if _timeline_run_has_valid_completion(run_root, state):
+        return state
+
+    now = _stamp()
+    disposition = _gpt_send_recovery_disposition(
+        _select_gpt_send_receipt(run_root, _read_json(run_root / "chatgpt_send_receipt.json")),
+        _read_json(run_root / "gpt_handoff_state.json"),
+    )
+    if disposition != "submitted" and _find_parent_batch_submitted_gpt_receipt(run_root) is not None:
+        disposition = "submitted"
+    lanes = state.setdefault("lanes", {})
+    gpt_lane = lanes.get("private_publish_and_web_gpt")
+    if isinstance(gpt_lane, dict) and gpt_lane.get("state") == "completed" and disposition != "submitted":
+        gpt_lane.update(
+            {
+                "state": "partial",
+                "detail": "Reopened stale completion: a generated V3 prompt is not a fresh GPT submitted receipt.",
+                "updated_at": now,
+                "next_action": "Resume this run from its saved checkpoints; reconcile the same GPT job or submit only when the prior attempt is confirmed unsent",
+            }
+        )
+    workflow_lane = lanes.setdefault("workflow", {})
+    workflow_lane.update(
+        {
+            "state": "partial",
+            "detail": "Reopened a stale completed checkpoint because required lane receipts did not agree.",
+            "updated_at": now,
+        }
+    )
+    state["terminal"] = "partial"
+    state["completion_reopened_at"] = now
+    state["completion_reopened_reason"] = "required_lane_receipts_incomplete"
+    state.pop("finished_at", None)
+    state["required_lane_states"] = {
+        name: (lanes.get(name) or {}).get("state")
+        for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
+    }
+    independent = state.get("independent_lines")
+    if isinstance(independent, dict):
+        asr_gpt = independent.get("asr_to_gpt")
+        if isinstance(asr_gpt, dict):
+            asr_gpt["state"] = (
+                "completed"
+                if state["required_lane_states"].get("asr") == "completed"
+                and state["required_lane_states"].get("private_publish_and_web_gpt") == "completed"
+                else "partial"
+            )
+            asr_gpt["prompt_submission_state"] = state["required_lane_states"].get("private_publish_and_web_gpt")
+
+    report_path = run_root / "timeline_sop_timing_report.md"
+    if report_path.is_file():
+        invalidated = report_path.with_name(
+            f"timeline_sop_timing_report.invalidated-{datetime.now().strftime('%Y%m%dT%H%M%S%f')}.md"
+        )
+        report_path.replace(invalidated)
+        state["invalidated_timing_report_path"] = str(invalidated)
+        state["timing_report_state"] = "invalidated_incomplete_terminal_receipts"
+        state.pop("timing_report_path", None)
+    else:
+        state["timing_report_state"] = "not_generated"
+        state.pop("timing_report_path", None)
+
+    _atomic_json(run_root / "timeline_sop_state.json", state)
+    event = {
+        "timestamp": now,
+        "event": "stale_completed_checkpoint_reopened",
+        "reason": "required_lane_receipts_incomplete",
+        "gpt_send_disposition": disposition,
+        "terminal": "partial",
+        "run_root": str(run_root),
+    }
+    log_path = run_root / "logs" / "automatic_resume.jsonl"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    _append_log(log_path, json.dumps(event, ensure_ascii=False))
+    return state
 
 
 def _reconcile_gpt_send_receipt(
@@ -2835,6 +3149,7 @@ def run_timeline_sop(
             raise ValueError(f"prepared run folder must be inside {RUNS_ROOT}") from exc
         run_root.mkdir(parents=True, exist_ok=True)
         run_id = run_root.name
+        resume_state = _reopen_false_completed_run(run_root, resume_state)
     log_dir = run_root / "logs"
     log_dir.mkdir(exist_ok=True)
     ledger = RunLedger(
@@ -3021,6 +3336,30 @@ def run_timeline_sop(
         asr_attempt = 0
         asr_done = False
         asr_error = ""
+
+        def schedule_asr_wrapper_retry(reason: str, delay_seconds: float) -> None:
+            nonlocal asr_retry_after
+            delay_seconds = max(0.0, float(delay_seconds))
+            asr_retry_after = time.monotonic() + delay_seconds
+            retry_record = {
+                "timestamp": _stamp(),
+                "event": "asr_checkpoint_retry_scheduled",
+                "attempt": asr_attempt,
+                "retry_in_seconds": delay_seconds,
+                "retry_policy": "unbounded_checkpoint_backoff_capped_at_60_seconds",
+                "reason": str(reason)[:1600],
+                "run_root": str(run_root),
+            }
+            _append_log(
+                run_root / "logs" / "automatic_resume.jsonl",
+                json.dumps(retry_record, ensure_ascii=False),
+            )
+            ledger.record(
+                "asr",
+                "running",
+                f"ASR wrapper attempt={asr_attempt} failed; retrying the same checkpoint in "
+                f"{delay_seconds:g}s with no attempt limit: {reason}",
+            )
         saved_asr_receipt = _read_json(run_root / "asr_log_receipt.json") or {}
         saved_asr_log = Path(str(saved_asr_receipt.get("path") or ""))
         if saved_asr_log.is_file():
@@ -3032,29 +3371,33 @@ def run_timeline_sop(
                 asr_error = f"saved ASR checkpoint needs recovery: {type(exc).__name__}: {exc}"
                 terminal_detail = _terminal_asr_no_transcript_detail(asr_console, log_dir)
                 if terminal_detail:
-                    asr_done = True
                     asr_error = terminal_detail
                     ledger.record(
                         "asr",
-                        "failed",
-                        terminal_detail,
-                        next_action="Keep the task unresolved; only retry after an explicit model or decoding change.",
+                        "running",
+                        f"Saved ASR checkpoint has a no-transcript result; retrying only unresolved inputs automatically: {terminal_detail}",
                     )
-                    ledger.record(
-                        "private_publish_and_web_gpt",
-                        "failed",
-                        "The full-source ASR prompt was not sent because one task has no transcript; no partial prompt was submitted.",
-                        next_action="Resume this same run only after the missing task has a verified transcript.",
+                    _append_log(
+                        run_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(
+                            {
+                                "timestamp": _stamp(),
+                                "event": "asr_terminal_no_transcript_checkpoint_retry",
+                                "attempt": 0,
+                                "retry_policy": "unbounded_checkpoint_backoff_capped_at_60_seconds",
+                                "reason": terminal_detail,
+                                "run_root": str(run_root),
+                            },
+                            ensure_ascii=False,
+                        ),
                     )
-                    gpt_result = {"status": "failed", "reason": terminal_detail}
         if not asr_done:
             asr_attempt += 1
             try:
                 asr_process, asr_reader = _start_asr(run_root, log_dir, asr_console)
             except Exception as exc:  # noqa: BLE001 - restart from this run's ASR checkpoints.
                 asr_error = f"{type(exc).__name__}: {exc}"
-                asr_retry_after = time.monotonic() + 5.0
-                ledger.record("asr", "running", f"ASR启动失败，5秒后自动重试 attempt={asr_attempt}: {asr_error}")
+                schedule_asr_wrapper_retry(asr_error, _asr_wrapper_retry_delay(asr_attempt))
 
         ledger.record(
             "biliup_account_selection",
@@ -3128,24 +3471,13 @@ def run_timeline_sop(
                     asr_reader = None
                     terminal_detail = _terminal_asr_no_transcript_detail(asr_console, log_dir)
                     if terminal_detail:
-                        asr_done = True
                         asr_error = terminal_detail
-                        ledger.record(
-                            "asr",
-                            "failed",
+                        schedule_asr_wrapper_retry(
                             terminal_detail,
-                            next_action="Keep the task unresolved; only retry after an explicit model or decoding change.",
+                            _asr_wrapper_retry_delay(asr_attempt),
                         )
-                        ledger.record(
-                            "private_publish_and_web_gpt",
-                            "failed",
-                            "The full-source ASR prompt was not sent because one task has no transcript; no partial prompt was submitted.",
-                            next_action="Resume this same run only after the missing task has a verified transcript.",
-                        )
-                        gpt_result = {"status": "failed", "reason": terminal_detail}
                     else:
-                        asr_retry_after = now + 5.0
-                        ledger.record("asr", "running", f"ASR未产出完整终态回执，5秒后自动续跑 attempt={asr_attempt}: {asr_error}")
+                        schedule_asr_wrapper_retry(asr_error, _asr_wrapper_retry_delay(asr_attempt))
                 no_progress_since = now
             elif not asr_done and asr_process and now - asr_start_monotonic > ASR_TIMEOUT_SECONDS:
                 try:
@@ -3158,8 +3490,7 @@ def run_timeline_sop(
                     )
                 asr_process = None
                 asr_reader = None
-                asr_retry_after = now + 5.0
-                ledger.record("asr", "running", f"ASR超时，保留已完成切片检查点并自动续跑 attempt={asr_attempt}: {asr_error}")
+                schedule_asr_wrapper_retry(asr_error, _asr_wrapper_retry_delay(asr_attempt))
 
             if not asr_done and asr_process is None and now >= asr_retry_after:
                 asr_attempt += 1
@@ -3170,8 +3501,8 @@ def run_timeline_sop(
                     asr_error = ""
                 except Exception as exc:  # noqa: BLE001 - a launch error leaves this lane pending for another bounded retry.
                     asr_error = f"{type(exc).__name__}: {exc}"
-                    asr_retry_after = now + 10.0
                     _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] ASR attempt={asr_attempt} start failed: {asr_error}\n")
+                    schedule_asr_wrapper_retry(asr_error, _asr_wrapper_retry_delay(asr_attempt))
 
             if future_account and future_account.done():
                 try:
@@ -4233,7 +4564,7 @@ def _timeline_batch_runs_completed(manifest: dict[str, Any]) -> bool:
     for item in runs:
         run_root = Path(str(item.get("run_root") or ""))
         state = _read_json(run_root / "timeline_sop_state.json") or {}
-        if state.get("terminal") != "completed":
+        if not _timeline_run_has_valid_completion(run_root, state):
             return False
     return True
 
@@ -4474,7 +4805,12 @@ def run_timeline_batch(
                 queue_lock_held = False
             queue_lock.acquire()
             queue_lock_held = True
-            resolve_process = _start_resolve_batch_observer(queue_state_path, resolve_console)
+            resolve_process, observer_started = _reuse_or_start_resolve_observer(
+                resolve_process,
+                active_queue_state_path,
+                queue_state_path,
+                lambda: _start_resolve_batch_observer(queue_state_path, resolve_console),
+            )
             active_queue_state_path = queue_state_path
             _append_log(
                 run_root / "logs" / "automatic_resume.jsonl",
@@ -4484,7 +4820,11 @@ def run_timeline_batch(
                         "event": "reattach_timed_out_resolve_job",
                         "attempt": attempt,
                         "job_id": render_state.get("render_job_id"),
-                        "action": "observe existing job; do not add a duplicate render",
+                        "action": (
+                            "start one shared observer for the existing batch; do not add a duplicate render"
+                            if observer_started
+                            else "reuse the active shared batch observer; do not add a duplicate observer or render"
+                        ),
                     },
                     ensure_ascii=False,
                 ),
@@ -4492,7 +4832,7 @@ def run_timeline_batch(
             deadline = time.monotonic() + 30.0
             while time.monotonic() < deadline:
                 current = _read_json(render_path) or {}
-                if current.get("render_state") in {"running", "completed", "failed"}:
+                if current.get("render_state") in {"running", "queued", "completed", "failed"}:
                     break
                 if resolve_process.poll() is not None:
                     break
@@ -4501,7 +4841,7 @@ def run_timeline_batch(
                 queue_lock.release()
                 queue_lock_held = False
             current = _read_json(render_path) or {}
-            if current.get("render_state") in {"running", "completed"}:
+            if current.get("render_state") in {"running", "queued", "completed"}:
                 return
             if resolve_process.poll() is None:
                 # The observer is still attached to the existing job. Keep it as
@@ -4578,29 +4918,24 @@ def run_timeline_batch(
                 ensure_ascii=False,
             ),
         )
-        deadline = time.monotonic() + RESOLVE_RECONNECT_SECONDS + 60.0
-        while time.monotonic() < deadline:
-            current = _read_json(render_path) or {}
-            queue_state = _read_json(recovery_state) or {}
-            if queue_lock_held and queue_state.get("state") in {
-                "running", "completed", "partial", "failed", "timed_out"
-            }:
-                queue_lock.release()
-                queue_lock_held = False
-            if current.get("render_state") in {"queued", "running", "completed"}:
-                return
-            if resolve_process.poll() is not None and current.get("render_state") not in {"queued", "running", "completed"}:
-                break
-            time.sleep(0.5)
-        if queue_lock_held:
+        current = _read_json(render_path) or {}
+        queue_state = _read_json(recovery_state) or {}
+        if queue_lock_held and queue_state.get("state") in {
+            "running", "completed", "partial", "failed", "timed_out"
+        }:
             queue_lock.release()
             queue_lock_held = False
-        current = _read_json(render_path) or {}
-        if current.get("render_state") not in {"queued", "running", "completed"}:
+        if current.get("render_state") in {"queued", "running", "completed"}:
+            return
+        if resolve_process.poll() is not None:
             raise RuntimeError(
                 "Resolve automatic retry did not produce a queued/running job: "
                 f"{current.get('render_error') or current.get('error') or current.get('render_state')}"
             )
+        print(
+            f"[{_stamp()}] [resolve_queue] retry worker started; monitoring its receipt without blocking",
+            flush=True,
+        )
 
     try:
         controller_lock.acquire()
@@ -4821,19 +5156,59 @@ def run_timeline_batch(
                             "finished_at": _stamp(),
                         }
                     )
-                else:
+                elif terminal != "completed" and _has_unresolved_asr_checkpoint(child_state):
+                    reason = str(
+                        (child_state.get("lanes") or {}).get("asr", {}).get("detail")
+                        or "ASR has not produced a validated complete terminal receipt"
+                    )
                     attempt = int(item.get("resume_attempts") or 0) + 1
                     delay = _auto_resume_retry_delay(attempt)
+                    item.update(
+                        {
+                            "exit_code": None,
+                            "terminal": terminal,
+                            "state": "resuming_asr_checkpoint",
+                            "required_lane_states": child_state.get("required_lane_states", {}),
+                            "last_failure": reason[:1600],
+                            "resume_attempts": attempt,
+                            "next_retry_at": datetime.now().astimezone().timestamp() + delay,
+                        }
+                    )
+                    item.pop("finished_at", None)
+                    pending_resumes.append((time.monotonic() + delay, number, run_root, item, attempt))
+                    record = {
+                        "timestamp": _stamp(),
+                        "timeline_number": number,
+                        "terminal": terminal,
+                        "exit_code": exit_code,
+                        "attempt": attempt,
+                        "retry_in_seconds": delay,
+                        "retry_policy": "unbounded_asr_checkpoint_backoff_capped_at_60_seconds",
+                        "event": "asr_checkpoint_retry_scheduled",
+                        "reason": reason[:1600],
+                        "run_root": str(run_root),
+                    }
+                    _append_log(run_root / "logs" / "automatic_resume.jsonl", json.dumps(record, ensure_ascii=False))
+                    _append_log(batch_root / "logs" / "automatic_resume.jsonl", json.dumps(record, ensure_ascii=False))
+                    print(
+                        f"[{record['timestamp']}] [automatic_resume] Timeline {number} ASR checkpoint remains unresolved; "
+                        f"resume attempt={attempt} in {delay:g}s. Completed lanes will be reused; no attempt limit.",
+                        flush=True,
+                    )
+                    save_manifest()
+                else:
+                    attempt = int(item.get("resume_attempts") or 0) + 1
                     reason = failure_detail or str(
                         child_state.get("error")
                         or child_state.get("required_lane_states")
                         or f"child exited {exit_code} with terminal={terminal}"
                     )
+                    delay = _auto_resume_retry_delay(attempt)
                     render_checkpoint = _read_json(run_root / "resolve_render_state.json") or {}
                     if render_checkpoint.get("render_state") in {"failed", "timed_out"}:
                         try:
                             recover_resolve_checkpoint(number, run_root, attempt)
-                        except Exception as recovery_exc:  # noqa: BLE001 - retain the run and retry the repair lane.
+                        except Exception as recovery_exc:  # noqa: BLE001 - keep the checkpoint recoverable after each failed attempt.
                             recovery_detail = f"Resolve自动恢复失败：{type(recovery_exc).__name__}: {recovery_exc}"
                             reason = f"{reason}; {recovery_detail}"
                             _append_log(
@@ -4866,20 +5241,29 @@ def run_timeline_batch(
                         "timestamp": _stamp(),
                         "timeline_number": number,
                         "attempt": attempt,
+                        "retry_policy": "unbounded_checkpoint_backoff_capped_at_60_seconds",
                         "terminal": terminal,
                         "exit_code": exit_code,
                         "retry_in_seconds": delay,
                         "reason": reason[:1600],
                         "run_root": str(run_root),
+                        "event": "incomplete_checkpoint_retry_scheduled",
                     }
-                    _append_log(run_root / "logs" / "automatic_resume.jsonl", json.dumps(record, ensure_ascii=False))
-                    _append_log(batch_root / "logs" / "automatic_resume.jsonl", json.dumps(record, ensure_ascii=False))
+                    _append_log(
+                        run_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(record, ensure_ascii=False),
+                    )
+                    _append_log(
+                        batch_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(record, ensure_ascii=False),
+                    )
                     print(
                         f"[{record['timestamp']}] [automatic_resume] Timeline {number} checkpoint retained; "
-                        f"retry attempt={attempt} in {delay:g}s; reason={reason[:240]}",
+                        f"retry attempt={attempt} in {delay:g}s; no attempt limit; reason={reason[:240]}",
                         flush=True,
                     )
-                save_manifest()
+                    save_manifest()
+
 
             now = time.monotonic()
             for retry in list(pending_resumes):
@@ -4984,6 +5368,20 @@ def _batch_child_is_resumable(run_root: Path) -> bool:
     return False
 
 
+def _has_unresolved_asr_checkpoint(state: dict[str, Any]) -> bool:
+    """Keep resuming whenever the ASR lane lacks its validated completed state."""
+    lane = ((state.get("lanes") or {}).get("asr") or {})
+    required_lanes = state.get("required_lane_states") or {}
+    asr_states = [
+        str(value).lower()
+        for value in (required_lanes.get("asr"), lane.get("state"))
+        if value is not None and str(value).strip()
+    ]
+    # Conflicting persisted projections must fail closed: a stale "completed"
+    # in required_lane_states cannot hide a failed/running ASR lane record.
+    return any(value != "completed" for value in asr_states)
+
+
 def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
     state = ledger.state
     terminal = str(state.get("terminal") or "partial")
@@ -5083,6 +5481,673 @@ def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
     return sent
 
 
+def _timing_epoch(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return parsed.timestamp()
+
+
+def _timing_delta(start: Any, finish: Any) -> float | None:
+    start_epoch = _timing_epoch(start)
+    finish_epoch = _timing_epoch(finish)
+    if start_epoch is None or finish_epoch is None or finish_epoch < start_epoch:
+        return None
+    return round(finish_epoch - start_epoch, 3)
+
+
+def _timing_seconds(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
+
+
+def _timing_duration(value: Any) -> str:
+    seconds = _timing_seconds(value)
+    if seconds is None:
+        return "未测得"
+    whole = int(seconds)
+    hours, remainder = divmod(whole, 3600)
+    minutes, whole_seconds = divmod(remainder, 60)
+    return f"{seconds:.3f} 秒（{hours:02d}:{minutes:02d}:{whole_seconds:02d}）"
+
+
+def _timing_median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _read_timing_events(path: Path) -> tuple[list[dict[str, Any]], int]:
+    events: list[dict[str, Any]] = []
+    invalid = 0
+    try:
+        with path.open("r", encoding="utf-8-sig") as handle:
+            for line in handle:
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    invalid += 1
+                    continue
+                if isinstance(value, dict):
+                    events.append(value)
+                else:
+                    invalid += 1
+    except OSError:
+        return [], invalid
+    return events, invalid
+
+
+def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
+    """Write a receipt-backed timing report after all required lanes are terminal."""
+    state = ledger.state
+    asr_reconciliation = _read_json(run_root / "asr_completion_reconciliation_receipt.json") or {}
+    report_path = run_root / "timeline_sop_timing_report.md"
+    started_at = state.get("started_at")
+    finished_at = state.get("finished_at")
+    wall_seconds = _timing_delta(started_at, finished_at)
+    ledger_seconds = _timing_seconds(state.get("elapsed_seconds"))
+    lines = [
+        f"# Timeline {state.get('timeline_number', '?')} SOP 时间报告",
+        "",
+        f"- 运行编号：`{state.get('run_id') or run_root.name}`",
+        f"- 运行目录：`{run_root}`",
+        f"- 报告生成时间：`{_stamp()}`",
+        f"- 最终终态：`{state.get('terminal') or '未知'}`",
+        "",
+        "## 时间口径",
+        "",
+        "- 墙钟跨度按持久 T0 到最终终态时间戳计算，跨进程停机/续跑间隔也包含在内。",
+        "- 台账累计秒数按进程运行计时累计；独立续跑之间的停机间隔可能不计入。两者不同不自动代表计时错误。",
+        "- 运行线的时间戳跨度同样包含等待与续跑间隔；台账耗时表示已记录的运行时间。",
+        "- ASR 工作流耗时覆盖 CLI 中的预处理、音频物化、分布式识别和提示词准备，不等同于纯模型推理时间。",
+        "- 分配音频秒数是素材时长；主机墙钟、批次墙钟、任务墙钟和累计推理秒数是不同口径，不可互换或简单相加。",
+        "",
+        "## 总体与工作线",
+        "",
+        f"- T0：`{started_at or '未测得'}`",
+        f"- 最终终态时间：`{finished_at or '未测得'}`",
+        f"- T0 到终态墙钟跨度：{_timing_duration(wall_seconds)}",
+        f"- 台账累计运行时间：{_timing_duration(ledger_seconds)}",
+    ]
+    if wall_seconds is not None and ledger_seconds is not None:
+        wall_ledger_delta = round(wall_seconds - ledger_seconds, 3)
+        delta_sign = "+" if wall_ledger_delta >= 0 else "−"
+        lines.append(
+            f"- 墙钟跨度减台账累计时间：{delta_sign}{_timing_duration(abs(wall_ledger_delta))}"
+        )
+        if asr_reconciliation and wall_ledger_delta > 60:
+            lines.append(
+                "- 台账差值说明：本轮经过检查点对账，协调器已持久化的累计计时短于完整 T0 到终态墙钟；"
+                "不能把差值解释成 ASR 推理时间，停更节点见下方恢复核对。"
+            )
+    lines.extend(
+        [
+            "",
+            "| 工作线 | 终态 | 首次开始 | 最终结束 | 时间戳跨度 | 台账累计耗时 |",
+            "| --- | --- | --- | --- | ---: | ---: |",
+        ]
+    )
+    for lane_name, lane in sorted((state.get("lanes") or {}).items()):
+        if not isinstance(lane, dict):
+            continue
+        span = _timing_delta(lane.get("started_at"), lane.get("finished_at"))
+        lines.append(
+            "| {name} | {status} | {start} | {finish} | {span} | {elapsed} |".format(
+                name=lane_name,
+                status=lane.get("state") or "未知",
+                start=lane.get("started_at") or "未测得",
+                finish=lane.get("finished_at") or "未测得",
+                span=_timing_duration(span),
+                elapsed=_timing_duration(lane.get("elapsed_seconds")),
+            )
+        )
+
+    resolve = _read_json(run_root / "resolve_render_state.json") or {}
+    resolve_started = resolve.get("render_started_at")
+    resolve_finished = resolve.get("render_finished_at")
+    render_elapsed = _timing_delta(resolve_started, resolve_finished)
+    lines.extend(["", "## Resolve 渲染", ""])
+    if resolve.get("render_reused_existing_outputs"):
+        lines.append("- 回执说明复用了已核验成片；本轮没有新的渲染耗时可报告。")
+    else:
+        lines.extend(
+            [
+                f"- 渲染开始：`{resolve_started or '未测得'}`",
+                f"- 渲染结束：`{resolve_finished or '未测得'}`",
+                f"- 渲染墙钟：{_timing_duration(render_elapsed)}",
+            ]
+        )
+    render_jobs = resolve.get("render_jobs")
+    if isinstance(render_jobs, list):
+        lines.append(f"- 渲染任务回执数：{len(render_jobs)}")
+
+    asr_receipt = _read_json(run_root / "asr_log_receipt.json") or {}
+    asr_summary: dict[str, Any] = {}
+    asr_log_path = Path(str(asr_receipt.get("path") or ""))
+    if asr_log_path.is_file():
+        try:
+            asr_summary = _parse_asr_terminal_json(asr_log_path, run_root)
+        except Exception as exc:  # noqa: BLE001 - the final report must expose missing evidence.
+            lines.append(f"- ASR 终态日志解析：证据不可用（{type(exc).__name__}）")
+    lines.extend(["", "## ASR 与双机分配", ""])
+    if not asr_summary:
+        lines.append("- ASR 工作流终态摘要未能从持久日志中读取；以下未提供的指标标为未测得。")
+    else:
+        asr_started = asr_summary.get("workflow_started_at")
+        asr_finished = asr_summary.get("workflow_finished_at")
+        asr_span = _timing_delta(asr_started, asr_finished)
+        lines.extend(
+            [
+                f"- ASR 工作流开始：`{asr_started or '未测得'}`",
+                f"- ASR 工作流结束：`{asr_finished or '未测得'}`",
+                f"- ASR 工作流墙钟跨度：{_timing_duration(asr_span)}",
+                f"- ASR 工作流回执耗时：{_timing_duration(asr_summary.get('workflow_elapsed_seconds'))}",
+                f"- ASR 持久日志：`{asr_receipt.get('source_log_path') or asr_log_path}`",
+            ]
+        )
+        if asr_receipt.get("receipt_type") == "reconciled_from_distributed_outputs":
+            lines.append(f"- ASR 终态摘要：按完整分布式清单与现存 SRT 重建，见 `{asr_log_path}`。")
+        if asr_span is not None and _timing_seconds(asr_summary.get("workflow_elapsed_seconds")) is not None:
+            reported = float(asr_summary["workflow_elapsed_seconds"])
+            lines.append(
+                f"- ASR 墙钟与回执差值：{_timing_duration(abs(asr_span - reported))}"
+            )
+
+    distributed = asr_summary.get("distributed_asr") if isinstance(asr_summary, dict) else {}
+    distributed = distributed if isinstance(distributed, dict) else {}
+    manifest_path = Path(str(distributed.get("manifest") or ""))
+    manifest = _read_json(manifest_path) if manifest_path.is_file() else {}
+    manifest = manifest if isinstance(manifest, dict) else {}
+    dist_started = distributed.get("started_at_utc") or manifest.get("started_at_utc")
+    dist_finished = distributed.get("finished_at_utc") or manifest.get("finished_at_utc")
+    dist_wall = _timing_delta(dist_started, dist_finished)
+    dist_elapsed = distributed.get("elapsed_seconds")
+    if dist_started or dist_finished or dist_elapsed is not None:
+        lines.extend(
+            [
+                f"- 分布式 ASR 协调器开始/结束：`{dist_started or '未测得'}` → `{dist_finished or '未测得'}`",
+                f"- 分布式 ASR 墙钟跨度：{_timing_duration(dist_wall)}；单调钟回执耗时：{_timing_duration(dist_elapsed)}",
+            ]
+        )
+    else:
+        lines.append("- 分布式 ASR 协调器墙钟：未测得。")
+
+    events_value = distributed.get("events_path") or manifest.get("events_path")
+    events_path = Path(str(events_value or ""))
+    events: list[dict[str, Any]] = []
+    invalid_events = 0
+    if events_path.is_file():
+        events, invalid_events = _read_timing_events(events_path)
+        lines.append(f"- 双机事件明细：`{events_path}`（有效事件 {len(events)} 条；无效行 {invalid_events} 条）")
+    else:
+        lines.append("- 双机事件明细：未生成或不可读；任务级耗时和批次级传输等待无法完整核算。")
+    if manifest.get("events_write_error"):
+        lines.append("- 事件写入异常：存在；部分事件计时可能缺失。")
+
+    host_results = distributed.get("hosts") if isinstance(distributed.get("hosts"), dict) else {}
+    if not host_results:
+        host_results = manifest.get("hosts") if isinstance(manifest.get("hosts"), dict) else {}
+    assignments = distributed.get("assignments") or manifest.get("assignments") or {}
+    assignment_seconds = distributed.get("assignment_seconds") or manifest.get("assignment_seconds") or {}
+    host_names = {"windows": "Windows/CUDA", "mac": "Mac/MPS", "windows_fallback": "Windows/CUDA 回退"}
+    timing_job_id = str(asr_reconciliation.get("final_successful_dispatch_job_id") or "")
+    batch_events = [
+        event
+        for event in events
+        if event.get("event") == "host_batch_finished"
+        and (not timing_job_id or str(event.get("job_id") or "") == timing_job_id)
+    ]
+    event_job_ids = {str(event.get("job_id")) for event in events if event.get("job_id")}
+    task_times: dict[tuple[str, str, str, str], dict[str, float]] = {}
+    retries_by_host: dict[str, int] = {}
+    failed_task_events: dict[str, int] = {}
+    dispatch_intervals: dict[tuple[str, str, str], dict[str, float]] = {}
+    for event in events:
+        host = str(event.get("host") or "")
+        phase = str(event.get("phase") or "primary")
+        name = str(event.get("event") or "")
+        task_id = str(event.get("task_id") or "")
+        timestamp = _timing_epoch(event.get("timestamp"))
+        job_id = str(event.get("job_id") or "legacy")
+        if (
+            name in {"host_dispatch_started", "host_dispatch_finished"}
+            and (not timing_job_id or job_id == timing_job_id)
+        ):
+            dispatch = dispatch_intervals.setdefault((job_id, host, phase), {})
+            if name == "host_dispatch_started" and timestamp is not None:
+                dispatch["started"] = min(dispatch.get("started", timestamp), timestamp)
+            elif name == "host_dispatch_finished" and timestamp is not None:
+                dispatch["finished"] = max(dispatch.get("finished", timestamp), timestamp)
+        if name == "task_retry":
+            retries_by_host[host] = retries_by_host.get(host, 0) + 1
+        if name == "task_finished" and event.get("success") is False:
+            failed_task_events[host] = failed_task_events.get(host, 0) + 1
+        if task_id and timestamp is not None and name in {"task_started", "task_retry", "task_finished"}:
+            key = (job_id, host, phase, task_id)
+            sample = task_times.setdefault(key, {})
+            if name in {"task_started", "task_retry"}:
+                sample["started"] = min(sample.get("started", timestamp), timestamp)
+            elif name == "task_finished":
+                sample["finished"] = max(sample.get("finished", timestamp), timestamp)
+    task_durations_by_host: dict[tuple[str, str], list[float]] = {}
+    for (_job_id, host, phase, _task_id), sample in task_times.items():
+        duration = _timing_delta(sample.get("started"), sample.get("finished"))
+        if duration is not None:
+            task_durations_by_host.setdefault((host, phase), []).append(duration)
+
+    claimed_single_task_batches: dict[tuple[str, str, int], str] = {}
+    single_task_batch_walls: dict[tuple[str, str, int], float] = {}
+    observed_rates_by_job: dict[str, dict[str, float]] = {}
+    oversized_prefetch_claims: list[dict[str, Any]] = []
+    for event in sorted(events, key=lambda item: _timing_epoch(item.get("timestamp")) or 0.0):
+        job_id = str(event.get("job_id") or "legacy")
+        host = str(event.get("host") or "")
+        event_name = str(event.get("event") or "")
+        batch_number = int(_timing_seconds(event.get("batch")) or 0)
+        batch_planned = int(_timing_seconds(event.get("batch_planned")) or 0)
+        if event_name == "host_pool_claimed" and batch_planned == 1:
+            task_ids = event.get("task_ids")
+            if isinstance(task_ids, list) and len(task_ids) == 1:
+                claimed_single_task_batches[(job_id, host, batch_number)] = str(task_ids[0])
+        elif event_name == "host_batch_finished" and batch_planned == 1:
+            duration = _timing_seconds(event.get("elapsed_seconds"))
+            if duration is not None:
+                single_task_batch_walls[(job_id, host, batch_number)] = duration
+
+        if event_name == "host_pool_claimed" and event.get("phase") == "prefetch" and host in {"windows", "mac"}:
+            audio_seconds = _timing_seconds(event.get("audio_seconds"))
+            own_rate = _timing_seconds(event.get("estimated_audio_seconds_per_second"))
+            peer_seconds = _timing_seconds(event.get("peer_remaining_wall_seconds"))
+            peer_host = "mac" if host == "windows" else "windows"
+            peer_rate = _timing_seconds(event.get("peer_estimated_audio_seconds_per_second"))
+            if peer_rate is None:
+                peer_rate = observed_rates_by_job.get(job_id, {}).get(peer_host)
+            if audio_seconds is not None and own_rate and own_rate > 0 and peer_seconds and peer_seconds > 0:
+                estimated_own_work = audio_seconds / own_rate
+                overshoot_ratio = estimated_own_work / peer_seconds
+                if overshoot_ratio >= 1.5 and (peer_rate is None or own_rate < peer_rate):
+                    oversized_prefetch_claims.append(
+                        {
+                            "host": host,
+                            "task_ids": event.get("task_ids") or [],
+                            "audio_seconds": audio_seconds,
+                            "own_rate": own_rate,
+                            "estimated_own_work": estimated_own_work,
+                            "peer_seconds": peer_seconds,
+                            "peer_rate": peer_rate,
+                            "overshoot_ratio": overshoot_ratio,
+                            "queue_remaining": event.get("queue_remaining"),
+                            "batch": batch_number,
+                        }
+                    )
+
+        event_rate = _timing_seconds(event.get("estimated_audio_seconds_per_second"))
+        if event_rate is not None and event_rate > 0 and host:
+            observed_rates_by_job.setdefault(job_id, {})[host] = event_rate
+
+    inferred_single_task_walls: list[tuple[str, str, float]] = []
+    for key, task_id in claimed_single_task_batches.items():
+        duration = single_task_batch_walls.get(key)
+        if duration is None:
+            continue
+        job_id, host, _batch_number = key
+        sample = task_times.get((job_id, host, "primary", task_id), {})
+        if sample.get("finished") is not None:
+            continue
+        task_durations_by_host.setdefault((host, "primary"), []).append(duration)
+        inferred_single_task_walls.append((host, task_id, duration))
+
+    dispatch_walls_by_host: dict[str, list[float]] = {}
+    dispatch_finishes_by_job: dict[str, dict[str, float]] = {}
+    for (job_id, host, _phase), interval in dispatch_intervals.items():
+        duration = _timing_delta(interval.get("started"), interval.get("finished"))
+        if duration is not None:
+            dispatch_walls_by_host.setdefault(host, []).append(duration)
+            dispatch_finishes_by_job.setdefault(job_id, {})[host] = interval["finished"]
+    dual_host_tails = [
+        round(abs(finish_times["windows"] - finish_times["mac"]), 3)
+        for finish_times in dispatch_finishes_by_job.values()
+        if "windows" in finish_times and "mac" in finish_times
+    ]
+    if not dual_host_tails:
+        windows_summary = host_results.get("windows") if isinstance(host_results, dict) else None
+        mac_summary = host_results.get("mac") if isinstance(host_results, dict) else None
+        if isinstance(windows_summary, dict) and isinstance(mac_summary, dict):
+            windows_finish = _timing_epoch(windows_summary.get("dispatch_finished_at_utc"))
+            mac_finish = _timing_epoch(mac_summary.get("dispatch_finished_at_utc"))
+            if windows_finish is not None and mac_finish is not None:
+                dual_host_tails.append(round(abs(windows_finish - mac_finish), 3))
+
+    lines.extend(
+        [
+            "",
+            "### 主机分配与实测速度",
+            "",
+            "分配音频秒数代表素材总时长；实测速度按批次素材时长 ÷ 批次墙钟计算，批次墙钟包含该端执行路径中的等待与传输。",
+            "任务数/分配音频时长取最终分布式调用的 manifest；事件计算的主机墙钟、批次和任务样本覆盖同一运行目录中记录的所有 job/续跑尝试。",
+            "",
+            "| 主机 | 分配任务数 | 分配音频时长 | 完成/失败 | 主机墙钟 | 批次数 | 批次速度 | 单任务墙钟中位/最大 | 推理累计秒 | 重试 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    has_host_metrics = False
+    total_failures = 0
+    timeout_count = 0
+    for host in ("windows", "mac", "windows_fallback"):
+        summary = host_results.get(host) if isinstance(host_results, dict) else None
+        summary = summary if isinstance(summary, dict) else {}
+        assigned_ids = assignments.get(host) if isinstance(assignments, dict) else None
+        assigned_count = len(assigned_ids) if isinstance(assigned_ids, list) else summary.get("planned")
+        audio_seconds = _timing_seconds(assignment_seconds.get(host)) if isinstance(assignment_seconds, dict) else None
+        host_batches = [event for event in batch_events if event.get("host") == host]
+        if host == "windows_fallback":
+            host_batches = [event for event in batch_events if event.get("host") == "windows" and event.get("phase") == "fallback"]
+        batch_walls = [value for event in host_batches if (value := _timing_seconds(event.get("elapsed_seconds"))) is not None]
+        batch_audio = [value for event in host_batches if (value := _timing_seconds(event.get("attempted_audio_seconds"))) is not None]
+        batch_wall_sum = sum(batch_walls) if batch_walls else None
+        batch_audio_sum = sum(batch_audio) if batch_audio else None
+        speed = batch_audio_sum / batch_wall_sum if batch_audio_sum is not None and batch_wall_sum and batch_wall_sum > 0 else None
+        start = summary.get("dispatch_started_at_utc")
+        finish = summary.get("dispatch_finished_at_utc")
+        event_dispatch_walls = dispatch_walls_by_host.get(host, []) if host != "windows_fallback" else []
+        host_wall = sum(event_dispatch_walls) if event_dispatch_walls else _timing_seconds(summary.get("dispatch_elapsed_seconds"))
+        if host_wall is None:
+            host_wall = _timing_delta(start, finish)
+        task_values = (
+            task_durations_by_host.get(("windows", "fallback"), [])
+            if host == "windows_fallback"
+            else task_durations_by_host.get((host, "primary"), [])
+        )
+        task_middle = _timing_median(task_values)
+        task_max = max(task_values) if task_values else None
+        inference = _timing_seconds(summary.get("attempted_inference_seconds"))
+        if host == "windows" and inference is not None and inference <= 0:
+            inference = None
+        if host == "mac":
+            mac_inference = [
+                _timing_seconds((event.get("remote_batch_timing") or {}).get("attempted_inference_seconds"))
+                for event in host_batches
+                if isinstance(event.get("remote_batch_timing"), dict)
+            ]
+            mac_inference = [value for value in mac_inference if value is not None]
+            if mac_inference:
+                inference = sum(mac_inference)
+        retry_value = (
+            retries_by_host.get(host, 0)
+            if events_path.is_file() and invalid_events == 0
+            else summary.get("retry_count_total")
+        )
+        failures = summary.get("failures") if isinstance(summary.get("failures"), list) else []
+        host_failures = max(len(failures), int(summary.get("failed") or 0), failed_task_events.get(host, 0))
+        total_failures += host_failures
+        for failure in failures:
+            if isinstance(failure, dict) and re.search(r"timeout|timed out|timed-out|超时", str(failure.get("error") or ""), re.IGNORECASE):
+                timeout_count += 1
+        if assigned_count or host_wall is not None or host_batches or inference is not None:
+            has_host_metrics = True
+            lines.append(
+                "| {host} | {count} | {audio} | {done}/{failed} | {wall} | {batches} | {speed} | {task_mid}/{task_max} | {inference} | {retry} |".format(
+                    host=host_names[host],
+                    count=assigned_count if assigned_count is not None else "未测得",
+                    audio=_timing_duration(audio_seconds),
+                    done=summary.get("completed", "未测得"),
+                    failed=summary.get("failed", "未测得"),
+                    wall=_timing_duration(host_wall),
+                    batches=summary.get("batch_count", len(host_batches) if host_batches else "未测得"),
+                    speed=f"{speed:.4f} 音频秒/墙钟秒" if speed is not None else "未测得",
+                    task_mid=_timing_duration(task_middle),
+                    task_max=_timing_duration(task_max),
+                    inference=_timing_duration(inference),
+                    retry=retry_value if retry_value is not None else "未测得",
+                )
+            )
+    if not has_host_metrics:
+        lines.append("| 主机明细 | 未测得 | 未测得 | 未测得 | 未测得 | 未测得 | 未测得 | 未测得 | 未测得 | 未测得 |")
+    lines.append(f"- 双机事件覆盖 job 数：{len(event_job_ids) if events_path.is_file() else '未测得'}")
+
+    if dual_host_tails:
+        tail_seconds = max(dual_host_tails)
+        lines.append(f"- Windows 与 Mac 的端间完成尾差：最大 {_timing_duration(tail_seconds)}（{len(dual_host_tails)} 个分布式 job 有双端结束回执）。这是较早结束端的空闲尾差代理；只要有可测尾差，就列为待核，不直接判正常。")
+    else:
+        tail_seconds = None
+        lines.append("- Windows 与 Mac 端间完成尾差：无法测得（至少一端没有可核的主机结束回执）。")
+
+    lines.extend(["", "### 调度决策核查", ""])
+    if oversized_prefetch_claims:
+        for claim in oversized_prefetch_claims:
+            claimed_ids = ", ".join(str(value) for value in claim["task_ids"]) or "任务 ID 未测得"
+            peer_rate_text = (
+                f"{claim['peer_rate']:.4f} 音频秒/墙钟秒"
+                if claim["peer_rate"] is not None
+                else "未测得"
+            )
+            lines.append(
+                f"- 预传领取待查：{host_names.get(claim['host'], claim['host'])} 在第 {claim['batch']} 批预传锁定 `{claimed_ids}`，"
+                f"涉及 {claim['audio_seconds']:.3f} 音频秒；按当时本端实测速率 {claim['own_rate']:.4f} 估算约需 "
+                f"{claim['estimated_own_work']:.3f} 秒推理，而对端预计 {claim['peer_seconds']:.3f} 秒后完成当前批次，"
+                f"约为 {claim['overshoot_ratio']:.2f} 倍；领取后队列仍有 {claim['queue_remaining']} 项，"
+                f"对端实测速率 {peer_rate_text}。这是锁定过长预传任务的失衡信号。"
+            )
+    else:
+        lines.append("- 未发现达到 1.5 倍对端剩余时间阈值的慢端预传领取；端间尾差和单曲长尾仍按上方核查。")
+    if inferred_single_task_walls:
+        inferred_rows = "; ".join(
+            f"{host_names.get(host, host)} `{task_id}`={_timing_duration(duration)}"
+            for host, task_id, duration in inferred_single_task_walls
+        )
+        lines.append(
+            "- 单项任务缺少 task_finished 时间戳时，按对应 batch_planned=1 的批次墙钟补入单曲样本："
+            f"{inferred_rows}。"
+        )
+
+    mac_batch_events = [event for event in batch_events if event.get("host") == "mac"]
+    mac_timing_keys = (
+        ("bundle_seconds", "打包"),
+        ("input_upload_seconds", "输入上传"),
+        ("prefetch_total_seconds", "预传总耗时"),
+        ("prefetch_wait_seconds", "预传等待"),
+        ("model_load_seconds", "模型加载"),
+        ("attempted_inference_seconds", "累计推理"),
+        ("remote_exchange_non_inference_seconds", "远端非推理交换"),
+        ("post_run_cleanup_seconds", "远端清理"),
+    )
+    lines.extend(["", "### 批次与等待拆分", ""])
+    lines.append("Windows/CUDA 单曲墙钟包括前处理、模型加载、推理和写盘；本机 worker 没有分别输出的阶段秒数就标为未测得。Mac/MPS 子阶段来自远端批次回执；这些阶段可能并行或重叠，不应相加当作主机墙钟。")
+    lines.append("| 项目 | Windows/CUDA | Mac/MPS |")
+    lines.append("| --- | ---: | ---: |")
+    batch_wall_stats: dict[str, tuple[float | None, float | None]] = {}
+    for host in ("windows", "mac"):
+        host_batches = [event for event in batch_events if event.get("host") == host]
+        walls = [value for event in host_batches if (value := _timing_seconds(event.get("elapsed_seconds"))) is not None]
+        batch_wall_stats[host] = (_timing_median(walls), max(walls) if walls else None)
+    lines.append(
+        "| 批次墙钟中位/最大 | {windows} / {windows_max} | {mac} / {mac_max} |".format(
+            windows=_timing_duration(batch_wall_stats["windows"][0]),
+            windows_max=_timing_duration(batch_wall_stats["windows"][1]),
+            mac=_timing_duration(batch_wall_stats["mac"][0]),
+            mac_max=_timing_duration(batch_wall_stats["mac"][1]),
+        )
+    )
+    windows_summary = host_results.get("windows") if isinstance(host_results.get("windows"), dict) else {}
+    windows_inference = _timing_seconds(windows_summary.get("attempted_inference_seconds"))
+    if windows_inference is not None and windows_inference <= 0:
+        windows_inference = None
+    lines.append("| Windows/CUDA 模型加载 | 未测得 | — |")
+    lines.append(f"| Windows/CUDA 累计推理 | {_timing_duration(windows_inference)} | — |")
+    for key, label in mac_timing_keys:
+        values = [
+            _timing_seconds((event.get("remote_batch_timing") or {}).get(key))
+            for event in mac_batch_events
+            if isinstance(event.get("remote_batch_timing"), dict)
+        ]
+        values = [value for value in values if value is not None]
+        total = sum(values) if values else None
+        lines.append(f"| Mac/MPS {label}累计 | 未测得 | {_timing_duration(total)} |")
+
+    queue_remaining = manifest.get("queue_remaining_count")
+    if queue_remaining is None:
+        queue_remaining = distributed.get("queue_remaining_count")
+    unresolved_count = distributed.get("remaining_count")
+    terminal_missing = distributed.get("terminal_missing_count")
+    if terminal_missing is None:
+        terminal_missing = manifest.get("terminal_missing_count")
+    lines.extend(["", "### 队列、重试与失衡核查", ""])
+    lines.append(f"- 分布式队列剩余任务：{queue_remaining if queue_remaining is not None else '未测得'}")
+    lines.append(f"- 缺少转写证据的任务数：{unresolved_count if unresolved_count is not None else '未测得'}")
+    lines.append(f"- ASR 终态无转写正文任务：{terminal_missing if terminal_missing is not None else '未测得'}")
+    retry_total = (
+        sum(retries_by_host.values())
+        if events_path.is_file() and invalid_events == 0
+        else None
+    )
+    if retry_total is None:
+        manifest_retry_values = [
+            _timing_seconds(summary.get("retry_count_total"))
+            for summary in host_results.values()
+            if isinstance(summary, dict) and summary.get("retry_count_total") is not None
+        ]
+        if manifest_retry_values:
+            retry_total = int(sum(manifest_retry_values))
+    lines.append(f"- 双机事件记录到的 task_retry 数：{retry_total if retry_total is not None else '未测得'}")
+    lines.append(f"- 累计主机失败/回退失败记录：{total_failures if has_host_metrics else '未测得'}；其中错误文本明确含超时的失败：{timeout_count if has_host_metrics else '未测得'}")
+    if asr_reconciliation:
+        lines.extend(["", "### ASR 回执恢复核对", ""])
+        if timing_job_id:
+            lines.append(f"- 双机墙钟、分配数和速度表按最终成功派发 job `{timing_job_id}` 统计；此前失败尝试仍计入失败、重试与异常核查。")
+        if asr_reconciliation.get("verified_task_count") is not None:
+            lines.append(
+                f"- 已逐项验证 SRT 文件：{asr_reconciliation.get('verified_task_count')}/"
+                f"{asr_reconciliation.get('required_task_count', '未测得')}。"
+            )
+        if asr_reconciliation.get("source_events_path"):
+            lines.append(f"- 原始双机事件日志：`{asr_reconciliation['source_events_path']}`。")
+        for issue in asr_reconciliation.get("anomalies") or []:
+            lines.append(f"- 待查异常：{issue}")
+    imbalance_signals: list[str] = []
+    operational_issues: list[str] = []
+    queue_remaining_count = _timing_seconds(queue_remaining)
+    if queue_remaining_count is not None and queue_remaining_count > 0:
+        imbalance_signals.append(f"终态仍有 {queue_remaining} 个排队任务")
+    if tail_seconds is not None and tail_seconds > 0:
+        imbalance_signals.append(f"两端结束时间差 {tail_seconds:.3f} 秒，空闲尾差待查")
+    if timeout_count > 0:
+        operational_issues.append(f"至少 {timeout_count} 个明确超时失败")
+    if total_failures > 0:
+        operational_issues.append(f"存在 {total_failures} 条累计主机失败/回退失败记录，需与最终未完成任务数区分核对")
+    terminal_missing_count = _timing_seconds(terminal_missing)
+    if terminal_missing_count is not None and terminal_missing_count > 0:
+        operational_issues.append(f"有 {terminal_missing} 个 ASR 任务以无转写正文终态结束")
+    long_task_groups = [
+        f"{host}/{phase} 最大任务墙钟超过本组中位数两倍"
+        for (host, phase), values in task_durations_by_host.items()
+        if values and (median := _timing_median(values)) is not None and max(values) > 2 * median
+    ]
+    imbalance_signals.extend(long_task_groups)
+    if oversized_prefetch_claims:
+        imbalance_signals.append(f"有 {len(oversized_prefetch_claims)} 次慢端预传领取显著超过对端剩余批次时间")
+    active_primary_hosts = {
+        host for (_job_id, host, phase) in dispatch_intervals if phase == "primary" and host in {"windows", "mac"}
+    }
+    for host in ("windows", "mac"):
+        summary = host_results.get(host) if isinstance(host_results, dict) else None
+        if isinstance(summary, dict) and int(summary.get("planned") or 0) > 0:
+            active_primary_hosts.add(host)
+    if operational_issues:
+        lines.append("- ASR 异常/重试核查：" + "；".join(operational_issues) + "。")
+    elif has_host_metrics:
+        lines.append("- ASR 异常/重试核查：当前可读的主机回执未记录失败、超时或无正文终态。")
+    if imbalance_signals:
+        lines.append("- 是否发现失衡：发现需要核查的信号：" + "；".join(imbalance_signals) + "。")
+    elif len(active_primary_hosts) < 2:
+        lines.append("- 是否发现失衡：证据不足；本轮没有两端同时参与的可比主机回执，不能据此判为均衡。")
+    elif events_path.is_file():
+        lines.append("- 是否发现失衡：本轮回执未显示剩余队列、超时或可测端间尾差；这只表示未观测到这些信号。")
+    else:
+        lines.append("- 是否发现失衡：证据不足；缺少双机事件明细，不能判为均衡。")
+
+    import_dir = run_root / "biliup_imports"
+    import_paths = sorted(import_dir.glob("*.json")) if import_dir.is_dir() else []
+    lines.extend(["", "## Biliup 导入与网页 GPT", ""])
+    if not import_paths:
+        lines.append("- Biliup 导入回执：未找到。")
+    for path in import_paths:
+        receipt = _read_json(path) or {}
+        attempt = receipt.get("active_attempt") if isinstance(receipt.get("active_attempt"), dict) else {}
+        import_start = attempt.get("request_started_at") or attempt.get("started_at")
+        import_finish = attempt.get("finished_at") or receipt.get("finished_at") or attempt.get("response_received_at")
+        lines.append(
+            f"- Biliup `{receipt.get('video_id') or receipt.get('source_video_id') or path.stem}`：状态 `{receipt.get('status') or '未知'}`；请求/回读跨度 {_timing_duration(_timing_delta(import_start, import_finish))}；开始 `{import_start or '未测得'}`；结束 `{import_finish or '未测得'}`。"
+        )
+    publish_receipt = _read_json(run_root / "github_publish_receipt.json") or {}
+    local_send_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    )
+    aggregate_receipt = (
+        _find_parent_batch_submitted_gpt_receipt(run_root)
+        if _gpt_send_recovery_disposition(local_send_receipt, _read_json(run_root / "gpt_handoff_state.json")) != "submitted"
+        else None
+    )
+    aggregate_send = aggregate_receipt[0] if aggregate_receipt else None
+    publish_state = "已发布" if publish_receipt.get("pushed") is True else "回执未证明已发布"
+    if publish_state == "回执未证明已发布" and aggregate_send and aggregate_send.get("prompt_archive_path"):
+        publish_state = "父批次 submitted 回执包含此私库提示词链接"
+    lines.append(
+        f"- 私库提示词：{publish_state}；回执时间 `{publish_receipt.get('recorded_at') or ( _read_json(run_root / 'gpt_handoff_state.json') or {}).get('github_finished_at') or '未测得'}`。"
+    )
+    if aggregate_send and aggregate_send.get("prompt_archive_path"):
+        lines.append(f"- 父批次私库提示词路径：`{aggregate_send['prompt_archive_path']}`。")
+    send_receipt = local_send_receipt
+    if aggregate_receipt is not None:
+        send_receipt = aggregate_send
+        lines.append(f"- 网页 GPT 提交回执来自精确匹配的父批次：`{aggregate_receipt[1]}`。")
+    if isinstance(send_receipt, dict):
+        send_start = send_receipt.get("started_at")
+        send_finish = _gpt_receipt_submitted_at(send_receipt) or (
+            send_receipt.get("browser_submitted_at")
+            or send_receipt.get("submitted_at")
+            or send_receipt.get("finished_at")
+        )
+        lines.append(
+            f"- 网页 GPT：状态 `{send_receipt.get('status') or '未知'}`；本轮提交墙钟 {_timing_duration(_timing_delta(send_start, send_finish))}；开始 `{send_start or '未测得'}`；提交回执时间 `{send_finish or '未测得'}`。"
+        )
+    else:
+        lines.append("- 网页 GPT：未找到可核验的发送回执。")
+    lines.extend(
+        [
+            "",
+            "## 结论",
+            "",
+            "本报告只使用当前运行目录的台账、终态回执、ASR manifest 与事件日志。缺失或互相冲突的计时以‘未测得’或差值呈现，不用旧聊天记录补值；累计推理秒数为并发任务求和，不是主机墙钟。",
+            "",
+        ]
+    )
+    report_path.write_text("\n".join(lines), encoding="utf-8")
+    return report_path
+
+
 def _finish_run(ledger: RunLedger, run_root: Path) -> int:
     for lane, lane_state in list(ledger.state.get("lanes", {}).items()):
         if lane != "workflow" and lane_state.get("state") == "running":
@@ -5093,6 +6158,15 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
                 next_action="Inspect the lane log and receipt; resume only after confirming whether an external action completed",
             )
     lanes = ledger.state.get("lanes", {})
+    gpt_lane = lanes.get("private_publish_and_web_gpt") or {}
+    if gpt_lane.get("state") == "completed" and not _has_submitted_gpt_receipt(run_root):
+        ledger.record(
+            "private_publish_and_web_gpt",
+            "partial",
+            "V3 prompt generation is not a GPT submitted receipt; this lane remains incomplete.",
+            next_action="Reconcile the exact existing browser job or submit only after confirming the prior attempt was not sent",
+        )
+        lanes = ledger.state.get("lanes", {})
     states = {
         name: (lanes.get(name) or {}).get("state")
         for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
@@ -5107,7 +6181,11 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
         if states.get("asr") == "completed" and states.get("private_publish_and_web_gpt") == "completed"
         else "partial"
     )
-    complete = resolve_biliup_state == "completed" and asr_gpt_state == "completed"
+    complete = (
+        resolve_biliup_state == "completed"
+        and asr_gpt_state == "completed"
+        and _has_submitted_gpt_receipt(run_root)
+    )
     ledger.record(
         "workflow",
         "completed" if complete else "partial",
@@ -5118,9 +6196,24 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
     ledger.state["terminal"] = "completed" if complete else "partial"
     ledger.state["manual_submission"] = "required_after_user_review"
     ledger.state["automatic_submission_called"] = False
-    ledger.state["finished_at"] = _stamp()
+    submitted_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    )
+    submitted_at = _gpt_receipt_submitted_at(submitted_receipt)
+    if submitted_at is None:
+        parent_receipt = _find_parent_batch_submitted_gpt_receipt(run_root)
+        submitted_at = _gpt_receipt_submitted_at(parent_receipt[0]) if parent_receipt else None
+    terminal_finished_at = submitted_at or _stamp()
+    ledger.state["finished_at"] = terminal_finished_at
+    workflow_lane = ledger.state.get("lanes", {}).get("workflow")
+    if isinstance(workflow_lane, dict) and complete:
+        workflow_lane["finished_at"] = terminal_finished_at
     ledger.state["required_lane_states"] = states
     handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
+    if not handoff:
+        parent_submission = _find_parent_batch_submitted_gpt_receipt(run_root)
+        if parent_submission:
+            handoff = parent_submission[0]
     ledger.state["independent_lines"] = {
         "asr_to_gpt": {
             "state": asr_gpt_state,
@@ -5136,6 +6229,35 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
         },
     }
     ledger._write()
+    if complete:
+        try:
+            report_path = _write_timing_report(ledger, run_root)
+            ledger.state["timing_report_state"] = "generated"
+            ledger.state["timing_report_path"] = str(report_path)
+            ledger.state.pop("timing_report_error", None)
+            _atomic_json(ledger.state_path, ledger.state)
+            print(f"TIMELINE_SOP_TIMING_REPORT={report_path}")
+        except Exception as exc:  # noqa: BLE001 - report failure is explicit and never changes production receipts.
+            complete = False
+            ledger.state["terminal"] = "partial"
+            report_error = f"Required timing report generation failed: {type(exc).__name__}: {exc}"
+            try:
+                ledger.record(
+                    "workflow",
+                    "partial",
+                    report_error,
+                    next_action="Inspect the timing report write error and repair the report path before claiming SOP completion",
+                )
+            except Exception:  # noqa: BLE001 - preserve the in-memory terminal error if the ledger itself cannot be rewritten.
+                workflow_lane = ledger.state.setdefault("lanes", {}).setdefault("workflow", {})
+                workflow_lane.update({"state": "partial", "updated_at": _stamp(), "detail": report_error})
+            ledger.state["timing_report_state"] = "failed"
+            ledger.state["timing_report_error"] = f"{type(exc).__name__}: {exc}"
+            try:
+                _atomic_json(ledger.state_path, ledger.state)
+            except OSError:
+                pass
+            _safe_console_print(f"TIMELINE_SOP_TIMING_REPORT_FAILED={type(exc).__name__}: {exc}", file=sys.stderr)
     _notify_timeline_terminal(ledger, run_root)
     print(f"TIMELINE_SOP_TERMINAL={'COMPLETED' if complete else 'PARTIAL'}")
     print(f"TIMELINE_SOP_RUN_ROOT={run_root}")
