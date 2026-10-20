@@ -3970,6 +3970,217 @@ def test_timing_report_scopes_host_wall_to_reconciled_successful_dispatch(tmp_pa
     assert "提交回执时间 `1792450084.8495`" not in report
 
 
+def test_dispatch_summary_uses_last_successful_nonempty_job_after_checkpoint_only_wrapper():
+    events = [
+        {
+            "event": "host_batch_finished",
+            "host": "mac",
+            "job_id": "successful-job",
+            "timestamp": 1000.0,
+            "attempted_audio_seconds": 100.0,
+            "elapsed_seconds": 150.0,
+            "queue_remaining": 34,
+        },
+        {
+            "event": "host_batch_finished",
+            "host": "windows",
+            "job_id": "successful-job",
+            "timestamp": 1250.0,
+            "attempted_audio_seconds": 500.0,
+            "elapsed_seconds": 400.0,
+            "queue_remaining": 0,
+        },
+        {
+            "event": "host_dispatch_finished",
+            "host": "mac",
+            "job_id": "successful-job",
+            "timestamp": 1000.0,
+            "planned": 1,
+            "completed": 1,
+            "failed": 0,
+            "elapsed_seconds": 150.0,
+            "assigned_task_ids": ["m1"],
+        },
+        {
+            "event": "host_dispatch_finished",
+            "host": "windows",
+            "job_id": "successful-job",
+            "timestamp": 1250.0,
+            "planned": 2,
+            "completed": 2,
+            "failed": 0,
+            "elapsed_seconds": 400.0,
+            "assigned_task_ids": ["w1", "w2"],
+        },
+        {
+            "event": "final_cleanup_result",
+            "host": "coordinator",
+            "job_id": "successful-job",
+            "remaining": 0,
+            "required": 3,
+            "completed": 3,
+        },
+    ]
+    manifest = {
+        "job_id": "empty-checkpoint-wrapper",
+        "required_tasks": [
+            {"task_id": "w1", "duration_seconds": 300.0},
+            {"task_id": "w2", "duration_seconds": 200.0},
+            {"task_id": "m1", "duration_seconds": 100.0},
+        ],
+        "assignments": {"windows": [], "mac": []},
+    }
+
+    summary = timeline_sop._dispatch_summary_from_events(
+        events,
+        manifest,
+        preferred_job_id="empty-checkpoint-wrapper",
+    )
+
+    assert summary["job_id"] == "successful-job"
+    assert summary["hosts"]["windows"]["task_ids"] == ["w1", "w2"]
+    assert summary["hosts"]["windows"]["audio_seconds"] == 500.0
+    assert summary["hosts"]["mac"]["task_ids"] == ["m1"]
+    assert summary["hosts"]["mac"]["audio_seconds"] == 100.0
+    assert summary["queue_remaining"] == 0
+    assert summary["idle_tail_seconds"] == 250.0
+    assert summary["first_finished_host"] == "mac"
+    assert summary["queue_remaining_at_first_host_finish"] == 34
+
+
+def test_dispatch_imbalance_findings_flag_idle_host_with_unstarted_work():
+    lines, signals = timeline_sop._dispatch_imbalance_findings(
+        {
+            "first_finished_host": "mac",
+            "queue_remaining_at_first_host_finish": 34,
+        },
+        250.129,
+    )
+
+    rendered = "\n".join(lines)
+    assert "Mac/MPS 最先完成其派发时，未开始共享队列仍有 34 项" in rendered
+    assert "零预测窗口下应领取最短未开始任务并在完成后重算" in rendered
+    assert "明显单端长尾：250.129 秒" in rendered
+    assert signals == [
+        "Mac/MPS 完成时仍有 34 项未开始任务",
+        "明显单端长尾 250.129 秒，需修复/核验调度路径",
+    ]
+
+
+def test_v3_prompt_context_coverage_checks_required_fields_after_trimming():
+    context = {
+        "complete": True,
+        "source_video_ids": ["TRoDBACLeBw", "GJ7OxAZHT8M"],
+        "items": [
+            {
+                "video_id": "TRoDBACLeBw",
+                "original_title": "Title one",
+                "app_template": "${template_title}[${date}]${translated_title} ",
+                "resolved_title_skeleton": "[2026-10-19]<translated_title>",
+            },
+            {
+                "video_id": "GJ7OxAZHT8M",
+                "original_title": "Title two",
+                "app_template": "Template two",
+                "resolved_title_skeleton": "[2026-10-20]<translated_title>",
+            },
+        ],
+    }
+    prompt_text = (
+        "TRoDBACLeBw Title one ${template_title}[${date}]${translated_title} "
+        "[2026-10-19]<translated_title>"
+    )
+
+    result = timeline_sop._v3_prompt_context_coverage(context, prompt_text, ["TRoDBACLeBw"])
+
+    assert result["context_complete"] is True
+    assert result["context_order_matches"] is True
+    assert result["covered_count"] == 1
+    assert result["complete"] is True
+    assert result["missing_fields"] == {}
+
+
+def test_timing_report_uses_resolve_and_biliup_receipt_windows(tmp_path: Path):
+    run_root = tmp_path / "run"
+    (run_root / "biliup_imports").mkdir(parents=True)
+    (run_root / "timeline_sources.json").write_text(
+        json.dumps({"sources": [{"video_id": "abcdefghijk", "source_name": "source"}]}),
+        encoding="utf-8",
+    )
+    (run_root / "resolve_render_state.json").write_text(
+        json.dumps(
+            {
+                "render_state": "completed",
+                "render_started_at": "2026-10-20T05:09:47.869+08:00",
+                "render_finished_at": "2026-10-20T05:35:45.088+08:00",
+                "render_jobs": [{"job_id": "resolve-job"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "biliup_imports" / "abcdefghijk.json").write_text(
+        json.dumps(
+            {
+                "video_id": "abcdefghijk",
+                "status": "completed",
+                "finished_at": "2026-10-20T05:36:00.429+08:00",
+                "part_count": 1,
+                "queue_readback_count": 1,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (run_root / "timeline_sop_events.jsonl").write_text(
+        "\n".join(
+            json.dumps(event)
+            for event in (
+                {
+                    "lane": "biliup_import",
+                    "state": "running",
+                    "detail": "dispatching source=abcdefghijk",
+                    "timestamp": "2026-10-20T05:19:55.793+08:00",
+                },
+                {
+                    "lane": "biliup_import",
+                    "state": "completed",
+                    "detail": "confirmed Source Name output groups=1/1",
+                    "timestamp": "2026-10-20T05:36:00.721+08:00",
+                },
+            )
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    state = {
+        "run_id": "run",
+        "timeline_number": 42,
+        "started_at": "2026-10-20T04:58:53.675+08:00",
+        "finished_at": "2026-10-20T05:37:07.185+08:00",
+        "terminal": "completed",
+        "elapsed_seconds": 2293.509,
+        "lanes": {
+            "resolve_export_render": {
+                "state": "completed",
+                "started_at": "2026-10-20T04:58:53.681+08:00",
+                "finished_at": "2026-10-20T05:36:06.065+08:00",
+                "elapsed_seconds": 2212.016,
+            },
+            "biliup_import": {
+                "state": "completed",
+                "started_at": "2026-10-20T04:58:56.199+08:00",
+                "finished_at": "2026-10-20T05:36:06.067+08:00",
+                "elapsed_seconds": 2224.516,
+            },
+        },
+    }
+
+    report = timeline_sop._write_timing_report(types.SimpleNamespace(state=state), run_root).read_text(encoding="utf-8")
+
+    assert "| biliup_import | completed | 首条派发→全组队列确认 | 2026-10-20T05:19:55.793+08:00 | 2026-10-20T05:36:00.721+08:00 | 964.928 秒（00:16:04） |" in report
+    assert "| resolve_export_render | completed | Resolve render receipt | 2026-10-20T05:09:47.869+08:00 | 2026-10-20T05:35:45.088+08:00 | 1557.219 秒（00:25:57） |" in report
+    assert "Resolve lane 启动到实际渲染开始的前置/队列窗口：654.188 秒（00:10:54）" in report
+
+
 def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: Path):
     batch_root = tmp_path / "_batches" / "batch-41-42"
     batch_root.mkdir(parents=True)
@@ -4001,6 +4212,26 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
     def write_json(path: Path, value: object) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(value), encoding="utf-8")
+
+    def context_item(source_id: str) -> dict[str, str]:
+        return {
+            "video_id": source_id,
+            "original_title": f"Title-{source_id}",
+            "app_template": f"Template-{source_id}",
+            "resolved_title_skeleton": f"Skeleton-{source_id}",
+        }
+
+    def context_text(source_ids: list[str]) -> str:
+        return " ".join(
+            value
+            for source_id in source_ids
+            for value in (
+                source_id,
+                context_item(source_id)["original_title"],
+                context_item(source_id)["app_template"],
+                context_item(source_id)["resolved_title_skeleton"],
+            )
+        )
 
     for index, (timeline, run_root, source_ids) in enumerate(zip((41, 42), run_roots, source_sets, strict=True)):
         run_root.mkdir(parents=True)
@@ -4040,7 +4271,7 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
                 },
             },
         )
-        (run_root / "网页版GPT大搜歌提示词_V3.md").write_text(" ".join(source_ids), encoding="utf-8")
+        (run_root / "网页版GPT大搜歌提示词_V3.md").write_text(context_text(source_ids), encoding="utf-8")
         event_rows = [
             {"timestamp": dispatch_starts[index], "lane": "biliup_import", "state": "running", "detail": f"dispatching source={source_ids[0]}"},
             {
@@ -4161,7 +4392,11 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
         aggregate_root / "run_manifest.json",
         {"batch_id": "batch-41-42", "included_timelines": [41, 42], "source_video_ids": all_ids},
     )
-    (aggregate_root / "网页版GPT大搜歌提示词_V3.md").write_text(" ".join(all_ids), encoding="utf-8")
+    write_json(
+        aggregate_root / "biliup_v3_context.json",
+        {"complete": True, "source_video_ids": all_ids, "items": [context_item(source_id) for source_id in all_ids]},
+    )
+    (aggregate_root / "网页版GPT大搜歌提示词_V3.md").write_text(context_text(all_ids), encoding="utf-8")
     write_json(
         aggregate_root / "chatgpt_send_receipt.json",
         {"status": "submitted", "job_id": "batch-gpt-job", "http_status": 200, "finished_at": "2026-10-20T06:48:04.859+08:00"},
@@ -4185,6 +4420,8 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
     assert "2.526 秒" in report
     assert "来源 ID 顺序与 41/42 输入完全一致：是" in report
     assert "合并 V3 正文包含全部 5 个来源 ID：是" in report
+    assert "来源覆盖 Timeline 41 2/2; Timeline 42 3/3；各自完整：是" in report
+    assert "父批次 V3 命名上下文必需字段覆盖：5/5；上下文完整且顺序匹配：是" in report
     assert "本轮 GPT submitted：是；job=`batch-gpt-job`" in report
     assert "GPT 提交单独列出，不并入 Resolve→Biliup 用时" in report
     assert "4648.642 秒（01:17:28）" in report
@@ -4203,7 +4440,7 @@ def test_batch_timing_report_separates_render_import_and_gpt_receipts(tmp_path: 
     assert "532.733 音频秒" in report
     assert "2/2 attempts" in report
     assert "5s" in report
-    assert "末批本身未显示明显失衡" in report
+    assert "依 SOP 列为待核信号，不直接判为正常" in report
     assert "64.274 分钟恢复长尾，属于已修复的恢复器异常" in report
     assert "提示词生成不作为 GPT 完成态" in report
 

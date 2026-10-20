@@ -5618,6 +5618,300 @@ def _read_timing_events(path: Path) -> tuple[list[dict[str, Any]], int]:
     return events, invalid
 
 
+def _dispatch_summary_from_events(
+    events: list[dict[str, Any]],
+    manifest: dict[str, Any],
+    *,
+    preferred_job_id: str = "",
+) -> dict[str, Any]:
+    """Recover the last successful non-empty host dispatch from append-only events.
+
+    A final checkpoint-only wrapper can replace the current manifest's
+    assignments with zero even though the preceding distributed job performed
+    the work. Reports must use that completed job's dispatch receipts instead
+    of pairing its host wall times with the later empty manifest.
+    """
+    dispatches_by_job: dict[str, dict[str, dict[str, Any]]] = {}
+    for event in events:
+        if event.get("event") != "host_dispatch_finished":
+            continue
+        job_id = str(event.get("job_id") or "")
+        host = str(event.get("host") or "")
+        if not job_id or host not in {"windows", "mac", "windows_fallback"}:
+            continue
+        dispatches_by_job.setdefault(job_id, {})[host] = event
+
+    def is_successful_nonempty(job_id: str) -> bool:
+        dispatches = dispatches_by_job.get(job_id) or {}
+        if not dispatches:
+            return False
+        cleanup = next(
+            (
+                event
+                for event in reversed(events)
+                if str(event.get("job_id") or "") == job_id
+                and event.get("event") == "final_cleanup_result"
+            ),
+            None,
+        )
+        if cleanup is not None:
+            try:
+                remaining = int(cleanup.get("remaining"))
+                required = int(cleanup.get("required") or 0)
+                completed = int(cleanup.get("completed") or 0)
+            except (TypeError, ValueError):
+                return False
+            if remaining != 0 or (required > 0 and completed < required):
+                return False
+        has_work = False
+        for event in dispatches.values():
+            try:
+                planned = int(event.get("planned") or 0)
+                completed = int(event.get("completed") or 0)
+                failed = int(event.get("failed") or 0)
+            except (TypeError, ValueError):
+                return False
+            task_ids = event.get("assigned_task_ids")
+            has_work = has_work or planned > 0 or bool(task_ids)
+            if planned > 0 and (completed < planned or failed > 0):
+                return False
+        return has_work
+
+    selected_job_id = ""
+    if preferred_job_id and is_successful_nonempty(preferred_job_id):
+        selected_job_id = preferred_job_id
+    else:
+        successful_ids = [job_id for job_id in dispatches_by_job if is_successful_nonempty(job_id)]
+        if successful_ids:
+            selected_job_id = max(
+                successful_ids,
+                key=lambda job_id: max(
+                    _timing_epoch(event.get("timestamp")) or 0.0
+                    for event in dispatches_by_job[job_id].values()
+                ),
+            )
+
+    if not selected_job_id:
+        return {}
+
+    task_durations = {
+        str(task.get("task_id") or ""): _timing_seconds(task.get("duration_seconds"))
+        for task in manifest.get("required_tasks", [])
+        if isinstance(task, dict) and task.get("task_id")
+    }
+    claim_ids_by_host: dict[str, list[str]] = {"windows": [], "mac": [], "windows_fallback": []}
+    claim_audio_by_host: dict[str, float] = {"windows": 0.0, "mac": 0.0, "windows_fallback": 0.0}
+    seen_claim_ids: dict[str, set[str]] = {host: set() for host in claim_ids_by_host}
+    for event in events:
+        if (
+            str(event.get("job_id") or "") != selected_job_id
+            or event.get("event") != "host_pool_claimed"
+        ):
+            continue
+        host = str(event.get("host") or "")
+        if host not in claim_ids_by_host:
+            continue
+        ids = [str(value) for value in event.get("task_ids", []) if value]
+        for task_id in ids:
+            if task_id not in seen_claim_ids[host]:
+                seen_claim_ids[host].add(task_id)
+                claim_ids_by_host[host].append(task_id)
+        # When manifests do not expose durations, this is a conservative fallback.
+        batch_audio = _timing_seconds(event.get("audio_seconds"))
+        if batch_audio is not None and ids:
+            claim_audio_by_host[host] += batch_audio
+
+    hosts: dict[str, dict[str, Any]] = {}
+    batch_finish_by_host: dict[str, dict[str, Any]] = {}
+    for event in events:
+        if (
+            str(event.get("job_id") or "") != selected_job_id
+            or event.get("event") != "host_batch_finished"
+        ):
+            continue
+        host = str(event.get("host") or "")
+        if host not in claim_ids_by_host:
+            continue
+        previous = batch_finish_by_host.get(host)
+        current_time = _timing_epoch(event.get("timestamp")) or 0.0
+        previous_time = _timing_epoch(previous.get("timestamp")) if previous else None
+        if previous is None or current_time >= (previous_time or 0.0):
+            batch_finish_by_host[host] = event
+    for host in ("windows", "mac", "windows_fallback"):
+        dispatch = dispatches_by_job[selected_job_id].get(host)
+        if not dispatch:
+            continue
+        task_ids_value = dispatch.get("assigned_task_ids")
+        task_ids = (
+            [str(value) for value in task_ids_value if value]
+            if isinstance(task_ids_value, list)
+            else []
+        )
+        if not task_ids:
+            task_ids = list(claim_ids_by_host[host])
+        audio_seconds: float | None = None
+        if task_ids and all(task_id in task_durations and task_durations[task_id] is not None for task_id in task_ids):
+            audio_seconds = round(sum(float(task_durations[task_id] or 0.0) for task_id in task_ids), 3)
+        elif claim_audio_by_host[host] > 0:
+            audio_seconds = round(claim_audio_by_host[host], 3)
+        completed_batch_audio = sum(
+            float(_timing_seconds(event.get("attempted_audio_seconds")) or 0.0)
+            for event in events
+            if str(event.get("job_id") or "") == selected_job_id
+            and event.get("event") == "host_batch_finished"
+            and event.get("host") == host
+        )
+        completed_batch_wall = sum(
+            float(_timing_seconds(event.get("elapsed_seconds")) or 0.0)
+            for event in events
+            if str(event.get("job_id") or "") == selected_job_id
+            and event.get("event") == "host_batch_finished"
+            and event.get("host") == host
+        )
+        rate = round(completed_batch_audio / completed_batch_wall, 4) if completed_batch_wall > 0 else None
+        timestamp = _timing_epoch(dispatch.get("timestamp"))
+        finished_at = None
+        if timestamp is not None:
+            finished_at = datetime.fromtimestamp(timestamp, tz=timezone.utc).astimezone().isoformat(timespec="milliseconds")
+        else:
+            finished_at = str(dispatch.get("finish_at_utc") or "") or None
+        hosts[host] = {
+            "task_ids": task_ids,
+            "task_count": len(task_ids) if task_ids else _timing_seconds(dispatch.get("planned")),
+            "audio_seconds": audio_seconds,
+            "audio_seconds_per_wall_second": rate,
+            "planned": dispatch.get("planned"),
+            "completed": dispatch.get("completed"),
+            "failed": dispatch.get("failed"),
+            "wall_seconds": _timing_seconds(dispatch.get("elapsed_seconds")),
+            "batch_count": dispatch.get("batch_count"),
+            "finished_at": finished_at,
+            "queue_remaining_at_finish": (batch_finish_by_host.get(host) or {}).get("queue_remaining"),
+        }
+
+    cleanup = next(
+        (
+            event
+            for event in reversed(events)
+            if str(event.get("job_id") or "") == selected_job_id
+            and event.get("event") == "final_cleanup_result"
+        ),
+        {},
+    )
+    queue_remaining = cleanup.get("remaining")
+    if queue_remaining is None:
+        queue_remaining = cleanup.get("queue_remaining")
+    finished_values = [
+        (_timing_epoch(host.get("finished_at")), name, host.get("queue_remaining_at_finish"))
+        for name, host in hosts.items()
+        if host.get("finished_at")
+    ]
+    finished_values = [item for item in finished_values if item[0] is not None]
+    idle_tail = round(max(item[0] for item in finished_values) - min(item[0] for item in finished_values), 3) if len(finished_values) >= 2 else None
+    first_finished_host = min(finished_values, key=lambda item: item[0])[1] if finished_values else None
+    queue_at_first_finish = next(
+        (item[2] for item in finished_values if item[1] == first_finished_host),
+        None,
+    )
+    return {
+        "job_id": selected_job_id,
+        "hosts": hosts,
+        "queue_remaining": queue_remaining,
+        "idle_tail_seconds": idle_tail,
+        "first_finished_host": first_finished_host,
+        "queue_remaining_at_first_host_finish": queue_at_first_finish,
+    }
+
+
+def _dispatch_imbalance_findings(
+    dispatch_summary: dict[str, Any],
+    tail_seconds: float | None,
+) -> tuple[list[str], list[str]]:
+    """Describe an early idle host and material ASR tail without normalizing it."""
+    lines: list[str] = []
+    signals: list[str] = []
+    early_host = dispatch_summary.get("first_finished_host")
+    early_queue = dispatch_summary.get("queue_remaining_at_first_host_finish")
+    if early_host and early_queue is not None:
+        host_label = {"windows": "Windows/CUDA", "mac": "Mac/MPS"}.get(
+            str(early_host), str(early_host)
+        )
+        lines.append(
+            f"- {host_label} 最先完成其派发时，未开始共享队列仍有 {early_queue} 项。"
+        )
+        if _timing_seconds(early_queue) and float(early_queue) > 0:
+            lines.append(
+                "- 空闲尾差发生时共享队列仍有任务，属于调度失衡；零预测窗口下应领取最短未开始任务并在完成后重算。"
+            )
+            lines.append(
+                "- 修复要求：空闲主机领取最短未开始项并在完成后重算 ETA；"
+                "不得抢占或重派运行中与已完成项，预传仍按剩余窗口 defer。"
+            )
+            signals.append(f"{host_label} 完成时仍有 {early_queue} 项未开始任务")
+
+    if tail_seconds is not None and tail_seconds >= 60:
+        lines.append(
+            f"- 明显单端长尾：{_timing_duration(tail_seconds)}；按调度异常处理，不判为正常。"
+        )
+        signals.append(f"明显单端长尾 {tail_seconds:.3f} 秒，需修复/核验调度路径")
+    elif tail_seconds is not None and tail_seconds > 0:
+        lines.append(
+            f"- 两端完成尾差：{_timing_duration(tail_seconds)}；依 SOP 保留为待核信号。"
+        )
+        signals.append(f"两端结束时间差 {tail_seconds:.3f} 秒，空闲尾差待查")
+    return lines, signals
+
+
+def _v3_prompt_context_coverage(
+    context: dict[str, Any] | None,
+    prompt_text: str,
+    source_ids: list[str],
+) -> dict[str, Any]:
+    """Check source IDs and the naming fields required by V3 generation."""
+    context = context if isinstance(context, dict) else {}
+    items = context.get("items") if isinstance(context.get("items"), list) else []
+    items_by_id = {
+        str(item.get("video_id") or "").strip(): item
+        for item in items
+        if isinstance(item, dict) and str(item.get("video_id") or "").strip()
+    }
+    fields = ("original_title", "app_template", "resolved_title_skeleton")
+    covered_ids: list[str] = []
+    missing: dict[str, list[str]] = {}
+    for source_id in source_ids:
+        item = items_by_id.get(source_id)
+        absent: list[str] = []
+        if source_id not in prompt_text:
+            absent.append("video_id")
+        if not item:
+            absent.extend(fields)
+        else:
+            for field in fields:
+                value = str(item.get(field) or "").strip()
+                if not value or value not in prompt_text:
+                    absent.append(field)
+        if absent:
+            missing[source_id] = absent
+        else:
+            covered_ids.append(source_id)
+    context_ids = [str(value) for value in context.get("source_video_ids") or []]
+    selected_ids = set(source_ids)
+    context_order_matches = [value for value in context_ids if value in selected_ids] == source_ids
+    return {
+        "context_complete": context.get("complete") is True,
+        "context_order_matches": context_order_matches,
+        "covered_source_ids": covered_ids,
+        "covered_count": len(covered_ids),
+        "required_count": len(source_ids),
+        "missing_fields": missing,
+        "complete": (
+            context.get("complete") is True
+            and context_order_matches
+            and len(covered_ids) == len(source_ids)
+        ),
+    }
+
+
 def _biliup_import_timing(run_root: Path, sources: list[dict[str, Any]]) -> dict[str, Any]:
     """Use completed per-source queue receipts and the first all-groups readback as the import end."""
     receipt_times: list[tuple[str, str]] = []
@@ -5679,9 +5973,20 @@ def _biliup_import_timing(run_root: Path, sources: list[dict[str, Any]]) -> dict
                 group_verified_at = timestamp
                 break
 
+    first_dispatch = min(
+        (
+            ( _timing_epoch(event.get("timestamp")) or 0.0, str(event.get("timestamp") or ""))
+            for event in events
+            if event.get("lane") == "biliup_import"
+            and str(event.get("detail") or "").startswith("dispatching source=")
+            and _timing_epoch(event.get("timestamp")) is not None
+        ),
+        default=None,
+    )
     return {
         "complete": all_receipts_valid and len(receipt_times) == expected_group_count,
         "source_receipt_count": len(receipt_times),
+        "started_at": first_dispatch[1] if first_dispatch else None,
         "source_receipt_finished_at": latest_receipt_at,
         "group_verified_at": group_verified_at,
         "finished_at": group_verified_at or latest_receipt_at,
@@ -5746,6 +6051,13 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         asr_manifest_path = Path(str(asr_distributed.get("manifest") or ""))
         asr_manifest = _read_json(asr_manifest_path) if asr_manifest_path.is_file() else {}
         asr_manifest = asr_manifest if isinstance(asr_manifest, dict) else {}
+        asr_events_path = Path(str(asr_distributed.get("events_path") or asr_manifest.get("events_path") or ""))
+        asr_events, _asr_invalid = _read_timing_events(asr_events_path) if asr_events_path.is_file() else ([], 0)
+        dispatch_summary = _dispatch_summary_from_events(
+            asr_events,
+            asr_manifest,
+            preferred_job_id=str(asr_reconciliation.get("final_successful_dispatch_job_id") or ""),
+        )
         asr_lane_started = str(asr_lane.get("started_at") or asr_summary.get("workflow_started_at") or "") or None
         asr_lane_finished = str(asr_lane.get("finished_at") or asr_summary.get("workflow_finished_at") or "") or None
         asr_workflow_started = str(
@@ -5768,17 +6080,41 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         asr_detail_match = re.search(r"\belapsed=([0-9]+(?:\.[0-9]+)?)s\b", str(asr_lane.get("detail") or ""))
         if asr_detail_match:
             asr_last_command_seconds = float(asr_detail_match.group(1))
+        dispatch_hosts = dispatch_summary.get("hosts") if isinstance(dispatch_summary, dict) else {}
+        dispatch_hosts = dispatch_hosts if isinstance(dispatch_hosts, dict) else {}
+        windows_dispatch = dispatch_hosts.get("windows") if isinstance(dispatch_hosts.get("windows"), dict) else {}
+        mac_dispatch = dispatch_hosts.get("mac") if isinstance(dispatch_hosts.get("mac"), dict) else {}
         windows_task_ids = asr_reconciliation.get("windows_task_ids")
+        if not isinstance(windows_task_ids, list) and windows_dispatch.get("task_ids"):
+            windows_task_ids = windows_dispatch["task_ids"]
         mac_task_ids = asr_reconciliation.get("mac_task_ids")
-        windows_finished_at = asr_reconciliation.get("windows_finished_at")
-        mac_finished_at = asr_reconciliation.get("mac_finished_at")
+        if not isinstance(mac_task_ids, list) and mac_dispatch.get("task_ids"):
+            mac_task_ids = mac_dispatch["task_ids"]
+        windows_finished_at = asr_reconciliation.get("windows_finished_at") or windows_dispatch.get("finished_at")
+        mac_finished_at = asr_reconciliation.get("mac_finished_at") or mac_dispatch.get("finished_at")
         asr_queue_remaining = asr_reconciliation.get("final_queue_remaining")
+        if asr_queue_remaining is None:
+            asr_queue_remaining = dispatch_summary.get("queue_remaining")
         asr_idle_tail = None
         if windows_finished_at and mac_finished_at and asr_queue_remaining == 0:
             windows_finish_epoch = _timing_epoch(windows_finished_at)
             mac_finish_epoch = _timing_epoch(mac_finished_at)
             if windows_finish_epoch is not None and mac_finish_epoch is not None:
                 asr_idle_tail = round(abs(windows_finish_epoch - mac_finish_epoch), 3)
+        if asr_idle_tail is None:
+            asr_idle_tail = dispatch_summary.get("idle_tail_seconds")
+        windows_wall_seconds = asr_reconciliation.get("windows_host_wall_seconds")
+        if windows_wall_seconds is None:
+            windows_wall_seconds = windows_dispatch.get("wall_seconds")
+        mac_wall_seconds = asr_reconciliation.get("mac_host_wall_seconds")
+        if mac_wall_seconds is None:
+            mac_wall_seconds = mac_dispatch.get("wall_seconds")
+        windows_audio_seconds = asr_reconciliation.get("windows_attempted_audio_seconds")
+        if windows_audio_seconds is None:
+            windows_audio_seconds = windows_dispatch.get("audio_seconds")
+        mac_audio_seconds = asr_reconciliation.get("mac_attempted_audio_seconds")
+        if mac_audio_seconds is None:
+            mac_audio_seconds = mac_dispatch.get("audio_seconds")
         asr_rows.append({
             "timeline_number": item.get("timeline_number"),
             "lane_started_at": asr_lane_started,
@@ -5791,18 +6127,20 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             "last_command_seconds": asr_last_command_seconds,
             "verified_count": asr_verified_count,
             "required_count": asr_required_count,
-            "windows_task_count": len(windows_task_ids) if isinstance(windows_task_ids, list) else None,
-            "mac_task_count": len(mac_task_ids) if isinstance(mac_task_ids, list) else None,
-            "windows_wall_seconds": asr_reconciliation.get("windows_host_wall_seconds"),
-            "mac_wall_seconds": asr_reconciliation.get("mac_host_wall_seconds"),
-            "windows_audio_seconds": asr_reconciliation.get("windows_attempted_audio_seconds"),
-            "mac_audio_seconds": asr_reconciliation.get("mac_attempted_audio_seconds"),
-            "windows_rate": asr_reconciliation.get("windows_audio_seconds_per_wall_second"),
-            "mac_rate": asr_reconciliation.get("mac_audio_seconds_per_wall_second"),
+            "windows_task_count": len(windows_task_ids) if isinstance(windows_task_ids, list) else windows_dispatch.get("task_count"),
+            "mac_task_count": len(mac_task_ids) if isinstance(mac_task_ids, list) else mac_dispatch.get("task_count"),
+            "windows_wall_seconds": windows_wall_seconds,
+            "mac_wall_seconds": mac_wall_seconds,
+            "windows_audio_seconds": windows_audio_seconds,
+            "mac_audio_seconds": mac_audio_seconds,
+            "windows_rate": asr_reconciliation.get("windows_audio_seconds_per_wall_second") or windows_dispatch.get("audio_seconds_per_wall_second"),
+            "mac_rate": asr_reconciliation.get("mac_audio_seconds_per_wall_second") or mac_dispatch.get("audio_seconds_per_wall_second"),
             "windows_finished_at": windows_finished_at,
             "mac_finished_at": mac_finished_at,
             "queue_remaining": asr_queue_remaining,
             "idle_tail_seconds": asr_idle_tail,
+            "dispatch_summary": dispatch_summary,
+            "dispatch_job_id": dispatch_summary.get("job_id"),
             "reconciliation": asr_reconciliation,
             "mac_result_recovery": mac_result_recovery,
             "distributed": asr_distributed,
@@ -5839,6 +6177,7 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         lane = (state.get("lanes") or {}).get("biliup_import") or {}
         prompt_path = run_root / "网页版GPT大搜歌提示词_V3.md"
         prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.is_file() else ""
+        child_prompt_source_count = sum(source_id in prompt_text for source_id in source_ids)
         child_prompt_covers_sources = bool(source_ids) and all(source_id in prompt_text for source_id in source_ids)
         run_rows.append({
             "timeline_number": item.get("timeline_number"),
@@ -5851,6 +6190,7 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             "import_timing": import_timing,
             "lane_finished_at": lane.get("finished_at"),
             "child_prompt_path": prompt_path if prompt_text else None,
+            "child_prompt_source_count": child_prompt_source_count,
             "child_prompt_covers_sources": child_prompt_covers_sources,
         })
 
@@ -5881,10 +6221,30 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
     gpt_receipt = _read_json(aggregate_root / "chatgpt_send_receipt.json") if aggregate_root else None
     gpt_prompt_path = aggregate_root / "网页版GPT大搜歌提示词_V3.md" if aggregate_root else None
     gpt_prompt_text = gpt_prompt_path.read_text(encoding="utf-8") if gpt_prompt_path and gpt_prompt_path.is_file() else ""
+    aggregate_context = _read_json(aggregate_root / "biliup_v3_context.json") if aggregate_root else None
     aggregate_source_ids = [str(value) for value in (aggregate_manifest or {}).get("source_video_ids", [])]
     aggregate_ids_match = aggregate_source_ids == all_source_ids
     aggregate_prompt_covers_sources = bool(all_source_ids) and all(source_id in gpt_prompt_text for source_id in all_source_ids)
+    aggregate_field_coverage = _v3_prompt_context_coverage(
+        aggregate_context,
+        gpt_prompt_text,
+        all_source_ids,
+    )
+    for row in run_rows:
+        child_path = row.get("child_prompt_path")
+        child_text = child_path.read_text(encoding="utf-8") if isinstance(child_path, Path) and child_path.is_file() else ""
+        child_field_coverage = _v3_prompt_context_coverage(
+            aggregate_context,
+            child_text,
+            list(row["source_ids"]),
+        )
+        row["child_prompt_source_count"] = child_field_coverage["covered_count"]
+        row["child_prompt_covers_sources"] = child_field_coverage["complete"]
     submitted = isinstance(gpt_receipt, dict) and gpt_receipt.get("status") == "submitted" and bool(gpt_receipt.get("job_id"))
+    child_prompt_coverage = "; ".join(
+        f"Timeline {row['timeline_number']} {row['child_prompt_source_count']}/{len(row['source_ids'])}"
+        for row in run_rows
+    )
 
     lines = [
         f"# Timeline {','.join(map(str, timeline_numbers))} 批次 Resolve→Biliup 计时报告",
@@ -5955,10 +6315,13 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         "",
         "## 41/42 提示词与网页 GPT 覆盖",
         "",
-        f"- 子时间线 V3 提示词均覆盖各自来源：{'是' if all(row['child_prompt_covers_sources'] for row in run_rows) else '否'}。",
+        f"- 子时间线 V3 提示词按时间线分别保留；来源覆盖 {child_prompt_coverage or '未测得'}；"
+        f"各自完整：{'是' if all(row['child_prompt_covers_sources'] for row in run_rows) else '否'}。",
         f"- 父批次清单覆盖时间线 `{(aggregate_manifest or {}).get('included_timelines') or '未找到'}`；"
         f"来源 ID 顺序与 41/42 输入完全一致：{'是' if aggregate_ids_match else '否'}。",
         f"- 合并 V3 正文包含全部 {len(all_source_ids)} 个来源 ID：{'是' if aggregate_prompt_covers_sources else '否'}。",
+        f"- 父批次 V3 命名上下文必需字段覆盖：{aggregate_field_coverage['covered_count']}/{aggregate_field_coverage['required_count']}；"
+        f"上下文完整且顺序匹配：{'是' if aggregate_field_coverage['complete'] else '否'}。",
         f"- 本轮 GPT submitted：{'是' if submitted else '否'}；job=`{(gpt_receipt or {}).get('job_id') or '未找到'}`；"
         f"HTTP={((gpt_receipt or {}).get('http_status') or '未记录')}；时间=`{(gpt_receipt or {}).get('finished_at') or '未记录'}`。",
         f"- 合并提示词：`{gpt_prompt_path or '未找到'}`。",
@@ -5978,7 +6341,8 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         lane_interval = f"{row['lane_started_at'] or '未测得'} → {row['lane_finished_at'] or '未测得'}"
         workflow_duration = _timing_duration(row["workflow_receipt_seconds"] or row["workflow_wall_seconds"])
         last_command_duration = _timing_duration(row["last_command_seconds"])
-        if recon:
+        dispatch_summary = row.get("dispatch_summary") or {}
+        if recon or dispatch_summary:
             integrity = f"{row['verified_count']}/{row['required_count']}"
             windows_summary = (
                 f"{row['windows_task_count']} 项 / {row['windows_audio_seconds'] or '未测得'} 音频秒 / "
@@ -6024,22 +6388,30 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             f"| {row['timeline_number']} | {lane_interval} | {_timing_duration(row['lane_wall_seconds'])} | "
             f"{workflow_duration} | {last_command_duration} | {integrity} | {windows_summary} | {mac_summary} | {tail_summary} |"
         )
+        if dispatch_summary:
+            dispatch_findings, _dispatch_signals = _dispatch_imbalance_findings(
+                dispatch_summary,
+                row["idle_tail_seconds"],
+            )
+            lines.extend(
+                f"- Timeline {row['timeline_number']} {finding.removeprefix('- ').strip()}"
+                for finding in dispatch_findings
+            )
+            lines.append(
+                f"- Timeline {row['timeline_number']} 末次有效派发 job=`{row['dispatch_job_id']}`；"
+                f"两端末次完成尾差 {_timing_duration(row['idle_tail_seconds'])}；"
+                f"派发结束时队列 `{row['queue_remaining']}` 项。"
+            )
         if recon:
             lines.append(
                 f"- Timeline {row['timeline_number']} 末次有效派发完成时间：Windows `{row['windows_finished_at'] or '未测得'}`；"
                 f"Mac `{row['mac_finished_at'] or '未测得'}`；末批差值 {_timing_duration(row['idle_tail_seconds'])}，"
                 f"队列剩余 `{row['queue_remaining']}`。末批分配数不代表全轮 29 项总任务数。"
             )
-            if (
-                row["windows_wall_seconds"] is not None
-                and row["mac_wall_seconds"] is not None
-                and row["queue_remaining"] == 0
-            ):
-                batch_wall_delta = abs(float(row["windows_wall_seconds"]) - float(row["mac_wall_seconds"]))
+            if not dispatch_summary and row["idle_tail_seconds"] is not None and row["idle_tail_seconds"] > 0:
                 lines.append(
-                    f"- Timeline {row['timeline_number']} 末批负载核对：Windows/Mac 末批墙钟差 "
-                    f"{_timing_duration(batch_wall_delta)}；按本轮实测速率分配后，末批墙钟接近、队列为空，"
-                    "末批本身未显示明显失衡。"
+                    f"- Timeline {row['timeline_number']} 空闲尾差：{_timing_duration(row['idle_tail_seconds'])}；"
+                    "依 SOP 列为待核信号，不直接判为正常。"
                 )
             for anomaly in recon.get("anomalies") or []:
                 recovery = row.get("mac_result_recovery") or {}
@@ -6115,6 +6487,12 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     finished_at = state.get("finished_at")
     wall_seconds = _timing_delta(started_at, finished_at)
     ledger_seconds = _timing_seconds(state.get("elapsed_seconds"))
+    resolve = _read_json(run_root / "resolve_render_state.json") or {}
+    resolve_started = resolve.get("render_started_at")
+    resolve_finished = resolve.get("render_finished_at")
+    render_elapsed = _timing_delta(resolve_started, resolve_finished)
+    import_sources = _read_source_manifest(run_root)
+    import_timing = _biliup_import_timing(run_root, import_sources)
     lines = [
         f"# Timeline {state.get('timeline_number', '?')} SOP 时间报告",
         "",
@@ -6130,6 +6508,7 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         "- 恢复命令耗时、ASR 工作流耗时与整条 lane 墙钟是不同口径；恢复后的短命令不能代替全程 lane 时间。",
         "- ASR 工作流耗时覆盖 CLI 中的预处理、音频物化、分布式识别和提示词准备，不等同于纯模型推理时间。",
         "- 分配音频秒数是素材时长；主机墙钟、批次墙钟、任务墙钟和累计推理秒数是不同口径，不可互换或简单相加。",
+        "- 工作线表中的 Resolve 与 Biliup 使用实际生产回执窗口；其他 lane 使用协调器生命周期窗口。生命周期窗口可包含排队、依赖等待、检查点恢复和状态对账，不能当作工具执行时长。",
         "",
         "## 总体与工作线",
         "",
@@ -6152,29 +6531,37 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     lines.extend(
         [
             "",
-            "| 工作线 | 终态 | 首次开始 | 最终结束 | 时间戳跨度 | 台账累计耗时 |",
-            "| --- | --- | --- | --- | ---: | ---: |",
+            "| 工作线 | 终态 | 计时依据 | 实际开始 | 完成回执 | 报告跨度 | 台账累计耗时 |",
+            "| --- | --- | --- | --- | --- | ---: | ---: |",
         ]
     )
     for lane_name, lane in sorted((state.get("lanes") or {}).items()):
         if not isinstance(lane, dict):
             continue
-        span = _timing_delta(lane.get("started_at"), lane.get("finished_at"))
+        start_value = lane.get("started_at")
+        finish_value = lane.get("finished_at")
+        basis = "lane 生命周期"
+        if lane_name == "resolve_export_render" and resolve_started and resolve_finished:
+            start_value = resolve_started
+            finish_value = resolve_finished
+            basis = "Resolve render receipt"
+        elif lane_name == "biliup_import" and import_timing.get("started_at") and import_timing.get("finished_at"):
+            start_value = import_timing["started_at"]
+            finish_value = import_timing["finished_at"]
+            basis = "首条派发→全组队列确认"
+        span = _timing_delta(start_value, finish_value)
         lines.append(
-            "| {name} | {status} | {start} | {finish} | {span} | {elapsed} |".format(
+            "| {name} | {status} | {basis} | {start} | {finish} | {span} | {elapsed} |".format(
                 name=lane_name,
                 status=lane.get("state") or "未知",
-                start=lane.get("started_at") or "未测得",
-                finish=lane.get("finished_at") or "未测得",
+                basis=basis,
+                start=start_value or "未测得",
+                finish=finish_value or "未测得",
                 span=_timing_duration(span),
                 elapsed=_timing_duration(lane.get("elapsed_seconds")),
             )
         )
 
-    resolve = _read_json(run_root / "resolve_render_state.json") or {}
-    resolve_started = resolve.get("render_started_at")
-    resolve_finished = resolve.get("render_finished_at")
-    render_elapsed = _timing_delta(resolve_started, resolve_finished)
     lines.extend(["", "## Resolve 渲染", ""])
     if resolve.get("render_reused_existing_outputs"):
         lines.append("- 回执说明复用了已核验成片；本轮没有新的渲染耗时可报告。")
@@ -6189,6 +6576,14 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     render_jobs = resolve.get("render_jobs")
     if isinstance(render_jobs, list):
         lines.append(f"- 渲染任务回执数：{len(render_jobs)}")
+    resolve_lane = (state.get("lanes") or {}).get("resolve_export_render") or {}
+    resolve_lane_started = resolve_lane.get("started_at")
+    pre_render_wait = _timing_delta(resolve_lane_started, resolve_started)
+    if pre_render_wait is not None:
+        lines.append(
+            f"- Resolve lane 启动到实际渲染开始的前置/队列窗口：{_timing_duration(pre_render_wait)}；"
+            "这段不计入渲染墙钟。"
+        )
 
     asr_receipt = _read_json(run_root / "asr_log_receipt.json") or {}
     asr_summary: dict[str, Any] = {}
@@ -6253,13 +6648,46 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     if manifest.get("events_write_error"):
         lines.append("- 事件写入异常：存在；部分事件计时可能缺失。")
 
+    host_names = {"windows": "Windows/CUDA", "mac": "Mac/MPS", "windows_fallback": "Windows/CUDA 回退"}
+    preferred_job_id = str(
+        asr_reconciliation.get("final_successful_dispatch_job_id")
+        or distributed.get("job_id")
+        or manifest.get("job_id")
+        or ""
+    )
+    dispatch_summary = _dispatch_summary_from_events(
+        events,
+        manifest,
+        preferred_job_id=preferred_job_id,
+    )
+    timing_job_id = str(dispatch_summary.get("job_id") or preferred_job_id)
     host_results = distributed.get("hosts") if isinstance(distributed.get("hosts"), dict) else {}
     if not host_results:
         host_results = manifest.get("hosts") if isinstance(manifest.get("hosts"), dict) else {}
     assignments = distributed.get("assignments") or manifest.get("assignments") or {}
     assignment_seconds = distributed.get("assignment_seconds") or manifest.get("assignment_seconds") or {}
-    host_names = {"windows": "Windows/CUDA", "mac": "Mac/MPS", "windows_fallback": "Windows/CUDA 回退"}
-    timing_job_id = str(asr_reconciliation.get("final_successful_dispatch_job_id") or "")
+    if dispatch_summary:
+        derived_hosts = dispatch_summary.get("hosts") or {}
+        assignments = {
+            host: list(metrics.get("task_ids") or [])
+            for host, metrics in derived_hosts.items()
+        }
+        assignment_seconds = {
+            host: metrics.get("audio_seconds")
+            for host, metrics in derived_hosts.items()
+            if metrics.get("audio_seconds") is not None
+        }
+        host_results = dict(host_results)
+        for host, metrics in derived_hosts.items():
+            previous = host_results.get(host) if isinstance(host_results.get(host), dict) else {}
+            host_results[host] = {
+                **previous,
+                "planned": metrics.get("task_count"),
+                "completed": metrics.get("completed"),
+                "failed": metrics.get("failed"),
+                "dispatch_elapsed_seconds": metrics.get("wall_seconds"),
+                "dispatch_finished_at_utc": metrics.get("finished_at"),
+            }
     batch_events = [
         event
         for event in events
@@ -6628,10 +7056,14 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     imbalance_signals: list[str] = []
     operational_issues: list[str] = []
     queue_remaining_count = _timing_seconds(queue_remaining)
+    dispatch_findings, dispatch_signals = _dispatch_imbalance_findings(
+        dispatch_summary,
+        tail_seconds,
+    )
+    lines.extend(dispatch_findings)
+    imbalance_signals.extend(dispatch_signals)
     if queue_remaining_count is not None and queue_remaining_count > 0:
         imbalance_signals.append(f"终态仍有 {queue_remaining} 个排队任务")
-    if tail_seconds is not None and tail_seconds > 0:
-        imbalance_signals.append(f"两端结束时间差 {tail_seconds:.3f} 秒，空闲尾差待查")
     if timeout_count > 0:
         operational_issues.append(f"至少 {timeout_count} 个明确超时失败")
     if total_failures > 0:
@@ -6690,6 +7122,17 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     import_dir = run_root / "biliup_imports"
     import_paths = sorted(import_dir.glob("*.json")) if import_dir.is_dir() else []
     lines.extend(["", "## Biliup 导入与网页 GPT", ""])
+    if import_timing.get("started_at") and import_timing.get("finished_at"):
+        lines.append(
+            f"- 实际导入窗口：第一条来源派发 `{import_timing['started_at']}` → "
+            f"全来源队列/分组确认 `{import_timing['finished_at']}`；"
+            f"窗口 {_timing_duration(_timing_delta(import_timing['started_at'], import_timing['finished_at']))}。"
+            "该窗口包含不同来源等待成片就绪的间隔；下方各来源行给出单次请求/回读耗时。"
+        )
+    elif import_timing.get("finished_at"):
+        lines.append(
+            f"- 最后来源导入/队列确认回执：`{import_timing['finished_at']}`；首条派发时间未测得。"
+        )
     if not import_paths:
         lines.append("- Biliup 导入回执：未找到。")
     for path in import_paths:
