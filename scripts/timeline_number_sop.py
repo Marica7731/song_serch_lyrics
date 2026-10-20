@@ -99,26 +99,50 @@ def _safe_console_print(text: str, *, file: Any = None, flush: bool = True) -> N
 
 
 def _supervision_prompt_card(
-    timeline_number: int,
+    timeline_number: int | str,
     started_at: str,
     run_root: Path,
     *,
     resuming: bool,
+    timeline_run_roots: list[tuple[int, Path]] | None = None,
 ) -> str:
     mode = "自动续跑" if resuming else "按钮启动"
     run_path = str(run_root.resolve())
+    if timeline_run_roots:
+        timeline_numbers = [number for number, _ in timeline_run_roots]
+        if len(timeline_numbers) > 1 and timeline_numbers == list(
+            range(timeline_numbers[0], timeline_numbers[0] + len(timeline_numbers))
+        ):
+            timeline_label = f"{timeline_numbers[0]}–{timeline_numbers[-1]}"
+        else:
+            timeline_label = "、".join(str(number) for number in timeline_numbers)
+        run_header = f"运行批次目录：{run_path}\n" + "".join(
+            f"Timeline {number} 子运行目录：{path.resolve()}\n"
+            for number, path in timeline_run_roots
+        )
+        run_description = (
+            f"运行批次目录：{run_path}；子运行目录："
+            + "；".join(
+                f"Timeline {number}={path.resolve()}"
+                for number, path in timeline_run_roots
+            )
+        )
+    else:
+        timeline_label = str(timeline_number)
+        run_header = f"运行目录：{run_path}\n"
+        run_description = f"运行目录：{run_path}"
     return (
         "\n"
         "========== Timeline SOP 监督目标卡 =========\n"
-        f"时间线：{timeline_number}\n"
+        f"时间线：{timeline_label}\n"
         f"本轮启动时间：{started_at}\n"
         f"卡片生成时间：{_stamp()}\n"
-        f"运行目录：{run_path}\n"
+        f"{run_header}"
         f"启动方式：{mode}\n"
         "说明：以下是给 Codex/飞书转发的监督目标，不是发给网页 GPT 的歌曲提示词。\n"
         "\n"
         "可直接转发：\n"
-        f"请监督并修正 Timeline {timeline_number} SOP（运行目录：{run_path}）。"
+        f"请监督并修正 Timeline {timeline_label} SOP（{run_description}）。"
         "持续跟进 Resolve、ASR、Biliup 导入和网页 GPT 提交，发现异常就修复并从已完成回执续跑，"
         "不要把失败或跳过当作完成，也不要重复渲染、重复导入或重复提交已完成/状态不明的动作。"
         "同时重点监控 ASR 的 Windows/CUDA 与 Mac/MPS 时间分配：每次一端完成批次或转为空闲时，核对两端实测速度、队列余量、当前任务及预计剩余时间；"
@@ -143,6 +167,32 @@ def _emit_supervision_prompt_card(
 ) -> Path:
     card = _supervision_prompt_card(timeline_number, started_at, run_root, resuming=resuming)
     card_path = run_root / "codex_supervision_prompt.txt"
+    _safe_console_print(card)
+    try:
+        card_path.write_text(card, encoding="utf-8")
+    except OSError as exc:
+        _safe_console_print(f"[supervision_card] 保存失败；控制台内容仍可转发：{type(exc).__name__}: {exc}")
+    return card_path
+
+
+def _emit_batch_supervision_prompt_card(
+    timeline_numbers: list[int],
+    started_at: str,
+    batch_root: Path,
+    run_roots: list[Path],
+    *,
+    resuming: bool,
+) -> Path:
+    if len(timeline_numbers) != len(run_roots):
+        raise ValueError("timeline numbers and run roots must have the same length")
+    card = _supervision_prompt_card(
+        "、".join(str(number) for number in timeline_numbers),
+        started_at,
+        batch_root,
+        resuming=resuming,
+        timeline_run_roots=list(zip(timeline_numbers, run_roots, strict=True)),
+    )
+    card_path = batch_root / "codex_supervision_prompt.txt"
     _safe_console_print(card)
     try:
         card_path.write_text(card, encoding="utf-8")
@@ -4768,12 +4818,24 @@ def run_timeline_batch(
 
     save_manifest()
 
-    for number, run_root, item in zip(timeline_numbers, run_roots, manifest["runs"], strict=True):
+    resuming_batch = resume_batch_root is not None or any(
+        int(item.get("resume_attempts") or 0) > 0 for item in manifest["runs"]
+    )
+    if len(timeline_numbers) == 1:
+        item = manifest["runs"][0]
         _emit_supervision_prompt_card(
-            number,
+            timeline_numbers[0],
             str(item.get("started_at") or manifest.get("started_at") or _stamp()),
-            run_root,
-            resuming=resume_batch_root is not None or int(item.get("resume_attempts") or 0) > 0,
+            run_roots[0],
+            resuming=resuming_batch,
+        )
+    else:
+        _emit_batch_supervision_prompt_card(
+            timeline_numbers,
+            str(manifest.get("started_at") or _stamp()),
+            batch_root,
+            run_roots,
+            resuming=resuming_batch,
         )
 
     plan_path = batch_root / "resolve_batch_plan.json"

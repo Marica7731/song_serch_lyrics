@@ -537,7 +537,8 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
 
     assert result == 0
     assert sorted(calls) == [22, 23]
-    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", capsys.readouterr().out).group(1))
+    console = capsys.readouterr().out
+    batch_root = Path(re.search(r"TIMELINE_SOP_BATCH_ROOT=(.+)", console).group(1))
     manifest = json.loads((batch_root / "batch_manifest.json").read_text(encoding="utf-8"))
     assert manifest["timeline_numbers"] == [22, 23]
     assert [item["timeline_number"] for item in manifest["runs"]] == [22, 23]
@@ -546,6 +547,15 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
     assert manifest["automatic_submission_called"] is False
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
+    assert console.count("========== Timeline SOP 监督目标卡 =========") == 1
+    assert console.count("可直接转发：") == 1
+    card = (batch_root / "codex_supervision_prompt.txt").read_text(encoding="utf-8")
+    assert "时间线：22–23" in card
+    assert "Timeline 22 子运行目录：" in card
+    assert "Timeline 23 子运行目录：" in card
+    assert "不要自动投稿" in card
+    assert not (Path(manifest["runs"][0]["run_root"]) / "codex_supervision_prompt.txt").exists()
+    assert not (Path(manifest["runs"][1]["run_root"]) / "codex_supervision_prompt.txt").exists()
 
 
 def test_timeline_batch_keeps_retrying_unresolved_asr_checkpoint_until_complete(
