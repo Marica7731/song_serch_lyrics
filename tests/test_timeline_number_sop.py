@@ -3850,6 +3850,7 @@ def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
     for lane in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt"):
         ledger.record(lane, "running", f"starting {lane}")
         ledger.record(lane, "completed", f"completed {lane}")
+    ledger.record("workflow", "running", "coordinator is still waiting on required lanes")
     submitted_at = "2026-10-20T06:48:04.859+08:00"
     (tmp_path / "run" / "chatgpt_send_receipt.json").write_text(
         json.dumps({"status": "submitted", "job_id": "fresh-job-35", "finished_at": submitted_at}),
@@ -3860,8 +3861,13 @@ def test_finish_run_sends_completed_notice_once(tmp_path: Path, monkeypatch):
     assert timeline_sop._finish_run(ledger, tmp_path / "run") == 0
     state = json.loads((tmp_path / "run" / "timeline_sop_state.json").read_text(encoding="utf-8"))
     receipt = json.loads((tmp_path / "run" / "timeline_sop_terminal_notice.json").read_text(encoding="utf-8"))
-    assert state["finished_at"] == submitted_at
-    assert state["lanes"]["workflow"]["finished_at"] == submitted_at
+    workflow = state["lanes"]["workflow"]
+    assert state["finished_at"] == workflow["finished_at"]
+    assert state["finished_at"] != submitted_at
+    assert (
+        timeline_sop._timing_delta(workflow["started_at"], workflow["finished_at"])
+        == workflow["elapsed_seconds"]
+    )
     assert "timing_report_error" not in state
     assert receipt["status"] == "sent"
     assert receipt["terminal"] == "completed"

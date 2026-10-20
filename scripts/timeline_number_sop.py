@@ -7300,18 +7300,11 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
     ledger.state["terminal"] = "completed" if complete else "partial"
     ledger.state["manual_submission"] = "required_after_user_review"
     ledger.state["automatic_submission_called"] = False
-    submitted_receipt = _select_gpt_send_receipt(
-        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
-    )
-    submitted_at = _gpt_receipt_submitted_at(submitted_receipt)
-    if submitted_at is None:
-        parent_receipt = _find_parent_batch_submitted_gpt_receipt(run_root)
-        submitted_at = _gpt_receipt_submitted_at(parent_receipt[0]) if parent_receipt else None
-    terminal_finished_at = submitted_at or _stamp()
-    ledger.state["finished_at"] = terminal_finished_at
     workflow_lane = ledger.state.get("lanes", {}).get("workflow")
-    if isinstance(workflow_lane, dict) and complete:
-        workflow_lane["finished_at"] = terminal_finished_at
+    terminal_finished_at = (
+        workflow_lane.get("finished_at") if isinstance(workflow_lane, dict) else None
+    ) or _stamp()
+    ledger.state["finished_at"] = terminal_finished_at
     ledger.state["required_lane_states"] = states
     handoff = _read_json(run_root / "gpt_handoff_state.json") or {}
     if not handoff:
