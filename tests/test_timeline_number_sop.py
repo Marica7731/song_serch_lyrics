@@ -553,7 +553,7 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert "时间线：22–23" in card
     assert "Timeline 22 子运行目录：" in card
     assert "Timeline 23 子运行目录：" in card
-    assert "不要自动投稿" in card
+    assert "不要自动投稿" not in card
     assert not (Path(manifest["runs"][0]["run_root"]) / "codex_supervision_prompt.txt").exists()
     assert not (Path(manifest["runs"][1]["run_root"]) / "codex_supervision_prompt.txt").exists()
 
@@ -5446,7 +5446,7 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
     assert "启动方式：按钮启动" in card
     assert "可直接转发：" in card
     assert "submitted 回执" in card
-    assert "不要自动投稿" in card
+    assert "不要自动投稿" not in card
     assert "Windows/CUDA 与 Mac/MPS 时间分配" in card
     assert "空闲端仍有可领取的未开始任务" in card
     assert "空闲尾差" in card
@@ -5616,7 +5616,7 @@ class FakeBiliupClient:
                         "autoSubmitEnabled": self.automatic_submission,
                     }
                 ]
-            return [{"sessionId": "draft-18", "autoSubmitEnabled": False}]
+            return [{"sessionId": "draft-18", "autoSubmitEnabled": self.automatic_submission}]
         if name == "preview_universal_import":
             return {"videoId": VIDEO_ID, "targetTemplateName": "【歌切】模板"}
         if name == "run_universal_import":
@@ -5630,6 +5630,7 @@ class FakeBiliupClient:
                         "active": True,
                         "seasonId": 123,
                         "sectionId": 456,
+                        "autoSubmitEnabled": self.automatic_submission,
                     }
                 ],
             }
@@ -5669,6 +5670,10 @@ def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(
     assert receipt["status"] == "completed"
     assert receipt["source"] == VIDEO_ID
     assert receipt["part_count"] == 2
+    assert receipt["imported_session_auto_submit_enabled"] is False
+    assert receipt["pre_import_auto_submit_settings"] == [
+        {"session_id": "universal-entry", "enabled": False}
+    ]
     saved = json.loads((run_root / "biliup_imports" / f"{VIDEO_ID}.json").read_text(encoding="utf-8"))
     assert saved["clip_date"] == "2026-10-10"
     names = [name for name, _arguments in client.calls]
@@ -5831,22 +5836,35 @@ def test_biliup_import_selects_active_receiving_draft_when_import_returns_other_
     assert receipt["template_name"] == "【歌切】模板"
 
 
-def test_biliup_import_stops_before_import_when_universal_entry_has_auto_submit_enabled(tmp_path: Path, monkeypatch):
+def test_biliup_import_preserves_user_auto_submit_setting_and_continues(tmp_path: Path, monkeypatch):
     source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
     source_folder = tmp_path / Path(source_name).stem
     source_folder.mkdir()
     (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    (source_folder / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"part two")
     run_root = tmp_path / "run"
     run_root.mkdir()
     client = FakeBiliupClient(automatic_submission=True)
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
 
-    with pytest.raises(RuntimeError, match="automatic submission enabled"):
-        timeline_sop._import_source_files(
-            88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
-        )
+    receipt = timeline_sop._import_source_files(
+        88, VIDEO_ID, tmp_path, source_name, 2, "2026-10-10", run_root
+    )
 
-    assert [name for name, _arguments in client.calls] == ["list_sessions"]
+    assert receipt["status"] == "completed"
+    assert receipt["part_count"] == 2
+    assert receipt["pre_import_auto_submit_settings"] == [
+        {"session_id": "universal-entry", "enabled": True}
+    ]
+    assert receipt["imported_session_auto_submit_enabled"] is True
+    assert [name for name, _arguments in client.calls] == [
+        "list_sessions",
+        "preview_universal_import",
+        "run_universal_import",
+        "list_sessions",
+        "queue_session_videos",
+        "list_upload_queue",
+    ]
 
 
 def test_dopus_installer_adds_one_button_and_is_idempotent(tmp_path: Path):

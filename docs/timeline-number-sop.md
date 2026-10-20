@@ -48,7 +48,7 @@ Biliup 标题路由必须保持两套独立设置：命中合集但没有来源�
 
 提示词只写入两个固定位置：合并后的本地第三版提示词位于 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>\网页版GPT大搜歌提示词_V3.md`；私库副本位于仓库 `published_prompts\<YYYY-MM-DD>\<run-id>\`。ASR 产生的来源级提示词保留在对应 run 的 `asr_work` 子目录。运行回执同时记录本地文件路径和私库目标路径；不得把提示词放到临时桌面、随机目录或其他未约定位置。
 
-流程不调用 Luna，不调用 set_session_auto_submit、submit_session 或其他投稿接口。投稿由用户检查并手动点击。Biliup 线的终态是所有成片已出现在上传队列；后续文件传输、GPT 回答和投稿状态都不延长这条线。
+流程不修改稿件已有的自动投稿开关；Biliup 会话继续沿用用户设置，开启时应用可能在上传完成后自动投稿。该 SOP 不直接调用投稿接口，并会在回执中区分会话设置与实际投稿状态。Biliup 线的终态是所有成片已出现在上传队列；后续文件传输、GPT 回答和投稿状态都不延长这条线。
 
 ## 日志与计时
 

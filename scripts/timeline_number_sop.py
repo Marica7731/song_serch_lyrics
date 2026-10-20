@@ -153,7 +153,7 @@ def _supervision_prompt_card(
         "其渲染成片在 Biliup 导入前清理；合集命中但无专属模板时使用独立的有合集兜底，未命中合集时使用独立的无合集兜底，"
         "其他有效成片进入正确的 Biliup 队列；网页 GPT 有本轮新的 submitted 回执。"
         "来源上下文正常使用运行清单与 G:\\VTUBER；只有正常映射因代码问题失败时才按视频 ID 最后兜底回查，"
-        "并保留可追溯日志。不要自动投稿。最终按实际回执报告各 lane 终态。\n"
+        "并保留可追溯日志。最终按实际回执报告各 lane 终态。\n"
         "========== 监督目标卡结束 ==========\n"
     )
 
@@ -4093,6 +4093,8 @@ def _import_source_files(
             "expected_count": expected_count,
             "clip_date": clip_date,
             "automatic_submission_called": False,
+            "submission_tool_called": False,
+            "auto_submit_setting_changed_by_sop": False,
         }
     )
     _atomic_json(receipt_path, receipt)
@@ -4100,16 +4102,15 @@ def _import_source_files(
     sessions_before = client.call_tool("list_sessions", {})
     if not isinstance(sessions_before, list):
         raise RuntimeError("Biliup did not return the existing draft session list")
-    if any(
-        isinstance(item, dict)
-        and bool(item.get("autoSubmitEnabled"))
-        and bool(item.get("isUniversalImportEntry"))
+    receipt["pre_import_auto_submit_settings"] = [
+        {
+            "session_id": str(item.get("sessionId") or ""),
+            "enabled": bool(item.get("autoSubmitEnabled")),
+        }
         for item in sessions_before
-    ):
-        raise RuntimeError(
-            "The existing Universal Import entry has automatic submission enabled; "
-            "no files were imported by this SOP call"
-        )
+        if isinstance(item, dict) and item.get("sessionId")
+    ]
+    _atomic_json(receipt_path, receipt)
     preview = client.call_tool(
         "preview_universal_import",
         {"uid": uid, "paths": [str(item.resolve()) for item in files]},
@@ -4136,8 +4137,9 @@ def _import_source_files(
     )
     _atomic_json(receipt_path, receipt)
 
-    # Universal Import is allowed to queue uploads. This workflow never calls
-    # submit_session or set_session_auto_submit; final submission remains manual.
+    # Preserve the user's saved auto-submit setting. Biliup may submit after upload
+    # when that setting is enabled; this workflow does not change it or call the
+    # submission tools directly.
     active_attempt = dict(receipt.get("active_attempt") or {})
     active_attempt.update(
         {
@@ -4204,10 +4206,16 @@ def _import_source_files(
     ]
     if len(target_sessions) != 1:
         raise RuntimeError("The imported draft was not found exactly once in Biliup session readback")
-    if bool(target_sessions[0].get("autoSubmitEnabled")):
-        raise RuntimeError(
-            "The imported draft has automatic submission enabled; the SOP did not change that setting"
-        )
+    imported_session = target_sessions[0]
+    receipt.update(
+        {
+            "imported_session_auto_submit_enabled": bool(imported_session.get("autoSubmitEnabled")),
+            "imported_session_aid": imported_session.get("aid"),
+            "imported_session_submission_url": str(imported_session.get("submissionUrl") or ""),
+            "auto_submit_setting_changed_by_sop": False,
+        }
+    )
+    _atomic_json(receipt_path, receipt)
 
     queue_receipt = client.call_tool("queue_session_videos", {"sessionId": session_id})
     if not isinstance(queue_receipt, dict):
@@ -4258,6 +4266,12 @@ def _import_source_files(
         "part_count": part_count,
         "source": video_id,
         "queue_receipt": queue_receipt,
+        "pre_import_auto_submit_settings": receipt.get("pre_import_auto_submit_settings", []),
+        "imported_session_auto_submit_enabled": bool(imported_session.get("autoSubmitEnabled")),
+        "imported_session_aid": imported_session.get("aid"),
+        "imported_session_submission_url": str(imported_session.get("submissionUrl") or ""),
+        "auto_submit_setting_changed_by_sop": False,
+        "submission_tool_called": False,
     }
 
 
@@ -4410,13 +4424,6 @@ def _reconcile_dispatched_import(
                         )
                         _atomic_json(receipt_path, receipt)
                 else:
-                    session_has_auto_submit = bool(summary.get("autoSubmitEnabled"))
-                    if session_has_auto_submit:
-                        return {
-                            "status": "matched_but_auto_submit_enabled",
-                            "session_id": session_id,
-                            "template_name": expected_template,
-                        }
                     queue_receipt = client.call_tool("queue_session_videos", {"sessionId": session_id})
                     queue_after = client.call_tool("list_upload_queue", {})
                     if not isinstance(queue_after, list):
@@ -4437,6 +4444,7 @@ def _reconcile_dispatched_import(
                             "source": video_id,
                             "queue_receipt": queue_receipt,
                             "reconciled_after_dispatch_error": True,
+                            "auto_submit_enabled": bool(summary.get("autoSubmitEnabled")),
                         }
                         active_attempt = dict(receipt.get("active_attempt") or {})
                         active_attempt.update({"state": "completed_by_readback", "finished_at": _stamp()})
