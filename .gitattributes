@@ -3,6 +3,8 @@
 * text=auto
 *.py text eol=lf
 *.md text eol=lf
+# Keep archived songlist bytes unchanged so recorded SHA-256 and size match GitHub raw.
+songlists/** -text !eol
 *.json text eol=lf
 *.txt text eol=lf
 *.yml text eol=lf
