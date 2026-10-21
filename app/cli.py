@@ -315,19 +315,19 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument(
         "--models",
         default=None,
-        choices=["moss:q4mix-v2"],
-        help="Production full-folder ASR is pinned to MOSS Q4Mix-v2; other model weights are rejected.",
+        choices=["whisper_transformers:ja_760m"],
+        help="Production full-folder ASR is pinned to Whisper-JA 760M revision 00daeaf3; other model weights are rejected.",
     )
     full_folder.add_argument(
         "--device",
         default="auto",
         choices=["cpu", "cuda", "auto"],
-        help="ASR device; full-folder production runs prefer CUDA when available and fall back to CPU.",
+        help="Whisper-JA 760M production defaults to Windows CUDA; CPU is available only when explicitly selected.",
     )
     full_folder.add_argument("--language", default="ja", choices=["ja", "en", "auto"], help="ASR 语言。full-folder 默认强制 ja：歌枠几乎全为日语歌，auto 会让 whisper 误判语言（幻觉成英语/高棉语/印尼语或中英混杂）而产出不可用转写。")
     full_folder.add_argument("--num-workers", type=int, default=None)
     full_folder.add_argument("--parallel-transcribe-workers", type=int, default=None)
-    full_folder.add_argument("--primary-model", default=None, choices=["moss.q4mix-v2"])
+    full_folder.add_argument("--primary-model", default=None, choices=["whisper_transformers.ja_760m"])
     full_folder.add_argument("--videos-per-prompt", type=int, default=3)
     full_folder.add_argument("--max-time-drift-seconds", type=int, default=120)
     full_folder.add_argument("--comment-json-dir", default=None, help="Read/write raw YouTube comment JSON cache. Defaults to <root>\\youtube_comment_raw.")
@@ -377,16 +377,16 @@ def _base_parser() -> argparse.ArgumentParser:
     full_folder.add_argument(
         "--remote-asr-share",
         type=float,
-        default=0.228,
+        default=0.333,
         help=(
-            "Mac steady-state ASR capacity share before measured startup adjustment; "
-            "the default is calibrated on 2026-10-15 using the same MOSS Q4Mix-v2 weights on Windows CUDA and Mac Metal."
+            "Mac ASR capacity share before the small Windows finish buffer; "
+            "the allocator targets Windows to finish about 5% later using duration-weighted assignments."
         ),
     )
     full_folder.add_argument(
         "--remote-asr-model",
-        default="moss:q4mix-v2",
-        choices=["moss:q4mix-v2"],
+        default="whisper_transformers:ja_760m",
+        choices=["whisper_transformers:ja_760m"],
     )
     full_folder.add_argument(
         "--remote-asr-task-root",
@@ -446,10 +446,10 @@ def _full_folder_runner_config_overrides(args: argparse.Namespace) -> dict | Non
         songfind_overrides = overrides.setdefault("songfind", {})
         if parallel_workers is None:
             songfind_overrides["parallel_transcribe_workers"] = 2
-        # Permit one bounded language-detection retry with the selected primary model.
-        # Do not enqueue a second model pass automatically; low-quality items remain
-        # visible for targeted follow-up and web identity verification.
-        songfind_overrides["quality_retry_max_attempts"] = 1
+        # Weak-transcript labels are ranking hints, not evidence that ASR failed.
+        # MOSS already reviews empty output once with language=auto, so do not
+        # spend another full inference pass on a transcript that has content.
+        songfind_overrides["quality_retry_max_attempts"] = 0
         songfind_overrides["quality_retry_time_budget_sec"] = 60
         songfind_overrides["quality_retry_models"] = ""
     return overrides or None
@@ -1279,6 +1279,7 @@ def _build_merged_gpt_prompt(
         "1.2 英文文件名不等于英文翻译：正文中的日文原标题、艺人名和 `文件名：` 行全部保持项目标准。",
         "1.3 本轮输入中的每个来源视频都必须在末尾 V3 JSON 中恰有一项，顺序与输入一致；逐项原样使用本机 Biliup 命名上下文提供的 `video_id`、`submission_url`、原标题、APP 模板和完整标题骨架，不得遗漏或猜测。打开的稿件标签页只提供现有稿件链接与分 P 数，不决定是否生成该来源的标题项。",
         "1.4 对每个来源视频，在搜歌同一轮翻译原标题并填入 `translated_title`，再按应用给出的完整标题骨架生成 `final_title`。`part_titles` 必须逐行、一对一、按顺序复制本轮最终 Markdown 中该视频 `## 主歌单` 的 `NN. 歌名 - 歌手`，保留编号、日文官方曲名和歌手；不得翻译歌曲名、使用时间索引格式，或把直播原标题拆成句子/短语作为分 P。Biliup 上下文中的 `分 P 原标题` 如果是文件名或 V1 编号，只是源文件标识，绝不能写入 `part_titles`。该格式供 Biliup 从歌名提取歌曲标签。",
+        "1.4.1 翻译原标题时先区分标题正文与直播类型元数据。`歌枠`、`歌回`、`Karaoke`、`Singing Stream` 等若只是独立的前缀、后缀、括号标签或 hashtag，只表示直播类型，必须从 `translated_title` 中剔除，不要翻译或在 `final_title` 中重复保留；本规则优先于合并输入提示词中要求保留一个此类表达的旧规则。真正描述主题或氛围的自然标题正文要照常翻译，具体活动名/企划名要保留。例如 `【 歌枠 / Karaoke 】まったり朝の歌配信🎶 Singing Stream` 的 `translated_title` 应为 `悠闲的早晨歌唱直播🎶`；标题骨架 `【歌切】[2026-10-19]${translated_title}` 对应的 `final_title` 应为 `【歌切】[2026-10-19]悠闲的早晨歌唱直播🎶`。",
         "1.5 `part_titles` 数量必须按本轮该视频已核实的主歌单行数生成。当前稿件分 P 数仅作对照；数量不同也必须完整保留标题、最终标题和全部主歌单分 P 名称，不得据此删减 V3 JSON。没有可用稿件链接时 `submission_url` 保持空字符串，稿件页状态不决定该来源的命名结果。",
         "2. 按来源视频顺序保留每个视频的完整 section；多视频时在每个 section 开头重复 `文件名：歌单_[YYYY-MM-DD][VIDEO_ID]_VTuber.md`。单视频直接使用该视频标准文件名，不伪造组合并编号。",
         "3. 不得输出不可复制的富文本、表格、引用脚注、`[1]` 参考文献定义、拆散的文件正文或仅在聊天气泡里显示的结果；也不要输出来源、链接、查询记录或证据表。",
@@ -2443,12 +2444,12 @@ def _record_weak_evidence_upgrade_not_scheduled(
         "recorded_at": recorded_at,
         "updated_at": recorded_at,
         "work_root": str(work_root.resolve()),
-        "model": "moss:q4mix-v2",
+        "model": "whisper_transformers:ja_760m",
         "weak_count": int(weak_count),
         "prompt_handoff_blocking": False,
         "reason": (
             "Low-quality labels are heuristic evidence, not proof that the transcript is unusable. "
-            "Keep the primary MOSS transcript and do not automatically start a second model pass; "
+            "Keep the primary Whisper-JA 760M transcript and do not automatically start a second model pass; "
             "the optional large-v3 pass was retired after unacceptable measured runtime."
         ),
     }
@@ -3004,6 +3005,30 @@ def _archive_full_folder_legacy_merged_prompts(root: Path) -> dict[str, list[str
         if archived_path:
             archived.append(str(archived_path.resolve()))
     return {"archive_dir": str(backup_root.resolve()) if archived else "", "files": archived}
+
+
+def _distributed_asr_incomplete_reason(summary: dict) -> str | None:
+    """Reject partial distributed receipts before prompts or the CLI success summary."""
+    status = str(summary.get("status") or "").lower()
+    try:
+        required = int(summary.get("required"))
+        resolved = int(summary.get("resolved_count"))
+        remaining = int(summary.get("remaining_count"))
+        terminal_missing = int(summary.get("terminal_missing_count") or 0)
+    except (TypeError, ValueError):
+        return "分布式 ASR 回执缺少有效任务计数"
+    if (
+        status not in {"complete", "complete_with_low_quality"}
+        or remaining != 0
+        or resolved != required
+        or terminal_missing != 0
+    ):
+        return (
+            "分布式 ASR 尚未完整，拒绝继续生成/发布提示词："
+            f"status={status or 'missing'} resolved={resolved}/{required} "
+            f"remaining={remaining} terminal_missing={terminal_missing}"
+        )
+    return None
 
 
 def _write_merged_web_prompt_markdowns(
@@ -3879,11 +3904,28 @@ def main() -> None:
                     )
                 except DistributedAsrError as exc:
                     raise SystemExit(str(exc)) from exc
-                completed_slices = int(distributed_asr_summary.get("required") or 0)
+                resolved_count = distributed_asr_summary.get("resolved_count")
+                completed_slices = (
+                    int(distributed_asr_summary.get("required") or 0)
+                    if resolved_count is None
+                    else int(resolved_count)
+                )
+                terminal_missing = int(distributed_asr_summary.get("terminal_missing_count") or 0)
+                incomplete_reason = _distributed_asr_incomplete_reason(distributed_asr_summary)
+                if incomplete_reason:
+                    _emit_production_stage(
+                        "ASR",
+                        "partial",
+                        incomplete_reason,
+                        workflow_started_monotonic,
+                        notify=True,
+                    )
+                    raise SystemExit(incomplete_reason)
+                asr_stage_status = "completed"
                 _emit_production_stage(
                     "ASR",
-                    "completed",
-                    f"resolved={completed_slices}/{total_asr_files} quality_passed={distributed_asr_summary.get('quality_passed', 0)} low_quality={distributed_asr_summary.get('low_quality_evidence', 0)}",
+                    asr_stage_status,
+                    f"resolved={completed_slices}/{total_asr_files} terminal_missing={terminal_missing} quality_passed={distributed_asr_summary.get('quality_passed', 0)} low_quality={distributed_asr_summary.get('low_quality_evidence', 0)}",
                     workflow_started_monotonic,
                     notify=True,
                 )
@@ -4193,9 +4235,10 @@ def main() -> None:
         workflow_finished_at = datetime.now(timezone.utc).isoformat()
         workflow_elapsed_seconds = round(time.time() - workflow_started_wall, 3)
         _emit_production_stage(
-            "ASR/V3 提示词工作流",
+            "ASR/V3 提示词生成阶段",
             "completed",
-            f"elapsed={workflow_elapsed_seconds:.3f}s prompts={len(merged_markdown_prompts)}",
+            f"invocation_elapsed={workflow_elapsed_seconds:.3f}s prompts={len(merged_markdown_prompts)} "
+            "asr_lane=validated gpt_submission=not_confirmed_by_this_stage",
             workflow_started_monotonic,
             notify=True,
         )

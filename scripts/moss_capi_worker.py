@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import multiprocessing
 import os
 import sys
 import time
@@ -11,7 +12,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-from moss_capi_common import parse_moss_transcript, sha256_file, write_srt
+from moss_capi_common import adaptive_timeout_budget, parse_moss_transcript, sha256_file, write_srt, write_transcript_diagnostic
 
 EVENT_PREFIX = "SONG_ASR_EVENT "
 ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
@@ -77,6 +78,86 @@ def _transcribe(library, context, audio_path: Path, language: str) -> dict[str, 
         library.moss_transcribe_capi_free_string(output_ptr)
     segments = parse_moss_transcript(transcript)
     return {"text": "".join(segment["text"] for segment in segments).strip(), "transcript_markers": transcript, "segments": segments, "language": language, "inference_seconds": round(elapsed, 4)}
+
+
+def _batch_server(library_path: str, model_path: str, threads: int, kv_evict_seconds: int, connection) -> None:
+    """Persistent child so the batch parent can kill a single timed-out decode."""
+    library = None
+    context = None
+    try:
+        library, context, load_seconds = _load_context(
+            Path(library_path), Path(model_path), threads, kv_evict_seconds
+        )
+        connection.send({"ready": True, "load_seconds": load_seconds})
+        while True:
+            request = connection.recv()
+            if request is None:
+                break
+            try:
+                started = time.perf_counter()
+                result = _transcribe(
+                    library,
+                    context,
+                    Path(request["input"]),
+                    str(request.get("language") or "ja"),
+                )
+                result["inference_seconds"] = round(time.perf_counter() - started, 4)
+                connection.send({"ok": True, "result": result})
+            except Exception as exc:  # noqa: BLE001 - report a failed item without losing the resident model.
+                connection.send({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+    except EOFError:
+        pass
+    except BaseException as exc:  # noqa: BLE001 - return startup errors to the supervisor.
+        try:
+            connection.send({"ready": False, "error": f"{type(exc).__name__}: {exc}"})
+        except Exception:
+            pass
+    finally:
+        if library is not None and context:
+            library.moss_transcribe_capi_free(context)
+        connection.close()
+
+
+def _start_batch_server(library_path: Path, model_path: Path, threads: int, kv_evict_seconds: int):
+    context = multiprocessing.get_context("spawn")
+    parent_connection, child_connection = context.Pipe(duplex=True)
+    process = context.Process(
+        target=_batch_server,
+        args=(str(library_path), str(model_path), threads, kv_evict_seconds, child_connection),
+        daemon=True,
+    )
+    process.start()
+    child_connection.close()
+    if not parent_connection.poll(300):
+        process.terminate()
+        process.join(timeout=5)
+        parent_connection.close()
+        raise TimeoutError("MOSS C API child did not load its model within 300 seconds")
+    ready = parent_connection.recv()
+    if not ready.get("ready"):
+        process.join(timeout=2)
+        parent_connection.close()
+        raise RuntimeError(str(ready.get("error") or "MOSS C API child failed to load"))
+    return process, parent_connection, float(ready.get("load_seconds") or 0.0)
+
+
+def _stop_batch_server(process, connection, *, graceful: bool = True) -> None:
+    try:
+        if graceful and process.is_alive():
+            connection.send(None)
+            process.join(timeout=5)
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+        if process.is_alive() and hasattr(process, "kill"):
+            process.kill()
+            process.join(timeout=5)
+    except (BrokenPipeError, EOFError, OSError):
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=5)
+    finally:
+        connection.close()
 
 
 def _single(args: argparse.Namespace) -> int:
@@ -148,34 +229,181 @@ def _batch(args: argparse.Namespace) -> int:
     job_id = str(manifest.get("job_id") or "")
     results: list[dict[str, Any]] = []
     _emit_event("worker_started", job_id=job_id, host="mac", planned=len(items), completed=0, failed_attempts=0, phase="model_load")
-    library, context, load_seconds = _load_context(library_path, model_path, args.threads, args.kv_evict_seconds)
+    server_process = None
+    server_connection = None
+    load_seconds_total = 0.0
+    cold_start_timeout = max(1.0, float(manifest.get("adaptive_timeout_cold_start_seconds") or 300.0))
+    history = [
+        {
+            "audio_seconds": float(row.get("audio_seconds") or 0.0),
+            "inference_seconds": float(row.get("inference_seconds") or 0.0),
+        }
+        for row in (manifest.get("adaptive_timeout_history") or [])
+        if float(row.get("audio_seconds") or 0.0) > 0
+        and float(row.get("inference_seconds") or 0.0) > 0
+    ]
     completed = 0
     failed = 0
     started = time.monotonic()
+
+    def ensure_server() -> None:
+        nonlocal server_process, server_connection, load_seconds_total
+        if server_process is not None and server_process.is_alive() and server_connection is not None:
+            return
+        server_process, server_connection, model_load = _start_batch_server(
+            library_path, model_path, args.threads, args.kv_evict_seconds
+        )
+        load_seconds_total += model_load
+        _emit_event(
+            "model_ready",
+            job_id=job_id,
+            host="mac",
+            planned=len(items),
+            completed=completed,
+            failed_attempts=failed,
+            phase="model_load",
+            model_load_seconds=round(model_load, 4),
+            model_load_seconds_total=round(load_seconds_total, 4),
+        )
+
     try:
         for item in items:
             task_id = str(item["task_id"])
             audio_path = (manifest_path.parent / str(item["input"])).resolve()
             source_name = str(item.get("source_name") or audio_path.name)
             row: dict[str, Any] = {"task_id": task_id, "source_name": source_name, "status": "failed", "model": "moss:q4mix-v2"}
-            _emit_event("task_started", job_id=job_id, host="mac", planned=len(items), completed=completed, failed_attempts=failed, phase="asr", task_id=task_id, source_name=Path(source_name).name, current_task_ids=[task_id], elapsed_seconds=time.monotonic() - started)
-            try:
-                transcription = _transcribe(library, context, audio_path, str(manifest.get("language") or "ja"))
-                srt_path = output_dir / "srt" / f"{task_id}.srt"
-                prompt_path = output_dir / "prompts" / f"{task_id}.txt"
-                write_srt(srt_path, transcription["segments"])
-                _write_prompt(prompt_path, source_name, transcription["text"])
-                row.update({"status": "complete", "language": str(manifest.get("language") or "ja"), "audio_seconds": _audio_seconds(audio_path), "transcript": transcription["text"], "segments": transcription["segments"], "inference_seconds": transcription["inference_seconds"], "srt": str(srt_path.relative_to(output_dir)), "prompt": str(prompt_path.relative_to(output_dir)), "srt_bytes": srt_path.stat().st_size, "srt_sha256": sha256_file(srt_path)})
-                completed += 1
-            except Exception as exc:  # noqa: BLE001 - keep each task independently resumable.
-                row["error"] = f"{type(exc).__name__}: {exc}"
+            audio_seconds = _audio_seconds(audio_path)
+            budget = adaptive_timeout_budget(
+                audio_seconds,
+                history,
+                cold_start_timeout_seconds=cold_start_timeout,
+            )
+            transcription: dict[str, Any] | None = None
+            timeout_retry_count = 0
+            attempt_rows: list[dict[str, Any]] = []
+            _emit_event("task_started", job_id=job_id, host="mac", planned=len(items), completed=completed, failed_attempts=failed, phase="asr", task_id=task_id, source_name=Path(source_name).name, current_task_ids=[task_id], elapsed_seconds=time.monotonic() - started, adaptive_timeout=budget, retry_limit=1)
+
+            for attempt_number in (1, 2):
+                attempt_started = None
+                try:
+                    ensure_server()
+                    assert server_connection is not None
+                    attempt_started = time.perf_counter()
+                    server_connection.send(
+                        {"input": str(audio_path), "language": str(manifest.get("language") or "ja")}
+                    )
+                    if not server_connection.poll(float(budget["timeout_seconds"])):
+                        raise TimeoutError("adaptive per-sample ASR deadline exceeded")
+                    response = server_connection.recv()
+                    attempt_elapsed = time.perf_counter() - attempt_started
+                    if not response.get("ok"):
+                        raise RuntimeError(str(response.get("error") or "MOSS C API inference failed"))
+                    transcription = dict(response["result"])
+                    inference_seconds = float(transcription.get("inference_seconds") or attempt_elapsed)
+                    attempt_rows.append(
+                        {
+                            "attempt": attempt_number,
+                            "status": "complete",
+                            "inference_seconds": round(inference_seconds, 4),
+                        }
+                    )
+                    if attempt_number == 1:
+                        history.append(
+                            {"audio_seconds": audio_seconds, "inference_seconds": inference_seconds}
+                        )
+                    break
+                except TimeoutError as exc:
+                    attempt_elapsed = time.perf_counter() - attempt_started if attempt_started is not None else 0.0
+                    attempt_rows.append(
+                        {
+                            "attempt": attempt_number,
+                            "status": "timeout",
+                            "elapsed_seconds": round(attempt_elapsed, 4),
+                        }
+                    )
+                    if server_process is not None and server_connection is not None:
+                        _stop_batch_server(server_process, server_connection, graceful=False)
+                    server_process = None
+                    server_connection = None
+                    _emit_event(
+                        "task_timeout",
+                        job_id=job_id,
+                        host="mac",
+                        planned=len(items),
+                        completed=completed,
+                        failed_attempts=failed,
+                        phase="asr",
+                        task_id=task_id,
+                        source_name=Path(source_name).name,
+                        attempt=attempt_number,
+                        retry=attempt_number == 1,
+                        baseline_samples=int(budget["baseline_samples"]),
+                        expected_seconds=round(float(budget["expected_seconds"]), 3),
+                        timeout_seconds=round(float(budget["timeout_seconds"]), 3),
+                        elapsed_seconds=round(attempt_elapsed, 3),
+                    )
+                    if attempt_number == 1:
+                        timeout_retry_count = 1
+                        continue
+                    row["error"] = (
+                        f"TimeoutError: adaptive per-sample timeout after one retry; "
+                        f"budget={float(budget['timeout_seconds']):.3f}s"
+                    )
+                    break
+                except Exception as exc:  # noqa: BLE001 - preserve a single-item error and continue the batch.
+                    attempt_elapsed = time.perf_counter() - attempt_started if attempt_started is not None else 0.0
+                    attempt_rows.append(
+                        {"attempt": attempt_number, "status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+                    )
+                    row["error"] = f"{type(exc).__name__}: {exc}"
+                    break
+
+            row["adaptive_timeout"] = {
+                **budget,
+                "multiplier": 2.0,
+                "retry_count": timeout_retry_count,
+                "attempts": attempt_rows,
+            }
+            if transcription is not None:
+                try:
+                    inference_seconds = float(transcription.get("inference_seconds") or 0.0)
+                    srt_path = output_dir / "srt" / f"{task_id}.srt"
+                    prompt_path = output_dir / "prompts" / f"{task_id}.txt"
+                    write_srt(srt_path, transcription["segments"])
+                    _write_prompt(prompt_path, source_name, transcription["text"])
+                    row.update({"status": "complete", "language": str(manifest.get("language") or "ja"), "audio_seconds": audio_seconds, "transcript": transcription["text"], "segments": transcription["segments"], "inference_seconds": inference_seconds, "srt": str(srt_path.relative_to(output_dir)), "prompt": str(prompt_path.relative_to(output_dir)), "srt_bytes": srt_path.stat().st_size, "srt_sha256": sha256_file(srt_path)})
+                    completed += 1
+                except Exception as exc:  # noqa: BLE001 - keep each slice independently resumable.
+                    row["error"] = f"{type(exc).__name__}: {exc}"
+                    diagnostic = write_transcript_diagnostic(
+                        output_dir,
+                        task_id,
+                        source_name=source_name,
+                        model="moss:q4mix-v2",
+                        attempts=[transcription],
+                        error=row["error"],
+                    )
+                    row.update(diagnostic)
+                    failed += 1
+            else:
+                diagnostic = write_transcript_diagnostic(
+                    output_dir,
+                    task_id,
+                    source_name=source_name,
+                    model="moss:q4mix-v2",
+                    attempts=[],
+                    error=str(row.get("error") or "no transcript returned"),
+                )
+                row.update(diagnostic)
+                row.setdefault("error", "ASR did not return a transcript")
                 failed += 1
             results.append(row)
-            result_json = {"schema_version": 1, "engine": "moss_capi", "engine_revision": ENGINE_REVISION, "model": "moss:q4mix-v2", "model_file": model_path.name, "model_sha256": model_hash, "model_load_seconds": round(load_seconds, 4), "device_backend": "Metal", "items": results}
+            result_json = {"schema_version": 1, "engine": "moss_capi", "engine_revision": ENGINE_REVISION, "model": "moss:q4mix-v2", "model_file": model_path.name, "model_sha256": model_hash, "model_load_seconds": round(load_seconds_total, 4), "device_backend": "Metal", "adaptive_timeout": {"multiplier": 2.0, "minimum_history": 1, "cold_start_timeout_seconds": cold_start_timeout}, "items": results}
             (output_dir / "result.json").write_text(json.dumps(result_json, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             _emit_event("task_finished", job_id=job_id, host="mac", planned=len(items), completed=completed, failed_attempts=failed, phase="asr", task_id=task_id, source_name=Path(source_name).name, current_task_ids=[], elapsed_seconds=time.monotonic() - started, success=row["status"] == "complete")
     finally:
-        library.moss_transcribe_capi_free(context)
+        if server_process is not None and server_connection is not None:
+            _stop_batch_server(server_process, server_connection)
     _emit_event("worker_finished", job_id=job_id, host="mac", planned=len(items), completed=completed, failed_attempts=failed, phase="complete", elapsed_seconds=time.monotonic() - started)
     sys.stderr.flush()
     # Avoid a known ggml-metal static destructor assertion after successful inference.

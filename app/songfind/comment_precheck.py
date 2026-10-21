@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Collection
 
 from app.songfind.prompt_rules import ONLINE_SEARCH_LADDER_RULES, ONLINE_SEARCH_RESULT_RULES
+from app.songfind.short_slice_policy import MINIMUM_ASR_SLICE_SECONDS
 
 
 STANDARD_VIDEO_FOLDER_RE = re.compile(r"\[(?P<date>\d{4}-\d{2}-\d{2})\]\[(?P<id>[A-Za-z0-9_-]{11})\]")
@@ -55,7 +56,7 @@ IGNORED_EDL_EVENTS_FILE_NAMES = (
     "ignored_edl_events.txt",
     "忽略EDL事件.txt",
 )
-IGNORED_SMALL_SLICE_MAX_SECONDS = 8
+IGNORED_SMALL_SLICE_MAX_SECONDS = MINIMUM_ASR_SLICE_SECONDS
 
 # Known overseas-store localizations and romaji aliases that must never enter a
 # Japanese-original final songlist. This is deliberately an exact table:
@@ -503,6 +504,7 @@ class VideoPrecheck:
     comment_json_path: Path | None = None
     slice_decisions: list[SliceDecision] = field(default_factory=list)
     extra_comments: list[ExtraComment] = field(default_factory=list)
+    excluded_comment_indices: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -716,8 +718,11 @@ def prepare_comment_timestamp_prompt(
                 "date": item.date,
                 "folder_name": item.folder_name,
                 "expected_count": item.expected_count,
+                "effective_expected_count": _precheck_prompt_expected_count(item),
+                "excluded_short_slice_count": item.expected_count - _precheck_prompt_expected_count(item),
                 "local_file_count": item.local_file_count,
                 "comment_song_count": item.comment_song_count,
+                "excluded_comment_indices": item.excluded_comment_indices,
                 "missing_artist_count": item.missing_artist_count,
                 "decision": item.decision,
                 "reasons": item.reasons,
@@ -842,8 +847,11 @@ def prepare_comment_songlist_mini(
                 "date": item.date,
                 "folder_name": item.folder_name,
                 "expected_count": item.expected_count,
+                "effective_expected_count": _precheck_prompt_expected_count(item),
+                "excluded_short_slice_count": item.expected_count - _precheck_prompt_expected_count(item),
                 "local_file_count": item.local_file_count,
                 "comment_song_count": item.comment_song_count,
+                "excluded_comment_indices": item.excluded_comment_indices,
                 "missing_artist_count": item.missing_artist_count,
                 "decision": item.decision,
                 "reasons": item.reasons,
@@ -1454,11 +1462,31 @@ def _has_precheck_prompt_payload(
     item: VideoPrecheck,
     asr_prompt_files_by_video_id: dict[str, list[str]] | None = None,
 ) -> bool:
-    if item.events or item.comment_songs:
+    if _precheck_prompt_events(item):
+        return True
+    if not item.events and _precheck_prompt_comment_songs(item):
         return True
     if asr_prompt_files_by_video_id is None:
         return False
     return bool(_select_embeddable_asr_prompt_files(asr_prompt_files_by_video_id.get(item.video_id, [])))
+
+
+def _precheck_prompt_events(item: VideoPrecheck) -> list[TimelineEvent]:
+    excluded = {
+        decision.event_number
+        for decision in item.slice_decisions
+        if decision.decision == "ignored_small_slice" and decision.event_number > 0
+    }
+    return [event for event in item.events if event.index not in excluded]
+
+
+def _precheck_prompt_comment_songs(item: VideoPrecheck) -> list[CommentSong]:
+    excluded = set(item.excluded_comment_indices)
+    return [song for index, song in enumerate(item.comment_songs) if index not in excluded]
+
+
+def _precheck_prompt_expected_count(item: VideoPrecheck) -> int:
+    return len(_precheck_prompt_events(item))
 
 
 def _raise_strict_precheck_errors(
@@ -1473,15 +1501,17 @@ def _raise_strict_precheck_errors(
     if not selected_ids:
         errors.append("ALE/EDL 未匹配到任何视频 ID")
     for item in checks:
+        valid_event_count = _precheck_prompt_expected_count(item)
         if not item.folder_path or not item.folder_path.is_dir():
             errors.append(f"{item.video_id}: 根目录缺少对应视频文件夹")
         if item.expected_count <= 0:
             errors.append(f"{item.video_id}: ALE/EDL 未匹配到切片")
-        if item.local_file_count <= 0:
+        if valid_event_count > 0 and item.local_file_count <= 0:
             errors.append(f"{item.video_id}: 本地视频切片为 0")
-        if item.expected_count and item.local_file_count != item.expected_count:
+        if item.local_file_count != valid_event_count:
             errors.append(
-                f"{item.video_id}: EDL 数 {item.expected_count} 与本地切片数 {item.local_file_count} 不一致"
+                f"{item.video_id}: EDL 有效事件数 {valid_event_count}（原始 {item.expected_count}）"
+                f"与本地切片数 {item.local_file_count} 不一致"
             )
     if errors:
         raise ValueError("严格预检失败：\n" + "\n".join(f"- {line}" for line in errors))
@@ -1700,6 +1730,30 @@ def _build_video_precheck(
         slice_decisions,
         title_reviews,
     )
+    ignored_event_numbers = {
+        decision.event_number
+        for decision in slice_decisions
+        if decision.decision == "ignored_small_slice" and decision.event_number > 0
+    }
+    alignment_field = _choose_comment_alignment_field(events, comment_songs, max_time_drift_seconds)
+    matched_comment_indices = _best_comment_indices_for_events(
+        events,
+        comment_songs,
+        max_time_drift_seconds,
+        alignment_field=alignment_field,
+    )
+    excluded_comment_indices = sorted(
+        {
+            comment_index
+            for event_index, event in enumerate(events)
+            if event.index in ignored_event_numbers
+            and event_index < len(matched_comment_indices)
+            and (comment_index := matched_comment_indices[event_index]) is not None
+        }
+    )
+    eligible_expected_count = sum(
+        decision.decision != "ignored_small_slice" for decision in slice_decisions
+    )
     missing_artist_count = sum(
         1
         for item in slice_decisions
@@ -1714,9 +1768,9 @@ def _build_video_precheck(
     reasons: list[str] = []
     if fetch_error:
         reasons.append(f"评论区抓取失败：{fetch_error}")
-    if folder is None:
+    if folder is None and eligible_expected_count:
         reasons.append("根目录未找到该视频 ID 对应的视频文件夹；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
-    if folder is not None and expected_count and local_file_count == 0:
+    if folder is not None and eligible_expected_count and local_file_count == 0:
         reasons.append("对应视频文件夹内未找到视频切片文件；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
     if expected_count and needs_asr_count:
         reasons.append(f"切片级评论覆盖不足：{needs_asr_count} 段需要 ASR，{use_comment_count} 段可直接用评论")
@@ -1726,13 +1780,13 @@ def _build_video_precheck(
             "未核对前不进入 ASR"
         )
     if ignored_small_count:
-        reasons.append(f"已忽略 {ignored_small_count} 段本地小碎片/短切片")
+        reasons.append(f"已排除 {ignored_small_count} 段不超过 {MINIMUM_ASR_SLICE_SECONDS:g} 秒的短片段")
     if extra_comments:
         reasons.append(f"发现 {len(extra_comments)} 条未匹配到 EDL 段的额外评论候选，已单独列出")
-    if local_file_count and expected_count and local_file_count < expected_count:
-        reasons.append(f"本地切片数量少 {expected_count - local_file_count} 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
-    if local_file_count and expected_count and local_file_count > expected_count:
-        reasons.append(f"本地切片数量多 {local_file_count - expected_count} 个；多余切片按大小规则处理")
+    if local_file_count and eligible_expected_count and local_file_count < eligible_expected_count:
+        reasons.append(f"本地有效切片数量少 {eligible_expected_count - local_file_count} 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定")
+    if local_file_count and eligible_expected_count and local_file_count > eligible_expected_count:
+        reasons.append(f"本地切片数量多 {local_file_count - eligible_expected_count} 个；多余切片按大小规则处理")
     if not comment_songs:
         reasons.append("未抓到可用评论区时间戳歌单")
     if missing_artist_count:
@@ -1790,6 +1844,7 @@ def _build_video_precheck(
         comment_json_path=comment_json_path,
         slice_decisions=slice_decisions,
         extra_comments=extra_comments,
+        excluded_comment_indices=excluded_comment_indices,
     )
 
 
@@ -2339,24 +2394,24 @@ def _build_slice_decisions(
             local_file = local_files[event_idx]
         local_file_path = str(local_file.resolve()) if local_file else ""
         candidate_index = matched_indices[event_idx] if event_idx < len(matched_indices) else None
-        if candidate_index is None:
-            if folder is not None and _event_duration_seconds(event) <= IGNORED_SMALL_SLICE_MAX_SECONDS:
-                decisions.append(
-                    SliceDecision(
-                        index=event_idx + 1,
-                        source_in=event.src_in,
-                        source_out=event.src_out,
-                        local_file_path=local_file_path,
-                        matched_comment="",
-                        song="",
-                        artist="",
-                        decision="ignored_small_slice",
-                        reason="本地小碎片/短切片已忽略",
-                        event_number=event.index,
-                        reason_code="ignored_small_slice",
-                    )
+        if _event_duration_seconds(event) <= IGNORED_SMALL_SLICE_MAX_SECONDS:
+            decisions.append(
+                SliceDecision(
+                    index=event_idx + 1,
+                    source_in=event.src_in,
+                    source_out=event.src_out,
+                    local_file_path=local_file_path,
+                    matched_comment="",
+                    song="",
+                    artist="",
+                    decision="ignored_small_slice",
+                    reason=f"片段不超过 {IGNORED_SMALL_SLICE_MAX_SECONDS:g} 秒，不进入 ASR/GPT",
+                    event_number=event.index,
+                    reason_code="ignored_small_slice",
                 )
-                continue
+            )
+            continue
+        if candidate_index is None:
             timestamp_mismatch = bool(unused_comment_indices)
             decisions.append(
                 SliceDecision(
@@ -4226,15 +4281,16 @@ def build_precheck_prompt(
         "",
         "## 预检汇总",
         "",
-        "| 视频ID | 日期 | Timeline | EDL数 | 本地文件数 | 评论候选数 | 缺歌手 | 判定 | 原因 |",
+        "| 视频ID | 日期 | Timeline | EDL数(原始/有效) | 本地文件数 | 评论候选数(有效) | 缺歌手 | 判定 | 原因 |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | --- | --- |",
     ])
     for item in checks:
         reasons = _precheck_reason_summary(item)
         timelines = ", ".join(sorted({event.timeline for event in item.events})) or "-"
+        prompt_comments = _precheck_prompt_comment_songs(item)
         lines.append(
-            f"| {item.video_id} | {item.date or '-'} | {timelines} | {item.expected_count} | {item.local_file_count} | "
-            f"{item.comment_song_count} | {item.missing_artist_count} | {_display_precheck_decision(item.decision)} | {reasons} |"
+            f"| {item.video_id} | {item.date or '-'} | {timelines} | {item.expected_count}/{_precheck_prompt_expected_count(item)} | {item.local_file_count} | "
+            f"{len(prompt_comments)} | {item.missing_artist_count} | {_display_precheck_decision(item.decision)} | {reasons} |"
         )
     for item in checks:
         asr_prompt_files = (
@@ -4275,7 +4331,10 @@ def _asr_group_title_status(
     for item in checks:
         asr_prompt_files = asr_prompt_files_by_video_id.get(item.video_id, [])
         prompt_files = _select_embeddable_asr_prompt_files(asr_prompt_files)
-        asr_title_status = _asr_prompt_title_status(asr_prompt_files, expected_count=item.expected_count)
+        asr_title_status = _asr_prompt_title_status(
+            asr_prompt_files,
+            expected_count=_precheck_prompt_expected_count(item),
+        )
         is_required = item.video_id in required_ids if required_ids is not None else item.decision == "needs_asr"
         if not is_required and not prompt_files and not asr_title_status:
             continue
@@ -4366,7 +4425,11 @@ def _format_video_section(
     asr_required: bool | None = None,
 ) -> list[str]:
     title = item.folder_name or item.video_id
-    asr_title_status = _asr_prompt_title_status(asr_prompt_files or [], expected_count=item.expected_count)
+    prompt_events = _precheck_prompt_events(item)
+    prompt_comments = _precheck_prompt_comment_songs(item)
+    prompt_expected_count = len(prompt_events)
+    excluded_short_count = item.expected_count - prompt_expected_count
+    asr_title_status = _asr_prompt_title_status(asr_prompt_files or [], expected_count=prompt_expected_count)
     if asr_required and not asr_title_status and not _select_embeddable_asr_prompt_files(asr_prompt_files or []):
         asr_title_status = "ASR未完成"
     if asr_title_status:
@@ -4379,22 +4442,22 @@ def _format_video_section(
         f"- 视频ID：{item.video_id}",
         f"- 判定：{_display_precheck_decision(item.decision)}",
         f"- 原因：{reason_text}",
-        f"- 切片统计：EDL {item.expected_count}；use_comment {sum(1 for decision in item.slice_decisions if decision.decision == 'use_comment')}；needs_title_review {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_title_review')}；needs_asr {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_asr')}；extra_comment {len(item.extra_comments)}",
+        f"- 切片统计：EDL 原始 {item.expected_count}；有效 {prompt_expected_count}；不超过 {MINIMUM_ASR_SLICE_SECONDS:g} 秒已排除 {excluded_short_count}；use_comment {sum(1 for decision in item.slice_decisions if decision.decision == 'use_comment')}；needs_title_review {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_title_review')}；needs_asr {sum(1 for decision in item.slice_decisions if decision.decision == 'needs_asr')}；extra_comment {len(item.extra_comments)}",
         "",
         "### EDL source in/out 对齐（视频内时间）",
         "",
         "```text",
     ]
-    for idx, event in enumerate(item.events, 1):
+    for idx, event in enumerate(prompt_events, 1):
         lines.append(f"{idx:02d}. [{event.timeline} #{event.index:03d}] {event.src_in} ~ {event.src_out}")
     lines.extend(["```", "", "### EDL record in/out 参考（Timeline 全局时间）", "", "```text"])
-    for idx, event in enumerate(item.events, 1):
+    for idx, event in enumerate(prompt_events, 1):
         lines.append(f"{idx:02d}. [{event.timeline} #{event.index:03d}] {event.rec_in} ~ {event.rec_out}")
     lines.extend(["```", "", "### 最低置信评论区/简介时间戳候选（不得直接定稿）", "", "```text"])
-    if item.comment_songs:
-        for idx, song in enumerate(item.comment_songs, 1):
+    if prompt_comments:
+        for idx, song in enumerate(prompt_comments, 1):
             artist = song.artist if song.artist else "未記載"
-            suffix = " [多余候选，需核对是否漏切或评论误标]" if idx > item.expected_count else ""
+            suffix = " [多余候选，需核对是否漏切或评论误标]" if idx > prompt_expected_count else ""
             lines.append(f"{idx:02d}. {song.time} {song.title} / {artist}{suffix}")
     else:
         lines.append("未抓到可用评论区时间戳候选。")
@@ -4402,6 +4465,8 @@ def _format_video_section(
     if item.slice_decisions:
         lines.extend(["", "### 切片级判定", "", "```text"])
         for decision in item.slice_decisions:
+            if decision.decision == "ignored_small_slice":
+                continue
             detail = decision.matched_comment if decision.matched_comment else "未匹配评论"
             lines.append(
                 f"{decision.index:02d}. {decision.source_in} ~ {decision.source_out} "
@@ -4423,7 +4488,7 @@ def _format_video_section(
         or (asr_required is None and item.decision == "needs_asr")
         or _select_embeddable_asr_prompt_files(asr_prompt_files)
     ):
-        lines.extend(_format_asr_prompt_section(asr_prompt_files, expected_count=item.expected_count))
+        lines.extend(_format_asr_prompt_section(asr_prompt_files, expected_count=prompt_expected_count))
     return lines
 
 
@@ -4618,8 +4683,8 @@ def _write_asr_followup_files(root: Path, checks: list[VideoPrecheck], mode: str
         command = (
             f'cd /d "{Path(__file__).resolve().parents[2]}"\n'
             f'python -m app.cli transcribe-files-compare --targets-file "{file_targets_path}" '
-            "--models openai_whisper:medium --primary-model openai_whisper.medium "
-            "--device auto --language auto --num-workers 1 --no-publish-prompts\n"
+            "--models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m "
+            "--device cuda --language auto --num-workers 1 --no-publish-prompts\n"
         )
         command_path.write_text(command, encoding="utf-8")
     else:

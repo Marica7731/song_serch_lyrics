@@ -8,6 +8,7 @@ from app.fallback.faster_whisper_fallback import FasterWhisperFallback
 from app.fallback.funasr_fallback import FunASRFallback
 from app.fallback.search_query_builder import build_search_suggestions
 from app.fallback.sensevoice_fallback import SenseVoiceFallback
+from app.fallback.whisper_transformers_fallback import WhisperTransformersFallback
 from app.fusion.aggregator import aggregate_video_results
 from app.fusion.reranker import fuse_candidates
 from app.lyrics.asr_runner import transcribe_ja
@@ -26,6 +27,14 @@ from app.vad.silero_runner import detect_vocal_segments
 
 
 def _fallback_factory(engine: str, config: dict):
+    if engine == "whisper_transformers":
+        paths = config.get("paths", {})
+        return WhisperTransformersFallback(
+            model_size=config["asr"]["model_size"],
+            language=config["asr"]["language"],
+            runtime_python=paths.get("whisper_ja_760m_runtime_python"),
+            model_path=paths.get("whisper_ja_760m_model_path"),
+        )
     if engine == "funasr":
         return FunASRFallback(model_size=config["asr"]["model_size"], language=config["asr"]["language"])
     if engine == "sensevoice":

@@ -4180,6 +4180,19 @@ def _import_source_files(
             f"Universal Import active receiving draft {active_session_id!r} was not returned exactly once"
         )
     session = active_sessions[0]
+    session_fields = session.get("fields")
+    if not isinstance(session_fields, dict):
+        session_fields = {}
+    season_id = session.get("seasonId")
+    if season_id is None:
+        season_id = session_fields.get("season_id")
+    if season_id is None:
+        season_id = session_fields.get("seasonId")
+    section_id = session.get("sectionId")
+    if section_id is None:
+        section_id = session_fields.get("section_id")
+    if section_id is None:
+        section_id = session_fields.get("sectionId")
     session_id = active_session_id
     template_name = str(session.get("templateName") or "")
     part_count = int(session.get("partCount") or 0)
@@ -4248,8 +4261,8 @@ def _import_source_files(
             "route_preview": preview,
             "queue_receipt": queue_receipt,
             "queue_readback_count": len(expected_names),
-            "season_id": session.get("seasonId"),
-            "section_id": session.get("sectionId"),
+            "season_id": season_id,
+            "section_id": section_id,
             "import_result": result,
             "active_attempt": {
                 **active_attempt,
@@ -5688,28 +5701,118 @@ def _read_timing_events(path: Path) -> tuple[list[dict[str, Any]], int]:
     return events, invalid
 
 
+def _count_asr_adaptive_timeout_events(path: Path) -> int | None:
+    """Count per-sample timeout attempts from the authoritative ASR log."""
+    try:
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return None
+    return sum(
+        1
+        for line in text.splitlines()
+        if line.lstrip().startswith("ASR_ADAPTIVE_TIMEOUT ")
+    )
+
+
 def _dispatch_summary_from_events(
     events: list[dict[str, Any]],
     manifest: dict[str, Any],
     *,
     preferred_job_id: str = "",
 ) -> dict[str, Any]:
-    """Recover the last successful non-empty host dispatch from append-only events.
+    """Recover the last fully reconciled non-empty host dispatch from events.
 
     A final checkpoint-only wrapper can replace the current manifest's
     assignments with zero even though the preceding distributed job performed
     the work. Reports must use that completed job's dispatch receipts instead
-    of pairing its host wall times with the later empty manifest.
+    of pairing its host wall times with the later empty manifest. A primary
+    dispatch with a failed task is valid only when every assigned task later
+    has a successful task receipt in the same job, such as a Windows fallback.
     """
     dispatches_by_job: dict[str, dict[str, dict[str, Any]]] = {}
+    successful_task_ids_by_job: dict[str, set[str]] = {}
+    successful_task_ids_by_host_phase: dict[tuple[str, str, str], set[str]] = {}
+    dispatch_starts: dict[tuple[str, str, str], dict[str, Any]] = {}
     for event in events:
-        if event.get("event") != "host_dispatch_finished":
-            continue
+        event_name = str(event.get("event") or "")
         job_id = str(event.get("job_id") or "")
         host = str(event.get("host") or "")
+        phase = str(event.get("phase") or "primary")
+        task_status = str(event.get("status") or "").strip().lower()
+        task_succeeded = event.get("success") is True or task_status in {
+            "complete",
+            "completed",
+            "success",
+            "succeeded",
+        }
+        if event_name == "task_finished" and task_succeeded:
+            task_id = str(event.get("task_id") or "")
+            if job_id and task_id:
+                successful_task_ids_by_job.setdefault(job_id, set()).add(task_id)
+                successful_task_ids_by_host_phase.setdefault(
+                    (job_id, host, phase), set()
+                ).add(task_id)
+        if event_name == "host_dispatch_started" and job_id and host:
+            dispatch_starts[(job_id, host, phase)] = event
+            continue
         if not job_id or host not in {"windows", "mac", "windows_fallback"}:
             continue
-        dispatches_by_job.setdefault(job_id, {})[host] = event
+        if event_name == "host_dispatch_finished":
+            dispatches_by_job.setdefault(job_id, {})[host] = event
+            continue
+        if event_name != "host_failed" or phase != "primary":
+            continue
+        terminal = dict(event)
+        assigned_ids = [
+            str(value)
+            for value in (event.get("assigned_task_ids") or [])
+            if value
+        ]
+        assigned_set = set(assigned_ids)
+        completed_set = (
+            successful_task_ids_by_host_phase.get((job_id, host, phase), set())
+            & assigned_set
+        )
+        completed_set.update(
+            str(value)
+            for value in (event.get("completed_task_ids") or [])
+            if value and (not assigned_set or str(value) in assigned_set)
+        )
+        failed_set = {
+            str(value)
+            for value in (event.get("failed_task_ids") or [])
+            if value and (not assigned_set or str(value) in assigned_set)
+        }
+        if assigned_set:
+            failed_set.update(assigned_set - completed_set)
+        planned = int(_timing_seconds(event.get("planned")) or len(assigned_ids))
+        terminal["assigned_task_ids"] = assigned_ids
+        terminal["planned"] = planned
+        terminal["completed"] = len(completed_set)
+        terminal["failed"] = max(0, planned - len(completed_set))
+        finish_epoch = _timing_epoch(event.get("timestamp"))
+        started = dispatch_starts.get((job_id, host, phase)) or {}
+        start_text = str(
+            event.get("start_at_utc")
+            or started.get("start_at_utc")
+            or ""
+        )
+        terminal["start_at_utc"] = start_text or None
+        terminal["finish_at_utc"] = str(
+            event.get("finish_at_utc") or ""
+        ) or (
+            datetime.fromtimestamp(finish_epoch, tz=timezone.utc).isoformat(
+                timespec="milliseconds"
+            )
+            if finish_epoch is not None
+            else None
+        )
+        if _timing_seconds(terminal.get("elapsed_seconds")) is None:
+            elapsed = _timing_delta(start_text, finish_epoch)
+            if elapsed is not None:
+                terminal["elapsed_seconds"] = elapsed
+        terminal["dispatch_status"] = "failed"
+        dispatches_by_job.setdefault(job_id, {})[host] = terminal
 
     def is_successful_nonempty(job_id: str) -> bool:
         dispatches = dispatches_by_job.get(job_id) or {}
@@ -5744,7 +5847,17 @@ def _dispatch_summary_from_events(
             task_ids = event.get("assigned_task_ids")
             has_work = has_work or planned > 0 or bool(task_ids)
             if planned > 0 and (completed < planned or failed > 0):
-                return False
+                assigned_task_ids = (
+                    [str(task_id) for task_id in task_ids if task_id]
+                    if isinstance(task_ids, list)
+                    else []
+                )
+                all_assigned_tasks_have_success_receipts = bool(assigned_task_ids) and all(
+                    task_id in successful_task_ids_by_job.get(job_id, set())
+                    for task_id in assigned_task_ids
+                )
+                if not all_assigned_tasks_have_success_receipts:
+                    return False
         return has_work
 
     selected_job_id = ""
@@ -6630,7 +6743,8 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         "- 恢复命令耗时、ASR 工作流耗时与整条 lane 墙钟是不同口径；恢复后的短命令不能代替全程 lane 时间。",
         "- ASR 工作流耗时覆盖 CLI 中的预处理、音频物化、分布式识别和提示词准备，不等同于纯模型推理时间。",
         "- 分配音频秒数是素材时长；主机墙钟、批次墙钟、任务墙钟和累计推理秒数是不同口径，不可互换或简单相加。",
-        "- 工作线表中的 Resolve 与 Biliup 使用实际生产回执窗口；其他 lane 使用协调器生命周期窗口。生命周期窗口可包含排队、依赖等待、检查点恢复和状态对账，不能当作工具执行时长。",
+        "- 工作线表中的 Resolve 与 Biliup 使用实际生产回执窗口；其他 lane 使用协调器生命周期窗口。另列的 lane 生命周期跨度始终按首次 started_at 到该 lane 终态回执计算，可包含排队、依赖等待和检查点恢复，不能当作工具执行时长。",
+        "- 阶段/工具窗口优先使用对应生产回执；lane 生命周期单独使用台账起止时间戳重算。若持久 elapsed_seconds 与时间戳跨度不一致，会列出差值，避免把等待误报为渲染或导入耗时。",
         "",
         "## 总体与工作线",
         "",
@@ -6653,7 +6767,7 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     lines.extend(
         [
             "",
-            "| 工作线 | 终态 | 计时依据 | 实际开始 | 完成回执 | 报告跨度 | 台账累计耗时 |",
+            "| 工作线 | 终态 | 阶段计时依据 | 阶段实际开始 | 阶段完成回执 | 阶段/工具窗口 | lane 生命周期跨度（含等待） |",
             "| --- | --- | --- | --- | --- | ---: | ---: |",
         ]
     )
@@ -6672,17 +6786,30 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
             finish_value = import_timing["finished_at"]
             basis = "首条派发→全组队列确认"
         span = _timing_delta(start_value, finish_value)
+        lifecycle_span = _timing_delta(lane.get("started_at"), lane.get("finished_at"))
+        persisted_lane_elapsed = _timing_seconds(lane.get("elapsed_seconds"))
+        if lifecycle_span is None:
+            lifecycle_span = persisted_lane_elapsed
         lines.append(
-            "| {name} | {status} | {basis} | {start} | {finish} | {span} | {elapsed} |".format(
+            "| {name} | {status} | {basis} | {start} | {finish} | {span} | {lifecycle} |".format(
                 name=lane_name,
                 status=lane.get("state") or "未知",
                 basis=basis,
                 start=start_value or "未测得",
                 finish=finish_value or "未测得",
                 span=_timing_duration(span),
-                elapsed=_timing_duration(lane.get("elapsed_seconds")),
+                lifecycle=_timing_duration(lifecycle_span),
             )
         )
+        if (
+            lifecycle_span is not None
+            and persisted_lane_elapsed is not None
+            and abs(lifecycle_span - persisted_lane_elapsed) > 0.01
+        ):
+            lines.append(
+                f"- {lane_name} 台账 elapsed_seconds 与起止时间戳差 {_timing_duration(abs(lifecycle_span - persisted_lane_elapsed))}；"
+                "本报告的 lane 生命周期跨度按首次 started_at 到 finished_at 的回执时间戳计算。"
+            )
 
     lines.extend(["", "## Resolve 渲染", ""])
     if resolve.get("render_reused_existing_outputs"):
@@ -6783,6 +6910,38 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         preferred_job_id=preferred_job_id,
     )
     timing_job_id = str(dispatch_summary.get("job_id") or preferred_job_id)
+    windows_primary_finishes = [
+        _timing_epoch(event.get("timestamp"))
+        for event in events
+        if str(event.get("job_id") or "") == timing_job_id
+        and event.get("event") == "host_dispatch_finished"
+        and event.get("host") == "windows"
+        and event.get("phase") == "primary"
+    ]
+    windows_primary_finish = max(
+        (value for value in windows_primary_finishes if value is not None),
+        default=None,
+    )
+    fallback_schedule_times = [
+        _timing_epoch(event.get("timestamp"))
+        for event in events
+        if str(event.get("job_id") or "") == timing_job_id
+        and event.get("event") == "fallback_scheduled"
+        and event.get("host") == "windows"
+        and int(_timing_seconds(event.get("planned")) or 0) > 0
+    ]
+    first_fallback_schedule = min(
+        (value for value in fallback_schedule_times if value is not None),
+        default=None,
+    )
+    fallback_dispatch_wait_seconds = (
+        round(first_fallback_schedule - windows_primary_finish, 3)
+        if windows_primary_finish is not None
+        and first_fallback_schedule is not None
+        else None
+    )
+    if fallback_dispatch_wait_seconds is not None and fallback_dispatch_wait_seconds < 0:
+        fallback_dispatch_wait_seconds = None
     host_results = distributed.get("hosts") if isinstance(distributed.get("hosts"), dict) else {}
     if not host_results:
         host_results = manifest.get("hosts") if isinstance(manifest.get("hosts"), dict) else {}
@@ -6829,13 +6988,13 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         timestamp = _timing_epoch(event.get("timestamp"))
         job_id = str(event.get("job_id") or "legacy")
         if (
-            name in {"host_dispatch_started", "host_dispatch_finished"}
+            name in {"host_dispatch_started", "host_dispatch_finished", "host_failed"}
             and (not timing_job_id or job_id == timing_job_id)
         ):
             dispatch = dispatch_intervals.setdefault((job_id, host, phase), {})
             if name == "host_dispatch_started" and timestamp is not None:
                 dispatch["started"] = min(dispatch.get("started", timestamp), timestamp)
-            elif name == "host_dispatch_finished" and timestamp is not None:
+            elif name in {"host_dispatch_finished", "host_failed"} and timestamp is not None:
                 dispatch["finished"] = max(dispatch.get("finished", timestamp), timestamp)
         if name == "task_retry":
             retries_by_host[host] = retries_by_host.get(host, 0) + 1
@@ -7030,6 +7189,11 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     else:
         tail_seconds = None
         lines.append("- Windows 与 Mac 端间完成尾差：无法测得（至少一端没有可核的主机结束回执）。")
+    if fallback_dispatch_wait_seconds is not None:
+        lines.append(
+            "- Windows/CUDA 主派发结束到首个失败项回退派发的等待："
+            f"{_timing_duration(fallback_dispatch_wait_seconds)}。"
+        )
 
     lines.extend(["", "### 调度决策核查", ""])
     if oversized_prefetch_claims:
@@ -7136,7 +7300,12 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     )
     timeout_count = max(timeout_count, reconciliation_timeout_count)
     lines.append(f"- 双机事件记录到的 task_retry 数：{retry_total if retry_total is not None else '未测得'}")
-    lines.append(f"- 累计主机失败/回退失败记录：{total_failures if has_host_metrics else '未测得'}；其中错误文本明确含超时的失败：{timeout_count if has_host_metrics else '未测得'}")
+    adaptive_timeout_events = _count_asr_adaptive_timeout_events(asr_log_path)
+    lines.append(
+        f"- 累计主机失败/回退失败记录：{total_failures if has_host_metrics else '未测得'}；"
+        f"主机/恢复异常文本明确含超时的记录：{timeout_count if has_host_metrics else '未测得'}；"
+        f"ASR 主日志中的单曲自适应超时尝试：{adaptive_timeout_events if adaptive_timeout_events is not None else '未测得'}。"
+    )
     if asr_reconciliation:
         lines.extend(["", "### ASR 回执恢复核对", ""])
         if timing_job_id:
@@ -7184,10 +7353,17 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     )
     lines.extend(dispatch_findings)
     imbalance_signals.extend(dispatch_signals)
+    if fallback_dispatch_wait_seconds is not None and fallback_dispatch_wait_seconds > 1.0:
+        imbalance_signals.append(
+            "Windows/CUDA 已空闲但失败项回退派发延迟 "
+            f"{fallback_dispatch_wait_seconds:.3f} 秒"
+        )
     if queue_remaining_count is not None and queue_remaining_count > 0:
         imbalance_signals.append(f"终态仍有 {queue_remaining} 个排队任务")
     if timeout_count > 0:
-        operational_issues.append(f"至少 {timeout_count} 个明确超时失败")
+        operational_issues.append(f"存在 {timeout_count} 条主机/恢复异常文本明确含超时的记录")
+    if adaptive_timeout_events is not None and adaptive_timeout_events > 0:
+        operational_issues.append(f"ASR 主日志记录 {adaptive_timeout_events} 次单曲自适应超时尝试")
     if total_failures > 0:
         operational_issues.append(f"存在 {total_failures} 条累计主机失败/回退失败记录，需与最终未完成任务数区分核对")
     terminal_missing_count = _timing_seconds(terminal_missing)

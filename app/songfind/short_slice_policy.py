@@ -81,10 +81,10 @@ def short_slice_details(
         video_id: [
             {"event_number": event_number, "edl_duration_seconds": round(duration, 6)}
             for event_number, duration in sorted(events.items())
-            if duration < threshold_seconds
+            if duration <= threshold_seconds
         ]
         for video_id, events in durations_by_video_id.items()
-        if any(duration < threshold_seconds for duration in events.values())
+        if any(duration <= threshold_seconds for duration in events.values())
     }
 
 
@@ -97,5 +97,5 @@ def importable_event_numbers(
     return {
         event_number
         for event_number, duration in durations_by_video_id.get(video_id, {}).items()
-        if duration >= threshold_seconds
+        if duration > threshold_seconds
     }

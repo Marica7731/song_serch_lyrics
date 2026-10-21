@@ -1,5 +1,11 @@
 # Codex 常规歌单整理流程
 
+## 2026-10-17 当前 ASR 生产模型
+
+- 当前生产模型固定为 `whisper_transformers:ja_760m`，revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`。DOpus「全文件夹识别」、评论预检生成的定向命令及文件夹/文件/父文件夹转写入口均显式指定该模型；Windows 使用已安装的 CUDA 环境，Mac 使用已安装的 MPS 环境和本地权重。
+- 模型或运行环境缺失、revision 不匹配时应明确报错，不得回退到 Whisper Small、Whisper Medium、Cohere、MOSS 或 large-v3。模型变更需更新主按钮、辅助入口、配置、回归测试和本文档。
+- 质量启发式只给转写加标记，不把已有带时间戳正文重新投递。只有真正缺失、没有可用时间戳正文或明确推理失败时才进入受限补跑。
+
 ## 2026-07-29 音频优先与联网核验流程
 
 - `全文件夹识别` 固定使用 `--asr-mode all --asr-source audio_first --asr-audio-format wav`：先核对原始评论 JSON 与 ALE/EDL，再从 ALE `Source File Path` 按全部有效 EDL 事件一次性批量生成外部 WAV，随后逐视频自动完成全量 ASR。
@@ -13,9 +19,9 @@
 - 评论缺歌手/术力口音源时会先生成 `GPT歌单归属核对_无歌手同名歧义.md` 和 `comment_audit\comment_title_reviews_template.json`。核对完成后保存结果为根目录 `comment_title_reviews.json` 并继续；`ambiguous=false` 回填补全后的歌手，`ambiguous=true` 列出至少两个不同歌手的同名候选。若仍无法区分，可显式写 `ambiguous=false, needs_asr=true`，只把该事件投入定向 ASR。尚未核对的 title-review 事件会单独跳过并继续留在提示词中，不再让其他已有 `needs_asr` 决定的事件停在 WAV 物化之前，也绝不把全部缺歌手项目无条件投入 ASR。
 - `py -3.11 scripts\query_itunes_title_matches.py "歌名1" "歌名2"` 可列出 Apple Music 中标题完全匹配的候选和直达 URL，供同名核对使用；它只提供候选，不会把翻唱自动误判成另一首作品，也不会自动写 `comment_title_reviews.json`。
 - 外部 WAV 工作区以本轮事件、源路径、源文件大小/mtime、时间码和输出格式生成任务指纹。指纹一致且 WAV 完整时续跑；不属于本轮或指纹不一致的旧切片目录只移入 Windows 回收站，不永久删除。批次清理同时覆盖本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD`、`retry_*_YYYYMMDD` 工作根，但必须同时满足严格目录名、工具生成结构、完整扫描和“不含本轮视频 ID”四项门禁；未知或归属无法确认的目录保留，并写入 `workspace_batch_prune.json`。评论 raw、审计 JSON 和日志不作为临时切片清理。
-- 2026-10-15 起默认 ASR 为 MOSS Q4Mix-v2；Windows WSL2 与 Mac Metal 使用 SHA256 相同的模型权重。低质量时最多用同一权重做一次 `language=auto` 复核；Whisper large-v3 不再进入自动补跑。正确韩语不按“日语字符比例不足”判坏。
-- `openai_whisper` 仅在显式选用时按其对应的解码设置运行。低质量切片仍保留标记并进入定向重跑/联网核验队列，不能把速度优化当成最终歌名确认。
-- SRT 续跑门禁只把已知垃圾、异语噪声、低日文比例、重复字符和明确的重复致幻标为必须重跑；普通副歌反复（长句/短语重复）只保留质量警告，不因“看起来重复”把已有 SRT 全量重跑。这样既保留模型幻觉复核，又避免把正常歌曲副歌误判成卡点。
+- 历史记录：2026-10-15 曾将默认 ASR 设为 MOSS Q4Mix-v2；该默认已于 2026-10-17 由上面的当前生产模型取代。旧权重和旧基准只用于历史比较，不是当前入口的回退目标。
+- `openai_whisper` 仅在独立评测命令明确指定时运行。低质量切片保留质量标记并进入歌词联网核验；不能仅凭质量启发式自动重新识别，也不能把速度指标当成最终歌名确认。
+- 续跑只把真正缺失 SRT、没有可用时间戳正文或明确推理失败的项目列为补跑项。已有带时间戳正文的项目即使有重复、异语噪声或低日文比例标记，也保留原结果并继续搜歌流程；不得因质量标签循环投递。只有真实超时按当前模型的有界预算重试同一首一次。
 - 全流程必须连续推进：评论/章节联网核验与存疑 ASR 可并行，单条失败只进入未确认队列，不能阻塞其余歌单；每阶段都要报告绝对开始时间、完成数/总数和剩余异常，不能等待用户再次发命令才进入下一阶段。
 - 歌单合并必须复用历史正确的“重复 `文件名：歌单_[日期][视频ID]_VTuber.md` + 完整逐视频正文”格式，并以 biliup 实际导入解析器验证 section 数和命名行总数。
 - Windows 是唯一允许保留远端任务文件的端点。Mac 协作端的 WAV、SRT、prompt、日志、manifest 和临时目录限制在单次任务目录；结果回传 Windows 后删除该精确目录并二次探测。Windows 发起远端任务时必须使用 `wsl.exe --exec ssh` 和 WSL `~/.ssh/config`。2026-10-15 同一 Q4Mix-v2 权重、四首完整歌曲实测 Windows WSL2 CPU 为 1.45 倍实时、Mac M5 Metal 为 5.07 倍实时；分配吞吐按模型名隔离，旧 small 模型速度记录不适用于新权重。任务完成后需验证远端清理。
@@ -68,12 +74,12 @@ python -m app.cli full-folder-identify E:\clip\a `
   --asr-audio-format wav `
   --asr-work-root E:\clip\_asr_work\a `
   --device auto `
-  --models moss:q4mix-v2 `
-  --primary-model moss.q4mix-v2 `
+  --models whisper_transformers:ja_760m `
+  --primary-model whisper_transformers.ja_760m `
   --parallel-transcribe-workers 2
 ```
 
-无显式模型参数时使用 `moss:q4mix-v2`。可通过 `--models` 指定其他候选做评测；不要把 Whisper large-v3 加入自动重试。`--parallel-transcribe-workers` 可以显式覆盖默认并发；MOSS WSL worker 会串行复用同一已加载模型上下文。
+无显式模型参数时使用 `config.yaml` 中配置的 `whisper_transformers:ja_760m`。生产入口显式传入该模型，避免配置漂移；其他候选只可在独立评测命令中明确指定。`--parallel-transcribe-workers` 可以显式覆盖默认并发。
 
 若不显式指定目录，评论 raw 默认写入 `<root>\youtube_comment_raw`，审计结果默认写入 `<root>\comment_audit`，WAV 默认写入 `<root parent>\_asr_work\<root name>`。
 

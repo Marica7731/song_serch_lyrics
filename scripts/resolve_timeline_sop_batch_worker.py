@@ -16,7 +16,6 @@ from typing import Any
 
 RENDER_TIMEOUT_SECONDS = 12 * 60 * 60
 POLL_SECONDS = 3
-RESOLVE_RECONNECT_SECONDS = 180
 RESOLVE_ACTIVE_RENDER_WAIT_SECONDS = 30 * 60
 
 
@@ -46,6 +45,47 @@ def _get_render_job_status(project: Any, job_id: str) -> dict[str, Any]:
             f"Resolve API disconnected while reading render job {job_id}: {type(exc).__name__}: {exc}"
         ) from exc
     return status if isinstance(status, dict) else {}
+
+
+def _render_state_from_observed_status(status_name: str, current_state: str) -> str:
+    normalized = status_name.strip().lower()
+    if normalized in {"ready", "queued", "pending"}:
+        return "queued"
+    if "render" in normalized or "progress" in normalized:
+        return "running"
+    return current_state if current_state in {"queued", "running"} else "running"
+
+
+def _clear_stale_observer_errors(receipt: dict[str, Any]) -> None:
+    """A fresh Resolve status supersedes stale observer/reconnect errors."""
+    previous = {
+        key: receipt.pop(key)
+        for key in ("render_error", "error")
+        if receipt.get(key)
+    }
+    if previous:
+        receipt.setdefault("reconciled_observer_errors", []).append(
+            {"timestamp": _stamp(), "superseded_by": "fresh Resolve job status", **previous}
+        )
+
+
+def _mark_render_started_from_observed_status(
+    receipt: dict[str, Any],
+    status_name: str,
+    *,
+    timestamp: str | None = None,
+    epoch: float | None = None,
+) -> bool:
+    """Persist the first live render observation so source imports can proceed."""
+    normalized = status_name.strip().lower()
+    if "render" not in normalized and "progress" not in normalized:
+        return False
+    if receipt.get("render_started_at") and receipt.get("render_started_epoch") is not None:
+        return False
+    observed_epoch = float(epoch if epoch is not None else time.time())
+    receipt["render_started_at"] = timestamp or datetime.fromtimestamp(observed_epoch).astimezone().isoformat(timespec="milliseconds")
+    receipt["render_started_epoch"] = observed_epoch
+    return True
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -170,65 +210,56 @@ def _connect_resolve_project(
         if not executable.is_file():
             raise FileNotFoundError(f"Resolve executable is missing: {executable}")
         subprocess.Popen([str(executable)], cwd=str(install_root))
-    deadline = time.monotonic() + RESOLVE_RECONNECT_SECONDS
-    last_error = "Resolve scripting API is not ready"
-    while time.monotonic() < deadline:
-        try:
-            resolve = dvr.scriptapp("Resolve")
-            manager = resolve.GetProjectManager() if resolve else None
-            if manager is None:
-                last_error = "Resolve project manager is not available yet"
-                time.sleep(3)
-                continue
-            project = manager.GetCurrentProject()
-            if project is None:
-                if not expected_project_name:
-                    raise RuntimeError("Resolve is open but no project is loaded and the run has no saved project name")
-                project = manager.LoadProject(expected_project_name)
-            if project is None:
-                last_error = f"Resolve could not open saved project {expected_project_name!r}"
-                time.sleep(3)
-                continue
-            actual_name = str(project.GetName() or "")
-            if expected_project_name and actual_name != expected_project_name:
-                timeline_count = getattr(project, "GetTimelineCount", None)
-                pool = project.GetMediaPool()
-                root_folder = pool.GetRootFolder() if pool else None
-                root_clip_list = getattr(root_folder, "GetClipList", None) if root_folder else None
-                root_folder_list = getattr(root_folder, "GetSubFolderList", None) if root_folder else None
-                is_empty_project = (
-                    callable(timeline_count)
-                    and int(timeline_count() or 0) == 0
-                    and callable(root_clip_list)
-                    and not (root_clip_list() or [])
-                    and callable(root_folder_list)
-                    and not (root_folder_list() or [])
-                )
-                if not is_empty_project:
-                    raise RuntimeError(
-                        f"Resolve is open on project {actual_name!r}; saved Timeline SOP checkpoint belongs to "
-                        f"{expected_project_name!r}, and the current project contains user data so it was left untouched"
-                    )
-                if recovery_run_root:
-                    _append_run_recovery_log(
-                        recovery_run_root,
-                        {
-                            "event": "empty_resolve_project_replaced_with_saved_timeline_project",
-                            "previous_project": actual_name,
-                            "target_project": expected_project_name,
-                            "verified_empty": True,
-                        },
-                    )
-                project = manager.LoadProject(expected_project_name)
-                if project is None or str(project.GetName() or "") != expected_project_name:
-                    raise RuntimeError(f"Resolve failed to load saved Timeline SOP project {expected_project_name!r}")
-            return resolve, manager, project
-        except RuntimeError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - Resolve can take time to expose its scripting API after launch.
-            last_error = f"{type(exc).__name__}: {exc}"
-        time.sleep(3)
-    raise TimeoutError(f"Resolve did not reconnect within {RESOLVE_RECONNECT_SECONDS}s: {last_error}")
+    try:
+        resolve = dvr.scriptapp("Resolve")
+    except Exception as exc:  # noqa: BLE001 - report the immediate scripting API failure.
+        raise RuntimeError(f"Resolve scripting API call failed: {type(exc).__name__}: {exc}") from exc
+    if resolve is None:
+        raise RuntimeError("Resolve scripting API returned no app connection; no reconnect wait was performed")
+    manager = resolve.GetProjectManager()
+    if manager is None:
+        raise RuntimeError("Resolve project manager is unavailable; no reconnect wait was performed")
+    project = manager.GetCurrentProject()
+    if project is None:
+        if not expected_project_name:
+            raise RuntimeError("Resolve is open but no project is loaded and the run has no saved project name")
+        project = manager.LoadProject(expected_project_name)
+    if project is None:
+        raise RuntimeError(f"Resolve could not open saved project {expected_project_name!r}")
+    actual_name = str(project.GetName() or "")
+    if expected_project_name and actual_name != expected_project_name:
+        timeline_count = getattr(project, "GetTimelineCount", None)
+        pool = project.GetMediaPool()
+        root_folder = pool.GetRootFolder() if pool else None
+        root_clip_list = getattr(root_folder, "GetClipList", None) if root_folder else None
+        root_folder_list = getattr(root_folder, "GetSubFolderList", None) if root_folder else None
+        is_empty_project = (
+            callable(timeline_count)
+            and int(timeline_count() or 0) == 0
+            and callable(root_clip_list)
+            and not (root_clip_list() or [])
+            and callable(root_folder_list)
+            and not (root_folder_list() or [])
+        )
+        if not is_empty_project:
+            raise RuntimeError(
+                f"Resolve is open on project {actual_name!r}; saved Timeline SOP checkpoint belongs to "
+                f"{expected_project_name!r}, and the current project contains user data so it was left untouched"
+            )
+        if recovery_run_root:
+            _append_run_recovery_log(
+                recovery_run_root,
+                {
+                    "event": "empty_resolve_project_replaced_with_saved_timeline_project",
+                    "previous_project": actual_name,
+                    "target_project": expected_project_name,
+                    "verified_empty": True,
+                },
+            )
+        project = manager.LoadProject(expected_project_name)
+        if project is None or str(project.GetName() or "") != expected_project_name:
+            raise RuntimeError(f"Resolve failed to load saved Timeline SOP project {expected_project_name!r}")
+    return resolve, manager, project
 
 
 def _plan_interrupted_render_ranges(
@@ -410,6 +441,7 @@ def _observe_existing(state_path: Path, render_output_root: Path) -> int:
             status = _get_render_job_status(project, job_id)
             if not status:
                 raise RuntimeError(f"Resolve no longer returned status for recorded job {job_id}; job was not changed")
+            _clear_stale_observer_errors(receipt)
             receipt["render_job_status"] = status
             receipt["render_progress"] = status.get("CompletionPercentage")
             jobs = receipt.get("render_jobs") or []
@@ -419,6 +451,7 @@ def _observe_existing(state_path: Path, render_output_root: Path) -> int:
             receipt["render_output_progress"] = progress
             receipt["updated_at"] = _stamp()
             status_name = str(status.get("JobStatus") or "").lower()
+            _mark_render_started_from_observed_status(receipt, status_name)
             if status_name in {"complete", "completed", "render complete"}:
                 sources_receipt = _read_json(Path(str(item["run_root"])) / "timeline_sources.json") or {}
                 started_epoch = float(receipt.get("render_batch_started_epoch") or receipt.get("render_started_epoch") or 0)
@@ -452,7 +485,10 @@ def _observe_existing(state_path: Path, render_output_root: Path) -> int:
                 remaining.remove(job_id)
                 event_state = "failed"
             else:
-                receipt["render_state"] = "running" if "render" in status_name or "progress" in status_name else receipt.get("render_state", "running")
+                receipt["render_state"] = _render_state_from_observed_status(
+                    status_name,
+                    str(receipt.get("render_state") or "running"),
+                )
                 event_state = "progress"
             _write_json(receipt_path, receipt)
             if event_state != "progress":

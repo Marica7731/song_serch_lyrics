@@ -82,7 +82,7 @@ echo Output prompt will be written next to the selected files' common parent fol
 echo The prompt asks web AI to return plain title - artist lines without numbering.
 echo.
 
-py -3.11 -m app.cli transcribe-files-compare %* --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --no-codex-prompts
+py -3.11 -m app.cli transcribe-files-compare %* --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language auto --num-workers 1 --no-codex-prompts
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
   echo.

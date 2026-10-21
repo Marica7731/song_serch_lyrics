@@ -259,7 +259,7 @@ def _is_resume_srt_usable(path: Path) -> bool:
 
 def _resume_start_index_from_existing_srts(files: list[str], srt_root: Path, primary_label: str) -> int:
     for idx, file_path in enumerate(files):
-        if not _is_resume_srt_usable(_primary_srt_path(srt_root, file_path, primary_label)):
+        if not _is_srt_evidence_available(_primary_srt_path(srt_root, file_path, primary_label)):
             return idx
     return len(files)
 
@@ -498,7 +498,7 @@ def ensure_segments_for_srt(transcription: dict, media_path: str) -> list[dict]:
 def parse_model_specs(raw_specs: str | None) -> list[dict]:
     if not raw_specs:
         return [
-            {"engine": "moss", "model_size": "q4mix-v2"},
+            {"engine": "whisper_transformers", "model_size": "ja_760m"},
         ]
     specs = []
     for item in raw_specs.split(","):
@@ -543,6 +543,31 @@ def _transcribe_with_spec(
                 language=config["asr"]["language"],
                 device=device,
                 model_root=config.get("paths", {}).get("model_root"),
+            )
+        if engine == "cohere_asr":
+            paths = config.get("paths", {})
+            return transcribe_ja(
+                file_path,
+                engine="cohere_asr",
+                model_size=model_size,
+                language=config["asr"]["language"],
+                device=device,
+                model_root=config.get("paths", {}).get("model_root"),
+                num_workers=int(inference_workers),
+                cohere_runtime_python=paths.get("cohere_asr_ja_runtime_python"),
+                cohere_model_path=paths.get("cohere_asr_ja_model_path"),
+                cohere_processor_path=paths.get("cohere_asr_ja_processor_path"),
+            )
+        if engine == "whisper_transformers":
+            paths = config.get("paths", {})
+            return transcribe_ja(
+                file_path,
+                engine="whisper_transformers",
+                model_size=model_size,
+                language=config["asr"]["language"],
+                device=device,
+                whisper_runtime_python=paths.get("whisper_ja_760m_runtime_python"),
+                whisper_model_path=paths.get("whisper_ja_760m_model_path"),
             )
         if engine == "moss":
             result = transcribe_ja(
@@ -711,6 +736,14 @@ def _low_quality_transcription_reason(transcription: dict) -> str:
     return ""
 
 
+def _transcription_has_any_output(transcription: dict) -> bool:
+    """Treat generated text or segment objects as output, regardless of quality."""
+    if str(transcription.get("text") or "").strip():
+        return True
+    segments = transcription.get("segments")
+    return isinstance(segments, (list, tuple)) and bool(segments)
+
+
 def _config_with_language(config: dict, language: str) -> dict:
     updated = deepcopy(config)
     updated.setdefault("asr", {})["language"] = language
@@ -735,12 +768,27 @@ def _transcribe_with_quality_retry(
         "rerun_input_path": "",
         "rerun_model": "",
         "rerun_language": "",
+        "model_output_present": _transcription_has_any_output(transcription),
+        "retry_suppressed_reason": "",
     }
     if not reason:
         return transcription, input_path, retry_info
 
+    if retry_info["model_output_present"]:
+        retry_info["retry_suppressed_reason"] = "model_output_present"
+        logger.warning(
+            "quality heuristic marked %s with %s.%s as %s, but model output exists; retaining it without retry",
+            video.name,
+            spec["engine"],
+            spec["model_size"],
+            reason,
+        )
+        return transcription, input_path, retry_info
+
     songfind_cfg = config.get("songfind", {})
-    max_retry_attempts = max(0, int(songfind_cfg.get("quality_retry_max_attempts", 1)))
+    # A retry is reserved for a truly empty model response. One alternate
+    # language attempt is enough; quality labels never schedule more decoding.
+    max_retry_attempts = min(1, max(0, int(songfind_cfg.get("quality_retry_max_attempts", 1))))
     retry_time_budget_sec = max(0.0, float(songfind_cfg.get("quality_retry_time_budget_sec", 120)))
     if max_retry_attempts <= 0:
         logger.warning(
@@ -769,41 +817,12 @@ def _transcribe_with_quality_retry(
     original_path = input_path if Path(input_path).suffix.lower() in AUDIO_INPUT_EXTS else str(video.resolve())
     current_language = str(config.get("asr", {}).get("language", "ja")).lower()
     retry_variants: list[tuple[str, dict, dict]] = []
-    retry_models_raw = str(
-        songfind_cfg.get("quality_retry_models", "")
-        or ""
-    ).strip()
-    retry_model_specs = (
-        parse_model_specs(retry_models_raw)
-        if retry_models_raw
-        else []
-    )
-    retired_specs = [
-        retry_spec
-        for retry_spec in retry_model_specs
-        if retry_spec["engine"].strip().lower() in {"faster_whisper", "openai_whisper"}
-        and retry_spec["model_size"].strip().lower() == "large-v3"
-    ]
-    if retired_specs:
-        retry_model_specs = [spec for spec in retry_model_specs if spec not in retired_specs]
-        logger.warning(
-            "ignoring retired automatic Whisper large-v3 retry for %s; configured retry models are not run",
-            video.name,
-        )
+    # Never substitute a different model based on a quality heuristic. A truly
+    # empty response may receive one same-model language retry below.
     auto_config = _config_with_language(config, "auto")
     if current_language != "auto":
         retry_variants.append((original_path, auto_config, spec))
-    model_retry_config = auto_config if current_language != "auto" else config
-    for retry_spec in retry_model_specs:
-        if (
-            retry_spec["engine"],
-            retry_spec["model_size"],
-        ) != (
-            spec["engine"],
-            spec["model_size"],
-        ):
-            retry_variants.append((original_path, model_retry_config, retry_spec))
-    if current_language == "auto":
+    else:
         retry_variants.append(
             (original_path, _config_with_language(config, "ja"), spec)
         )
@@ -1009,6 +1028,17 @@ def _process_video_for_compare(
         label = f"{spec['engine']}.{spec['model_size']}"
         slug = _slug(label)
         logger.info("transcribing %s with %s", video.name, label)
+        transcription: dict = {}
+        actual_input_path = input_path
+        retry_info = {
+            "rerun_reason": "",
+            "rerun_used": False,
+            "rerun_input_path": "",
+            "rerun_model": "",
+            "rerun_language": "",
+            "model_output_present": False,
+            "retry_suppressed_reason": "",
+        }
         try:
             transcription, actual_input_path, retry_info = _transcribe_with_quality_retry(
                 video,
@@ -1033,6 +1063,11 @@ def _process_video_for_compare(
                 "file_path": str(video.resolve()),
                 "engine": transcription.get("engine", spec["engine"]),
                 "model_size": transcription.get("model_size", spec["model_size"]),
+                "model_revision": transcription.get("model_revision", ""),
+                "timestamp_method": transcription.get(
+                    "timestamp_method",
+                    "model_native_segments" if transcription.get("segments") else "synthetic_full_clip_cue",
+                ),
                 "device": transcription.get("device", device),
                 "confidence": transcription.get("confidence", 0.0),
                 "segments": len(transcription.get("segments", [])),
@@ -1045,33 +1080,73 @@ def _process_video_for_compare(
                 "rerun_input_path": retry_info["rerun_input_path"],
                 "rerun_model": retry_info["rerun_model"],
                 "rerun_language": retry_info["rerun_language"],
+                "model_output_present": retry_info["model_output_present"],
+                "retry_suppressed_reason": retry_info["retry_suppressed_reason"],
                 "error": "",
             }
             file_result["models"].append({**row, "text": norm["raw"], "kana": norm["kana"]})
         except Exception as exc:
             logger.error("transcribing %s with %s failed: %s", video.name, label, exc)
+            raw_text = str(transcription.get("text") or "")
+            try:
+                norm = normalize_ja_lyrics(raw_text)
+                retained_text = norm["raw"]
+                retained_kana = norm["kana"]
+            except Exception as normalize_exc:
+                logger.warning(
+                    "normalization failed for %s with %s; keeping raw model text: %s",
+                    video.name,
+                    label,
+                    normalize_exc,
+                )
+                retained_text = raw_text
+                retained_kana = ""
+            retained_segments = transcription.get("segments") or []
+            retained_srt_path = ""
+            if label == primary_label and retained_segments:
+                try:
+                    srt_target = srt_root / f"{video.stem}.{slug}.srt"
+                    write_srt(srt_target, retained_segments)
+                    retained_srt_path = str(srt_target.resolve())
+                    primary_written = True
+                except Exception as srt_exc:
+                    logger.warning(
+                        "could not persist timestamped output for %s with %s: %s",
+                        video.name,
+                        label,
+                        srt_exc,
+                    )
             merged_lines.append(f"[{label}]")
+            if retained_text:
+                merged_lines.append(retained_text)
             merged_lines.append(f"ERROR: {exc}")
             merged_lines.append("")
             row = {
                 "file_path": str(video.resolve()),
-                "engine": spec["engine"],
-                "model_size": spec["model_size"],
-                "device": "",
-                "confidence": 0.0,
-                "segments": 0,
-                "srt_path": "",
-                "input_path": input_path,
+                "engine": transcription.get("engine", spec["engine"]),
+                "model_size": transcription.get("model_size", spec["model_size"]),
+                "model_revision": transcription.get("model_revision", ""),
+                "timestamp_method": transcription.get(
+                    "timestamp_method",
+                    "model_native_segments" if retained_segments else "synthetic_full_clip_cue",
+                ),
+                "device": transcription.get("device", device),
+                "confidence": transcription.get("confidence", 0.0),
+                "segments": len(retained_segments),
+                "srt_path": retained_srt_path,
+                "input_path": actual_input_path,
                 "used_separation": prep_info.get("used_separation", False),
                 "screenshot_count": len(screenshot_paths),
-                "rerun_reason": "",
-                "rerun_used": False,
-                "rerun_input_path": "",
-                "rerun_model": "",
-                "rerun_language": "",
+                "rerun_reason": retry_info["rerun_reason"],
+                "rerun_used": retry_info["rerun_used"],
+                "rerun_input_path": retry_info["rerun_input_path"],
+                "rerun_model": retry_info["rerun_model"],
+                "rerun_language": retry_info["rerun_language"],
+                "model_output_present": _transcription_has_any_output(transcription),
+                "retry_suppressed_reason": retry_info["retry_suppressed_reason"],
                 "error": str(exc),
             }
-            file_result["models"].append({**row, "text": "", "kana": ""})
+            file_result["models"].append({**row, "text": retained_text, "kana": retained_kana})
     if not primary_written:
         logger.warning("primary model %s produced no subtitle output for %s", primary_label, video.name)
     prompt_segments = build_search_segments_from_models(file_result["models"], max_segments=5)
@@ -1082,6 +1157,8 @@ def _process_video_for_compare(
                 "file_path": model["file_path"],
                 "engine": model["engine"],
                 "model_size": model["model_size"],
+                "model_revision": model.get("model_revision", ""),
+                "timestamp_method": model.get("timestamp_method", ""),
                 "device": model["device"],
                 "confidence": model["confidence"],
                 "segments": model["segments"],
@@ -1094,6 +1171,8 @@ def _process_video_for_compare(
                 "rerun_input_path": model["rerun_input_path"],
                 "rerun_model": model["rerun_model"],
                 "rerun_language": model["rerun_language"],
+                "model_output_present": model["model_output_present"],
+                "retry_suppressed_reason": model["retry_suppressed_reason"],
                 "error": model["error"],
             }
             for model in file_result["models"]
@@ -1376,6 +1455,8 @@ def _write_compare_outputs(
                     "file_path",
                     "engine",
                     "model_size",
+                    "model_revision",
+                    "timestamp_method",
                     "device",
                     "confidence",
                     "segments",
@@ -1388,6 +1469,8 @@ def _write_compare_outputs(
                     "rerun_input_path",
                     "rerun_model",
                     "rerun_language",
+                    "model_output_present",
+                    "retry_suppressed_reason",
                     "error",
                 ],
             )
@@ -1590,12 +1673,12 @@ def batch_transcribe_compare(
     worker_count = max(1, int(num_workers or config.get("batch", {}).get("num_workers", 1)))
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     original_file_count = len(files)
-    existing_srt_indices = _usable_srt_indices(files, srt_root, primary_label)
+    existing_srt_indices = _evidence_srt_indices(files, srt_root, primary_label)
     existing_srt_outputs = _existing_srt_outputs_for_indices(files, srt_root, primary_label, existing_srt_indices)
     jobs_to_run = [(idx, file_path) for idx, file_path in enumerate(files) if idx not in existing_srt_indices]
     if existing_srt_indices:
         logger.info(
-            "batch compare existing SRT usable: %s/%s files; pending=%s",
+            "batch compare existing SRT evidence: %s/%s files; pending=%s",
             len(existing_srt_indices),
             original_file_count,
             len(jobs_to_run),
@@ -1999,7 +2082,7 @@ def batch_transcribe_compare_parallel_windows(
     srt_root = ensure_dir(output_root / "srt")
     primary_label = primary_model or f"{specs[0]['engine']}.{specs[0]['model_size']}"
     original_file_count = len(files)
-    existing_srt_indices = _usable_srt_indices(files, srt_root, primary_label)
+    existing_srt_indices = _evidence_srt_indices(files, srt_root, primary_label)
     existing_srt_outputs = _existing_srt_outputs_for_indices(files, srt_root, primary_label, existing_srt_indices)
     songfind_cfg = config.get("songfind", {})
     prompt_target_items = max(

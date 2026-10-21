@@ -2,14 +2,14 @@
 
 > 2026-07-27：DOpus 的 `全文件夹识别` 与 `评论优先识别` 均改为外部 WAV 音频优先链路。前者固定传入 `--asr-mode all --asr-source audio_first`，一次性批量恢复全部有效 EDL 事件后自动跑完全量 ASR；后者固定传入 `--asr-mode needs_asr --asr-source audio_first`，只恢复评论缺口/冲突事件。两者都不等待 DaVinci 视频切片，也不在生产目录生成 MKV/MP4 中间产物。`全文件评论获取` 仍保持只抓评论。
 
-本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前默认 ASR 为 MOSS Transcribe-Diarize Q4Mix-v2：Windows 经 WSL2 CUDA 常驻 worker 推理，Mac 经 Metal worker 推理，两端使用 SHA256 相同的权重；Windows worker 会校验实际选中的 CUDA 后端，不能确认 GPU 时会报错，不会把 CPU 回退结果标成 CUDA。Faster-Whisper 与 OpenAI Whisper 仍可显式指定作对照。当前主流程支持 `ja`、`en` 和 `auto` 语言模式。
+本地离线歌曲识别工具，优先做歌名识别，识别不稳或失败时自动导出歌词，方便人工检索。当前生产 ASR 固定为 Whisper-JA 760M revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`：Windows 使用 CUDA、Mac 使用 MPS，复用两端已部署的同一权重和 Transformers 环境。模型输出原生分段时间戳；时间边界尚未用人工标注验证。Cohere-ASR-JA、Faster-Whisper、OpenAI Whisper 与 MOSS Q4Mix-v2 保留为显式对照或兼容运行，不作为默认回退。
 
 Resolve 渲染、ALE/EDL→ASR/GPT 与 Biliup 文件上传的并行生产流程见 [并行生产 SOP](docs/parallel-production-sop.md)。ASR 可在 ALE/EDL 就绪后先行；Biliup 应在每个成品文件夹完成后立即开始上传，无需等待 GPT 命名或整批渲染结束。投稿是独立于文件上传的步骤。
 
 ## 当前实现状态
 
 - 已实现：目录扫描、FFmpeg 抽音频、Demucs runner 封装、Silero VAD 分段、Whisper 歌词转写、歌词检索、旋律分支基础实现、双通道融合、失败歌词导出、CSV/JSON/TXT 输出、缓存与断点续跑
-- 当前 ASR 默认权重是 `moss:q4mix-v2`；其原生时间戳写入 SRT，Windows 的 WSL worker 在同一 Python 进程内复用已加载模型，Mac 远端批次也复用同一 C API 模型上下文。
+- 当前 ASR 默认权重是 `whisper_transformers:ja_760m`，固定为 revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`；Windows 使用本地 Transformers CUDA worker，Mac 使用已部署的 Transformers MPS worker。Mac 端只传输本轮 WAV 与 worker，不逐轮传输模型权重。
 - 已做降级：如果 `demucs` 不在 PATH，会直接回退为使用原始音频；如果 RMVPE 未接入，旋律分支用 `librosa.pyin` 做基础 F0 提取；如果索引只有歌词，也能工作
 - 后续建议增强：真正接入 RMVPE 官方推理、FAISS 持久化索引、多进程批处理、FunASR/SenseVoice 原生 backend、评测脚本细化
 
@@ -109,7 +109,7 @@ py -3.11 -m app.cli batch-transcribe-lyrics .\videos --engine faster_whisper
 批量转写并输出搜歌提示词：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:small --primary-model openai_whisper.small --device auto --language auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language auto --num-workers 1 --parallel-prompt-groups
 ```
 
 一次处理多个文件夹时，按参数顺序串行执行，避免多个文件夹同时占 GPU：
@@ -141,8 +141,9 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。
 - [批量识别（选中文件夹）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/批量识别（选中文件夹）.ouc)：明确要转写一个或多个视频文件夹时使用；支持拖入文件夹或选中文件夹，按目标顺序串行进入同一个父进程队列，点击时删除 5MB 以下直属视频切片，并在多文件夹时按每组最多 3 个文件夹、首数尽量均衡额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [单曲识别（拖入文件）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/单曲识别（拖入文件）.ouc)：用于少量单曲视频文件或缺口片段；输出无编号 `歌名 - 歌手` 的单曲 prompt。单曲入口不会按 5MB 规则自动删除文件。
-- [时间线编号SOP.ouc](dopus_user_commands/时间线编号SOP.ouc)：输入单个 Resolve 时间线编号（`23`）、连续范围（`18-21`）或编号列表（`22,23`），按顺序逐条运行；一条失败后仍继续后续编号。每条时间线按当前 Resolve 项目内的名称编号正则匹配，不依赖媒体夹路径。Resolve→Biliup 线在全部成片出现在上传队列时完成；ASR→私库提示词→网页 GPT 线在默认浏览器确认消息已提交时完成。两条线独立推进，不等待 GPT 答案、上传传输完成或投稿。所有运行日志、ASR 临时产物和合并提示词都保存在仓库可见的 `run_artifacts\timeline_sop_runs\<run-id>`；私库副本保存在仓库的 `published_prompts\<date>\<run-id>`。此按钮本身不调用投稿接口。Biliup 会话沿用用户当前的自动投稿开关；若已开启，应用可能在上传完成后自动投稿，运行回执会如实记录。工作流和计时台账见 [时间线编号 SOP 文档](docs/timeline-number-sop.md)。中断后先用 `--inspect-run` 查看收据，再按[续跑指南](docs/timeline-sop-continuation.md)继续单条未完成工作线。
+- [时间线编号SOP.ouc](dopus_user_commands/时间线编号SOP.ouc)：输入单个 Resolve 时间线编号（`23`）、连续范围（`18-21`）或编号列表（`22,23`），按顺序逐条运行；一条失败后仍继续后续编号。每条时间线按当前 Resolve 项目内的名称编号正则匹配，不依赖媒体夹路径。Resolve→Biliup 线在全部成片出现在上传队列时完成；ASR→私库提示词→网页 GPT 线在默认浏览器确认消息已提交时完成。两条线独立推进，不等待 GPT 答案、上传传输完成或投稿。ASR 包装器与父级协调器会从本轮检查点立即、无次数上限地自动续跑；每次只补跑没有可用带时间戳正文的输入并复用已完成结果，不设置恢复退避（正常状态轮询间隔除外）。只有收到完整性校验通过的 ASR 回执才进入提示词/GPT 阶段，失败和跳过不会被报为完成。所有运行日志、ASR 临时产物和合并提示词都保存在仓库可见的 `run_artifacts\timeline_sop_runs\<run-id>`；私库副本保存在仓库的 `published_prompts\<date>\<run-id>`。所有必需工作线到达终态后，运行目录生成 `timeline_sop_timing_report.md`，包括 ASR 总耗时、双机墙钟与尾差、任务分配/速度及可获得的加载、传输和预传时间；partial/failed 不生成完整报告。此按钮本身不调用投稿接口。Biliup 会话沿用用户当前的自动投稿开关；若已开启，应用可能在上传完成后自动投稿，运行回执会如实记录。工作流和计时台账见 [时间线编号 SOP 文档](docs/timeline-number-sop.md)。中断后先用 `--inspect-run` 查看收据，再按[续跑指南](docs/timeline-sop-continuation.md)继续单条未完成工作线。
 
+- 时间线计时报告分别列出 Resolve 实际渲染回执窗口、Biliup 首次派发到全来源队列确认窗口，以及从 lane 首次启动到终态回执的完整生命周期；后者包含排队/依赖等待，不作为工具执行耗时。
 - 时间线按钮通过本机回环桥和扩展，在当前默认浏览器配置中创建非活动 ChatGPT 标签并发送私库链接。顺序是“编排器明确请求准备标签 → 扩展创建非活动标签 → 页面确认空白输入框就绪 → 发布私库提示词并入队 → 扩展把任务接到该标签 → 确认输入框内容与完整提示词一致且发送按钮启用 → 确认提交回执”；没有就绪回执就不发布、不入队，也不声称已派发。标签准备回执、发送回执和桥诊断都记录处理本次请求的扩展版本。Vivaldi 省略来源头时，仅接受浏览器提供的跨站、`cors`、空目标 fetch 元数据，并记录安全的来源与请求形态分类。流程不启动新浏览器、不读取 Cookie 或令牌，也不需要 Computer Use 查看插件版本；扩展更新后只需在扩展管理页重新加载。发送成功可由页面确认出现新用户消息且输入框清空，或由扩展为本次发送尝试观察到精确 ChatGPT 对话请求的真实 HTTP 2xx 响应并取得桥 `submitted` 回执；`queued`、`offered`、`accepted`、`submitting` 都不是完成，也不等待 GPT 答案。扩展和桥的诊断写入 `G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl`，本机 `http://127.0.0.1:18765/diagnostics` 可查看；日志不包含提示词、回答或聊天网址，只记录输入框文本是否匹配和字符数。`/health` 返回当前检查时间、最近轮询时间、轮询到的任务数及扩展版本；扩展状态超过 75 秒、ChatGPT 页面探测超过 10 秒后过期。磁盘回执是带时间戳的历史记录，不是实时缓存。旧的独立 Chrome 安装/启动脚本已停用。
 
 - 每次运行记录处理本次标签准备请求的扩展版本，版本从扩展本次轮询和标签准备回执读取，不以扩展管理页面或旧的 `/health` 快照推断。扩展先响应显式标签准备请求、回报 `background_tab_created`；页面就绪后再回报 `chatgpt_tab_page_ready`，编排器收到 `page_ready` 后才发布提示词并排队。没有该回执就记为未发送。
@@ -195,7 +196,9 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 默认不再输出 `transcription_summary.csv/json` 和 `screenshot_manifest.json`（可在 `config.yaml` 打开）
 - 按钮只生成给网页模型使用的 prompt；`use_comment` 只说明评论时间与 ALE/EDL 对齐，不代表歌名歌手正确。网页模型应自行用具有合理置信度的网站校正标题、歌手和术力口音源，但最终歌单不附 URL、来源、查询记录或证据表。ASR 只用于评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手项目。
 - 原始 `*.info.json` 内的 YouTube 章节也会作为候选歌单解析；所有评论/章节候选都会进入联网核验输入。音乐平台、视频投稿、歌词库和可信曲目档案等均可用于内部判断，不要求官网或固定来源数量，也不能只凭评论定稿。
-- ASR 首轮低质量或命中重复幻觉时会先以 `language=auto` 对同一 MOSS Q4Mix-v2 权重复核；Whisper large-v3 已从自动质量重试中退役，不再增加无界等待。韩语等非日语切片仍可通过自动语言复核识别。
+- Whisper-JA 760M 是当前生产默认模型，输出原生分段时间戳。时间边界尚未用人工标注真值验证；不要把“有原生时间戳”表述成“字幕时间已验证准确”。
+- 显式指定 MOSS Q4Mix-v2 时，没有可解析的带时间戳正文才会以 `language=auto` 对同一权重复核一次；质量标签本身不会触发重跑。Whisper large-v3 已从自动质量重试中退役，不再增加无界等待。
+- 显式指定 MOSS 时，生产推理按该运行环境中此前首轮样本的加权实时因子估算单曲耗时：当前音频秒数 ×（此前推理总秒数 ÷ 此前音频总秒数）。每次超时预算为估算值的 2 倍；超时只对同一曲重试一次，第二次超时后记录终态并继续批次；超时与重试耗时不进入基线。该 MOSS 兼容路径的运行统计与 Cohere 分开。
 - 缺歌手项目先写入 `GPT歌单归属核对_无歌手同名歧义.md`；核对结果保存为 `comment_title_reviews.json`。无同名歧义时直接补全；存在同名歧义，或搜索后仍无法区分而明确写入 `needs_asr: true` 时，仅把该事件加入 WAV/ASR。尚未核对的缺歌手事件会单独跳过，不再阻塞其他已有 `needs_asr` 决定的切片继续物化和转写。
 - 外部 WAV 通过任务指纹续跑；不属于本轮或源文件/时间码已变化的旧切片移入 Windows 回收站，不直接抹除。批次启动还会识别本工具旧版生成的 `audio_timeline*_gaps_*`、`asr_results_*_YYYYMMDD` 与 `retry_*_YYYYMMDD` 工作根：只有严格命名、生成结构完整、扫描完成且不含本轮视频 ID 时才整目录移入回收站；未知目录、结构不完整目录和当前批次产物一律保留，并在 `workspace_batch_prune.json` 记录。最终歌单和时间戳不附作品来源尾注；术力口统一写作 `P主 feat.音源`，`feat.` 后无空格。
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词要求网页模型将完整合并 Markdown 保存为可下载附件，附件使用短 ASCII 文件名，正文继续保留标准中文文件名行、日文原标题及固定歌单结构；无法创建附件时只返回短状态，不得把大文件以内联文本展开。文件内每个视频是一个 `# [YYYY-MM-DD][VIDEO_ID] VTuber` section。每个 section 只能包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和三个 `text` 代码块；不得追加来源、修正备注、人工核对节或未确定汇总。三段条目数必须严格等于 EDL source in/out 对齐条数，额外评论不得擅自增加分 P；同一场不会被拆到两个大 MD。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
@@ -221,14 +224,14 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - 人工确认的误切片可以在根目录写入 `ignore_edl_events.txt`、`ignored_edl_events.txt` 或 `忽略EDL事件.txt`，每行一个事件，例如 `Timeline 118 #289`。这些事件会从 ALE/EDL 分组源头排除，不计入等待切片数、不进入 ASR 队列、不回填已有 SRT，也不会出现在评论 mini 歌单或预检正文里
 - 预检大提示词不会输出空壳视频：同一视频如果没有 EDL/ALE 对齐、没有评论候选、也没有已完成 ASR prompt，会从大提示词分组中剔除；如果全部视频都是空壳，CLI 直接报错，不生成无效 MD。确实无法判断的条目只在三段歌单的原编号位置统一写 `未确定`，不另加人工核对节或未确定汇总
 - `全文件夹识别` 默认可提前启动：先放 ALE/EDL 后点按钮，DaVinci 继续渲染也可以；普通 `全文件夹识别` 按 `--asr-mode all` 全量跑 ASR，程序会每 2 秒检查一次，持续等待每个视频文件夹出现并达到 `EDL数 == 本地切片数`，且文件大小/mtime 稳定 8 秒后才开始该文件夹队列。`评论优先识别` 按 `--asr-mode needs_asr --asr-source audio_first` 运行，先按 ALE/EDL 的视频 ID 抓取评论/简介并写入 `<root>\youtube_comment_raw\<VIDEO_ID>.info.json`，再用原始 JSON 候选逐条对照 EDL `source in/source out`；评论完整覆盖且歌名歌手/术力口音源齐全的切片不进入 ASR 队列，缺口则从 ALE `Source File Path` 直接生成外部 `E:\clip\_asr_work\a` 下的 WAV 后立即转写，不等待达芬奇。评论缺失、缺歌手、缺歌名、缺音源、原始 JSON 与预检摘要冲突或时间对不上的切片，只加入对应事件的外部音频队列，不因为局部错位把整场误投递。只有显式 `--asr-source rendered_video` 才恢复视频切片等待/稳定检查；ASR 每完成一首或一个 prompt 分组，会立刻同步进同一套评论预检 MD。评论优先模式启动后会先输出 ASR 队列概览，显示每个视频的 `EDL/use_comment/needs_asr/extra/ASR/global`；如果没有可跳过的视频，会明确提示本轮实际等同全量 ASR。ASR 控制台进度会在 `prompt ready`、`started transcription job` 和 `progress` 行显示 `video=...`、`folder=当前文件夹/总文件夹`、`folder_progress=当前文件夹 ASR 切片进度` 和 `total_progress=整批 ASR 切片队列总进度`。
-- 批量/全文件夹 ASR 中途闪退后再次点击按钮会逐切片扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，可用 SRT 会直接转换成 prompt item 回填到原顺序位置，只对缺失或不可用的切片重新跑 ASR；不会再因为第 2 首缺失就把第 3 首以后的已有 SRT 全部重跑。明显污染的 SRT，例如日文段落混入多段外语/西里尔字母或同一长句循环，会被视为不可用并只重跑该切片，避免脏结果继续回填进 MD。`全文件夹识别` 在初始评论预检后会把本轮 ASR 队列内目标的可用 SRT 同步进预检 MD，并写明 `ASR 未完成：已回填可用 SRT NN/MM；仍缺 MM 个切片`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
-- Windows 上的远端 ASR SSH 调用固定使用 `wsl.exe --exec ssh`，以 WSL `~/.ssh/config`、agent 和密钥链为准；禁止用 Windows OpenSSH 的失败结果判断 Mac 不可达。旧 small/MLX/CPU 吞吐记录不能用于 MOSS CUDA 分配。Q4Mix-v2 的 Windows WSL2 CUDA 与 Mac M5 Metal 初始任务量按四首完整歌曲校准为约 77%/23%，同一运行目录后续只读取匹配 CUDA/Metal 运行配置的实测吞吐再动态调整。完整识别质量、吞吐和时间轴覆盖结果见 [ASR 双端性能报告](docs/asr-q4mix-cuda-metal-benchmark-2026-10-15.md)。
+- 批量/全文件夹 ASR 中途闪退后再次点击按钮会逐切片扫描 `_lyrics_compare/srt/` 里已有的 primary `.srt`，可用 SRT 会直接转换成 prompt item 回填到原顺序位置，只对确实缺失或没有带时间戳正文的切片重新跑 ASR；低质量启发式只标注并保留转写，不把已有正文重新派发。`全文件夹识别` 在初始评论预检后会把本轮 ASR 队列内目标的可用 SRT 同步进预检 MD，并写明 `ASR 未完成：已回填可用 SRT NN/MM；仍缺 MM 个切片`，避免只看文件大小判断进度。单曲识别不做跳过，仍按原文件重跑
+- Windows 上的远端 ASR SSH 调用固定使用 `wsl.exe --exec ssh`，以 WSL `~/.ssh/config`、agent 和密钥链为准；禁止用 Windows OpenSSH 的失败结果判断 Mac 不可达。双机任务按同模型、同 revision、对应设备的实测吞吐和每首音频时长分配，不按歌曲首数均分；当前目标是 Windows 预计比 Mac 晚完成约 5%，Mac 无有效结果的项目由 Windows 兜底。旧 Q4Mix-v2 的 77%/23% 是该模型历史配置记录，不是当前通用分配规则。完整识别质量、吞吐和时间轴覆盖结果见 [ASR 双端性能报告](docs/asr-q4mix-cuda-metal-benchmark-2026-10-15.md)。
 - 评论少于 EDL/本地数、缺歌手或明显错位时，会在预检 MD 中标出风险；评论解析按单条评论/简介独立择优，不会把多个人写的时间轴混成一份歌单
 - 也可以直接用 CLI：
 
 ```powershell
-py -3.11 -m app.cli full-folder-identify "E:\clip\b" --video-id VIDEO_ID --models moss:q4mix-v2 --primary-model moss.q4mix-v2 --device cuda --language auto --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode needs_asr --asr-source audio_first --asr-work-root "G:\codex-work\song_serch_lyrics\run_artifacts\manual_asr\b" --asr-audio-format wav
-py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models moss:q4mix-v2 --primary-model moss.q4mix-v2 --device cuda --language auto --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode all --asr-work-root "G:\codex-work\song_serch_lyrics\run_artifacts\manual_asr\b"
+py -3.11 -m app.cli full-folder-identify "E:\clip\b" --video-id VIDEO_ID --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode needs_asr --asr-source audio_first --asr-work-root "G:\codex-work\song_serch_lyrics\run_artifacts\manual_asr\b" --asr-audio-format wav
+py -3.11 -m app.cli full-folder-identify "E:\clip\b" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --parallel-transcribe-workers 3 --videos-per-prompt 3 --asr-mode all --asr-work-root "G:\codex-work\song_serch_lyrics\run_artifacts\manual_asr\b"
 py -3.11 -m app.cli comment-timestamp-precheck "E:\clip\b" --limit-videos 2 --output "E:\clip\b\网页版GPT评论预检大提示词_测试.md"
 py -3.11 -m app.cli comment-songlist-mini "E:\clip\b" --output "E:\clip\b\评论区时间戳歌单_mini.md"
 ```
@@ -236,7 +239,7 @@ py -3.11 -m app.cli comment-songlist-mini "E:\clip\b" --output "E:\clip\b\评论
 如果你想显式指定模型列表，可以这样写：
 
 ```powershell
-py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models openai_whisper:small --primary-model openai_whisper.small --device auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --num-workers 1 --parallel-prompt-groups
 ```
 
 ### 并行分组提示词模式
@@ -285,7 +288,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 - `unidentified_lyrics.csv`
 - `batch_results.json`
 - `lyrics_exports/<视频名>.txt`
-- `视频名.openai_whisper.small.srt`
+- `视频名.whisper_transformers.ja_760m.srt`
 - `_lyrics_compare/合并歌词.txt`
 - `_lyrics_compare/screenshots/...`
 - `_lyrics_compare/截图清单.txt`
@@ -329,11 +332,11 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 4. 现在推荐用哪些模型？
 
-当前建议默认只跑：
+当前生产默认只跑：
 
-- `openai_whisper.small`
+- `whisper_transformers.ja_760m`
 
-它现在就是默认主力模型。当前版本更强调“人声分离 + 单模型稳定跑通 + 生成网页搜歌 prompt”。
+两端使用同一固定 revision 的 Whisper-JA 760M，Windows 使用 CUDA，Mac 使用 MPS。它同时输出歌词文本和原生分段时间戳；时间边界尚未用人工标注验证。
 
 5. 现在会额外产出哪些搜歌辅助文件？
 
@@ -397,7 +400,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 7. 遇到 `サウンドゥ ホドリ` 这类垃圾转写怎么办？
 
-新版会自动判断这类输出为低质转写；其中 `🐯` 出现 2 次以上会触发低质重跑，但默认最多额外重跑 1 次，且首轮超过 120 秒会跳过重跑。你仍然可以保留当前 DOpus 按钮用法；如果已有旧提示词文件，需要重新跑对应文件夹或单独重跑问题视频所在分组，新的提示词才会替换掉旧垃圾文本。
+时间线 SOP 的 audio-first Q4Mix 流程会保留带时间戳正文的低质量结果并附质量标签，不因启发式标签重跑；无正文结果只做一次同权重语言自动复核，仍为空时按本轮输入/模型/解码指纹记为终态。独立批量入口仍可按其显式质量重试配置运行有限复核；它不会改变时间线 SOP 的待跑判定。
 
 ## 盯流程约定（给接手 agent）
 

@@ -4,7 +4,7 @@
 
 ## 不可变约定
 
-- 全文件识别包装器的双机模型必须匹配：Windows WSL2 CUDA 与 Mac Metal 使用同一份 MOSS Transcribe-Diarize Q4Mix-v2 GGUF，SHA256 必须为 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`。包装器显式传入本地与远端模型名及 Q4Mix 校准的 Mac 分配比例 `0.228`；双机计时必须确认两端实际均有任务完成。Whisper Small 不属于生产或自动回退模型。
+- 当前生产 ASR 按 `config.yaml` 使用 `whisper_transformers:ja_760m` revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`；Windows 使用 CUDA Transformers，Mac 使用 MPS Transformers 与同 revision 本地权重。两端从同一共享队列动态领取任务，按本轮同模型实测速率和当前批次 ETA 估算最短总墙钟，不均分任务数、不固定比例。Windows 侧复用当前 Python 进程中的 Whisper worker；Mac 每次分布式运行只启动一个常驻 MPS worker，首批模型加载与首批音频上传并行，当前批推理时异步打包并上传一个已从共享队列保留的后续批次。下一批执行前核对批次号和任务 ID；预传失败则保留任务并退回正常上传。运行账本分别记录打包/上传、模型加载、推理、回传、预传等待与清理时间；原始 WAV 不删除，只清理本轮精确临时目录。单首超时为 `max(15 秒, 2 × 同模型/同设备成功样本的预计推理秒数)`，仅真实超时重试一次；质量标签或普通错误不触发重试。MOSS Q4Mix-v2 与 Cohere-ASR-JA 的旧双机数据只作历史候选对照。
 - Biliup 上传与 Bilibili 投稿是两个独立动作。`autoUpload` / `autoStart` 控制文件上传；自动投稿是另一项设置。不要把“暂不投稿”解释成“暂不上传”，也不要为等待标题而关闭上传开关。
 - DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染；每条时间线只建立一个完整时间线渲染任务。`TargetDir` 使用 `E:\clip\a\%{Source Name}`，Resolve 按每个片段的 Source Name 展开到对应来源名称文件夹。保留预设的 Source Name 文件名及 `V1-` 编号规则，不创建 `_delivery_*` 或别名目录，也不重命名视频文件。Biliup 从对应来源文件夹导入。
 - 若全部来源目录已有 V1 成片，只在逐项核对 ALE/EDL 事件数、文件名、非空状态和 ffprobe 后回用；部分来源已存在或核验失败时保留现场并停止该渲染线。回用时注明本轮没有新的达芬奇渲染耗时。

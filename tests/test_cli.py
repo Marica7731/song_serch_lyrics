@@ -52,12 +52,12 @@ from app.cli import (
 
 
 class AsrDefaultModelTests(unittest.TestCase):
-    def test_full_folder_defaults_to_same_moss_model_on_windows_and_mac(self):
+    def test_full_folder_defaults_to_same_whisper_ja_760m_on_windows_and_mac(self):
         args = _base_parser().parse_args(["full-folder-identify", "E:\\clip\\test"])
 
         self.assertIsNone(args.models)
-        self.assertEqual(args.remote_asr_model, "moss:q4mix-v2")
-        self.assertAlmostEqual(args.remote_asr_share, 0.228)
+        self.assertEqual(args.remote_asr_model, "whisper_transformers:ja_760m")
+        self.assertAlmostEqual(args.remote_asr_share, 0.333)
 from app import cli as cli_module
 from app.songfind.comment_precheck import CommentSong, TimelineEvent, prepare_comment_timestamp_prompt
 from app.transcribe.multi_model import batch_transcribe_compare_parallel_windows
@@ -831,7 +831,7 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertEqual(args.asr_audio_format, "wav")
         self.assertEqual(args.remote_asr, "auto")
         self.assertEqual(args.remote_asr_host, "daily-song-list-mac")
-        self.assertEqual(args.remote_asr_share, 0.228)
+        self.assertEqual(args.remote_asr_share, 0.333)
         self.assertEqual(args.device, "auto")
         self.assertEqual(args.video_id, ["aaa11111111"])
         self.assertEqual(_default_asr_work_root(Path(r"E:\clip\a")), Path(r"E:\clip\_asr_work\a").resolve())
@@ -872,7 +872,7 @@ class BatchMergedPromptTests(unittest.TestCase):
                 "separation": {"enabled": False},
                 "songfind": {
                     "parallel_transcribe_workers": 2,
-                    "quality_retry_max_attempts": 1,
+                    "quality_retry_max_attempts": 0,
                     "quality_retry_time_budget_sec": 60,
                     "quality_retry_models": "",
                 },
@@ -890,7 +890,7 @@ class BatchMergedPromptTests(unittest.TestCase):
                 "asr": {"language": "ja"},
                 "songfind": {
                     "parallel_transcribe_workers": 2,
-                    "quality_retry_max_attempts": 1,
+                    "quality_retry_max_attempts": 0,
                     "quality_retry_time_budget_sec": 60,
                     "quality_retry_models": "",
                 },
@@ -1076,10 +1076,10 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("--asr-source audio_first", default_command)
         self.assertIn("--asr-audio-format wav", default_command)
         self.assertIn("comment_audit", default_command)
-        self.assertIn("--models moss:q4mix-v2", full_folder_wrapper)
-        self.assertIn("--primary-model moss.q4mix-v2", full_folder_wrapper)
-        self.assertIn("--remote-asr-model moss:q4mix-v2", full_folder_wrapper)
-        self.assertIn("--remote-asr-share 0.228", full_folder_wrapper)
+        self.assertIn("--models whisper_transformers:ja_760m", full_folder_wrapper)
+        self.assertIn("--primary-model whisper_transformers.ja_760m", full_folder_wrapper)
+        self.assertIn("--remote-asr-model whisper_transformers:ja_760m", full_folder_wrapper)
+        self.assertIn("--remote-asr-share 0.333", full_folder_wrapper)
         self.assertIn("--asr-work-root", (repo_root / "scripts" / "timeline_number_sop.py").read_text(encoding="utf-8"))
         self.assertIn('RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"', timeline_sop_source)
         self.assertIn("run_artifacts\\asr_logs", full_folder_wrapper)

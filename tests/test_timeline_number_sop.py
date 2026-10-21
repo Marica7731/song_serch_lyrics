@@ -4064,6 +4064,174 @@ def test_dispatch_summary_uses_last_successful_nonempty_job_after_checkpoint_onl
     assert summary["queue_remaining_at_first_host_finish"] == 34
 
 
+def test_dispatch_summary_reconciles_failed_primary_task_through_fallback_receipt():
+    events = [
+        {
+            "event": "host_dispatch_finished",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "recovered-job",
+            "timestamp": 2000.0,
+            "planned": 2,
+            "completed": 1,
+            "failed": 1,
+            "elapsed_seconds": 120.0,
+            "assigned_task_ids": ["task-a", "task-b"],
+        },
+        {
+            "event": "task_finished",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "recovered-job",
+            "task_id": "task-a",
+            "success": True,
+            "timestamp": 1980.0,
+        },
+        {
+            "event": "task_finished",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "recovered-job",
+            "task_id": "task-b",
+            "success": False,
+            "timestamp": 1990.0,
+        },
+        {
+            "event": "task_finished",
+            "host": "windows",
+            "phase": "fallback",
+            "job_id": "recovered-job",
+            "task_id": "task-b",
+            "success": True,
+            "timestamp": 2014.0,
+        },
+        {
+            "event": "final_cleanup_result",
+            "host": "coordinator",
+            "job_id": "recovered-job",
+            "remaining": 0,
+            "required": 2,
+            "completed": 2,
+        },
+    ]
+
+    summary = timeline_sop._dispatch_summary_from_events(
+        events,
+        {"required_tasks": [{"task_id": "task-a"}, {"task_id": "task-b"}]},
+        preferred_job_id="recovered-job",
+    )
+
+    assert summary["job_id"] == "recovered-job"
+    assert summary["hosts"]["windows"]["planned"] == 2
+    assert summary["hosts"]["windows"]["completed"] == 1
+    assert summary["hosts"]["windows"]["failed"] == 1
+    assert summary["queue_remaining"] == 0
+
+
+def test_dispatch_summary_counts_partial_host_success_before_host_failure():
+    events = [
+        {
+            "event": "host_dispatch_started",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "timestamp": 100.0,
+            "start_at_utc": "1970-01-01T00:01:40+00:00",
+        },
+        {
+            "event": "host_dispatch_started",
+            "host": "mac",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "timestamp": 100.0,
+            "start_at_utc": "1970-01-01T00:01:40+00:00",
+        },
+        {
+            "event": "task_finished",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "task_id": "win-task",
+            "success": True,
+            "timestamp": 110.0,
+        },
+        {
+            "event": "host_dispatch_finished",
+            "host": "windows",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "timestamp": 110.0,
+            "planned": 1,
+            "completed": 1,
+            "failed": 0,
+            "elapsed_seconds": 10.0,
+            "assigned_task_ids": ["win-task"],
+        },
+        {
+            "event": "task_finished",
+            "host": "mac",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "task_id": "mac-task-a",
+            "status": "complete",
+            "timestamp": 115.0,
+        },
+        {
+            "event": "host_failed",
+            "host": "mac",
+            "phase": "primary",
+            "job_id": "partial-host-job",
+            "timestamp": 120.0,
+            "planned": 2,
+            "completed": 0,
+            "failed": 2,
+            "assigned_task_ids": ["mac-task-a", "mac-task-b"],
+        },
+        {
+            "event": "task_finished",
+            "host": "windows",
+            "phase": "fallback",
+            "job_id": "partial-host-job",
+            "task_id": "mac-task-b",
+            "status": "complete",
+            "timestamp": 125.0,
+        },
+        {
+            "event": "final_cleanup_result",
+            "host": "coordinator",
+            "job_id": "partial-host-job",
+            "remaining": 0,
+            "required": 3,
+            "completed": 3,
+        },
+    ]
+
+    summary = timeline_sop._dispatch_summary_from_events(
+        events,
+        {"required_tasks": [{"task_id": "win-task"}, {"task_id": "mac-task-a"}, {"task_id": "mac-task-b"}]},
+        preferred_job_id="partial-host-job",
+    )
+
+    assert summary["hosts"]["mac"]["planned"] == 2
+    assert summary["hosts"]["mac"]["completed"] == 1
+    assert summary["hosts"]["mac"]["failed"] == 1
+    assert summary["hosts"]["mac"]["wall_seconds"] == 20.0
+    assert summary["idle_tail_seconds"] == 10.0
+
+
+def test_count_asr_adaptive_timeout_events_from_primary_log(tmp_path):
+    log_path = tmp_path / "asr.log"
+    log_path.write_text(
+        "ASR_ADAPTIVE_TIMEOUT model=whisper source=first.wav\n"
+        "ASR_ADAPTIVE_RESULT model=whisper source=second.wav\n"
+        "  ASR_ADAPTIVE_TIMEOUT model=whisper source=first.wav\n",
+        encoding="utf-8",
+    )
+
+    assert timeline_sop._count_asr_adaptive_timeout_events(log_path) == 2
+    assert timeline_sop._count_asr_adaptive_timeout_events(tmp_path / "missing.log") is None
+
+
 def test_dispatch_imbalance_findings_flag_idle_host_with_unstarted_work():
     lines, signals = timeline_sop._dispatch_imbalance_findings(
         {
@@ -4192,8 +4360,10 @@ def test_timing_report_uses_resolve_and_biliup_receipt_windows(tmp_path: Path):
 
     report = timeline_sop._write_timing_report(types.SimpleNamespace(state=state), run_root).read_text(encoding="utf-8")
 
-    assert "| biliup_import | completed | 首条派发→全组队列确认 | 2026-10-20T05:19:55.793+08:00 | 2026-10-20T05:36:00.721+08:00 | 964.928 秒（00:16:04） |" in report
-    assert "| resolve_export_render | completed | Resolve render receipt | 2026-10-20T05:09:47.869+08:00 | 2026-10-20T05:35:45.088+08:00 | 1557.219 秒（00:25:57） |" in report
+    assert "| biliup_import | completed | 首条派发→全组队列确认 | 2026-10-20T05:19:55.793+08:00 | 2026-10-20T05:36:00.721+08:00 | 964.928 秒（00:16:04） | 2229.868 秒（00:37:09） |" in report
+    assert "| resolve_export_render | completed | Resolve render receipt | 2026-10-20T05:09:47.869+08:00 | 2026-10-20T05:35:45.088+08:00 | 1557.219 秒（00:25:57） | 2232.384 秒（00:37:12） |" in report
+    assert "lane 生命周期跨度（含等待）" in report
+    assert "resolve_export_render 台账 elapsed_seconds 与起止时间戳差 20.368 秒" in report
     assert "Resolve lane 启动到实际渲染开始的前置/队列窗口：654.188 秒（00:10:54）" in report
 
 

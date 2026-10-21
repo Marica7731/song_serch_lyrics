@@ -67,7 +67,9 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 "v3 输出结构如下：\n"
                 "```json\n"
                 f'{{"schema":"biliup-title-naming/v3","items":[{{"video_id":"{video_id}"}}]}}\n'
-                "```\n",
+                "```\n"
+                "## 输入文件\n"
+                "per-video prompt\n",
                 encoding="utf-8",
             )
             prompt_dir = root / "[2026-10-08][video123456] source" / "_lyrics_compare"
@@ -111,8 +113,9 @@ class PublishPromptsGithubTests(unittest.TestCase):
                 result = publish_prompts_github.publish(merged, [prompt], "batch", [comment_json])
 
             self.assertTrue(result["pushed"])
-            self.assertEqual(result["published"], 3)
-            self.assertEqual(len(result["raw_links"]), 3)
+            self.assertEqual(result["published"], 2)
+            self.assertEqual(len(result["raw_links"]), 2)
+            self.assertFalse(any("/prompts/" in link for link in result["raw_links"]))
             self.assertTrue(any("comments/youtube_comments_merged.json" in link for link in result["raw_links"]))
             commit_call = next(call for call in calls if call[0] == "commit")
             self.assertEqual(commit_call[:2], ("commit", "--only"))
@@ -136,13 +139,37 @@ class PublishPromptsGithubTests(unittest.TestCase):
             self.assertIn("A  user-staged.txt", status)
             copied = list((repo / "published_prompts").rglob("*"))
             self.assertTrue(any(path.is_file() and "biliup-title-naming/v3" in path.read_text(encoding="utf-8") for path in copied))
-            self.assertTrue(any(path.is_file() and path.read_text(encoding="utf-8") == "per-video prompt" for path in copied))
+            self.assertTrue(any(path.is_file() and "per-video prompt" in path.read_text(encoding="utf-8") for path in copied))
+            self.assertFalse((repo / "published_prompts" / publish_prompts_github.time.strftime("%Y-%m-%d") / "batch" / "prompts").exists())
             sanitized_path = repo / "published_prompts" / publish_prompts_github.time.strftime("%Y-%m-%d") / "batch" / "comments" / "youtube_comments_merged.json"
             sanitized = sanitized_path.read_text(encoding="utf-8")
             self.assertIn("00:01.000 Song / Artist", sanitized)
             self.assertIn('"video_id": "video123456"', sanitized)
             self.assertNotIn("visitorData", sanitized)
             self.assertNotIn("must not be published", sanitized)
+
+    def test_non_v3_publish_keeps_individual_prompt_links(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            repo = root / "repo"
+            repo.mkdir()
+            merged = root / "merged.md"
+            merged.write_text("legacy merged prompt", encoding="utf-8")
+            prompt_dir = root / "[2026-10-08][video123456] source" / "_lyrics_compare"
+            prompt_dir.mkdir(parents=True)
+            prompt = prompt_dir / "prompt.txt"
+            prompt.write_text("legacy per-video prompt", encoding="utf-8")
+            with mock.patch.object(publish_prompts_github, "REPO_DIR", repo), mock.patch.object(
+                publish_prompts_github,
+                "_git",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ):
+                result = publish_prompts_github.publish(merged, [prompt], "legacy")
+
+            self.assertTrue(result["pushed"])
+            self.assertEqual(result["published"], 2)
+            self.assertEqual(len(result["raw_links"]), 2)
+            self.assertTrue(any("/prompts/" in link for link in result["raw_links"]))
 
     def test_v3_publish_keeps_prompt_when_candidate_comment_json_is_missing(self):
         with tempfile.TemporaryDirectory() as temp_dir:

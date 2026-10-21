@@ -12,6 +12,7 @@ from app.transcribe.multi_model import (
     TXT_PROMPT_MAIN,
     TXT_PROMPT_INDEX,
     _primary_srt_path,
+    _process_video_for_compare,
     _resume_start_index_from_existing_srts,
     _srt_to_plain_text,
     _write_parallel_prompt_index,
@@ -20,8 +21,13 @@ from app.transcribe.multi_model import (
 )
 
 
+def _default_primary_label():
+    spec = multi_model.parse_model_specs(None)[0]
+    return f"{spec['engine']}.{spec['model_size']}"
+
+
 class ParallelPromptIndexTests(unittest.TestCase):
-    def test_low_quality_audio_automatically_retries_with_language_detection(self):
+    def test_low_quality_text_is_retained_without_quality_retry(self):
         bad = {
             "text": "Sound Hodori\n" * 8,
             "engine": "faster_whisper",
@@ -61,23 +67,15 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 mock.Mock(),
             )
 
-        self.assertEqual(result["model_size"], "medium")
-        self.assertEqual(result["language"], "ko")
+        self.assertEqual(result, bad)
         self.assertEqual(result_path, "V1-0001_sample.wav")
-        self.assertTrue(retry["rerun_used"])
+        self.assertFalse(retry["rerun_used"])
         self.assertEqual(retry["rerun_reason"], "known_garbage")
-        self.assertEqual(retry["rerun_model"], "faster_whisper.medium")
-        self.assertEqual(retry["rerun_language"], "ko")
-        self.assertEqual(
-            [call.args[1]["model_size"] for call in transcribe.call_args_list],
-            ["medium", "medium"],
-        )
-        self.assertEqual(
-            [call.kwargs["config"]["asr"]["language"] for call in transcribe.call_args_list],
-            ["ja", "auto"],
-        )
+        self.assertTrue(retry["model_output_present"])
+        self.assertEqual(retry["retry_suppressed_reason"], "model_output_present")
+        transcribe.assert_called_once()
 
-    def test_auto_language_retry_ignores_retired_large_v3(self):
+    def test_repeated_phrase_text_is_retained_without_quality_retry(self):
         bad = {
             "text": "お疲れ様でした" * 12,
             "engine": "faster_whisper",
@@ -87,7 +85,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             "segments": [],
         }
         still_bad = dict(bad)
-        still_bad["language"] = "ko"
+        still_bad["text"] = "より良い認識結果"
         config = {
             "asr": {"language": "ja"},
             "songfind": {
@@ -112,10 +110,58 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 mock.Mock(),
             )
 
-        self.assertEqual(result["model_size"], "medium")
-        self.assertEqual(result["language"], "ja")
+        self.assertEqual(result, bad)
         self.assertFalse(retry["rerun_used"])
-        self.assertEqual(retry["rerun_model"], "")
+        self.assertTrue(retry["model_output_present"])
+        self.assertEqual(retry["retry_suppressed_reason"], "model_output_present")
+        transcribe.assert_called_once()
+
+    def test_empty_output_retries_once_with_same_model_and_auto_language(self):
+        empty = {
+            "text": "",
+            "engine": "faster_whisper",
+            "model_size": "medium",
+            "language": "ja",
+            "confidence": 0.0,
+            "segments": [],
+        }
+        good = {
+            "text": "雨上がりの街を歩いて君の声を思い出す明日の夜も歌う",
+            "engine": "faster_whisper",
+            "model_size": "medium",
+            "language": "ja",
+            "confidence": 0.8,
+            "segments": [],
+        }
+        config = {
+            "asr": {"language": "ja"},
+            "songfind": {
+                "quality_retry_max_attempts": 2,
+                "quality_retry_time_budget_sec": 120,
+                "quality_retry_models": "faster_whisper:large-v3",
+            },
+        }
+        medium = {"engine": "faster_whisper", "model_size": "medium"}
+
+        with mock.patch.object(
+            multi_model,
+            "_transcribe_with_spec",
+            side_effect=[empty, good],
+        ) as transcribe:
+            result, _result_path, retry = multi_model._transcribe_with_quality_retry(
+                Path("V1-0001_sample.wav"),
+                "V1-0001_sample.wav",
+                medium,
+                config,
+                "cuda",
+                mock.Mock(),
+            )
+
+        self.assertEqual(result, good)
+        self.assertTrue(retry["rerun_used"])
+        self.assertFalse(retry["model_output_present"])
+        self.assertEqual(retry["rerun_language"], "ja")
+        self.assertEqual(transcribe.call_count, 2)
         self.assertEqual(
             [call.args[1]["model_size"] for call in transcribe.call_args_list],
             ["medium", "medium"],
@@ -124,6 +170,62 @@ class ParallelPromptIndexTests(unittest.TestCase):
             [call.kwargs["config"]["asr"]["language"] for call in transcribe.call_args_list],
             ["ja", "auto"],
         )
+
+    def test_post_decode_error_keeps_raw_transcript_and_timestamped_srt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "V1-0001_sample.wav"
+            audio.write_bytes(b"wav")
+            (root / "srt").mkdir()
+            text = "雨上がりの街を歩いて君の声を思い出す"
+            transcription = {
+                "text": text,
+                "segments": [{"start": 0.0, "end": 2.0, "text": text}],
+                "engine": "faster_whisper",
+                "model_size": "medium",
+                "device": "cuda:0",
+                "confidence": 0.8,
+            }
+            retry_info = {
+                "rerun_reason": "",
+                "rerun_used": False,
+                "rerun_input_path": "",
+                "rerun_model": "",
+                "rerun_language": "",
+                "model_output_present": True,
+                "retry_suppressed_reason": "",
+            }
+            logger = mock.Mock()
+            with (
+                mock.patch.object(
+                    multi_model,
+                    "_transcribe_with_quality_retry",
+                    return_value=(transcription, str(audio), retry_info),
+                ),
+                mock.patch.object(
+                    multi_model,
+                    "ensure_segments_for_srt",
+                    side_effect=RuntimeError("segment validation failed"),
+                ),
+            ):
+                output = _process_video_for_compare(
+                    str(audio),
+                    [{"engine": "faster_whisper", "model_size": "medium"}],
+                    {},
+                    "cuda",
+                    "faster_whisper.medium",
+                    root / "prep",
+                    root / "screenshots",
+                    root / "srt",
+                    logger,
+                )
+            model = output["file_result"]["models"][0]
+            self.assertEqual(model["text"], text)
+            self.assertTrue(model["model_output_present"])
+            self.assertEqual(model["segments"], 1)
+            self.assertIn("segment validation failed", model["error"])
+            self.assertTrue(Path(model["srt_path"]).is_file(), logger.warning.call_args_list)
+            self.assertIn(text, Path(model["srt_path"]).read_text(encoding="utf-8"))
 
     def test_audio_input_skips_extract_before_separation(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -293,7 +395,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             "repeated_clause",
         )
 
-    def test_resume_treats_polluted_srt_as_unusable(self):
+    def test_resume_keeps_timestamped_polluted_srt_as_weak_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             srt_root = root / "srt"
@@ -324,7 +426,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
 
             self.assertEqual(
                 _resume_start_index_from_existing_srts(files, srt_root, "openai_whisper.medium"),
-                1,
+                2,
             )
 
     def test_resume_keeps_normal_repeated_chorus(self):
@@ -415,6 +517,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 self.assertIn("转写文本:", text)
 
     def test_batch_transcribe_compare_resumes_from_previous_srt(self):
+        primary_label = _default_primary_label()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output_root = root / "_lyrics_compare"
@@ -427,7 +530,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 files.append(str(video))
             for video in files[:4]:
                 write_srt(
-                    _primary_srt_path(srt_root, video, "moss.q4mix-v2"),
+                    _primary_srt_path(srt_root, video, primary_label),
                     [{"start": 0.0, "end": 1.0, "text": "ok"}],
                 )
             processed = []
@@ -467,7 +570,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             prompt_text = (output_root / TXT_PROMPT_MAIN).read_text(encoding="utf-8")
             self.assertIn("V1-0001_sample.mp4", prompt_text)
             self.assertIn("V1-0005_sample.mp4", prompt_text)
-            self.assertIn("existing_srt.moss.q4mix-v2", prompt_text)
+            self.assertIn(f"existing_srt.{primary_label}", prompt_text)
             self.assertNotIn("前面第 1 到", prompt_text)
 
     def test_existing_srt_prefill_preserves_exact_complete_prompt_bytes(self):
@@ -509,6 +612,7 @@ class ParallelPromptIndexTests(unittest.TestCase):
             self.assertEqual(prompt.stat().st_mtime_ns, before_mtime)
 
     def test_batch_transcribe_compare_skips_non_contiguous_existing_srts(self):
+        primary_label = _default_primary_label()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output_root = root / "_lyrics_compare"
@@ -521,9 +625,23 @@ class ParallelPromptIndexTests(unittest.TestCase):
                 files.append(str(video))
             for video in [files[0], files[2], files[3]]:
                 write_srt(
-                    _primary_srt_path(srt_root, video, "moss.q4mix-v2"),
+                    _primary_srt_path(srt_root, video, primary_label),
                     [{"start": 0.0, "end": 1.0, "text": "ok"}],
                 )
+            write_srt(
+                _primary_srt_path(srt_root, files[0], primary_label),
+                [
+                    {
+                        "start": 0.0,
+                        "end": 1.0,
+                        "text": (
+                            "10ヶ月前にタイムマシンを使いたい気持ちです。"
+                            "10ヶ月前に頑張ると決めたのに、もう10ヶ月経っているので、とってもびっくりです。"
+                            "babe Sephiray Period comment même invested next while школ"
+                        ),
+                    }
+                ],
+            )
             processed = []
             original = multi_model._process_video_for_compare
 

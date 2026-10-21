@@ -11,6 +11,48 @@ from scripts.resolve_timeline_sop_worker import (
 )
 
 
+def test_fresh_resolve_status_clears_stale_observer_errors():
+    receipt = {
+        "render_state": "timed_out",
+        "render_error": "stale PermissionError while another timeline receipt was written",
+        "error": "stale observer failure",
+        "render_job_id": "job-1",
+    }
+
+    resolve_timeline_sop_batch_worker._clear_stale_observer_errors(receipt)
+
+    assert receipt["render_state"] == "timed_out"
+    assert receipt["render_job_id"] == "job-1"
+    assert "render_error" not in receipt
+    assert "error" not in receipt
+    assert receipt["reconciled_observer_errors"] == [
+        {
+            "timestamp": receipt["reconciled_observer_errors"][0]["timestamp"],
+            "superseded_by": "fresh Resolve job status",
+            "render_error": "stale PermissionError while another timeline receipt was written",
+            "error": "stale observer failure",
+        }
+    ]
+
+
+def test_first_observed_rendering_status_sets_start_time_but_queued_does_not():
+    receipt = {"render_state": "queued"}
+
+    assert not resolve_timeline_sop_batch_worker._mark_render_started_from_observed_status(
+        receipt, "Ready", timestamp="2026-10-18T05:18:39.416+08:00", epoch=1792271919.416
+    )
+    assert "render_started_at" not in receipt
+
+    assert resolve_timeline_sop_batch_worker._mark_render_started_from_observed_status(
+        receipt, "Rendering", timestamp="2026-10-18T05:18:39.416+08:00", epoch=1792271919.416
+    )
+    assert receipt["render_started_at"] == "2026-10-18T05:18:39.416+08:00"
+    assert receipt["render_started_epoch"] == 1792271919.416
+    assert not resolve_timeline_sop_batch_worker._mark_render_started_from_observed_status(
+        receipt, "Rendering", timestamp="2026-10-18T05:18:49.416+08:00", epoch=1792271929.416
+    )
+
+
 def _source(source_name: str) -> dict:
     return {
         "video_id": "AAAAAAAAAAA",

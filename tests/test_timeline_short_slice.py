@@ -22,11 +22,11 @@ def _source_plan() -> dict:
     }
 
 
-def test_short_slice_threshold_excludes_under_15_and_keeps_exactly_15():
+def test_short_slice_threshold_excludes_15_and_under_and_keeps_over_15():
     durations = {VIDEO_ID: {31: 14.999, 32: 15.0, 33: 15.001}}
 
-    assert [item["event_number"] for item in short_slice_details(durations)[VIDEO_ID]] == [31]
-    assert importable_event_numbers(durations, VIDEO_ID) == {32, 33}
+    assert [item["event_number"] for item in short_slice_details(durations)[VIDEO_ID]] == [31, 32]
+    assert importable_event_numbers(durations, VIDEO_ID) == {33}
 
 
 def test_rendered_short_clip_is_removed_before_import_and_other_parts_remain(tmp_path: Path):

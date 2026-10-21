@@ -1,10 +1,12 @@
 """Publish a prompt and any available source-matched comments to the private GitHub repo.
 
-Copies the merged prompt, per-video prompts, and any available sanitized
-comment bodies into ``published_prompts/<YYYY-MM-DD>/<batch-root>/``. Comment
-JSON is candidate evidence only: missing or invalid comment metadata is
-reported as a warning and never blocks publishing the verified prompt. After
-push, the CLI prints raw GitHub links for one GPT handoff.
+Copies the merged prompt and any available sanitized comment bodies into
+``published_prompts/<YYYY-MM-DD>/<batch-root>/``. For a complete V3 prompt,
+source prompts are validation inputs only because their contents are already
+embedded in the merged file. Legacy non-V3 publishing may still copy individual
+prompts. Comment JSON is candidate evidence only: missing or invalid comment
+metadata is reported as a warning and never blocks publishing the verified
+prompt. After push, the CLI prints only the links needed for one GPT handoff.
 
 Usage:
     python scripts\\publish_prompts_github.py --root E:\\clip\\a --merged "E:\\clip\\a\\网页版GPT大搜歌提示词_V3.md" --comment-json "E:\\clip\\a\\youtube_comment_raw\\videoid12345.info.json"
@@ -243,10 +245,12 @@ def publish(
     copied: list[Path] = []
     comment_payloads: dict[str, dict[str, object]] = {}
     warnings: list[str] = []
+    merged_is_v3 = False
     if merged is not None and merged.is_file():
         try:
             prompt_text = merged.read_text(encoding="utf-8-sig")
             expected_video_ids = _v3_video_ids(prompt_text)
+            merged_is_v3 = expected_video_ids is not None
             if expected_video_ids is not None:
                 context_ids, incomplete_ids = _v3_context_source_ids(prompt_text)
                 input_source_ids = _source_prompt_video_ids(prompts)
@@ -315,14 +319,15 @@ def publish(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(merged.read_bytes())
         copied.append(target)
-    for prompt in prompts:
-        if not prompt.is_file():
-            continue
-        video_dir = prompt.parent.parent.name  # [date][id]ASR音频切片
-        target = target_root / "prompts" / video_dir / prompt.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(prompt.read_bytes())
-        copied.append(target)
+    if not merged_is_v3:
+        for prompt in prompts:
+            if not prompt.is_file():
+                continue
+            video_dir = prompt.parent.parent.name  # [date][id]ASR音频切片
+            target = target_root / "prompts" / video_dir / prompt.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(prompt.read_bytes())
+            copied.append(target)
     if comment_payloads:
         target = target_root / "comments" / "youtube_comments_merged.json"
         target.parent.mkdir(parents=True, exist_ok=True)

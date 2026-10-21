@@ -9,8 +9,11 @@ import subprocess
 import threading
 import wave
 import queue
+import time
 from pathlib import Path
 from typing import Any
+
+from scripts.moss_capi_common import adaptive_timeout_budget, write_transcript_diagnostic
 
 
 def _collect_segments(model, segment_wav: str, language: str) -> dict:
@@ -83,6 +86,22 @@ class _MossWslServer:
         self._model_path: str | None = None
         self._library_path: str | None = None
         self._model_root: str | None = None
+        self._adaptive_samples: list[dict[str, float]] = []
+        # Requests share one CUDA model context. Serialize the whole budget / infer /
+        # record transaction so concurrent callers never calculate from stale history.
+        self._adaptive_sample_lock = threading.Lock()
+
+    def adaptive_timeout(self, audio_seconds: float) -> dict[str, float | int | str]:
+        with self._lock:
+            return adaptive_timeout_budget(audio_seconds, list(self._adaptive_samples))
+
+    def record_completed_sample(self, audio_seconds: float, inference_seconds: float) -> None:
+        if audio_seconds <= 0 or inference_seconds <= 0:
+            return
+        with self._lock:
+            self._adaptive_samples.append(
+                {"audio_seconds": float(audio_seconds), "inference_seconds": float(inference_seconds)}
+            )
 
     def _stop(self) -> None:
         process = self._process
@@ -205,6 +224,7 @@ class _MossWslServer:
             if process is None or process.stdin is None:
                 raise RuntimeError("MOSS WSL worker failed to start")
             request_id = f"{os.getpid()}-{threading.get_ident()}-{threading.get_native_id()}"
+            request_started = time.monotonic()
             process.stdin.write(json.dumps({"id": request_id, "input": _windows_path_to_wsl(audio_path), "language": language}) + "\n")
             process.stdin.flush()
             result = self._next_json(timeout=timeout)
@@ -213,14 +233,560 @@ class _MossWslServer:
                 raise RuntimeError("MOSS WSL worker response id did not match request")
             if not result.get("ok"):
                 raise RuntimeError(str(result.get("error") or "MOSS WSL transcription failed"))
-            return result["result"]
+            completed = result["result"]
+            completed["_request_inference_seconds"] = round(time.monotonic() - request_started, 4)
+            return completed
 
 
 _MOSS_WSL_SERVER = _MossWslServer()
 atexit.register(_MOSS_WSL_SERVER._stop)
 
 
-def _transcribe_moss_wsl(
+COHERE_ASR_JA_REVISION = "8f1794e22b802731bdbf8ce53ff08f96a5af2bb4"
+COHERE_ASR_JA_CUDA_REFERENCE_RTF = 56.3173051 / 6400.0165625
+
+
+def _default_cohere_asr_paths() -> tuple[Path, Path, Path]:
+    repo_root = Path(__file__).resolve().parents[2]
+    bench_root = repo_root.parent / "asr_candidate_bench"
+    return (
+        bench_root / "cohere_venv" / "Scripts" / "python.exe",
+        bench_root
+        / "hf_home"
+        / "hub"
+        / "models--efwkjn--cohere-asr-ja"
+        / "snapshots"
+        / COHERE_ASR_JA_REVISION,
+        bench_root / "models" / "cohere_transcribe_03_2026_modelscope",
+    )
+
+
+class _CohereAsrServer:
+    """Keep the pinned Cohere model loaded in its Transformers 5 runtime."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen[str] | None = None
+        self._responses: queue.Queue[str | None] | None = None
+        self._runtime_key: tuple[str, str, str, str] | None = None
+        self._request_id = 0
+        self._successful_audio_seconds = 0.0
+        self._successful_inference_seconds = 0.0
+
+    def _stop_locked(self) -> None:
+        process = self._process
+        self._process = None
+        self._responses = None
+        self._runtime_key = None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+    def _start_locked(
+        self,
+        runtime_python: Path,
+        model_path: Path,
+        processor_path: Path,
+        device: str,
+    ) -> None:
+        runtime_key = (
+            str(runtime_python.resolve()),
+            str(model_path.resolve()),
+            str(processor_path.resolve()),
+            device,
+        )
+        if self._process is not None and self._runtime_key == runtime_key:
+            if self._process.poll() is None:
+                return
+            self._stop_locked()
+        else:
+            self._stop_locked()
+
+        worker_path = Path(__file__).resolve().parents[2] / "scripts" / "cohere_asr_worker.py"
+        for required in (runtime_python, model_path / "config.json", processor_path / "processor_config.json", worker_path):
+            if not required.is_file():
+                raise FileNotFoundError(f"Cohere ASR runtime file is missing: {required}")
+        command = [
+            str(runtime_python),
+            "-u",
+            str(worker_path),
+            "--server",
+            "--model-dir",
+            str(model_path),
+            "--processor-dir",
+            str(processor_path),
+            "--device",
+            device,
+        ]
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        env["HF_HUB_OFFLINE"] = "1"
+        env["TRANSFORMERS_OFFLINE"] = "1"
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=None,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=env,
+        )
+        responses: queue.Queue[str | None] = queue.Queue()
+
+        def read_stdout() -> None:
+            assert process.stdout is not None
+            try:
+                for line in process.stdout:
+                    responses.put(line)
+            finally:
+                responses.put(None)
+
+        threading.Thread(target=read_stdout, name="cohere-asr-stdout", daemon=True).start()
+        self._process = process
+        self._responses = responses
+        self._runtime_key = runtime_key
+        try:
+            line = responses.get(timeout=45.0)
+        except queue.Empty as exc:
+            self._stop_locked()
+            raise TimeoutError("Cohere ASR model did not finish loading within 45 seconds") from exc
+        if line is None:
+            exit_code = process.poll()
+            self._stop_locked()
+            raise RuntimeError(f"Cohere ASR worker exited during model load (exit_code={exit_code})")
+        try:
+            ready = json.loads(line)
+        except json.JSONDecodeError as exc:
+            self._stop_locked()
+            raise RuntimeError(f"Invalid Cohere ASR startup response: {line[:300]!r}") from exc
+        if ready.get("event") != "READY" or not ready.get("ok"):
+            message = str(ready.get("error") or ready)
+            self._stop_locked()
+            raise RuntimeError(f"Cohere ASR worker failed to load: {message}")
+        print(
+            f"ASR_MODEL_READY model=cohere_asr:ja revision={COHERE_ASR_JA_REVISION} "
+            f"device={ready.get('device')} load_seconds={float(ready.get('load_seconds') or 0):.3f}",
+            flush=True,
+        )
+
+    def _read_response_locked(self, timeout_seconds: float) -> dict[str, Any]:
+        if self._responses is None or self._process is None:
+            raise RuntimeError("Cohere ASR worker is not running")
+        try:
+            line = self._responses.get(timeout=timeout_seconds)
+        except queue.Empty as exc:
+            raise TimeoutError(f"Cohere ASR request exceeded {timeout_seconds:.3f} seconds") from exc
+        if line is None:
+            exit_code = self._process.poll()
+            raise RuntimeError(f"Cohere ASR worker exited unexpectedly (exit_code={exit_code})")
+        try:
+            return json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f"Invalid Cohere ASR worker response: {line[:300]!r}") from exc
+
+    @staticmethod
+    def _wav_duration_seconds(audio_path: Path) -> float:
+        try:
+            with wave.open(str(audio_path), "rb") as audio:
+                return audio.getnframes() / max(1.0, float(audio.getframerate()))
+        except (OSError, wave.Error):
+            return 180.0
+
+    def transcribe(
+        self,
+        audio_path: Path,
+        *,
+        language: str,
+        runtime_python: Path,
+        model_path: Path,
+        processor_path: Path,
+        device: str,
+    ) -> dict[str, Any]:
+        audio_seconds = self._wav_duration_seconds(audio_path)
+        with self._lock:
+            if self._successful_audio_seconds > 0:
+                rtf = self._successful_inference_seconds / self._successful_audio_seconds
+                baseline_samples = 1
+            else:
+                rtf = COHERE_ASR_JA_CUDA_REFERENCE_RTF
+                baseline_samples = 31
+            expected_seconds = max(0.0, audio_seconds * rtf)
+            timeout_seconds = max(15.0, expected_seconds * 2.0)
+            print(
+                f"ASR_ADAPTIVE_BUDGET model=cohere_asr:ja revision={COHERE_ASR_JA_REVISION} device={device} source={audio_path.name} "
+                f"audio_seconds={audio_seconds:.3f} baseline_samples={baseline_samples} "
+                f"rtf={rtf:.6f} expected_seconds={expected_seconds:.3f} "
+                f"timeout_seconds={timeout_seconds:.3f} retry_limit=1",
+                flush=True,
+            )
+            last_timeout: TimeoutError | None = None
+            for attempt in range(2):
+                self._start_locked(runtime_python, model_path, processor_path, device)
+                self._request_id += 1
+                request_id = self._request_id
+                request = {
+                    "id": request_id,
+                    "audio_path": str(audio_path.resolve()),
+                    "language": language,
+                }
+                assert self._process is not None and self._process.stdin is not None
+                self._process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+                self._process.stdin.flush()
+                started = time.monotonic()
+                try:
+                    response = self._read_response_locked(timeout_seconds)
+                except TimeoutError as exc:
+                    last_timeout = exc
+                    elapsed = time.monotonic() - started
+                    self._stop_locked()
+                    will_retry = attempt == 0
+                    print(
+                        f"ASR_ADAPTIVE_TIMEOUT model=cohere_asr:ja revision={COHERE_ASR_JA_REVISION} device={device} source={audio_path.name} "
+                        f"attempt={attempt + 1} elapsed_seconds={elapsed:.3f} "
+                        f"expected_seconds={expected_seconds:.3f} timeout_seconds={timeout_seconds:.3f} "
+                        f"retry={int(will_retry)}",
+                        flush=True,
+                    )
+                    if will_retry:
+                        continue
+                    raise TimeoutError(
+                        f"Cohere ASR exceeded its per-sample 2x adaptive budget twice; "
+                        f"audio_seconds={audio_seconds:.3f} expected_seconds={expected_seconds:.3f} "
+                        f"timeout_seconds={timeout_seconds:.3f}"
+                    ) from exc
+                if response.get("id") != request_id:
+                    self._stop_locked()
+                    raise RuntimeError("Cohere ASR worker returned a response for a different request")
+                if not response.get("ok"):
+                    raise RuntimeError(str(response.get("error") or "Cohere ASR inference failed"))
+                result = dict(response.get("result") or {})
+                inference_seconds = float(result.get("inference_seconds") or 0.0)
+                # Timed-out samples completed only after a retry are stability
+                # evidence, not clean throughput baselines for later budgets.
+                if attempt == 0:
+                    self._successful_audio_seconds += audio_seconds
+                    self._successful_inference_seconds += inference_seconds
+                result["adaptive_timeout"] = {
+                    "audio_seconds": round(audio_seconds, 3),
+                    "expected_seconds": round(expected_seconds, 3),
+                    "timeout_seconds": round(timeout_seconds, 3),
+                    "retry_count": attempt,
+                    "baseline_samples": baseline_samples,
+                    "rtf": round(rtf, 6),
+                }
+                print(
+                    f"ASR_ADAPTIVE_RESULT model=cohere_asr:ja revision={COHERE_ASR_JA_REVISION} device={device} source={audio_path.name} "
+                    f"status=transcript inference_seconds={inference_seconds:.3f} retry_count={attempt}",
+                    flush=True,
+                )
+                return result
+            raise last_timeout or TimeoutError("Cohere ASR ended without an inference result")
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+
+_COHERE_ASR_SERVER = _CohereAsrServer()
+atexit.register(_COHERE_ASR_SERVER.close)
+
+
+WHISPER_JA_760M_REVISION = "00daeaf3b79a85c5c52474147cc80b4370deae7f"
+WHISPER_JA_760M_CUDA_REFERENCE_RTF = 108.509 / 4069.15
+WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR = 3.0
+
+
+def _whisper_ja_760m_cuda_timeout_budget(
+    audio_seconds: float,
+    measured_rtf: float | None = None,
+) -> dict[str, float]:
+    """Build a conservative CUDA deadline without changing retry behavior.
+
+    A single unusually fast clip must not shrink the deadline below the
+    calibrated host rate. The extra headroom absorbs normal per-clip CUDA
+    variation; it is a task deadline, not a delay before retrying.
+    """
+    rtf = max(
+        WHISPER_JA_760M_CUDA_REFERENCE_RTF,
+        float(measured_rtf or 0.0),
+    )
+    expected_seconds = max(0.0, float(audio_seconds)) * rtf
+    timeout_seconds = max(15.0, expected_seconds * WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR)
+    return {
+        "rtf": rtf,
+        "expected_seconds": expected_seconds,
+        "timeout_seconds": timeout_seconds,
+    }
+
+
+def _default_whisper_ja_760m_paths() -> tuple[Path, Path]:
+    repo_root = Path(__file__).resolve().parents[2]
+    bench_root = repo_root.parent / "asr_candidate_bench"
+    return (
+        bench_root / "venv" / "Scripts" / "python.exe",
+        bench_root
+        / "hf_home"
+        / "hub"
+        / "models--efwkjn--whisper-ja-760M"
+        / "snapshots"
+        / WHISPER_JA_760M_REVISION,
+    )
+
+
+class _WhisperJa760mServer:
+    """Keep the pinned Transformers Whisper-JA model loaded for the CUDA lane."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen[str] | None = None
+        self._responses: queue.Queue[str | None] | None = None
+        self._runtime_key: tuple[str, str, str] | None = None
+        self._request_id = 0
+        self._successful_audio_seconds = 0.0
+        self._successful_inference_seconds = 0.0
+
+    def _stop_locked(self) -> None:
+        process, self._process = self._process, None
+        self._responses = None
+        self._runtime_key = None
+        if process is None or process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+    def _start_locked(self, runtime_python: Path, model_path: Path, device: str) -> None:
+        runtime_key = (str(runtime_python.resolve()), str(model_path.resolve()), device)
+        if self._process is not None and self._runtime_key == runtime_key:
+            if self._process.poll() is None:
+                return
+            self._stop_locked()
+        else:
+            self._stop_locked()
+
+        worker_path = Path(__file__).resolve().parents[2] / "scripts" / "whisper_ja_760m_worker.py"
+        for required in (runtime_python, model_path / "config.json", model_path / "model.safetensors", worker_path):
+            if not required.is_file():
+                raise FileNotFoundError(f"Whisper-JA 760M runtime file is missing: {required}")
+        env = os.environ.copy()
+        env.update(
+            {
+                "HF_HUB_OFFLINE": "1",
+                "TRANSFORMERS_OFFLINE": "1",
+                "PYTHONNOUSERSITE": "1",
+                "PYTHONIOENCODING": "utf-8",
+                "PYTHONUTF8": "1",
+                "PYTHONUNBUFFERED": "1",
+            }
+        )
+        process = subprocess.Popen(
+            [
+                str(runtime_python),
+                "-u",
+                str(worker_path),
+                "--server",
+                "--model-dir",
+                str(model_path),
+                "--device",
+                device,
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=None,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=env,
+        )
+        responses: queue.Queue[str | None] = queue.Queue()
+
+        def read_stdout() -> None:
+            assert process.stdout is not None
+            try:
+                for line in process.stdout:
+                    responses.put(line)
+            finally:
+                responses.put(None)
+
+        threading.Thread(target=read_stdout, name="whisper-ja-760m-stdout", daemon=True).start()
+        self._process = process
+        self._responses = responses
+        self._runtime_key = runtime_key
+        try:
+            line = responses.get(timeout=60.0)
+        except queue.Empty as exc:
+            self._stop_locked()
+            raise TimeoutError("Whisper-JA 760M model did not load within 60 seconds") from exc
+        if line is None:
+            exit_code = process.poll()
+            self._stop_locked()
+            raise RuntimeError(f"Whisper-JA 760M worker exited during model load (exit_code={exit_code})")
+        try:
+            ready = json.loads(line)
+        except json.JSONDecodeError as exc:
+            self._stop_locked()
+            raise RuntimeError(f"Invalid Whisper-JA 760M startup response: {line[:300]!r}") from exc
+        if ready.get("event") != "READY" or not ready.get("ok"):
+            message = str(ready.get("error") or ready)
+            self._stop_locked()
+            raise RuntimeError(f"Whisper-JA 760M worker failed to load: {message}")
+        if str(ready.get("revision") or "") != WHISPER_JA_760M_REVISION:
+            self._stop_locked()
+            raise RuntimeError("Whisper-JA 760M worker loaded an unexpected model revision")
+        print(
+            f"ASR_MODEL_READY model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
+            f"device={ready.get('device')}",
+            flush=True,
+        )
+
+    def _read_response_locked(self, timeout_seconds: float) -> dict[str, Any]:
+        if self._responses is None or self._process is None:
+            raise RuntimeError("Whisper-JA 760M worker is not running")
+        try:
+            line = self._responses.get(timeout=timeout_seconds)
+        except queue.Empty as exc:
+            raise TimeoutError(f"Whisper-JA 760M request exceeded {timeout_seconds:.3f} seconds") from exc
+        if line is None:
+            exit_code = self._process.poll()
+            raise RuntimeError(f"Whisper-JA 760M worker exited unexpectedly (exit_code={exit_code})")
+        try:
+            return json.loads(line)
+        except json.JSONDecodeError as exc:
+            context_start = max(0, exc.pos - 80)
+            context_end = min(len(line), exc.pos + 80)
+            raise RuntimeError(
+                "Invalid Whisper-JA 760M worker response "
+                f"(reason={exc.msg!r}, position={exc.pos}, line_length={len(line)}, "
+                f"char_code=U+{ord(line[exc.pos]):04X}, "
+                f"context={ascii(line[context_start:context_end])})"
+            ) from exc
+
+    @staticmethod
+    def _wav_duration_seconds(audio_path: Path) -> float:
+        try:
+            with wave.open(str(audio_path), "rb") as audio:
+                return audio.getnframes() / max(1.0, float(audio.getframerate()))
+        except (OSError, wave.Error):
+            return 180.0
+
+    def transcribe(
+        self,
+        audio_path: Path,
+        *,
+        language: str,
+        runtime_python: Path,
+        model_path: Path,
+        device: str,
+    ) -> dict[str, Any]:
+        audio_seconds = self._wav_duration_seconds(audio_path)
+        with self._lock:
+            if self._successful_audio_seconds > 0:
+                measured_rtf = self._successful_inference_seconds / self._successful_audio_seconds
+                baseline_samples = 1
+            else:
+                measured_rtf = None
+                baseline_samples = 31
+            budget = _whisper_ja_760m_cuda_timeout_budget(audio_seconds, measured_rtf)
+            rtf = budget["rtf"]
+            expected_seconds = budget["expected_seconds"]
+            timeout_seconds = budget["timeout_seconds"]
+            print(
+                f"ASR_ADAPTIVE_BUDGET model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
+                f"device={device} source={audio_path.name} audio_seconds={audio_seconds:.3f} "
+                f"baseline_samples={baseline_samples} rtf={rtf:.6f} expected_seconds={expected_seconds:.3f} "
+                f"timeout_seconds={timeout_seconds:.3f} timeout_factor={WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR:.1f} retry_limit=1",
+                flush=True,
+            )
+            self._start_locked(runtime_python, model_path, device)
+            for attempt in range(2):
+                if attempt:
+                    self._start_locked(runtime_python, model_path, device)
+                self._request_id += 1
+                request_id = self._request_id
+                assert self._process is not None and self._process.stdin is not None
+                self._process.stdin.write(
+                    json.dumps(
+                        {"id": request_id, "audio_path": str(audio_path.resolve()), "language": language},
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+                self._process.stdin.flush()
+                started = time.monotonic()
+                try:
+                    response = self._read_response_locked(timeout_seconds)
+                except TimeoutError as exc:
+                    elapsed = time.monotonic() - started
+                    self._stop_locked()
+                    will_retry = attempt == 0
+                    print(
+                        f"ASR_ADAPTIVE_TIMEOUT model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
+                        f"device={device} source={audio_path.name} attempt={attempt + 1} "
+                        f"elapsed_seconds={elapsed:.3f} timeout_seconds={timeout_seconds:.3f} retry={int(will_retry)}",
+                        flush=True,
+                    )
+                    if will_retry:
+                        continue
+                    raise TimeoutError(
+                        f"Whisper-JA 760M exceeded its per-sample 3x conservative budget twice; "
+                        f"audio_seconds={audio_seconds:.3f} expected_seconds={expected_seconds:.3f} "
+                        f"timeout_seconds={timeout_seconds:.3f}"
+                    ) from exc
+                if response.get("id") != request_id:
+                    worker_pid = self._process.pid if self._process else None
+                    self._stop_locked()
+                    raise RuntimeError(
+                        "Whisper-JA 760M worker returned a response for a different request "
+                        f"(expected_id={request_id!r}, received_id={response.get('id')!r}, "
+                        f"worker_pid={worker_pid!r})"
+                    )
+                if not response.get("ok"):
+                    raise RuntimeError(str(response.get("error") or "Whisper-JA 760M inference failed"))
+                result = dict(response.get("result") or {})
+                if str(result.get("revision") or "") != WHISPER_JA_760M_REVISION:
+                    self._stop_locked()
+                    raise RuntimeError("Whisper-JA 760M result revision does not match the selected weights")
+                inference_seconds = float(result.get("inference_seconds") or 0.0)
+                if attempt == 0 and inference_seconds > 0:
+                    self._successful_audio_seconds += audio_seconds
+                    self._successful_inference_seconds += inference_seconds
+                result["adaptive_timeout"] = {
+                    "audio_seconds": round(audio_seconds, 3),
+                    "expected_seconds": round(expected_seconds, 3),
+                    "timeout_seconds": round(timeout_seconds, 3),
+                    "retry_count": attempt,
+                    "baseline_samples": baseline_samples,
+                    "rtf": round(rtf, 6),
+                }
+                print(
+                    f"ASR_ADAPTIVE_RESULT model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
+                    f"device={device} source={audio_path.name} inference_seconds={inference_seconds:.3f} retry_count={attempt}",
+                    flush=True,
+                )
+                return result
+            raise RuntimeError("Whisper-JA 760M retry loop ended without a result")
+
+    def close(self) -> None:
+        with self._lock:
+            self._stop_locked()
+
+
+_WHISPER_JA_760M_SERVER = _WhisperJa760mServer()
+atexit.register(_WHISPER_JA_760M_SERVER.close)
+
+
+def _transcribe_moss_wsl_unlocked(
     segment_wav: str,
     model_size: str,
     language: str,
@@ -245,36 +811,129 @@ def _transcribe_moss_wsl(
             audio_seconds = audio.getnframes() / max(1.0, float(audio.getframerate()))
     except (OSError, wave.Error):
         audio_seconds = 180.0
-    timeout = max(300, int(audio_seconds * 2.5) + 180)
-    result = _MOSS_WSL_SERVER.request(
-        audio_path,
-        language,
-        model_path=model_path,
-        library_path=library_path,
-        worker_path=worker_path,
-        timeout=timeout,
+    budget = _MOSS_WSL_SERVER.adaptive_timeout(audio_seconds)
+    timeout = float(budget["timeout_seconds"])
+    print(
+        f"ASR_ADAPTIVE_BUDGET model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+        f"audio_seconds={audio_seconds:.3f} baseline_samples={budget['baseline_samples']} "
+        f"rtf={float(budget['rtf']):.6f} expected_seconds={float(budget['expected_seconds']):.3f} "
+        f"timeout_seconds={timeout:.3f} retry_limit=1",
+        flush=True,
     )
-    if not result.get("text") or not result.get("segments"):
-        if str(language).strip().lower() != "auto":
-            print(
-                f"ASR_LANGUAGE_AUTO_REVIEW source={audio_path.name} reason=no_timestamped_segments",
-                flush=True,
-            )
+    timeout_retry_count = 0
+    completed_inference_seconds = 0.0
+    timed_out_seconds = 0.0
+    result: dict[str, Any] | None = None
+    diagnostic_attempts: list[dict[str, Any]] = []
+    for timeout_attempt in range(2):
+        attempt_elapsed = 0.0
+        attempt_started = time.monotonic()
+        remaining = timeout
+        try:
             result = _MOSS_WSL_SERVER.request(
                 audio_path,
-                "auto",
+                language,
                 model_path=model_path,
                 library_path=library_path,
                 worker_path=worker_path,
-                timeout=timeout,
+                timeout=remaining,
             )
-        if not result.get("text") or not result.get("segments"):
-            raise RuntimeError(
-                "MOSS returned no timestamped transcription segments after one language=auto review"
+            request_elapsed = float(result.pop("_request_inference_seconds", 0.0))
+            attempt_elapsed += request_elapsed
+            remaining = timeout - attempt_elapsed
+            diagnostic_attempts = [{"language": language, **result}]
+            if (not result.get("text") or not result.get("segments")) and str(language).strip().lower() != "auto":
+                if remaining <= 0:
+                    raise TimeoutError(f"MOSS adaptive sample budget exhausted after {attempt_elapsed:.1f}s")
+                print(
+                    f"ASR_LANGUAGE_AUTO_REVIEW source={audio_path.name} reason=no_timestamped_segments",
+                    flush=True,
+                )
+                result = _MOSS_WSL_SERVER.request(
+                    audio_path,
+                    "auto",
+                    model_path=model_path,
+                    library_path=library_path,
+                    worker_path=worker_path,
+                    timeout=remaining,
+                )
+                attempt_elapsed += float(result.pop("_request_inference_seconds", 0.0))
+                diagnostic_attempts.append({"language": "auto", **result})
+            completed_inference_seconds = attempt_elapsed
+            break
+        except TimeoutError as exc:
+            attempt_elapsed = max(attempt_elapsed, time.monotonic() - attempt_started)
+            timed_out_seconds += attempt_elapsed
+            will_retry = timeout_attempt == 0
+            print(
+                f"ASR_ADAPTIVE_TIMEOUT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+                f"attempt={timeout_attempt + 1} elapsed_seconds={attempt_elapsed:.3f} "
+                f"expected_seconds={budget['expected_seconds']:.3f} timeout_seconds={timeout:.3f} "
+                f"retry={int(will_retry)} reason={type(exc).__name__}",
+                flush=True,
             )
+            if timeout_attempt == 0:
+                timeout_retry_count = 1
+                continue
+            print(
+                f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+                f"status=terminal_timeout retry_count={timeout_retry_count} "
+                f"attempted_seconds={timed_out_seconds:.3f} baseline_samples={budget['baseline_samples']}",
+                flush=True,
+            )
+            raise TimeoutError(
+                f"MOSS sample exceeded adaptive timeout twice; audio_seconds={audio_seconds:.3f} "
+                f"timeout_seconds={timeout:.3f} attempted_seconds={timed_out_seconds:.3f} "
+                f"baseline_samples={budget['baseline_samples']}"
+            ) from exc
+    if result is None:
+        raise RuntimeError("MOSS adaptive-timeout loop ended without a result")
+    if timeout_retry_count == 0:
+        _MOSS_WSL_SERVER.record_completed_sample(audio_seconds, completed_inference_seconds)
+    result["inference_seconds"] = round(completed_inference_seconds, 4)
+    result["adaptive_timeout"] = {
+        **budget,
+        "timeout_retry_count": timeout_retry_count,
+        "inference_seconds": round(completed_inference_seconds, 4),
+    }
+    print(
+        f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+        f"status={'timestamped_transcript' if result.get('text') and result.get('segments') else 'no_timestamped_transcript'} "
+        f"inference_seconds={completed_inference_seconds:.3f} retry_count={timeout_retry_count}",
+        flush=True,
+    )
+    if not result.get("text") or not result.get("segments"):
+        error_message = "MOSS returned no timestamped transcription segments after one language=auto review"
+        diagnostic = write_transcript_diagnostic(
+            audio_path.parent,
+            audio_path.stem,
+            source_name=audio_path.name,
+            model="moss:q4mix-v2",
+            attempts=diagnostic_attempts,
+            error=error_message,
+            )
+        raise RuntimeError(
+            f"{error_message}; raw_output_present={str(diagnostic['raw_output_present']).lower()} "
+            f"raw_output_characters={diagnostic['raw_output_characters']} "
+            f"parsed_segments={diagnostic['parsed_segment_count']} "
+            f"diagnostic={audio_path.parent / diagnostic['diagnostic_path']}"
+        )
+    if len(diagnostic_attempts) > 1:
         result["language_review"] = "auto_after_empty_output"
     result.update({"engine": "moss", "model_size": model_size, "device": "wsl2-cuda"})
     return result
+
+
+def _transcribe_moss_wsl(
+    segment_wav: str,
+    model_size: str,
+    language: str,
+    model_root: str | None,
+) -> dict:
+    # The shared WSL model accepts only one request at a time. Keep adaptive budget
+    # selection and history update inside the same serialized sample transaction.
+    with _MOSS_WSL_SERVER._adaptive_sample_lock:
+        return _transcribe_moss_wsl_unlocked(segment_wav, model_size, language, model_root)
 
 
 def transcribe_ja(
@@ -285,7 +944,69 @@ def transcribe_ja(
     device: str = "auto",
     model_root: str | None = None,
     num_workers: int = 1,
+    cohere_runtime_python: str | None = None,
+    cohere_model_path: str | None = None,
+    cohere_processor_path: str | None = None,
+    whisper_runtime_python: str | None = None,
+    whisper_model_path: str | None = None,
 ) -> dict:
+    if engine == "whisper_transformers":
+        if model_size not in {"ja_760m", "760m", WHISPER_JA_760M_REVISION}:
+            raise ValueError(f"Unsupported Whisper-JA 760M model selector: {model_size}")
+        default_python, default_model = _default_whisper_ja_760m_paths()
+        runtime_python = Path(
+            whisper_runtime_python
+            or os.environ.get("SONG_ASR_WHISPER_JA_760M_PYTHON")
+            or default_python
+        )
+        model_path = Path(
+            whisper_model_path
+            or os.environ.get("SONG_ASR_WHISPER_JA_760M_MODEL")
+            or default_model
+        )
+        run_device = "cuda" if device == "auto" else device
+        if run_device not in {"cuda", "cpu"}:
+            raise ValueError(f"Unsupported Windows Whisper-JA 760M device: {run_device}")
+        result = _WHISPER_JA_760M_SERVER.transcribe(
+            Path(segment_wav),
+            language=language,
+            runtime_python=runtime_python,
+            model_path=model_path,
+            device=run_device,
+        )
+        result["engine"] = "whisper_transformers"
+        result["model_size"] = "ja_760m"
+        return result
+    if engine == "cohere_asr":
+        if os.name != "nt":
+            raise RuntimeError("Cohere-ASR-JA local inference is configured for Windows CUDA; Mac uses the distributed MPS worker.")
+        if model_size not in {"ja", COHERE_ASR_JA_REVISION}:
+            raise ValueError(f"Unsupported Cohere-ASR-JA model selector: {model_size}")
+        default_python, default_model, default_processor = _default_cohere_asr_paths()
+        runtime_python = Path(
+            cohere_runtime_python
+            or os.environ.get("SONG_ASR_COHERE_PYTHON")
+            or default_python
+        )
+        model_path = Path(
+            cohere_model_path
+            or os.environ.get("SONG_ASR_COHERE_MODEL")
+            or default_model
+        )
+        processor_path = Path(
+            cohere_processor_path
+            or os.environ.get("SONG_ASR_COHERE_PROCESSOR")
+            or default_processor
+        )
+        run_device = "cuda" if device == "auto" else device
+        return _COHERE_ASR_SERVER.transcribe(
+            Path(segment_wav),
+            language=language,
+            runtime_python=runtime_python,
+            model_path=model_path,
+            processor_path=processor_path,
+            device=run_device,
+        )
     if engine == "moss":
         return _transcribe_moss_wsl(segment_wav, model_size, language, model_root)
     if engine != "faster_whisper":

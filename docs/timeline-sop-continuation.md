@@ -28,6 +28,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
 - `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；低于 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
+- 核对合集路由时，以该回执 `import_result.sessions[]` 中与 `session_id` 一致的活动会话 `fields.season_id` / `section_id`（兼容 camelCase）为实际值；不能把顶层汇总的空值直接解释为无合集，也不能只凭 `route_preview` 宣称实际路由完成。
 - 多时间线批次保留每条时间线独立可复制的 V3 小提示词。若实际使用父批次合并提交，按原输入顺序聚合全部子时间线来源 ID，并核对父级清单、完整上下文和新的 `submitted` 回执；若按子时间线分别提交，则逐条核对子提示词、上下文和各自新的 `submitted` 回执，不要求不存在的父级合并文件或回执。无论采用哪条路径，缺少一个子时间线的有效回执都不能算整批 GPT 完成。批次完成报告使用 `timeline_batch_timing_report.md`，分别列出 Resolve 实际渲染、排队等待、Biliup 最终队列回读和 GPT 提交时刻。
 - 收据停在 `dispatching`、`import_request_in_flight` 或 `reconciling` 时，先从实时 `list_sessions`、`get_session` 和 `list_upload_queue` 读取稿件来源、模板、分P文件名/数量与队列文件名。完整匹配后补齐回执；稿件已存在但只缺少部分文件时，仅向该会话追加实时读回确认缺少的文件；稿件完整而队列缺项时，使用应用的幂等入队操作并重新读取队列。只有连续至少 3 次成功实时读取且累计至少 20 秒确认本次稿件和队列都不存在，才允许一次受限重试。服务暂时离线时保留 `reconciling` 并在服务恢复后继续读取；不得只凭历史回执宣称结果不明，也不得因读回失败盲目重放。不要用历史同源投稿核验替代这项单次任务结果追踪。
 - 该工作线在所有成片已出现在 Biliup 上传队列时已经完成；不需要等待文件传输或投稿。
@@ -35,6 +36,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 ### ASR → 私库提示词 → GPT
 
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
+- 分布式状态清单由多主机进度回调并发更新；原子 JSON 写入需串行并使用每次唯一的临时文件名，对 Windows 短暂共享冲突做有界即时重试。若某主机状态写入失败，先以任务 ID、可用带时间戳正文和 ASR 完整性回执对账；只补缺少有效正文的任务，不重复识别。
 - ASR 回执不完整时，续跑复用已落盘的低质量弱证据 SRT，并仅补跑没有可用 SRT 的任务；弱证据标记继续进入提示词。
 - Mac worker 已返回批次结果但本地归档未完成时，只重试同一远端结果回读：常驻会话与单次 worker 的单次 SSH tar 读取均限 30 秒，失败立即无次数上限重试，不重复 ASR。远端批次目录须保留到非空归档及 `result.json`/revision 核验通过；回读未确认时不能清理远端结果或把该批任务重新派发。
 - MOSS 单曲时限按同一运行时此前首轮成功样本的加权 RTF 计算，预算为当前音频的预计推理秒数乘 2，冷启动默认最多 300 秒；只有实际超时才允许同一输入重试一次，第二次超时记终态。弱质量、已有 SRT 或单纯缺时间戳不触发重识别。ASR 包装进程与父级批次协调器不设自动尝试次数上限。进程失败、超时或无正文结果都从同一运行目录持续恢复，只补缺少可用 SRT 的输入并复用已完成结果；检查点失败、超时或无正文后立即从同一检查点续跑，不设尝试次数上限或退避。ASR lane 仅在完整性校验通过的终态回执到达后完成，未完成时不发布/提交 GPT；任何失败或跳过都不能作为完成。
@@ -80,7 +82,8 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 从 README 的“时间线编号SOP.ouc”入口进入 [时间线编号 SOP](timeline-number-sop.md)，本指南只负责中断后的读回与续跑。最终报告应由 `scripts/timeline_number_sop.py` 在 `_finish_run` 确认所有必需工作线终态后生成；改报告内容先检查 `_write_timing_report`、`RunLedger.record` 和 `inspect_timeline_run`。双机 ASR 的任务/批次事件来自 `app/transcribe/distributed.py` 的 `emit_progress` 和 `distributed_asr_events.jsonl`；上传、预传、模型加载和推理拆分应按原始字段分别报告。
 
 - 若外层状态落后，但 `distributed_asr_run.json` 显示完整且每个必需 SRT 与 V3 提示词仍在，可用 `asr_completion_reconciliation_receipt.json` 记录逐项校验、来源哈希和异常；不要伪造或覆盖原始 worker 日志。基于重建摘要续跑时，只有通过 `_parse_asr_terminal_json` 的完整性校验才能完成 ASR lane。
-- 若恢复回执提供 `final_successful_dispatch_job_id`，主机分配数、速度和墙钟表只统计该成功派发；失败/重试/超时仍按完整原始事件日志累计，端间尾差仍标作待核。保留原始事件路径，并在报告里说明重建依据。
+- 双机汇总必须从 `host_dispatch_finished` 和逐任务事件重建，不能把 manifest 中最后一批的 `completed/failed` 当成整端计数。主批次失败只在同 job 的任务 ID 后续出现成功回执时计为已恢复；报告仍分别列出主批次失败与回退成功，不得把失败数折叠为零。若恢复回执提供 `final_successful_dispatch_job_id`，分配、速度和墙钟只统计该派发；失败/重试/超时仍按完整事件累计，端间尾差仍标作待核。
+- 若事件显示空闲端因最短不可拆分任务形成明显长尾，先核算活跃端完成当前批次并清空完整剩余队列的 ETA 与空闲端完成最短任务的 ETA。仅在活跃端至少快 5% 或 1 秒时允许它继续领取队列，并要求 `host_pool_claim_deferred` 留下队列、速率与 ETA；否则空闲端应立即领取。不得抢占运行中任务，也不得把这类尾差只记录而不核查调度原因。
 
 接手相关代码时，先读取当前 SOP、此处的交接路由、目标运行目录的 `timeline_sop_state.json`、ASR 终态日志及 `distributed_asr_run.json`/事件日志，再决定要改哪一层。只修改报告或计时行为时，不重跑 Resolve、Biliup 导入或网页 GPT；不批量回填历史运行。若用户当前要求修正本轮报告，且运行回执证明计时字段错误，可重生成本轮报告并明确保留更正依据。完成代码变更后同步更新 [SOP 的日志与计时章节](timeline-number-sop.md#日志与计时) 和 README 的入口说明，并在交接中写明具体函数、回执路径、已做改动与下一步。
 

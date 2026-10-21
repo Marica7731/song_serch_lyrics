@@ -18,8 +18,8 @@ separation:
   model: htdemucs
 
 asr:
-  engine: moss
-  model_size: q4mix-v2
+  engine: whisper_transformers
+  model_size: ja_760m
   language: ja
 
 melody:
@@ -37,7 +37,7 @@ identify:
 
 fallback:
   enabled: true
-  engine: faster_whisper
+  engine: whisper_transformers
   export_csv: true
   export_json: true
   export_txt: true
@@ -60,6 +60,11 @@ fusion:
   confidence_weight: 0.05
 
 paths:
+  whisper_ja_760m_runtime_python: "G:/codex-work/asr_candidate_bench/venv/Scripts/python.exe"
+  whisper_ja_760m_model_path: "G:/codex-work/asr_candidate_bench/hf_home/hub/models--efwkjn--whisper-ja-760M/snapshots/00daeaf3b79a85c5c52474147cc80b4370deae7f"
+  cohere_asr_ja_runtime_python: "G:/codex-work/asr_candidate_bench/cohere_venv/Scripts/python.exe"
+  cohere_asr_ja_model_path: "G:/codex-work/asr_candidate_bench/hf_home/hub/models--efwkjn--cohere-asr-ja/snapshots/8f1794e22b802731bdbf8ce53ff08f96a5af2bb4"
+  cohere_asr_ja_processor_path: "G:/codex-work/asr_candidate_bench/models/cohere_transcribe_03_2026_modelscope"
   model_root: "D:/music_id_models"
   cache_root: "D:/music_id_cache"
   output_root: "C:/Users/终焉/Documents/Codex/song_serch_lyrics/data/outputs"

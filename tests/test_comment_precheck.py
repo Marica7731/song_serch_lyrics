@@ -739,12 +739,12 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertEqual(check.expected_count, 3)
         self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "use_comment", "use_comment"])
-        self.assertIn("本地切片数量少 1 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定", check.reasons)
+        self.assertIn("本地有效切片数量少 1 个；仅影响本地 ASR 执行，不影响 ALE/EDL 评论覆盖判定", check.reasons)
         self.assertIsNone(targets)
         self.assertIsNone(file_targets)
         self.assertIsNone(command)
 
-    def test_ordered_matching_does_not_let_short_previous_event_steal_exact_next_comment(self):
+    def test_short_previous_event_is_ignored_and_does_not_steal_next_comment(self):
         events = [
             TimelineEvent(1, "Timeline 1", "abc123DEF45", "source.mp4", "0:00:00", "0:01:00", "0:52:02", "0:55:02"),
             TimelineEvent(2, "Timeline 1", "abc123DEF45", "source.mp4", "0:01:00", "0:01:03", "0:55:02", "0:55:05"),
@@ -765,10 +765,10 @@ class CommentSourceDriftTests(unittest.TestCase):
             max_time_drift_seconds=120,
         )
 
-        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "needs_asr", "use_comment"])
+        self.assertEqual([item.decision for item in check.slice_decisions], ["use_comment", "ignored_small_slice", "use_comment"])
         self.assertEqual(
             check.slice_decisions[1].reason,
-            "存在未对齐评论候选，疑似评论时间戳错误或切片边界冲突",
+            "片段不超过 15 秒，不进入 ASR/GPT",
         )
         self.assertEqual(check.slice_decisions[2].song, "右肩の蝶")
 
@@ -845,7 +845,7 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertTrue(check.slice_decisions[1].local_file_path.endswith("V1-0002_sample.mp4"))
         self.assertEqual(check.decision, "comment_candidate_complete")
         self.assertEqual(_slice_decision_to_dict(check.slice_decisions[1])["event_number"], 2)
-        self.assertIn("已忽略 1 段本地小碎片/短切片", check.reasons)
+        self.assertIn("已排除 1 段不超过 15 秒的短片段", check.reasons)
         self.assertIn("01. Song 1 - Artist 1", text)
         self.assertIn("02. Song 3 - Artist 3", text)
         self.assertNotIn("未确定", text)
@@ -877,7 +877,7 @@ class CommentSourceDriftTests(unittest.TestCase):
             )
 
         self.assertAlmostEqual(_event_duration_seconds(event), 8.9)
-        self.assertEqual(decisions[0].decision, "needs_asr")
+        self.assertEqual(decisions[0].decision, "ignored_small_slice")
 
     def test_ignored_edl_events_file_filters_manual_bad_slice(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1675,8 +1675,20 @@ class CommentSourceDriftTests(unittest.TestCase):
 
     def test_missing_artist_candidate_is_not_dropped_when_it_matches_edl_time(self):
         events = [
-            TimelineEvent(idx, "Timeline 1", "videoid", f"src{idx}.mp4", src, "0:00:00", src, "0:00:00")
-            for idx, src in enumerate(["0:10:00", "0:20:00", "0:30:00"], 1)
+            TimelineEvent(
+                idx,
+                "Timeline 1",
+                "videoid",
+                f"src{idx}.mp4",
+                "0:00:00",
+                "0:01:00",
+                src_in,
+                src_out,
+            )
+            for idx, (src_in, src_out) in enumerate(
+                [("0:10:00", "0:11:00"), ("0:20:00", "0:21:00"), ("0:30:00", "0:31:00")],
+                1,
+            )
         ]
         comments = [
             CommentSong("0:10:00", "Song 1", "Artist 1", ""),
@@ -2581,6 +2593,8 @@ class CommentSourceDriftTests(unittest.TestCase):
             command_text = command.read_text(encoding="utf-8") if command else ""
             self.assertIn("transcribe-files-compare", command_text)
             self.assertIn("ASR需要转写_切片targets.txt", command_text)
+            self.assertIn("--models whisper_transformers:ja_760m", command_text)
+            self.assertIn("--primary-model whisper_transformers.ja_760m", command_text)
             self.assertNotIn("batch-transcribe-compare", command_text)
             self.assertNotIn("ASR需要转写_文件夹targets.txt", command_text)
 

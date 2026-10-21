@@ -19,15 +19,17 @@
 - 最终完整时间戳歌单副本放在 `E:\clip`；上传进度、ASR/GPT、命名回读、正式投稿分开验收和续跑。
 - 歌单归档同步到本仓库私库 `songlists/<来源视频日期>/`，并在对应日期归档记录保存来源、SHA-256、文件大小和核验结果；`published_prompts/` 只存提示词。只暂存歌单与对应归档记录，推送后读回远端文件并核对 SHA-256/大小；归档不触发投稿。
 - 视觉补证是独立于 ASR 的证据车道。取帧只能从 ALE/EDL 指向的原始视频及其源时间范围生成；不得从 ASR 音频切片、渲染切片或 ASR 清单定位截图，也不得把截图处理安排成 ASR 结束后的必经步骤。已知未确认歌目时，按完整来源 ID 和 EDL 事件号独立取帧；ALE/EDL 不含该项时，使用用户确认的原视频绝对时间范围，并在清单中如实标注来源。
-- EDL 时长小于 15 秒的切片不送入 ASR，也不进入 GPT 提示词；Resolve 完成后、Biliup 导入前只删除该事件对应的成片，保留同来源其他有效切片。删除结果写入可追溯回执。
+- EDL 时长不超过 15 秒的切片不送入 ASR，也不进入 GPT 提示词；Resolve 完成后、Biliup 导入前只删除该事件对应的成片，保留同来源其他有效切片。删除结果写入可追溯回执。
 - 使用 `scripts/extract_edl_original_video_evidence.py` 从原视频生成截图与 `original_video_visual_evidence.json`；ALE/EDL 不含目标段时，使用同一命令的 `--video-path`、`--start-seconds`、`--duration-seconds` 和 `--time-source` 参数按原片绝对时间直接取帧。输出根目录须可由视觉审阅代理写入。清单记录原视频路径、来源时间、时间依据、采样设置、截图路径及失败原因。视觉审阅代理可在同一输出根目录写复核报告与歌单副本；不限制为只读权限。视觉失败不得阻塞 ASR、上传或投稿。
 - 抽样优先包含片段开头 0、2、5、10、20、30 秒，后续定期间隔和片尾帧；短区间只取有效时间点。视觉模型直接判断图片并写出证据报告；如需文字识别，可作为辅助，但不能把 OCR 结果当作确认，也不能由作词、作曲、制作署名推断演唱者。
 - 画面文字只是歌曲识别的辅助线索。标题卡可帮助确认曲名；作词、作曲、制作或字幕署名不能单独证明演唱者。识别提示词必须同时注明这条边界。
 - 联动投稿标题沿用固定字段顺序：`联动歌切 YYYY-MM-DD 翻译后的联动名称 频道名 × 频道名 × 频道名`。字段之间使用空格，合作人名之间使用 ` × `；保留短且可识别的名称，删去冗长罗马字别名。稿件标题不得与对话标题混淆。
 - 时间线编号 SOP 分别计时两条独立工作线：Resolve→Biliup 线以所有成片进入上传队列为终态；自动语音识别→私库提示词→网页 GPT 线以桥回读 `submitted` 为终态。记录各自起止时间、检查点、耗时和结果；不等待 GPT 回答、文件传输完成或用户投稿。
+- 编号 SOP 的文档入口是 README.md 中“时间线编号SOP.ouc”对应的 `docs/timeline-number-sop.md`；中断与跨会话交接见 `docs/timeline-sop-continuation.md`。最终耗时报告的实现入口是 `scripts/timeline_number_sop.py` 的 `_write_timing_report`、`_finish_run`、`inspect_timeline_run`，双机事件入口是 `app/transcribe/distributed.py` 的 `emit_progress`。修改这些行为时沿正式入口读当前回执、改对应代码并同步更新上述 SOP/交接文档，不要随意另找文档或改写历史运行产物。
 - Mac ASR 的飞书通知只发送本次时间线最终远端清理结果；分配、识别进度、质量检查和中间清理只写控制台/运行日志。ASR 最终异常中断由 wrapper 发异常通知。最终清理通知按时间线运行目录持久化去重，自动恢复不得重复推送。
 - 网页 GPT 只有在本轮 `submitted` 回执落盘后才发送一次中文成功通知；通知回执保存在 `gpt_submission_notice.json`，自动恢复读取已提交回执时补发未完成通知，不重复发送 GPT 提示词。一次提交成功后必须关闭本轮所有后续标签页/任务创建路径；同一运行目录的 GPT 交接由进程间锁串行化。
-- DOpus 工具栏“时间线编号SOP”收单个编号、闭区间或编号列表（例如 `23`、`18-21`、`18,20,23`），按输入顺序逐条完成 SOP，某条失败后继续后续编号；每条时间线在同一 Resolve 项目中按时间线名称编号正则精确匹配，不依赖媒体夹路径或媒体夹同名项。每条运行先导出 ALE/EDL 并启动 4500 Individual Clips 渲染，再立即并行启动自动语音识别；低于 15 秒的事件在识别清单中排除。渲染源文件夹达到 ALE/EDL 预期片数并稳定后，先清理短片段成片，再逐来源调用 Biliup 万能导入路由，核对模板、合集、分 P 数与实时队列。协调进程异常退出时从同一运行目录的已完成检查点自动续跑，不重新执行已确认完成的渲染、导入或提示词提交；每个来源都须有终态回执。各时间线独立写入运行目录，批次另有 `batch_manifest.json` 汇总；Biliup 会话沿用用户设置的自动投稿开关，SOP 不修改该开关，并按实际回执报告投稿状态。
+- DOpus 工具栏“时间线编号SOP”收单个编号、闭区间或编号列表（例如 `23`、`18-21`、`18,20,23`），按输入顺序逐条完成 SOP，某条失败后继续后续编号；每条时间线在同一 Resolve 项目中按时间线名称编号正则精确匹配，不依赖媒体夹路径或媒体夹同名项。每条运行先导出 ALE/EDL 并启动 4500 Individual Clips 渲染，再立即并行启动自动语音识别；不超过 15 秒的事件在识别清单中排除。渲染源文件夹达到 ALE/EDL 预期片数并稳定后，先清理短片段成片，再逐来源调用 Biliup 万能导入路由，核对模板、合集、分 P 数与实时队列。协调进程异常退出时从同一运行目录的已完成检查点自动续跑，不重新执行已确认完成的渲染、导入或提示词提交；每个来源都须有终态回执。各时间线独立写入运行目录，批次另有 `batch_manifest.json` 汇总；Biliup 会话沿用用户设置的自动投稿开关，SOP 不修改该开关，并按实际回执报告投稿状态。
+- 双机 ASR 每次只调整共享队列中尚未开始的任务，不能抢占运行中或重新派发已完成任务。空闲端有可领任务时通常立即领取；唯一的尾部例外是按本轮实测速率和 setup 估算，另一端从当前批次结束后清空整个队列的 ETA 明显早于空闲端完成最短单曲的 ETA（至少快 5% 或 1 秒）。该情况下由运行端继续领取共享队列，并写 `host_pool_claim_deferred`，记录两端速率、队列音频、双方 ETA 和判定余量；不能静默等待，也不能把单端长尾直接视作正常。
 - 编号 SOP 的最终提示词要在真实 V3 上下文齐备后重新合并；识别完成后用现有私库 Git 发布器推送提示词，并附上可用的评论 JSON 候选证据，再把 raw 链接一次性发到仅绑定 127.0.0.1 的网页 GPT 桥。评论 JSON 缺失或无效时只记警告并跳过评论文件，不得阻挡 V3 提示词发布或 GPT 发送。提交成功只证明用户消息已发送，不代表 GPT 已读取私链；该工作线仍以 `submitted` 为终态，不等待回答或私链读取校验。
 - V3 命名上下文必须为每个输入来源生成恰好一项，使用运行清单与 `G:\VTUBER` 原始来源资料中的真实标题、日期、模板路由和展开后标题骨架。`E:\clip\a` 仅作为 Resolve 成片及 Biliup 导入目录，不得作为来源日期或自动语音识别输入。命中合集但没有专属模板时使用独立配置的“命中合集但无专属模板”标题设置；未命中合集时使用独立配置的万能导入兜底标题设置，二者不得串用，也不得把无合集来源默认送到“群友推荐”模板。只有正常清单与来源资料映射因代码问题失败时，才按视频 ID 回查作为最后兜底，并保留错误与恢复记录；错误必须自动修复并重试，不能把失败或跳过记作完成。发布前核对输入与 V3 的 video_id 集合及顺序完全一致，并核对每项全部必需字段。
 - 网页 GPT 任务顺序必须是桥就绪后先入队，再由扩展服务工作线程轮询、领取任务并创建非活动 ChatGPT 标签页，最后由页面确认用户消息已提交。工作线程启动不等于领取任务；没有 `extension_pending_polled`/`job_offered` 证据时，不得记为已派发或声称已创建标签。没有标签时先读取本轮实时桥健康状态和诊断日志，不能等待不存在的页面，也不能用旧运行回执推断当前状态。Vivaldi 服务工作线程请求可能省略 `Origin`；仅在浏览器提供 `Sec-Fetch-Mode: cors` 且 `Sec-Fetch-Dest: empty` 时接受无来源头请求，仍拒绝网页来源、页面导航和 `no-cors` 请求。
@@ -55,15 +57,20 @@
 - **评论区 HTTP 429**：`scripts/fetch_comments_firefox_cookies.py --all-missing` 用 yt-dlp + Firefox cookie 抓评论，写入 `youtube_comment_raw/<id>.info.json`，再重跑评论预检即可。别用旧 `E:\DOWNLOAD\cookies.txt`（失效）。
 - **复合/插入事件缺源**：EDL 行 `src_in=00:00:00:00` 且无 `Source File Path` 时，fallback 到渲染切片 `V1-xxxx_<id>.mp4`（`build_slice_plan` 已处理：源时长超出就整片，否则 `-ss 0` 正常切）。
 - **残缺 WAV**：materialize 探测到 0 时长/无音频流自动删了重建（`CorruptOutputError`），不用管。
-- **当前 ASR 默认**：全文件识别批处理和直接 Python CLI 均显式使用 MOSS Transcribe-Diarize Q4Mix-v2（`--models moss:q4mix-v2 --primary-model moss.q4mix-v2 --remote-asr-model moss:q4mix-v2`）。Windows 通过 WSL2 CUDA 运行常驻 C API worker，启动时强制 `MTD_DEVICE=cuda` 并校验运行日志实际选择 `CUDA0`；Mac 使用 Metal worker。两端权重 SHA256 必须是 `e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2`，保留模型原生分段时间戳。Windows CUDA 运行库位于被忽略的 `.runtime/moss/wsl-cuda/lib/`，需能通过 `/usr/lib/wsl/lib` 加载 Windows GPU 驱动。全文件识别使用 Q4Mix-v2 校准的双机分配比例 0.228；不得传入 Whisper Small 或沿用其吞吐数据。吞吐历史必须按模型和运行时配置隔离；旧 WSL CPU、small 或 MLX 数据不能覆盖 CUDA/Metal 分配。ASR 默认只对同一权重做一次 `language=auto` 复核；不能调用 Whisper large-v3 自动补跑或让它阻塞主流程。
+- **当前 ASR 默认**：`config.yaml` 与 DOpus 全流程入口固定使用 `whisper_transformers:ja_760m`、revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`；Windows 使用既有 Transformers CUDA 环境，Mac 复用既有 Transformers MPS 环境和本地权重。启动与结果回执均核对 revision；运行时缺失或 revision 不符时明确失败，不回退 Whisper Small、Cohere 或 large-v3。该模型输出原生时间戳 token，但时间边界尚无人工真值验证。Cohere 与 MOSS 是历史候选，不是当前默认。
+- **双机任务分配**：优化目标是最短端到端墙钟时间，不是两端任务数相同或固定 Windows/Mac 完成比例。使用共享任务队列；Windows 首批有同模型/同设备且 30 天内的速率记录时，最多按约 120 秒预测推理时间选种子批次；无匹配记录时目标约 120 秒音频，至少 2 项、最多 8 项，且最多取初始音频总量的约四分之一（小队列按实际可用任务数分配）。Mac 首批最多领取 1 项作为本轮速度探针，其余未开始任务留在共享队列。后续以本轮各端实测速率动态领取互斥批次，任何一端完成批次或转为空闲时都核对两端速度、队列余量、当前任务和 ETA，再只领取未开始项。Mac 仅当本批预计会在对端当前批次结束前完成，且下批工作能放入剩余窗口时才预传；不能放入时记录 `host_pool_prefetch_deferred` 并把任务留在共享队列，不用最小超长任务强行超额预传。自动模式下 Windows 不等待 Mac 连通性预检，Mac 在自己的首批启动时预检；Mac 失败项只由 Windows 兜底一次。对生产默认 Whisper-JA 760M，Windows 与 Mac worker 都应跨动态批次复用已加载模型；Mac 首批传输与模型启动并行，当前批推理期间最多预打包、上传一个已从共享队列保留的后续批次，下一批开始前核对批次号与任务 ID。预传失败时保留已分配任务并退回批次开始时的普通上传，不丢任务或重复分配。各端完成后只清理本次运行的精确临时目录，原始 WAV 不动。持续记录打包/上传、模型加载、推理、回传、预传等待与清理耗时；分配依据包含本轮速率和启动/传输成本，不把传输视作零成本。质量启发式不触发重复识别。
 - **低质量弱证据**：`RESUME_BLOCKING_QUALITY_REASONS` 含 `repeated_phrase`（勿加 `repeated_clause`，会误伤正常重复副歌）。这些是启发式标签，不代表转写不可用；保留主 ASR 正文并把低质量标记写入提示词。
+- **续跑与终态**：分布式 ASR 只把缺少带时间戳正文的切片列为待跑；质量启发式只能标注结果，不能触发重识别。音频优先流程保留当前模型配置的空结果复核行为。ASR wrapper、父级批次协调器和启动器在失败、超时或无正文时，立即从同一检查点无次数上限地续跑；只补缺少可用带时间戳正文的输入并复用已完成结果。ASR 检查点恢复不得加入退避或动态等待；只有完整性校验通过的 ASR 终态回执才完成识别并允许进入 GPT。正常运行期间的状态轮询间隔不构成恢复退避。
+- **批次计时**：`timeline_sop_timing_report.md` 是单时间线报告；批次最终还要生成 `timeline_batch_timing_report.md`。批次报告分开列各 Resolve 实际渲染起止与合计、批次 T0 到最后 Biliup 队列回读的墙钟、首条导入派发至最后回读的导入窗口，以及单独的 GPT `submitted` 时间。Biliup 终点取每个来源的成功导入/队列回读与完整 Source Name 分组确认，不能用后续协调器记账时间覆盖；重开其它 lane 时复用完成的导入回执，不重开已完成的 Biliup lane。
+- **单曲自适应超时**：Windows/CUDA 的 Whisper-JA 760M 使用 `max(同进程成功首轮实测 RTF, 校准 RTF)` 作为估算 RTF，再按 `max(15 秒, 预计秒数 × 3)` 设单次推理截止；校准 RTF 为 4069.15 秒音频 / 108.509 秒推理。这样单个异常快样本不会把 273 秒左右的歌曲预算压回 15 秒并误杀。Mac/MPS Whisper-JA 与现有 Cohere worker 仍按同 revision、同设备的首轮样本估算并使用 `max(15 秒, 预计秒数 × 2)`；Mac MPS 冷启动参照为 RTF 0.23684984，来自 Timeline 37/38 的成功首轮样本（4094.949 秒音频 / 969.888 秒推理，Resolve 渲染负载下），失败超时尝试不纳入。不得再用旧的 MPS RTF 0.0534374（来自不匹配的旧记录）。单曲超时后的即时同歌重试仍为一次；第二次真实超时记该首失败并继续，普通推理错误和歌词质量标签不触发重试。包装器/检查点恢复不设尝试次数上限或退避；它与单曲推理截止是两层不同机制。超时样本及重试后才成功的样本不进入后续速率基线；逐首记录预算、实际尝试耗时和重试次数。MOSS C API 另按 `scripts/moss_capi_common.py` 的有界冷启动规则运行。
+- **Resolve 批次观察器状态**：同一共享批次只复用一个 Resolve 状态观察器；Resolve 的 `Ready`、`Queued`、`Pending` 是已排队状态，必须记为 `queued`，不能当作超时或据此新建重复渲染。首次观察到 `Rendering` 时写入缺失的 `render_started_at/epoch`，让按来源组导入不被空启动时间永久挡住。原子替换状态回执遇到短暂 `PermissionError` 时使用有限重试；新的 Resolve 状态读回会清除当前回执中过时的观察器错误，并将其保留在 `reconciled_observer_errors`；运行中的状态文件由观察器负责写入，不手工覆盖。
 
 ## 关键文件
 
 - `run_comment_timestamp_precheck.bat`：wrapper（启动、失败发飞书、CUDA teardown 校验）。
 - `app/cli.py`：`full-folder-identify` 主流程 + 大提示词合并（`_merge_gpt_prompt`/`_build_edl_timeline_text`）+ 达芬奇监控。
 - `scripts/materialize_edl_audio_slices.py`：ALE/EDL → WAV 切片。
-- `app/transcribe/distributed.py`：Windows+Mac 双机 ASR（实测吞吐动态分配 + 共享工作池）。
+- `app/transcribe/distributed.py`：Windows+Mac 双机 ASR（同模型实测吞吐分配 + Windows 兜底）。
 - `scripts/send_feishu_notice.py`：飞书通知（使用专用“时间线”机器人，不复用总控 hub）；收件人标识必须在被忽略的本机配置中明确设置，可使用当前应用 `open_id`、同开发者 `union_id`、`user_id`、`email` 或 `chat_id`，禁止跨应用复用 `MY_FEISHU_OPEN_ID`。
 - `scripts/fetch_comments_firefox_cookies.py`：Firefox cookie 抓评论区（解 429）。
 - `scripts/upgrade_weak_evidence_asr.py`：对弱证据片段做定向补转录，默认使用 MOSS Q4Mix-v2。

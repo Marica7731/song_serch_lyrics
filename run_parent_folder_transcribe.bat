@@ -38,7 +38,7 @@ echo Parent folders may expand into first-level video folders, for example E:\cl
 echo Use this only when that is intentional.
 echo.
 
-py -3.11 -m app.cli batch-transcribe-compare %TARGET_ARGS% --recursive --models openai_whisper:medium --primary-model openai_whisper.medium --device auto --language auto --num-workers 1 --parallel-prompt-groups
+py -3.11 -m app.cli batch-transcribe-compare %TARGET_ARGS% --recursive --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language auto --num-workers 1 --parallel-prompt-groups
 
 echo.
 echo Finished.
