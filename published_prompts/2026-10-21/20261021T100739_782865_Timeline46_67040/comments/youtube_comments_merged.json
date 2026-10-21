@@ -1,0 +1,30 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "rbwxJ7f-O_8",
+      "source_url": "https://www.youtube.com/watch?v=rbwxJ7f-O_8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "💙タイムスタンプ Timestamps🪶\n3:18 Start\n1:49:23 💲スーパーありがとうタイム🐈‍⬛\n\n🪽セットリスト Setlist🩵\n·˖♫┈┈┈••✦••┈┈┈♫˖·\n\n1. 7:53 春泥棒 (Spring Thief) / ヨルシカ (Yorushika)\n2. 17:32 空中アクアリウム (Kuuchuu Aquarium) / 40mP (40mP)\n3. 24:51 天ノ弱 (Ama no Jaku) / 164 (164)\n4. 32:30 トリノコシティ (Torinoko City) / 40mP (40mP)\n5. 42:07 朝を呑む (To Take in the Morning) / バルーン (balloon)\n6. 51:24 Palette (Palette) / ゆよゆっぺ (Yuyoyuppe)\n7. 59:14 死んでしまったのだろうか (Did I End Up Dying) / Guiano (Guiano)\n8. 1:08:07 妄想感傷代償連盟 (MKDR) / DECO＊27(DECO＊27)\n9. 1:21:11 花の塔 (Flower Tower) / さユり (Sayuri)\n10. 1:32:13 灰色と青 (Haiiro to Ao) / 米津玄師 (Kenshi Yonezu) ft. 菅田将暉 (Masaki Suda)\n11. 1:41:57 へび (Snake) / ヨルシカ (Yorushika)\n12. 2:00:55 赤猫 (Akaneko) / 水曜日のカンパネラ (WEDNESDAY CAMPANELLA)\n\n·˖♫┈┈┈••✦••┈┈┈♫˖·"
+        },
+        {
+          "text": "朝歌枠おつねのでした🪽🩵\nねのさんの綺麗な歌声と、朝にピッタリな爽やかな曲のおかげで、最高の1日を過ごせます\n「死んでしまったのだろうか」は、ねのさんのおかげで知ることが出来た曲なので、今回も聴けてうれしかったです:_nice::_onpu:"
+        },
+        {
+          "text": "おつねの！！！\n朝活歌枠ありがとうございます！\nねののお陰で一日の始まりが幸せです！！\n本当にありがとうございます！！\n最高でした！！！"
+        },
+        {
+          "text": "歌枠おつねのでした〜！\n朝からカワイイ爽やかな歌声ありがと〜！"
+        },
+        {
+          "text": "今日も早起きだから、Rustは流したまま寝て、歌枠は作業用BGMみたいに仕事しながら聴いた。\n挨拶くらいはしたかったんだけど、運転中だったからハートだけ送ったよ……！😭\n\nいっぱい配信頑張ったぶん、美味しいものいっぱい食べて、風邪をひかないようにガードも頑張ってね！！🥳"
+        }
+      ]
+    }
+  ]
+}
