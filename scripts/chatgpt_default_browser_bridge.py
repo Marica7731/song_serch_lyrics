@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import ipaddress
 import json
 import os
@@ -36,6 +37,9 @@ DEFAULT_DIAGNOSTICS_PATH = Path(
         r"G:\codex-work\_timeline_sop_runs\_chatgpt_default_browser_bridge\diagnostics.jsonl",
     )
 )
+ASR_TIMESTAMP_RUNS_ROOT = Path(
+    r"G:\codex-work\song_serch_lyrics\run_artifacts\single_video_timestamps"
+).resolve()
 DIAGNOSTIC_EVENTS = {
     "extension_worker_started",
     "content_script_loaded",
@@ -349,9 +353,12 @@ class DiagnosticStore:
 class JobBroker:
     """In-memory local handoff queue. Prompt bodies are never logged or persisted."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, allowed_answer_root: Path = ASR_TIMESTAMP_RUNS_ROOT) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, dict[str, Any]] = {}
+        self._client_requests: dict[str, dict[str, str]] = {}
+        self._client_tab_requests: dict[str, dict[str, str]] = {}
+        self._allowed_answer_root = Path(allowed_answer_root).resolve()
         self._queue: collections.deque[str] = collections.deque()
         self._tab_requests: dict[str, dict[str, Any]] = {}
         self._extension_seen_at = 0.0
@@ -468,10 +475,26 @@ class JobBroker:
                 "pending_jobs": sum(job["status"] in ACTIVE_JOB_STATUSES for job in self._jobs.values()),
             }
 
-    def request_tab(self, *, timeline_number: int) -> dict[str, str]:
+    def request_tab(self, *, timeline_number: int, client_request_id: str = "") -> dict[str, str]:
         if not isinstance(timeline_number, int) or not 1 <= timeline_number <= 999:
             raise BridgeError("Timeline number is outside 1–999")
+        client_key = str(client_request_id or "").strip()
+        if client_key and not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", client_key):
+            raise BridgeError("Client tab request identifier contains unsupported characters")
         with self._lock:
+            if client_key:
+                previous = self._client_tab_requests.get(client_key)
+                if previous:
+                    if previous["timeline_number"] != str(timeline_number):
+                        raise BridgeError("Client tab request identifier was reused for another timeline")
+                    existing = self._tab_requests.get(previous["request_id"])
+                    if not existing:
+                        raise BridgeError("The prior tab request is no longer available; do not create a replacement")
+                    return {
+                        "request_id": previous["request_id"],
+                        "status": str(existing["status"]),
+                        "idempotent_replay": "true",
+                    }
             request_id = secrets.token_urlsafe(18)
             now = time.monotonic()
             self._tab_requests[request_id] = {
@@ -482,6 +505,11 @@ class JobBroker:
                 "created_monotonic": now,
                 "status_at": now,
             }
+            if client_key:
+                self._client_tab_requests[client_key] = {
+                    "request_id": request_id,
+                    "timeline_number": str(timeline_number),
+                }
             return {"request_id": request_id, "status": "queued"}
 
     def pending_tab_requests(self, *, extension_version: str = "") -> list[dict[str, Any]]:
@@ -591,6 +619,9 @@ class JobBroker:
         message: str,
         project_id: str = "",
         prepared_tab_request_id: str = "",
+        client_request_id: str = "",
+        capture_answer: bool = False,
+        answer_output_path: str = "",
     ) -> dict[str, str]:
         text = str(message or "")
         if not text.strip() or len(text) > 100_000:
@@ -600,7 +631,60 @@ class JobBroker:
         project = str(project_id or "").strip()
         if project and not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", project):
             raise BridgeError("Configured ChatGPT Project ID contains unsupported characters")
+        client_key = str(client_request_id or "").strip()
+        if client_key and not re.fullmatch(r"[A-Za-z0-9_-]{1,96}", client_key):
+            raise BridgeError("Client request identifier contains unsupported characters")
+        capture_answer = bool(capture_answer)
+        resolved_answer_path: Path | None = None
+        if capture_answer:
+            candidate = Path(str(answer_output_path or "")).resolve()
+            try:
+                candidate.relative_to(self._allowed_answer_root)
+            except ValueError as exc:
+                raise BridgeError("Answer capture path must be inside the ASR timestamp run directory") from exc
+            if not candidate.parent.is_dir():
+                raise BridgeError("Answer capture directory must already exist")
+            resolved_answer_path = candidate
+        elif answer_output_path:
+            raise BridgeError("Answer output path requires capture_answer=true")
+
+        request_fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "timeline_number": timeline_number,
+                    "message": text,
+                    "project_id": project,
+                    "prepared_tab_request_id": prepared_tab_request_id,
+                    "capture_answer": capture_answer,
+                    "answer_output_path": str(resolved_answer_path or ""),
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
         with self._lock:
+            if client_key:
+                prior = self._client_requests.get(client_key)
+                if prior:
+                    if prior["fingerprint"] != request_fingerprint:
+                        raise BridgeError("Client request identifier was reused with different handoff content")
+                    existing = self._jobs.get(prior["job_id"])
+                    if not existing:
+                        raise BridgeError("The prior handoff outcome is no longer available; do not create a replacement job")
+                    return {
+                        "job_id": existing["job_id"],
+                        "status": existing["status"],
+                        "idempotent_replay": "true",
+                    }
+            if capture_answer and resolved_answer_path is not None:
+                if resolved_answer_path.exists():
+                    raise BridgeError("Answer capture destination already exists")
+                if any(
+                    job.get("answer_output_path") == str(resolved_answer_path)
+                    for job in self._jobs.values()
+                ):
+                    raise BridgeError("Answer capture destination is already assigned to another job")
             if prepared_tab_request_id:
                 tab_request = self._tab_requests.get(prepared_tab_request_id)
                 if (
@@ -621,6 +705,12 @@ class JobBroker:
                 "created_monotonic": now,
                 "status_at": now,
                 "answer": "",
+                "capture_answer": capture_answer,
+                "answer_output_path": str(resolved_answer_path or ""),
+                "answer_capture_status": "pending" if capture_answer else "not_requested",
+                "answer_captured_at": None,
+                "answer_sha256": None,
+                "answer_bytes": None,
                 "conversation_url": "",
                 "error": "",
                 "prepared_tab_request_id": prepared_tab_request_id,
@@ -639,6 +729,11 @@ class JobBroker:
                 result["prepared_tab_request_id"] = prepared_tab_request_id
                 if self._jobs[job_id]["extension_version"]:
                     result["extension_version"] = self._jobs[job_id]["extension_version"]
+            if client_key:
+                self._client_requests[client_key] = {
+                    "fingerprint": request_fingerprint,
+                    "job_id": job_id,
+                }
             return result
 
     def pending_for_extension(self, *, extension_version: str = "") -> dict[str, Any]:
@@ -661,6 +756,8 @@ class JobBroker:
                 except ValueError:
                     pass
                 item = {"job_id": job["job_id"], "timeline_number": job["timeline_number"]}
+                if job.get("capture_answer"):
+                    item["capture_answer"] = True
                 if job.get("prepared_tab_request_id"):
                     item["prepared_tab_request_id"] = job["prepared_tab_request_id"]
                 jobs.append(item)
@@ -815,6 +912,72 @@ class JobBroker:
                 "http_status": job.get("http_status"),
             }
 
+    def capture_answer(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise BridgeError("Answer capture payload must be a JSON object")
+        job_id = str(payload.get("job_id") or "")
+        answer = str(payload.get("answer") or "")
+        answer_bytes = answer.encode("utf-8")
+        if not answer.strip():
+            raise BridgeError("Captured ChatGPT answer is empty")
+        if len(answer_bytes) > 500_000:
+            raise BridgeError("Captured ChatGPT answer exceeds the 500 KB limit")
+        answer_sha256 = hashlib.sha256(answer_bytes).hexdigest()
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or job.get("status") != "submitted":
+                raise BridgeError("Answer capture must match a submitted ChatGPT job")
+            if not job.get("capture_answer") or not job.get("answer_output_path"):
+                raise BridgeError("This ChatGPT job did not request answer capture")
+            if job.get("answer_capture_status") == "captured":
+                if job.get("answer_sha256") != answer_sha256:
+                    raise BridgeError("A different answer was already captured for this ChatGPT job")
+                return {
+                    "job_id": job_id,
+                    "accepted": True,
+                    "status": "captured",
+                    "answer_sha256": answer_sha256,
+                    "answer_bytes": len(answer_bytes),
+                    "idempotent_replay": True,
+                }
+
+            path = Path(job["answer_output_path"])
+            try:
+                path.relative_to(self._allowed_answer_root)
+            except ValueError as exc:
+                raise BridgeError("Stored answer capture path is outside the allowed run directory") from exc
+            if path.exists():
+                raise BridgeError("Answer capture destination already exists")
+            temporary = path.with_name(f".{path.name}.{job_id}.tmp")
+            try:
+                with temporary.open("xb") as stream:
+                    stream.write(answer_bytes)
+                    stream.flush()
+                temporary.replace(path)
+            except OSError as exc:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise BridgeError("Could not persist the captured answer to its run directory") from exc
+            captured_at = time.time()
+            job.update(
+                {
+                    "answer_capture_status": "captured",
+                    "answer_captured_at": captured_at,
+                    "answer_sha256": answer_sha256,
+                    "answer_bytes": len(answer_bytes),
+                }
+            )
+            return {
+                "job_id": job_id,
+                "accepted": True,
+                "status": "captured",
+                "answer_sha256": answer_sha256,
+                "answer_bytes": len(answer_bytes),
+                "answer_captured_at": captured_at,
+            }
+
     def fail_closed_tab(self, job_id: str) -> dict[str, Any]:
         with self._lock:
             self._expire_stale_locked()
@@ -901,6 +1064,10 @@ class JobBroker:
                     "finished_at",
                     "submission_proof",
                     "http_status",
+                    "answer_capture_status",
+                    "answer_captured_at",
+                    "answer_sha256",
+                    "answer_bytes",
                 )
                 if key in job
             }
@@ -1077,16 +1244,20 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     message=str(payload.get("message") or ""),
                     project_id=str(payload.get("project_id") or ""),
                     prepared_tab_request_id=prepared_tab_request_id,
+                    client_request_id=str(payload.get("client_request_id") or ""),
+                    capture_answer=payload.get("capture_answer") is True,
+                    answer_output_path=str(payload.get("answer_output_path") or ""),
                 )
-                DIAGNOSTICS.record(
-                    {
-                        "event": "runner_job_queued",
-                        "stage": "runner",
-                        "outcome": "queued",
-                        "timeline_number": int(payload.get("timeline_number") or 0),
-                        "job_id": result["job_id"],
-                    }
-                )
+                if result.get("idempotent_replay") != "true":
+                    DIAGNOSTICS.record(
+                        {
+                            "event": "runner_job_queued",
+                            "stage": "runner",
+                            "outcome": "queued",
+                            "timeline_number": int(payload.get("timeline_number") or 0),
+                            "job_id": result["job_id"],
+                        }
+                    )
                 self._write_json(202, result)
                 return
 
@@ -1097,7 +1268,10 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 if not isinstance(payload, dict):
                     raise BridgeError("Tab preparation request must be a JSON object")
                 timeline_number = int(payload.get("timeline_number") or 0)
-                result = BROKER.request_tab(timeline_number=timeline_number)
+                result = BROKER.request_tab(
+                    timeline_number=timeline_number,
+                    client_request_id=str(payload.get("client_request_id") or ""),
+                )
                 DIAGNOSTICS.record(
                     {
                         "event": "runner_tab_open_requested",
@@ -1128,6 +1302,13 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     error_code = "handoff_timeout"
                 result = BROKER.timeout_job(job_id, error_code=error_code)
                 self._write_json(200, result)
+                return
+
+            if path == "/extension/answer":
+                origin = self._extension_origin()
+                payload = self._read_json(600_000)
+                result = BROKER.capture_answer(payload)
+                self._write_json(200, result, origin=origin)
                 return
 
             if path == "/extension/next":

@@ -80,6 +80,8 @@ Biliup 导入回执中的实际合集/分区 ID 优先从 `run_universal_import`
 
 旧的 `scripts/setup_chatgpt_web2api.ps1` 和 `scripts/start_chatgpt_web2api.ps1` 入口现已停用，只返回说明且不修改配置、不启动服务或浏览器。GitHub 写入继续走仓库现有的私库发布器，不另存 GitHub 凭据。
 
+需要单独运行“只给 ASR 文本与时间码时，网页 GPT 能否识别歌曲并推断起止点”时，使用 `scripts/asr_only_gpt_timestamp.py <BV号>` 或双击 `run_asr_only_gpt_timestamp.bat`；完整运行与恢复说明见[ASR-only GPT 时间戳流程](asr-only-gpt-timestamp-test.md)。该流程在本地回收本轮新会话回答，并将确定项归档到私库；只有 ASR-only job 显式请求时才回读答案。它不进入本节的 Resolve/Biliup/V3 生产工作线，常规 Timeline SOP 仍以新的 `submitted` 回执为 GPT 线终态，不等待回答。
+
 可在 `config/timeline_sop.local.json` 写入 ChatGPT Project ID，让扩展在后台标签页切换到指定项目；该文件已加入 Git 忽略列表。无 Project ID 时会在后台标签页中新建会话。
 
 桥不可用时识别、Resolve 渲染和 Biliup 导入仍继续；GPT 线只记为失败或不确定，不影响 Resolve→Biliup 线。桥的 `queued`、`offered`、`accepted`、`submitting` 都不是完成；只有 `submitted` 才是发送终态。

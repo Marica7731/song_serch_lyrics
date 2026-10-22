@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Timeline SOP ChatGPT Handoff",
-  "version": "1.4.3",
-  "description": "Relays timeline SOP prompts in inactive ChatGPT tabs in the existing default browser profile.",
+  "version": "1.5.0",
+  "description": "Relays timeline SOP prompts and optionally captures replies for explicitly opted-in ASR-only jobs.",
   "permissions": [
     "alarms",
     "storage",

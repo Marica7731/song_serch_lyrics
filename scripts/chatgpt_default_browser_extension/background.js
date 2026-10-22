@@ -707,6 +707,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true;
     }
 
+    if (message?.type === "timeline-sop-answer") {
+        const tabId = sender?.tab?.id;
+        const jobId = String(message.job_id || "");
+        const answer = typeof message.answer === "string" ? message.answer : "";
+        (async () => {
+            if (!Number.isInteger(tabId) || !jobId || !answer.trim() || answer.length > 500_000) {
+                throw Object.assign(new Error("answer_capture_payload_invalid"), { code: "answer_capture_payload_invalid" });
+            }
+            const current = await jobForTab(tabId);
+            if (!current || current.job_id !== jobId) {
+                throw Object.assign(new Error("answer_capture_tab_job_mismatch"), { code: "answer_capture_tab_job_mismatch" });
+            }
+            return requestBridge("/extension/answer", {
+                method: "POST",
+                payload: { job_id: jobId, answer },
+            });
+        })()
+            .then((result) => sendResponse({ ok: result?.accepted === true, ...result }))
+            .catch((error) => sendResponse({ ok: false, error_code: error.code || "network_error" }));
+        return true;
+    }
+
     if (message?.type === "timeline-sop-job-finished") {
         removeJobTab(String(message.job_id || "")).then(() => sendResponse({ ok: true }));
         return true;

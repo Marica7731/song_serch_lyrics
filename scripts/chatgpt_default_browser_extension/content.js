@@ -102,6 +102,72 @@
         } catch { /* a terminal bridge receipt is already authoritative */ }
     }
 
+    function isGeneratingAnswer() {
+        return Boolean(
+            document.querySelector("button[data-testid='stop-button']") ||
+            Array.from(document.querySelectorAll("button")).some((button) =>
+                /^(stop|stop generating|停止|停止生成)$/i.test(
+                    String(button.getAttribute("aria-label") || button.innerText || "").trim()
+                )
+            )
+        );
+    }
+
+    async function waitForFinalAssistantAnswer(timeoutMs = 30 * 60_000) {
+        const deadline = Date.now() + timeoutMs;
+        let previousText = "";
+        let stableSince = 0;
+        while (Date.now() < deadline) {
+            const nodes = Array.from(document.querySelectorAll("[data-message-author-role='assistant']"));
+            const last = nodes[nodes.length - 1];
+            const text = String(last?.innerText || last?.textContent || "").trim();
+            if (text && !isGeneratingAnswer()) {
+                if (text === previousText) {
+                    if (!stableSince) stableSince = Date.now();
+                    if (Date.now() - stableSince >= 6_000) return text;
+                } else {
+                    previousText = text;
+                    stableSince = 0;
+                }
+            } else {
+                previousText = text;
+                stableSince = 0;
+            }
+            await sleep(1_000);
+        }
+        return "";
+    }
+
+    function reportCapturedAnswer(jobId, answer) {
+        return new Promise((resolve) => {
+            try {
+                chrome.runtime.sendMessage({
+                    type: "timeline-sop-answer",
+                    job_id: jobId,
+                    answer,
+                }, (response) => {
+                    if (chrome.runtime.lastError) {
+                        resolve({ ok: false, error_code: "runtime_unavailable" });
+                        return;
+                    }
+                    resolve(response || { ok: false, error_code: "invalid_response" });
+                });
+            } catch {
+                resolve({ ok: false, error_code: "runtime_unavailable" });
+            }
+        });
+    }
+
+    async function reportCapturedAnswerUntilConfirmed(jobId, answer, timeoutMs = 30 * 60_000) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            const receipt = await reportCapturedAnswer(jobId, answer);
+            if (receipt?.ok === true && receipt.status === "captured") return true;
+            await sleep(5_000);
+        }
+        return false;
+    }
+
     function reportPageProbe(force = false) {
         const state = pageStatus();
         const pageHost = location.hostname === "chatgpt.com" ? "chatgpt.com" : "other";
@@ -503,7 +569,19 @@
                 handlingJob = true;
                 const succeeded = await runJob(response.job);
                 terminalJob = true;
-                reportJobFinished(response.job.job_id);
+                let answerCaptured = false;
+                if (succeeded && response.job.capture_answer === true) {
+                    const answer = await waitForFinalAssistantAnswer();
+                    if (answer) {
+                        answerCaptured = await reportCapturedAnswerUntilConfirmed(response.job.job_id, answer);
+                    }
+                    if (!answerCaptured) {
+                        console.warn("[Timeline SOP] answer capture was not confirmed; keeping this background tab open");
+                    }
+                }
+                if (succeeded && (response.job.capture_answer !== true || answerCaptured)) {
+                    reportJobFinished(response.job.job_id);
+                }
                 if (!succeeded) {
                     sendDiagnostic("page_probe", "page", {
                         job_id: response.job.job_id,

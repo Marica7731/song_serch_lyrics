@@ -259,6 +259,7 @@ def prepare_background_chatgpt_tab(
     *,
     base_url: str,
     timeline_number: int,
+    client_request_id: str = "",
     timeout_seconds: float = 60.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
@@ -266,7 +267,12 @@ def prepare_background_chatgpt_tab(
     base = validate_loopback_base_url(base_url)
     request = Request(
         base + "/tabs/prepare",
-        data=json.dumps({"timeline_number": int(timeline_number)}).encode("utf-8"),
+        data=json.dumps(
+            {
+                "timeline_number": int(timeline_number),
+                **({"client_request_id": str(client_request_id)} if client_request_id else {}),
+            }
+        ).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
@@ -360,8 +366,12 @@ def send_to_default_browser_chatgpt(
     base_url: str,
     timeline_number: int,
     raw_links: list[str],
+    message_override: str = "",
     project_id: str = "",
     prepared_tab_request_id: str = "",
+    client_request_id: str = "",
+    capture_answer: bool = False,
+    answer_output_path: str = "",
     timeout_seconds: float = 90.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
@@ -370,16 +380,23 @@ def send_to_default_browser_chatgpt(
         prepared = prepare_background_chatgpt_tab(
             base_url=base,
             timeline_number=timeline_number,
+            client_request_id=client_request_id,
             timeout_seconds=min(max(float(timeout_seconds), 1.0), 60.0),
             status_observer=status_observer,
         )
         prepared_tab_request_id = str(prepared["request_id"])
     payload = {
         "timeline_number": int(timeline_number),
-        "message": build_gpt_handoff_message(timeline_number, raw_links),
+        "message": str(message_override or build_gpt_handoff_message(timeline_number, raw_links)),
         "project_id": str(project_id or "").strip(),
         "prepared_tab_request_id": str(prepared_tab_request_id),
     }
+    if client_request_id:
+        payload["client_request_id"] = str(client_request_id)
+    if capture_answer:
+        payload["capture_answer"] = True
+    if answer_output_path:
+        payload["answer_output_path"] = str(answer_output_path)
     request = Request(
         base + "/jobs",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
