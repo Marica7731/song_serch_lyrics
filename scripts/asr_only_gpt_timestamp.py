@@ -25,6 +25,7 @@ if str(REPO_ROOT) not in sys.path:
 RUNS_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamps"
 RESULTS_DIR = REPO_ROOT / "asr_timestamp_results"
 RESULTS_BRANCH = "song_serch_lyrics"
+SONGLIST_FILTER_VERSION = 2
 ASR_SCRIPT = REPO_ROOT / "scripts" / "whisper_ja_760m_worker.py"
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
 PROMPT_PREAMBLE = (
@@ -38,7 +39,7 @@ UNCERTAIN_RE = re.compile(
 )
 ACTIVE_RUN_ROOT: Path | None = None
 SONG_LINE_RE = re.compile(
-    r"^\s*(?:[-*•]\s*)?(?P<start>(?:\d{1,3}:)?\d{1,2}:\d{2})"
+    r"^\s*(?:[-*•]\s*)?(?:\d{1,3}[.)、．]\s*)?(?P<start>(?:\d{1,3}:)?\d{1,2}:\d{2})"
     r"(?:\s*[-–~～〜]\s*(?P<end>(?:\d{1,3}:)?\d{1,2}:\d{2}))?\s+"
     r"(?:(?P<number>\d{1,3})[.)、．]\s*)?(?P<description>.+?)\s*$"
 )
@@ -134,8 +135,8 @@ def filter_confident_song_lines(answer: str) -> tuple[list[str], int]:
         separator = separators[-1]
         title = description[:separator.start()]
         artist = description[separator.end():]
-        title = title.strip(" \t-—")
-        artist = artist.strip(" \t-—")
+        title = title.strip(" \t")
+        artist = artist.strip(" \t")
         if not title or not artist:
             continue
         timestamp = match.group("start")
@@ -734,7 +735,16 @@ def build_songlist(run_root: Path, bvid: str, answer_path: Path, srt: Path, mani
     output = run_root / "songlist.md"
     receipt_path = run_root / "songlist_receipt.json"
     existing = read_json(receipt_path)
-    if existing and output.is_file() and sha256_matches(output, existing.get("sha256")):
+    answer_sha = sha256_file(answer_path)
+    srt_sha = sha256_file(srt)
+    if (
+        existing
+        and existing.get("filter_version") == SONGLIST_FILTER_VERSION
+        and existing.get("answer_sha256") == answer_sha
+        and existing.get("srt_sha256") == srt_sha
+        and output.is_file()
+        and sha256_matches(output, existing.get("sha256"))
+    ):
         return output
     answer = answer_path.read_text(encoding="utf-8-sig")
     songs, uncertain_count = filter_confident_song_lines(answer)
@@ -753,8 +763,9 @@ def build_songlist(run_root: Path, bvid: str, answer_path: Path, srt: Path, mani
         {
             "status": "filtered",
             "bvid": bvid,
-            "answer_sha256": sha256_file(answer_path),
-            "srt_sha256": sha256_file(srt),
+            "answer_sha256": answer_sha,
+            "srt_sha256": srt_sha,
+            "filter_version": SONGLIST_FILTER_VERSION,
             "song_count": len(songs),
             "excluded_uncertain_count": uncertain_count,
             "sha256": sha256_file(output),
@@ -803,24 +814,30 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
     destination.parent.mkdir(parents=True, exist_ok=True)
     source_bytes = songlist.read_bytes()
     source_sha = sha256_bytes(source_bytes)
+    correcting_previous_archive = False
     if previous.get("status") == "pushed":
-        if previous.get("path") != relative.as_posix() or previous.get("sha256") != source_sha:
-            raise RunError(f"已推送回执与当前歌单不匹配；保留远端文件：{relative.as_posix()}")
+        if previous.get("path") != relative.as_posix():
+            raise RunError(f"已推送回执路径与当前运行不匹配；保留远端文件：{relative.as_posix()}")
         remote_bytes = read_remote_git_blob(relative)
-        if remote_bytes != source_bytes:
-            raise RunError(f"GitHub 结果文件回读与本地字节不一致：{relative.as_posix()}")
-        previous.update(
-            {
-                "readback_status": "verified",
-                "readback_sha256": sha256_bytes(remote_bytes),
-                "readback_bytes": len(remote_bytes),
-                "readback_verified_at": now_iso(),
-            }
-        )
-        write_json(receipt_path, previous)
-        update_stage(run_root, manifest, "github_result", "complete", path=relative.as_posix(), commit=previous.get("commit"), sha256=source_sha, readback_status="verified")
-        return previous
-    if destination.exists():
+        previous_sha = str(previous.get("sha256") or "")
+        if not previous_sha or sha256_bytes(remote_bytes) != previous_sha:
+            raise RunError(f"GitHub 远端内容不再匹配本运行上次回执；保留远端文件：{relative.as_posix()}")
+        if remote_bytes == source_bytes:
+            previous.update(
+                {
+                    "readback_status": "verified",
+                    "readback_sha256": sha256_bytes(remote_bytes),
+                    "readback_bytes": len(remote_bytes),
+                    "readback_verified_at": now_iso(),
+                }
+            )
+            write_json(receipt_path, previous)
+            update_stage(run_root, manifest, "github_result", "complete", path=relative.as_posix(), commit=previous.get("commit"), sha256=source_sha, readback_status="verified")
+            return previous
+        if destination.exists() and destination.read_bytes() not in {remote_bytes, source_bytes}:
+            raise RunError(f"本地归档文件与上次远端回执不匹配；保留文件：{relative.as_posix()}")
+        correcting_previous_archive = True
+    if not correcting_previous_archive and destination.exists():
         destination_bytes = destination.read_bytes()
         normalized_source = source_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         normalized_destination = destination_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
@@ -828,7 +845,7 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
             raise RunError(f"GitHub 归档目标已有不同内容，不覆盖：{relative.as_posix()}")
         if destination_bytes != source_bytes:
             destination.write_bytes(source_bytes)
-    if not destination.exists():
+    if correcting_previous_archive or not destination.exists():
         destination.write_bytes(source_bytes)
 
     git_output(["add", "--", relative.as_posix()], cwd=REPO_ROOT)
@@ -845,7 +862,14 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
         raise RunError("无法确认结果文件的暂存状态")
 
     commit = git_output(["log", "-1", "--format=%H", "--", relative.as_posix()], cwd=REPO_ROOT)
-    write_json(receipt_path, {"status": "push_request_started", "path": relative.as_posix(), "sha256": source_sha, "commit": commit, "started_at": now_iso()})
+    write_json(receipt_path, {
+        "status": "push_request_started",
+        "path": relative.as_posix(),
+        "sha256": source_sha,
+        "commit": commit,
+        "previous_sha256": previous.get("sha256") if correcting_previous_archive else None,
+        "started_at": now_iso(),
+    })
     run_checked(["git", "push", "origin", RESULTS_BRANCH], cwd=REPO_ROOT, timeout=300)
     remote_bytes = read_remote_git_blob(relative)
     if remote_bytes != source_bytes:

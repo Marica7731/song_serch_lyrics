@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,6 +53,29 @@ def test_filter_accepts_compact_minute_second_timestamps_and_unicode_dash():
     assert uncertain_count == 0
 
 
+def test_filter_accepts_ordinal_before_hour_timestamp_and_drops_uncertain_rows():
+    answer = """01. 01:07:30-01:07:44 はじまりの日 - スガシカオ feat. Mummy-D
+22. 01:12:05-01:15:40 不确定 - unknown
+03) 1:20:01-1:24:59 曲名 - 歌手
+"""
+    songs, uncertain_count = workflow.filter_confident_song_lines(answer)
+
+    assert songs == [
+        "01:07:30-01:07:44 01. はじまりの日 - スガシカオ feat. Mummy-D",
+        "1:20:01-1:24:59 02. 曲名 - 歌手",
+    ]
+    assert uncertain_count == 1
+
+
+def test_filter_preserves_legitimate_trailing_hyphen_in_song_title():
+    songs, uncertain_count = workflow.filter_confident_song_lines(
+        "05:45-09:46 Sha la la -アヤカシNIGHT- - 宇浦冴香"
+    )
+
+    assert songs == ["05:45-09:46 01. Sha la la -アヤカシNIGHT- - 宇浦冴香"]
+    assert uncertain_count == 0
+
+
 def test_build_songlist_writes_lf_bytes_on_windows(tmp_path: Path):
     answer = tmp_path / "answer.md"
     answer.write_text("00:05:00-00:06:00 曲名 - 歌手\n", encoding="utf-8")
@@ -60,6 +85,121 @@ def test_build_songlist_writes_lf_bytes_on_windows(tmp_path: Path):
     output = workflow.build_songlist(tmp_path, "BV1ZehV6LEMc", answer, srt, {"stages": {}})
 
     assert b"\r" not in output.read_bytes()
+
+
+def test_build_songlist_rebuilds_legacy_receipt_after_filter_change(tmp_path: Path):
+    answer = tmp_path / "answer.md"
+    answer.write_text("01. 05:45-09:46 Sha la la -アヤカシNIGHT- - 歌手\n", encoding="utf-8")
+    srt = tmp_path / "asr.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\n词\n", encoding="utf-8")
+    output = tmp_path / "songlist.md"
+    output.write_text("legacy parser dropped the trailing hyphen\n", encoding="utf-8")
+    (tmp_path / "songlist_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "filtered",
+                "answer_sha256": workflow.sha256_file(answer),
+                "srt_sha256": workflow.sha256_file(srt),
+                "sha256": workflow.sha256_file(output),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rebuilt = workflow.build_songlist(tmp_path, "BV1ZehV6LEMc", answer, srt, {"stages": {}})
+
+    assert "Sha la la -アヤカシNIGHT- - 歌手" in rebuilt.read_text(encoding="utf-8")
+    receipt = json.loads((tmp_path / "songlist_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["filter_version"] == workflow.SONGLIST_FILTER_VERSION
+
+
+def test_publish_result_updates_only_receipt_verified_remote_archive(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = tmp_path / "run_artifacts" / "single_video_timestamps" / f"{bvid}_20261022T000000_test"
+    run_root.mkdir(parents=True)
+    relative = Path("asr_timestamp_results") / bvid / "20261022T000000_test.md"
+    destination = tmp_path / relative
+    destination.parent.mkdir(parents=True)
+    old_bytes = b"old verified songlist\n"
+    new_bytes = b"corrected songlist\n"
+    destination.write_bytes(old_bytes)
+    songlist = run_root / "songlist.md"
+    songlist.write_bytes(new_bytes)
+    (run_root / "github_result_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "pushed",
+                "path": relative.as_posix(),
+                "sha256": hashlib.sha256(old_bytes).hexdigest(),
+                "commit": "old-commit",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(workflow, "REPO_ROOT", tmp_path)
+    remote_reads = iter((old_bytes, new_bytes))
+    monkeypatch.setattr(workflow, "read_remote_git_blob", lambda path: next(remote_reads))
+
+    def fake_git_output(args, *, cwd, timeout=60):
+        if args == ["branch", "--show-current"]:
+            return workflow.RESULTS_BRANCH
+        if args == ["remote", "get-url", "origin"]:
+            return "https://github.com/Marica7731/song_serch_lyrics.git"
+        if args[:2] == ["log", "-1"]:
+            return "new-commit"
+        return ""
+
+    monkeypatch.setattr(workflow, "git_output", fake_git_output)
+    monkeypatch.setattr(
+        workflow,
+        "run_checked",
+        lambda *args, **kwargs: SimpleNamespace(stdout=""),
+    )
+    monkeypatch.setattr(
+        workflow.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 1, "", ""),
+    )
+
+    result = workflow.publish_result_to_github(run_root, bvid, songlist, {"stages": {}})
+
+    assert result["status"] == "pushed"
+    assert result["commit"] == "new-commit"
+    assert result["sha256"] == hashlib.sha256(new_bytes).hexdigest()
+    assert result["readback_status"] == "verified"
+    assert destination.read_bytes() == new_bytes
+
+
+def test_publish_result_refuses_to_replace_changed_remote_archive(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = tmp_path / f"{bvid}_20261022T000000_test"
+    run_root.mkdir()
+    relative = Path("asr_timestamp_results") / bvid / "20261022T000000_test.md"
+    new_bytes = b"corrected songlist\n"
+    songlist = run_root / "songlist.md"
+    songlist.write_bytes(new_bytes)
+    (run_root / "github_result_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "pushed",
+                "path": relative.as_posix(),
+                "sha256": hashlib.sha256(b"our previous bytes\n").hexdigest(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(workflow, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(workflow, "read_remote_git_blob", lambda path: b"someone else's bytes\n")
+    monkeypatch.setattr(
+        workflow,
+        "git_output",
+        lambda args, **kwargs: workflow.RESULTS_BRANCH
+        if args == ["branch", "--show-current"]
+        else "https://github.com/Marica7731/song_serch_lyrics.git",
+    )
+
+    with pytest.raises(workflow.RunError, match="远端内容不再匹配"):
+        workflow.publish_result_to_github(run_root, bvid, songlist, {"stages": {}})
 
 
 def test_ensure_download_adopts_first_manual_receipt_schema(tmp_path: Path):
