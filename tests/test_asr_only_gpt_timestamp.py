@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -73,6 +75,66 @@ def test_download_mismatch_stops_without_repeating_download(tmp_path: Path):
     )
     with pytest.raises(workflow.RunError, match="不重复下载"):
         workflow.ensure_download(tmp_path, "BV1ZehV6LEMc", {}, "unused")
+
+
+def test_single_video_entrypoint_starts_from_external_working_directory(tmp_path: Path):
+    script = workflow.REPO_ROOT / "scripts" / "asr_only_gpt_timestamp.py"
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ASR-only GPT timestamp songlist" in result.stdout
+
+
+def test_feishu_file_sender_decodes_remote_utf8_receipt_without_retrying(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    songlist = run_root / "songlist.md"
+    songlist.write_text("# ASR result\n", encoding="utf-8")
+    calls: list[tuple[list[str], dict]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        stdout = "飞书文件已发送 message_id=om_test123 file_key=file_test456 bytes=14\n" if command[0] == "ssh" and "send_feishu_file.py" in command[-1] else ""
+        return subprocess.CompletedProcess(command, 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(workflow.subprocess, "run", fake_run)
+
+    receipt = workflow.send_file_to_feishu(run_root, songlist)
+
+    assert receipt["status"] == "sent"
+    assert receipt["message_id"] == "om_test123"
+    assert receipt["file_key"] == "file_test456"
+    assert len(calls) == 3
+    assert all(calls[index][1].get("encoding") == "utf-8" for index in (0, 1))
+
+
+def test_feishu_unknown_receipt_blocks_a_second_send(tmp_path: Path, monkeypatch):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    songlist = run_root / "songlist.md"
+    songlist.write_text("# ASR result\n", encoding="utf-8")
+    (run_root / "feishu_send_receipt.json").write_text(
+        json.dumps({"status": "unknown"}), encoding="utf-8"
+    )
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        raise AssertionError("unknown send status must not be retried")
+
+    monkeypatch.setattr(workflow.subprocess, "run", fake_run)
+
+    with pytest.raises(workflow.RunError, match="不自动重发"):
+        workflow.send_file_to_feishu(run_root, songlist)
+    assert calls == []
 
 
 def test_answer_capture_is_opt_in_and_job_scoped(tmp_path: Path):

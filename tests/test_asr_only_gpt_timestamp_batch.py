@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts import asr_only_gpt_timestamp as single
+from scripts import asr_only_gpt_timestamp_batch as batch
+
+
+def _write_complete_run(root: Path, bvid: str) -> Path:
+    run_root = root / f"{bvid}_fixture"
+    run_root.mkdir(parents=True)
+    answer = run_root / "gpt_asr_only_timestamp_result.md"
+    answer.write_text("00:10 歌名 - 歌手\n", encoding="utf-8")
+    songlist = run_root / "songlist.md"
+    songlist.write_text("# Verified songlist\n", encoding="utf-8")
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"bvid": bvid, "status": "complete"}), encoding="utf-8"
+    )
+    receipts = {
+        "chatgpt_send_receipt.json": {"status": "submitted", "job_id": "job-1"},
+        "gpt_answer_receipt.json": {
+            "status": "captured",
+            "job_id": "job-1",
+            "sha256": single.sha256_file(answer),
+            "bytes": answer.stat().st_size,
+        },
+        "songlist_receipt.json": {
+            "status": "filtered",
+            "sha256": single.sha256_file(songlist),
+        },
+        "github_result_receipt.json": {
+            "status": "pushed",
+            "sha256": single.sha256_file(songlist),
+        },
+    }
+    for name, payload in receipts.items():
+        (run_root / name).write_text(json.dumps(payload), encoding="utf-8")
+    return run_root
+
+
+def test_parse_bvids_accepts_separators_and_deduplicates_in_order():
+    assert batch.parse_bvids(["BV1ZehV6LEMc，BV15Vn26kEGu", "BV1ZehV6LEMc"]) == [
+        "BV1ZehV6LEMc",
+        "BV15Vn26kEGu",
+    ]
+
+
+@pytest.mark.parametrize("raw", [[], ["BV1ZehV6LEMc,bad"], ["https://b23.tv/BV1ZehV6LEMc"]])
+def test_parse_bvids_rejects_empty_or_non_bvid_tokens(raw: list[str]):
+    with pytest.raises(ValueError):
+        batch.parse_bvids(raw)
+
+
+def test_existing_incomplete_run_takes_precedence_for_resume(tmp_path: Path):
+    complete = _write_complete_run(tmp_path, "BV1ZehV6LEMc")
+    incomplete = tmp_path / "BV1ZehV6LEMc_newer"
+    incomplete.mkdir()
+    (incomplete / "run_manifest.json").write_text(
+        json.dumps({"bvid": "BV1ZehV6LEMc", "status": "incomplete"}),
+        encoding="utf-8",
+    )
+    (incomplete / "run_manifest.json").touch()
+
+    state, selected = batch.most_recent_resumable_or_complete(
+        "BV1ZehV6LEMc", tmp_path
+    )
+
+    assert state == "resume"
+    assert selected == incomplete
+    assert complete.exists()
+
+
+def test_legacy_prompt_without_submission_receipt_requires_review(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "BV15Vn26kEGu_legacy"
+    run_root.mkdir(parents=True)
+    (run_root / "asr_only_timestamp_test_prompt.md").write_text(
+        "previous prompt", encoding="utf-8"
+    )
+
+    state, selected = batch.most_recent_resumable_or_complete(
+        "BV15Vn26kEGu", runs_root
+    )
+
+    assert state == "review_required"
+    assert selected == run_root
+    assert "legacy_post_asr_artifacts_without_gpt_receipt" in batch.legacy_unreceipted_gpt_activity(run_root)
+
+
+def test_legacy_run_with_durable_submission_receipt_can_resume(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "BV15Vn26kEGu_legacy"
+    run_root.mkdir(parents=True)
+    (run_root / "asr_only_timestamp_test_prompt.md").write_text(
+        "previous prompt", encoding="utf-8"
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "job-1"}),
+        encoding="utf-8",
+    )
+
+    state, selected = batch.most_recent_resumable_or_complete(
+        "BV15Vn26kEGu", runs_root
+    )
+
+    assert state == "resume"
+    assert selected == run_root
+
+
+def test_complete_run_requires_matching_receipts_and_songlist_hash(tmp_path: Path):
+    run_root = _write_complete_run(tmp_path, "BV1ZehV6LEMc")
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
+        True,
+        "complete_receipts_valid",
+    )
+    (run_root / "songlist.md").write_text("modified\n", encoding="utf-8")
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
+        False,
+        "songlist_sha_mismatch",
+    )
+
+
+def test_complete_run_rejects_answer_from_different_gpt_job(tmp_path: Path):
+    run_root = _write_complete_run(tmp_path, "BV1ZehV6LEMc")
+    answer_receipt = json.loads((run_root / "gpt_answer_receipt.json").read_text(encoding="utf-8"))
+    answer_receipt["job_id"] = "job-stale"
+    (run_root / "gpt_answer_receipt.json").write_text(json.dumps(answer_receipt), encoding="utf-8")
+
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
+        False,
+        "gpt_job_id_mismatch",
+    )
+
+
+def test_complete_run_rejects_modified_answer(tmp_path: Path):
+    run_root = _write_complete_run(tmp_path, "BV1ZehV6LEMc")
+    (run_root / "gpt_asr_only_timestamp_result.md").write_text(
+        "edited after answer receipt\n", encoding="utf-8"
+    )
+
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
+        False,
+        "answer_sha_mismatch",
+    )
+
+
+def test_batch_continues_after_one_bvid_fails_and_records_partial(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+    batch_root = tmp_path / "batch"
+    calls: list[str] = []
+
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+        calls.append(bvid)
+        if bvid == "BV1ZehV6LEMc":
+            return 2
+        _write_complete_run(runs_root, bvid)
+        return 0
+
+    result = batch.execute_batch(
+        ["BV1ZehV6LEMc", "BV15Vn26kEGu"],
+        batch_root=batch_root,
+        runs_root=runs_root,
+        send_feishu=False,
+        child_runner=fake_child,
+    )
+
+    assert calls == ["BV1ZehV6LEMc", "BV15Vn26kEGu"]
+    assert result["status"] == "partial"
+    assert [target["status"] for target in result["targets"]] == ["failed", "complete"]
+    assert (batch_root / "batch_manifest.json").is_file()
+    assert (batch_root / "batch_events.jsonl").is_file()
+
+
+def test_review_required_legacy_target_does_not_block_later_bvid(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    legacy = runs_root / "BV15Vn26kEGu_legacy"
+    legacy.mkdir(parents=True)
+    (legacy / "asr_only_timestamp_test_prompt.md").write_text(
+        "previous prompt", encoding="utf-8"
+    )
+    calls: list[str] = []
+
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+        calls.append(bvid)
+        _write_complete_run(runs_root, bvid)
+        return 0
+
+    result = batch.execute_batch(
+        ["BV15Vn26kEGu", "BV18ehN6VENi"],
+        batch_root=tmp_path / "batch",
+        runs_root=runs_root,
+        send_feishu=False,
+        child_runner=fake_child,
+    )
+
+    assert result["status"] == "partial"
+    assert [target["status"] for target in result["targets"]] == [
+        "review_required",
+        "complete",
+    ]
+    assert calls == ["BV18ehN6VENi"]
+
+
+def test_valid_completed_run_is_not_submitted_or_sent_again(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+    run_root = _write_complete_run(runs_root, "BV1ZehV6LEMc")
+    calls: list[str] = []
+
+    def unexpected_child(*args):
+        calls.append("child")
+        raise AssertionError("completed run must not be replayed")
+
+    result = batch.execute_batch(
+        ["BV1ZehV6LEMc"],
+        batch_root=tmp_path / "batch",
+        runs_root=runs_root,
+        send_feishu=False,
+        child_runner=unexpected_child,
+    )
+
+    assert result["targets"][0]["status"] == "skipped_complete"
+    assert result["targets"][0]["run_root"] == str(run_root)
+    assert calls == []
+
+
+def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
+    script = batch.REPO_ROOT / "scripts" / "asr_only_gpt_timestamp_batch.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            str(script),
+            "BV18ehN6VENi,BV1daen66EhY",
+            "--dry-run",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "BV18ehN6VENi\tnew\tnew_run" in result.stdout
+    assert "BV1daen66EhY\tnew\tnew_run" in result.stdout
+    assert not list(tmp_path.iterdir())

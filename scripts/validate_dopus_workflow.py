@@ -50,6 +50,12 @@ EXPECTATIONS = (
         filename="时间线编号SOP.ouc",
         bat_name="run_timeline_number_sop.bat",
     ),
+    CommandExpectation(
+        toolbar_label="ASR时间戳批量识别",
+        user_command="ASR时间戳批量识别",
+        filename="ASR时间戳批量识别.ouc",
+        bat_name="run_asr_only_gpt_timestamp_batch.bat",
+    ),
 )
 
 QUOTA_DEPENDENCY_PATTERNS = (
@@ -214,6 +220,23 @@ def validate_static(
                 or "timeline_number_sop.py" not in tee_text
             ):
                 raise ValidationError(f"时间线 SOP BAT 未实时显示并持久记录带时间戳的进度/终态: {bat_path}")
+        elif expected.bat_name == "run_asr_only_gpt_timestamp_batch.bat":
+            required = (
+                "scripts\\asr_only_gpt_timestamp_batch.py",
+                '"%TARGETS%"',
+                "py -3.11 -X utf8 -u",
+            )
+            if any(marker not in bat_text for marker in required):
+                raise ValidationError(f"ASR 时间戳批次 BAT 未把目标列表交给 Python 批次脚本: {bat_path}")
+            batch_script = repo_root / "scripts" / "asr_only_gpt_timestamp_batch.py"
+            script_text = batch_script.read_text(encoding="utf-8") if batch_script.is_file() else ""
+            if (
+                "most_recent_resumable_or_complete" not in script_text
+                or "validate_complete_receipts" not in script_text
+                or "继续后续 BV" not in script_text
+                or "--no-feishu" not in script_text
+            ):
+                raise ValidationError(f"ASR 时间戳批次脚本缺少续跑、回执校验或逐项续行逻辑: {batch_script}")
         elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":

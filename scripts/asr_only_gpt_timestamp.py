@@ -19,6 +19,9 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 RUNS_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamps"
 RESULTS_DIR = REPO_ROOT / "asr_timestamp_results"
 RESULTS_BRANCH = "song_serch_lyrics"
@@ -803,15 +806,42 @@ def send_file_to_feishu(run_root: Path, songlist: Path) -> dict[str, Any]:
         raise RunError("飞书上次发送结果不明；核对后再决定，不自动重发")
     remote_path = "/tmp/asr_timestamp_" + uuid.uuid4().hex + ".md"
     write_json(receipt_path, {"status": "request_started", "path": str(songlist), "sha256": sha256_file(songlist), "started_at": now_iso()})
-    scp = subprocess.run(["scp", str(songlist), f"wdc:{remote_path}"], capture_output=True, text=True, timeout=120, check=False)
+    scp = subprocess.run(
+        ["scp", str(songlist), f"wdc:{remote_path}"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
     if scp.returncode != 0:
         write_json(receipt_path, {"status": "upload_failed", "error_type": "scp_failed", "updated_at": now_iso()})
         raise RunError("无法把结果文件传到 WDC；尚未调用飞书发送器")
     command = f"python3 /opt/yt-comment-automation/send_feishu_file.py {shlex.quote(remote_path)}"
-    sent = subprocess.run(["ssh", "wdc", command], capture_output=True, text=True, timeout=120, check=False)
+    sent = subprocess.run(
+        ["ssh", "wdc", command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
     output = (sent.stdout or "").strip()
     if sent.returncode == 0 and "飞书文件已发送 message_id=" in output:
-        receipt = {"status": "sent", "sha256": sha256_file(songlist), "bytes": songlist.stat().st_size, "sender": "yt_comment_automation on wdc", "receipt": output, "sent_at": now_iso()}
+        message_id = re.search(r"\bmessage_id=([A-Za-z0-9_-]+)", output)
+        file_key = re.search(r"\bfile_key=([A-Za-z0-9_-]+)", output)
+        receipt = {
+            "status": "sent",
+            "sha256": sha256_file(songlist),
+            "bytes": songlist.stat().st_size,
+            "sender": "yt_comment_automation on wdc",
+            "message_id": message_id.group(1) if message_id else "",
+            "file_key": file_key.group(1) if file_key else "",
+            "receipt": output,
+            "sent_at": now_iso(),
+        }
         write_json(receipt_path, receipt)
     else:
         receipt = {"status": "unknown", "error_type": "sender_result_unconfirmed", "exit_code": sent.returncode, "updated_at": now_iso()}

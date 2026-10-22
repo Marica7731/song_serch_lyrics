@@ -20,6 +20,26 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 
 如确实需要通过 WDC 的 `yt_comment_automation` 发送结果文件，可在同一命令加 `--send-feishu`。默认只归档 GitHub，不发飞书，也不会写入 Bilibili 评论。
 
+## 多视频批次与 DOpus 按钮
+
+从 WDC 的 `data/codex_review` / 当前轮运行记录中确认哪些 BV 没有评论区时间戳歌单后，把完整 BV 号一次性填入 DOpus 的 **ASR时间戳批量识别** 按钮，使用空格、逗号、分号或顿号分隔。按钮一次启动批次，逐项执行单视频流程；默认包含结果文件飞书发送。它不会把“评论发布成功后的 WDC 飞书通知”当作候选来源或 ASR 回执，也不会向 B 站发布评论。
+
+批次入口：
+
+```powershell
+py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyyyy
+```
+
+可先用 `--dry-run` 查看逐项是新运行、续跑、已完成跳过还是需要人工核对；dry-run 不启动 BBDown、ASR、GPT、GitHub 或飞书动作。正式批次按顺序续跑：已完成且回执校验通过的运行不重复提交；已有不完整运行复用原目录和检查点；状态不明的 GPT/飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。某个 BV 失败时保留错误并继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与发送回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
+
+安装按钮到当前已有工具栏（不创建或重排工具栏）：
+
+```powershell
+pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env:APPDATA\GPSoftware\Directory Opus\Buttons\Applications.dop"
+```
+
+安装器会备份现有工具栏、拒绝重复按钮和本地已编辑的 UserCommand，并在写入前后验证 XML、按钮指向与模板哈希。按钮安装完成后用户可以自行点击；安装器和验证步骤不会启动生产批次。
+
 ## 当前运行与产物
 
 - 每次运行位于 `run_artifacts\single_video_timestamps\<BV号>_<运行号>\`，包含 `run_manifest.json`、追加式 `stage_events.jsonl`、分阶段日志和输入/输出 SHA 回执。

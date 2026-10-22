@@ -66,6 +66,13 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 "run_timeline_number_sop.bat",
                 "",
             ),
+            (
+                "ASR时间戳批量识别",
+                "ASR时间戳批量识别",
+                "ASR时间戳批量识别.ouc",
+                "run_asr_only_gpt_timestamp_batch.bat",
+                "",
+            ),
         )
         bat_modes: dict[str, str] = {}
         for label, command, filename, bat_name, mode in fixtures:
@@ -144,6 +151,27 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'TIMELINE_SCRIPT = "scripts/timeline_number_sop.py"\n',
                     encoding="utf-8",
                 )
+            if bat_name == "run_asr_only_gpt_timestamp_batch.bat":
+                (repo_root / bat_name).write_text(
+                    '@echo off\n'
+                    'chcp 65001 >nul\n'
+                    'set "PYTHONUTF8=1"\n'
+                    'set "PYTHONIOENCODING=utf-8"\n'
+                    'pushd "%~dp0"\n'
+                    'set "TARGETS=%~1"\n'
+                    'py -3.11 -X utf8 -u scripts\\asr_only_gpt_timestamp_batch.py "%TARGETS%"\n'
+                    'set "RESULT=%ERRORLEVEL%"\n'
+                    'popd\n'
+                    'exit /b %RESULT%\n',
+                    encoding="utf-8",
+                )
+                (repo_root / "scripts" / "asr_only_gpt_timestamp_batch.py").write_text(
+                    'most_recent_resumable_or_complete = True\n'
+                    'validate_complete_receipts = True\n'
+                    'print("继续后续 BV")\n'
+                    'parser.add_argument("--no-feishu")\n',
+                    encoding="utf-8",
+                )
             if bat_name == "run_comment_timestamp_precheck.bat":
                 bat_path = repo_root / bat_name
                 bat_text = bat_path.read_text(encoding="utf-8")
@@ -165,7 +193,7 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             )
 
             self.assertEqual(report["status"], "ok")
-            self.assertEqual(len(report["checks"]), 4)
+            self.assertEqual(len(report["checks"]), 5)
             self.assertTrue(all(item["quota_independent"] for item in report["checks"]))
 
     def test_rejects_timeline_sop_bat_without_number_forwarding(self):
@@ -380,7 +408,7 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             selected = tuple(
                 item
                 for item in MODULE.EXPECTATIONS
-                if item.user_command not in {"全文件评论获取", "时间线编号SOP"}
+                if item.user_command not in {"全文件评论获取", "时间线编号SOP", "ASR时间戳批量识别"}
             )
 
             report = validate_static(
