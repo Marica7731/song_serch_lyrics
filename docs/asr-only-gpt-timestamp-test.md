@@ -45,7 +45,7 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 - 每次运行位于 `run_artifacts\single_video_timestamps\<BV号>_<运行号>\`，包含 `run_manifest.json`、追加式 `stage_events.jsonl`、分阶段日志和输入/输出 SHA 回执。
 - GPT 的原始回答保存在 `gpt_asr_only_timestamp_result.md`；筛掉明确不确定项后的交付歌单是 `songlist.md`。
 - `github_publish_receipt.json` 记录 GPT 输入提示词的发布结果；`chatgpt_send_receipt.json` 记录唯一 GPT job；`gpt_answer_receipt.json` 记录本次答案回读；`github_result_receipt.json` 记录结果文件 commit/push。
-- 验收提示词发布时，核对 `github_publish_receipt.json` 的 `pushed`、唯一 `raw_links` 与 `prompt_sha256`；验收结果归档时，核对 `github_result_receipt.json` 的 `status=pushed`、`commit`、`branch`、`path`，并从该私库分支读回文件，与本地 `songlist.md` 字节内容一致。仅有本地 commit 或 push 命令退出码不足以证明远端文件可读。
+- 验收提示词发布时，核对 `github_publish_receipt.json` 的 `pushed`、唯一 `raw_links` 与 `prompt_sha256`；结果归档会在 push 后读取私库目标分支并逐字节比对本地 `songlist.md`。验收 `github_result_receipt.json` 时要求 `status=pushed`、`readback_status=verified`、SHA-256 和字节数一致，并核对 `commit`、`branch`、`path`。歌单文件使用 LF 换行，避免 Windows 文本换行转换让本地与远端字节不一致。仅有本地 commit 或 push 命令退出码不足以证明远端文件可读。
 - 如果任务在已有 `submitted` 回执后中断，只能继续同一个 job 并回收答案；状态不明或缺少 job ID 时停止重发，保留现场供核对。
 - 每个阶段先验证已有文件和回执，再决定是否执行；已完成的下载、ASR、提示词提交或 GitHub 归档会复用，不自动重做。
 

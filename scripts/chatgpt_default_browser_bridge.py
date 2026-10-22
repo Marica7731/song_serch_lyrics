@@ -794,14 +794,15 @@ class JobBroker:
             if not job or job["status"] != "offered":
                 return {"job": None}
             job["content_seen_at"] = time.time()
-            return {
-                "job": {
-                    "job_id": requested_job_id,
-                    "timeline_number": job["timeline_number"],
-                    "message": job["message"],
-                    "project_id": str(job.get("project_id") or ""),
-                }
+            extension_job = {
+                "job_id": requested_job_id,
+                "timeline_number": job["timeline_number"],
+                "message": job["message"],
+                "project_id": str(job.get("project_id") or ""),
             }
+            if job.get("capture_answer") is True:
+                extension_job["capture_answer"] = True
+            return {"job": extension_job}
 
     def progress(self, payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):

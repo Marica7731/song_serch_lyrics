@@ -136,6 +136,7 @@ def validate_complete_receipts(run_root: Path, bvid: str) -> tuple[bool, str]:
         (answer_receipt.get("status") in {"captured", "manual_readback"}, "answer_not_receipted"),
         (songlist_receipt.get("status") == "filtered", "songlist_not_filtered"),
         (github_receipt.get("status") == "pushed", "github_not_pushed"),
+        (github_receipt.get("readback_status") == "verified", "github_readback_unverified"),
     )
     for passed, reason in expected:
         if not passed:
@@ -144,10 +145,10 @@ def validate_complete_receipts(run_root: Path, bvid: str) -> tuple[bool, str]:
         return False, "manifest_bvid_mismatch"
     submitted_job_id = str(send_receipt.get("job_id") or "")
     answer_job_id = str(answer_receipt.get("job_id") or "")
-    if submitted_job_id and answer_job_id and submitted_job_id != answer_job_id:
-        return False, "gpt_job_id_mismatch"
-    if answer_receipt.get("status") == "captured" and (not submitted_job_id or not answer_job_id):
+    if not submitted_job_id or not answer_job_id:
         return False, "gpt_job_id_missing"
+    if submitted_job_id != answer_job_id:
+        return False, "gpt_job_id_mismatch"
     answer_path = run_root / "gpt_asr_only_timestamp_result.md"
     answer_sha = str(answer_receipt.get("sha256") or answer_receipt.get("answer_sha256") or "")
     answer_bytes = answer_receipt.get("bytes", answer_receipt.get("answer_bytes"))
@@ -168,6 +169,10 @@ def validate_complete_receipts(run_root: Path, bvid: str) -> tuple[bool, str]:
         return False, "github_sha_missing"
     if github_sha != songlist_sha:
         return False, "github_songlist_sha_mismatch"
+    if github_receipt.get("readback_sha256") != songlist_sha:
+        return False, "github_readback_sha_mismatch"
+    if int(github_receipt.get("readback_bytes", -1)) != songlist.stat().st_size:
+        return False, "github_readback_bytes_mismatch"
     return True, "complete_receipts_valid"
 
 

@@ -36,6 +36,9 @@ def _write_complete_run(root: Path, bvid: str) -> Path:
         "github_result_receipt.json": {
             "status": "pushed",
             "sha256": single.sha256_file(songlist),
+            "readback_status": "verified",
+            "readback_sha256": single.sha256_file(songlist),
+            "readback_bytes": songlist.stat().st_size,
         },
     }
     for name, payload in receipts.items():
@@ -134,6 +137,19 @@ def test_complete_run_rejects_answer_from_different_gpt_job(tmp_path: Path):
     assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
         False,
         "gpt_job_id_mismatch",
+    )
+
+
+def test_complete_run_requires_answer_job_id_for_manual_readback(tmp_path: Path):
+    run_root = _write_complete_run(tmp_path, "BV1ZehV6LEMc")
+    answer_receipt = json.loads((run_root / "gpt_answer_receipt.json").read_text(encoding="utf-8"))
+    answer_receipt.pop("job_id")
+    answer_receipt["status"] = "manual_readback"
+    (run_root / "gpt_answer_receipt.json").write_text(json.dumps(answer_receipt), encoding="utf-8")
+
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
+        False,
+        "gpt_job_id_missing",
     )
 
 
@@ -238,7 +254,7 @@ def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
             "-X",
             "utf8",
             str(script),
-            "BV18ehN6VENi,BV1daen66EhY",
+            "BV1TESTABCDE,BV1TESTABCDF",
             "--dry-run",
         ],
         cwd=tmp_path,
@@ -250,6 +266,6 @@ def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "BV18ehN6VENi\tnew\tnew_run" in result.stdout
-    assert "BV1daen66EhY\tnew\tnew_run" in result.stdout
+    assert "BV1TESTABCDE\tnew\tnew_run" in result.stdout
+    assert "BV1TESTABCDF\tnew\tnew_run" in result.stdout
     assert not list(tmp_path.iterdir())

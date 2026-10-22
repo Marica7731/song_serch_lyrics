@@ -548,6 +548,18 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
     job_receipt_path = run_root / "chatgpt_send_receipt.json"
     answer_receipt = read_json(answer_receipt_path) or {}
     job_receipt = read_json(job_receipt_path) or {}
+    submitted_job_id = str(job_receipt.get("job_id") or "")
+    submit_stage = (manifest.get("stages") or {}).get("gpt_submit") or {}
+    if job_receipt.get("status") == "submitted" and submitted_job_id and submit_stage.get("status") != "complete":
+        update_stage(
+            run_root,
+            manifest,
+            "gpt_submit",
+            "complete",
+            job_id=submitted_job_id,
+            submission_status="submitted",
+            http_status=job_receipt.get("http_status"),
+        )
     if answer_path.is_file():
         expected_sha256 = str(answer_receipt.get("sha256") or answer_receipt.get("answer_sha256") or "")
         expected_bytes = answer_receipt.get("bytes", answer_receipt.get("answer_bytes"))
@@ -559,9 +571,21 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
             or expected_bytes is None
             or not sha256_matches(answer_path, expected_sha256)
             or answer_path.stat().st_size != int(expected_bytes)
-            or (expected_job_id and actual_job_id and expected_job_id != actual_job_id)
+            or not expected_job_id
+            or not actual_job_id
+            or expected_job_id != actual_job_id
         ):
             raise RunError("已有 GPT 回答文件缺少匹配的回执或校验不符；保留文件，不重新提交")
+        update_stage(
+            run_root,
+            manifest,
+            "gpt_answer",
+            "complete",
+            job_id=actual_job_id,
+            answer_sha256=expected_sha256,
+            answer_bytes=int(expected_bytes),
+            readback_status=answer_receipt.get("status"),
+        )
         return answer_path
     if job_receipt.get("status") == "submitted" and job_receipt.get("capture_answer") is not True:
         raise RunError("本轮 GPT 已 submitted，但原请求没有答案回读能力；不重复提交。请从本轮现有 GPT 标签回收答案")
@@ -670,7 +694,7 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
             }
         )
         write_json(job_receipt_path, job_receipt)
-        update_stage(run_root, manifest, "gpt_submit", "complete", job_id=job_id, status="submitted", http_status=submitted.get("http_status"))
+        update_stage(run_root, manifest, "gpt_submit", "complete", job_id=job_id, submission_status="submitted", http_status=submitted.get("http_status"))
 
     if not job_id:
         raise RunError("GPT 提交回执缺少 job_id；不能继续或重发")
@@ -721,7 +745,8 @@ def build_songlist(run_root: Path, bvid: str, answer_path: Path, srt: Path, mani
         + "\n".join(songs)
         + "\n"
     )
-    output.write_text(result, encoding="utf-8")
+    with output.open("w", encoding="utf-8", newline="\n") as stream:
+        stream.write(result)
     write_json(
         receipt_path,
         {
@@ -743,11 +768,28 @@ def git_output(args: list[str], *, cwd: Path, timeout: float = 60) -> str:
     return result.stdout.strip()
 
 
+def read_remote_git_blob(relative: Path) -> bytes:
+    remote_ref = f"refs/remotes/origin/{RESULTS_BRANCH}"
+    run_checked(
+        ["git", "fetch", "--no-tags", "origin", f"refs/heads/{RESULTS_BRANCH}:{remote_ref}"],
+        cwd=REPO_ROOT,
+        timeout=180,
+    )
+    result = subprocess.run(
+        ["git", "show", f"{remote_ref}:{relative.as_posix()}"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    if result.returncode != 0:
+        raise RunError("GitHub 结果文件远端回读失败")
+    return result.stdout
+
+
 def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest: dict[str, Any]) -> dict[str, Any]:
     receipt_path = run_root / "github_result_receipt.json"
     previous = read_json(receipt_path) or {}
-    if previous.get("status") == "pushed":
-        return previous
     branch = git_output(["branch", "--show-current"], cwd=REPO_ROOT)
     if branch != RESULTS_BRANCH:
         raise RunError(f"GitHub 结果归档要求当前分支为 {RESULTS_BRANCH}，实际是 {branch}")
@@ -760,8 +802,31 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
     destination.parent.mkdir(parents=True, exist_ok=True)
     source_bytes = songlist.read_bytes()
     source_sha = sha256_bytes(source_bytes)
-    if destination.exists() and not sha256_matches(destination, source_sha):
-        raise RunError(f"GitHub 归档目标已有不同内容，不覆盖：{relative.as_posix()}")
+    if previous.get("status") == "pushed":
+        if previous.get("path") != relative.as_posix() or previous.get("sha256") != source_sha:
+            raise RunError(f"已推送回执与当前歌单不匹配；保留远端文件：{relative.as_posix()}")
+        remote_bytes = read_remote_git_blob(relative)
+        if remote_bytes != source_bytes:
+            raise RunError(f"GitHub 结果文件回读与本地字节不一致：{relative.as_posix()}")
+        previous.update(
+            {
+                "readback_status": "verified",
+                "readback_sha256": sha256_bytes(remote_bytes),
+                "readback_bytes": len(remote_bytes),
+                "readback_verified_at": now_iso(),
+            }
+        )
+        write_json(receipt_path, previous)
+        update_stage(run_root, manifest, "github_result", "complete", path=relative.as_posix(), commit=previous.get("commit"), sha256=source_sha, readback_status="verified")
+        return previous
+    if destination.exists():
+        destination_bytes = destination.read_bytes()
+        normalized_source = source_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        normalized_destination = destination_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        if normalized_destination != normalized_source:
+            raise RunError(f"GitHub 归档目标已有不同内容，不覆盖：{relative.as_posix()}")
+        if destination_bytes != source_bytes:
+            destination.write_bytes(source_bytes)
     if not destination.exists():
         destination.write_bytes(source_bytes)
 
@@ -781,6 +846,21 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
     commit = git_output(["log", "-1", "--format=%H", "--", relative.as_posix()], cwd=REPO_ROOT)
     write_json(receipt_path, {"status": "push_request_started", "path": relative.as_posix(), "sha256": source_sha, "commit": commit, "started_at": now_iso()})
     run_checked(["git", "push", "origin", RESULTS_BRANCH], cwd=REPO_ROOT, timeout=300)
+    remote_bytes = read_remote_git_blob(relative)
+    if remote_bytes != source_bytes:
+        write_json(
+            receipt_path,
+            {
+                "status": "readback_mismatch",
+                "path": relative.as_posix(),
+                "sha256": source_sha,
+                "readback_sha256": sha256_bytes(remote_bytes),
+                "readback_bytes": len(remote_bytes),
+                "commit": commit,
+                "updated_at": now_iso(),
+            },
+        )
+        raise RunError(f"GitHub 结果文件已推送，但远端字节回读不一致：{relative.as_posix()}")
     result = {
         "status": "pushed",
         "path": relative.as_posix(),
@@ -789,9 +869,13 @@ def publish_result_to_github(run_root: Path, bvid: str, songlist: Path, manifest
         "branch": RESULTS_BRANCH,
         "url": f"https://github.com/Marica7731/song_serch_lyrics/blob/{RESULTS_BRANCH}/{relative.as_posix()}",
         "pushed_at": now_iso(),
+        "readback_status": "verified",
+        "readback_sha256": sha256_bytes(remote_bytes),
+        "readback_bytes": len(remote_bytes),
+        "readback_verified_at": now_iso(),
     }
     write_json(receipt_path, result)
-    update_stage(run_root, manifest, "github_result", "complete", path=relative.as_posix(), commit=commit, sha256=source_sha)
+    update_stage(run_root, manifest, "github_result", "complete", path=relative.as_posix(), commit=commit, sha256=source_sha, readback_status="verified")
     return result
 
 
