@@ -25,7 +25,7 @@ if str(REPO_ROOT) not in sys.path:
 RUNS_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamps"
 RESULTS_DIR = REPO_ROOT / "asr_timestamp_results"
 RESULTS_BRANCH = "song_serch_lyrics"
-SONGLIST_FILTER_VERSION = 2
+SONGLIST_FILTER_VERSION = 3
 ASR_SCRIPT = REPO_ROOT / "scripts" / "whisper_ja_760m_worker.py"
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
 PROMPT_PREAMBLE = (
@@ -113,6 +113,23 @@ def build_anonymous_prompt(srt_text: str) -> str:
     return f"{PROMPT_PREAMBLE}\n\n--- ASR 转写开始 ---\n{body}\n--- ASR 转写结束 ---\n"
 
 
+def normalize_song_timestamp(value: str) -> str:
+    """Normalize MM:SS or H:MM:SS to the comment format H:MM:SS."""
+    parts = [int(part) for part in str(value).split(":")]
+    if len(parts) == 2:
+        total_minutes, seconds = parts
+        if seconds >= 60:
+            raise ValueError(f"invalid seconds in timestamp: {value}")
+        hours, minutes = divmod(total_minutes, 60)
+    elif len(parts) == 3:
+        hours, minutes, seconds = parts
+        if minutes >= 60 or seconds >= 60:
+            raise ValueError(f"invalid timestamp component: {value}")
+    else:
+        raise ValueError(f"invalid timestamp: {value}")
+    return f"{hours}:{minutes:02d}:{seconds:02d}"
+
+
 def filter_confident_song_lines(answer: str) -> tuple[list[str], int]:
     """Keep timestamped song rows and drop rows explicitly marked uncertain."""
     text = re.sub(r"^\s*```[^\n]*\n|\n```\s*$", "", str(answer or ""), flags=re.M).strip()
@@ -139,10 +156,16 @@ def filter_confident_song_lines(answer: str) -> tuple[list[str], int]:
         artist = artist.strip(" \t")
         if not title or not artist:
             continue
-        timestamp = match.group("start")
+        try:
+            timestamp = normalize_song_timestamp(match.group("start"))
+        except ValueError:
+            continue
         end = match.group("end")
         if end:
-            timestamp += f"-{end}"
+            try:
+                timestamp += f"-{normalize_song_timestamp(end)}"
+            except ValueError:
+                continue
         songs.append((timestamp, title, artist))
     formatted = [f"{stamp} {index:02d}. {title} - {artist}" for index, (stamp, title, artist) in enumerate(songs, 1)]
     return formatted, uncertain_count

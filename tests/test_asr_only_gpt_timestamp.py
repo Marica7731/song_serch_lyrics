@@ -49,7 +49,7 @@ def test_filter_confident_song_lines_drops_only_uncertain_rows():
 
 def test_filter_accepts_compact_minute_second_timestamps_and_unicode_dash():
     songs, uncertain_count = workflow.filter_confident_song_lines("05:45–09:46 曲名 — 歌手")
-    assert songs == ["05:45-09:46 01. 曲名 - 歌手"]
+    assert songs == ["0:05:45-0:09:46 01. 曲名 - 歌手"]
     assert uncertain_count == 0
 
 
@@ -61,7 +61,7 @@ def test_filter_accepts_ordinal_before_hour_timestamp_and_drops_uncertain_rows()
     songs, uncertain_count = workflow.filter_confident_song_lines(answer)
 
     assert songs == [
-        "01:07:30-01:07:44 01. はじまりの日 - スガシカオ feat. Mummy-D",
+        "1:07:30-1:07:44 01. はじまりの日 - スガシカオ feat. Mummy-D",
         "1:20:01-1:24:59 02. 曲名 - 歌手",
     ]
     assert uncertain_count == 1
@@ -72,7 +72,19 @@ def test_filter_preserves_legitimate_trailing_hyphen_in_song_title():
         "05:45-09:46 Sha la la -アヤカシNIGHT- - 宇浦冴香"
     )
 
-    assert songs == ["05:45-09:46 01. Sha la la -アヤカシNIGHT- - 宇浦冴香"]
+    assert songs == ["0:05:45-0:09:46 01. Sha la la -アヤカシNIGHT- - 宇浦冴香"]
+    assert uncertain_count == 0
+
+
+def test_filter_normalizes_mixed_minute_and_hour_timestamps():
+    songs, uncertain_count = workflow.filter_confident_song_lines(
+        "21:56-25:53 前半曲 - 歌手\n1:02:46-1:06:35 後半曲 - 歌手"
+    )
+
+    assert songs == [
+        "0:21:56-0:25:53 01. 前半曲 - 歌手",
+        "1:02:46-1:06:35 02. 後半曲 - 歌手",
+    ]
     assert uncertain_count == 0
 
 
