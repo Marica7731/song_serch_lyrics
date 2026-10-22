@@ -25,6 +25,7 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 - 每次运行位于 `run_artifacts\single_video_timestamps\<BV号>_<运行号>\`，包含 `run_manifest.json`、追加式 `stage_events.jsonl`、分阶段日志和输入/输出 SHA 回执。
 - GPT 的原始回答保存在 `gpt_asr_only_timestamp_result.md`；筛掉明确不确定项后的交付歌单是 `songlist.md`。
 - `github_publish_receipt.json` 记录 GPT 输入提示词的发布结果；`chatgpt_send_receipt.json` 记录唯一 GPT job；`gpt_answer_receipt.json` 记录本次答案回读；`github_result_receipt.json` 记录结果文件 commit/push。
+- 验收提示词发布时，核对 `github_publish_receipt.json` 的 `pushed`、唯一 `raw_links` 与 `prompt_sha256`；验收结果归档时，核对 `github_result_receipt.json` 的 `status=pushed`、`commit`、`branch`、`path`，并从该私库分支读回文件，与本地 `songlist.md` 字节内容一致。仅有本地 commit 或 push 命令退出码不足以证明远端文件可读。
 - 如果任务在已有 `submitted` 回执后中断，只能继续同一个 job 并回收答案；状态不明或缺少 job ID 时停止重发，保留现场供核对。
 - 每个阶段先验证已有文件和回执，再决定是否执行；已完成的下载、ASR、提示词提交或 GitHub 归档会复用，不自动重做。
 
@@ -32,7 +33,22 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 
 答案回读是 ASR-only 流程的专用可选能力。默认 Timeline SOP 请求不带 `capture_answer`，仍以新的 `submitted` 回执作为终态，不等待 GPT 回答。
 
-首次使用或代码更新后，在默认浏览器的 `chrome://extensions` 重载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。ASR-only 一键入口会在建标签前检查桥回报的扩展版本至少为 1.5.0；未更新时会明确停止，不会提交任务。扩展只回传这次 job 的最终助手正文，桥只接受与已提交 job 对应、目标位于本次运行目录内的回读，并以 SHA-256 和字节数确认。
+首次使用时，在默认浏览器启用开发者模式并加载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。扩展代码更新后，先在扩展管理页重新加载扩展，再打开新的 ChatGPT 标签页或重开浏览器，让新版本内容脚本进入页面；ASR-only 一键入口会在建标签前检查桥回报的扩展版本至少为 1.5.0，未达到时明确停止，不提交任务。重新打开浏览器只会刷新扩展页面连接，不会重载单独运行的 Python 桥接进程；桥接脚本更新后，需要单独重启监听 `127.0.0.1:18765` 的桥接进程。
+
+答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
+
+## 结果对照
+
+首次 GPT 识别必须保持盲测：提交前不把已知歌单、评论区时间、标题线索或其他模型答案加入提示词。保存本轮原始回答并生成 `songlist.md` 后，才进行独立核验：
+
+1. 用 ASR SRT 检查每个歌名附近的发音、歌词片段和相邻时间码；再回听原始音频对应位置，确认起唱点及可辨认的结束点。
+2. 用官方歌单、演出说明或音乐来源核对歌名与歌手。评论区信息只作弱线索，不能单独推翻官方来源或音频证据。
+3. 记录 GPT 时间与人工核对时间、偏差秒数、曲名/歌手核对来源及结论。建议表头：`GPT起点 | GPT终点 | 歌曲/歌手 | 音频核对起止 | 偏差 | 曲名证据 | 结论`。若结尾无法可靠判断，按本任务偏好只保留起点，不编造终点。
+4. 保留 `gpt_asr_only_timestamp_result.md` 作为 GPT 原答、`songlist.md` 作为自动排除明确不确定项后的结果；人工修订另存为运行目录中的 `result_comparison.md`，不要覆盖原答或自动结果。尚不能确认的曲目继续排除。
+
+## 关闭本轮页面
+
+扩展创建的 GPT 标签需要保持打开，直到答案已回读且上述文件哈希/字节数核验通过；回读失败时不要关闭，以便从同一 job 续跑。完成后只关闭本轮扩展新建的 ChatGPT 标签，不关闭运行前已存在的 ChatGPT 标签。优先用 `gpt_answer_receipt.json` 的 `chatgpt_conversation_id` 与浏览器页面 URL 对应，必要时再结合 `browser_tab_id`、`chatgpt_tab_prepare_receipt.json` 的 `request_id` 和桥诊断里的 `background_tab_created` 事件确认；若无法唯一辨认，就保留页面并记录待核对，不要猜测关闭其他页面。页面关闭不替代或修改 submitted、答案、结果文件等运行回执。
 
 ## 安装与运行依赖
 
