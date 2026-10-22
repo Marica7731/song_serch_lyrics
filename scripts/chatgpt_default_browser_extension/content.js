@@ -118,9 +118,7 @@
         let previousText = "";
         let stableSince = 0;
         while (Date.now() < deadline) {
-            const nodes = Array.from(document.querySelectorAll("[data-message-author-role='assistant']"));
-            const last = nodes[nodes.length - 1];
-            const text = String(last?.innerText || last?.textContent || "").trim();
+            const text = globalThis.TimelineSopAnswerCapture.readFinalAssistantAnswer(document);
             if (text && !isGeneratingAnswer()) {
                 if (text === previousText) {
                     if (!stableSince) stableSince = Date.now();

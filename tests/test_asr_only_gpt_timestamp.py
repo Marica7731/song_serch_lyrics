@@ -352,6 +352,27 @@ def test_timeline_style_job_does_not_enable_answer_capture_by_default(tmp_path: 
         broker.capture_answer({"job_id": job["job_id"], "answer": "not allowed"})
 
 
+def test_send_and_capture_rejects_extension_before_1_5_2(tmp_path: Path, monkeypatch):
+    from scripts import chatgpt_web_bridge
+
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    manifest = {"client_request_id": "asr-old-extension", "diagnostic_number": 998, "stages": {}}
+    monkeypatch.setattr(chatgpt_web_bridge, "load_bridge_settings", lambda _root: {"base_url": "http://127.0.0.1:18765", "project_id": ""})
+    monkeypatch.setattr(
+        chatgpt_web_bridge,
+        "ensure_default_browser_bridge",
+        lambda **_kwargs: {"health": {"extension_version": "1.5.1"}},
+    )
+
+    with pytest.raises(workflow.RunError, match="更新至 1.5.2"):
+        workflow.send_and_capture_answer(run_root, manifest, "https://example.invalid/asr.srt", 1)
+
+    assert not (run_root / "chatgpt_tab_prepare_receipt.json").exists()
+    assert not (run_root / "chatgpt_send_receipt.json").exists()
+    assert manifest["stages"] == {}
+
+
 def test_send_and_capture_records_submission_status_without_keyword_collision(tmp_path: Path, monkeypatch):
     from scripts import chatgpt_web_bridge
 
@@ -365,7 +386,7 @@ def test_send_and_capture_records_submission_status_without_keyword_collision(tm
     monkeypatch.setattr(
         chatgpt_web_bridge,
         "ensure_default_browser_bridge",
-        lambda **_kwargs: {"health": {"extension_version": "1.5.1"}},
+        lambda **_kwargs: {"health": {"extension_version": "1.5.2"}},
     )
     monkeypatch.setattr(
         chatgpt_web_bridge,
