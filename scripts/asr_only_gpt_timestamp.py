@@ -609,8 +609,9 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
     base_url = settings["base_url"]
     health = bridge_info.get("health") or bridge_health(base_url)
     extension_version = str(health.get("extension_version") or "")
-    if tuple(int(part) for part in re.findall(r"\d+", extension_version)[:2]) < (1, 5):
-        raise RunError(f"答案自動回讀需要瀏覽器擴充更新至 1.5.0 並重載；目前回報 {extension_version or 'unknown'}。尚未建立新標籤或提交 GPT。")
+    version_parts = tuple(int(part) for part in re.findall(r"\d+", extension_version)[:3])
+    if (version_parts + (0,) * (3 - len(version_parts))) < (1, 5, 1):
+        raise RunError(f"答案自动回读需要浏览器扩展更新至 1.5.1 并重载；目前回报 {extension_version or 'unknown'}。尚未建立新标签或提交 GPT。")
 
     client_id = str(manifest.get("client_request_id") or "")
     if not client_id:

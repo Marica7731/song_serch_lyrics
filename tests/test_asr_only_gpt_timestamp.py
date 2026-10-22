@@ -213,7 +213,7 @@ def test_send_and_capture_records_submission_status_without_keyword_collision(tm
     monkeypatch.setattr(
         chatgpt_web_bridge,
         "ensure_default_browser_bridge",
-        lambda **_kwargs: {"health": {"extension_version": "1.5.0"}},
+        lambda **_kwargs: {"health": {"extension_version": "1.5.1"}},
     )
     monkeypatch.setattr(
         chatgpt_web_bridge,

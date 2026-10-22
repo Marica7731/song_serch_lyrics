@@ -1,4 +1,6 @@
 const BRIDGE_BASE = "http://127.0.0.1:18765";
+importScripts("job_payload.js");
+
 const CHATGPT_URL = "https://chatgpt.com/";
 const TAB_MAP_KEY = "timelineSopHandoffTabs";
 const PREPARED_TAB_MAP_KEY = "timelineSopPreparedTabs";
@@ -564,7 +566,7 @@ async function createHandoffTab(job) {
         await chrome.tabs.get(entry.tab_id);
         map[job.job_id] = {
             tab_id: entry.tab_id,
-            timeline_number: job.timeline_number,
+            ...buildHandoffJobRecord(job),
             prepared_tab_request_id: requestId,
             attached_at: new Date().toISOString(),
         };
@@ -637,7 +639,7 @@ async function scanPendingJobs() {
 async function jobForTab(tabId) {
     const map = await readTabMap();
     for (const [jobId, value] of Object.entries(map)) {
-        if (value?.tab_id === tabId) return { job_id: jobId, timeline_number: value.timeline_number };
+        if (value?.tab_id === tabId) return buildJobForTab(jobId, value);
     }
     return null;
 }
