@@ -40,6 +40,13 @@ def _write_complete_run(root: Path, bvid: str) -> Path:
             "readback_sha256": single.sha256_file(songlist),
             "readback_bytes": songlist.stat().st_size,
         },
+        "bilibili_comment_receipt.json": {
+            "status": "applied",
+            "bvid": bvid,
+            "songlist_sha256": single.sha256_file(songlist),
+            "verification": {"ok": True},
+            "feishu_notification": {"status": "sent", "message_id": "om-test"},
+        },
     }
     for name, payload in receipts.items():
         (run_root / name).write_text(json.dumps(payload), encoding="utf-8")
@@ -121,6 +128,10 @@ def test_complete_run_requires_matching_receipts_and_songlist_hash(tmp_path: Pat
         True,
         "complete_receipts_valid",
     )
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc", require_comment=True) == (
+        True,
+        "complete_receipts_valid",
+    )
     (run_root / "songlist.md").write_text("modified\n", encoding="utf-8")
     assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
         False,
@@ -171,7 +182,7 @@ def test_batch_continues_after_one_bvid_fails_and_records_partial(tmp_path: Path
     batch_root = tmp_path / "batch"
     calls: list[str] = []
 
-    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float, _publish_comment: bool) -> int:
         calls.append(bvid)
         if bvid == "BV1ZehV6LEMc":
             return 2
@@ -202,7 +213,7 @@ def test_review_required_legacy_target_does_not_block_later_bvid(tmp_path: Path)
     )
     calls: list[str] = []
 
-    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float, _publish_comment: bool) -> int:
         calls.append(bvid)
         _write_complete_run(runs_root, bvid)
         return 0

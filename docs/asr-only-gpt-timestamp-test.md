@@ -17,18 +17,21 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 2. 只把通用说明和 SRT 放进匿名提示词，通过现有私库发布器发布，再用默认浏览器桥提交到本轮新 GPT 会话。
 3. 只在本次任务显式启用答案回读时，等待同一会话的最终回答稳定后收回到运行目录。GPT 标记为不确定的行不会进入最终歌单。
 4. 将歌单作为单独文件提交并推送到 `asr_timestamp_results/<BV号>/<运行号>.md`。GPT 不直接持有 GitHub 写权限；本地编排器根据已提交的回答完成归档，并保存提交、SHA 和路径回执。
+5. 默认把本轮确定曲目整理成一条可点击的 Bilibili 时间戳评论，通过 WDC `yt_comment_automation.review_cli approve → apply` 发布并回读；评论成功后由同一发布流程向飞书发送成功通知。审核内容来自本轮过滤后的 `songlist.md`，不会直接批准 WDC 中旧的草稿歌单。
 
-如确实需要通过 WDC 的 `yt_comment_automation` 发送结果文件，可在同一命令加 `--send-feishu`。默认只归档 GitHub，不发飞书，也不会写入 Bilibili 评论。
+单视频和批量入口默认都会发布评论并发送飞书成功通知。确实只需要识别与归档时使用 `--no-comment`。如还需要把结果 Markdown 作为文件单独发送，可额外加 `--send-feishu`；该文件发送回执与评论成功通知是两件事，不能相互代替。
 
 ## 多视频批次与 DOpus 按钮
 
-从 WDC 的 `data/codex_review` / 当前轮运行记录中确认哪些 BV 没有评论区时间戳歌单后，把完整 BV 号一次性填入 DOpus 的 **ASR时间戳批量识别** 按钮，使用空格、逗号、分号或顿号分隔。按钮一次启动批次，逐项执行单视频流程；默认包含结果文件飞书发送。它不会把“评论发布成功后的 WDC 飞书通知”当作候选来源或 ASR 回执，也不会向 B 站发布评论。
+从 WDC 的 `data/codex_review` / 当前轮运行记录中确认哪些 BV 没有评论区时间戳歌单后，把完整 BV 号一次性填入 DOpus 的 **ASR时间戳批量识别** 按钮，使用空格、逗号、分号或顿号分隔。按钮一次启动批次，逐项执行单视频流程：归档后发布本轮确定曲目的 Bilibili 评论，并由评论发布流程发送飞书通知。结果 Markdown 文件不默认单独发飞书；需要文件时显式加 `--send-feishu`。对已完成但缺少评论回执的旧运行，批次会要求核对，不会静默补发或重复发布。
 
 批次入口：
 
 ```powershell
 py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyyyy
 ```
+
+可用 `--no-comment` 显式跳过评论及其飞书通知；`--send-feishu` 仅额外发送结果文件。`--dry-run` 不执行评论、飞书或其他外部动作。
 
 可先用 `--dry-run` 查看逐项是新运行、续跑、已完成跳过还是需要人工核对；dry-run 不启动 BBDown、ASR、GPT、GitHub 或飞书动作。正式批次按顺序续跑：已完成且回执校验通过的运行不重复提交；已有不完整运行复用原目录和检查点；状态不明的 GPT/飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。某个 BV 失败时保留错误并继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与发送回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
 
@@ -45,9 +48,13 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 - 每次运行位于 `run_artifacts\single_video_timestamps\<BV号>_<运行号>\`，包含 `run_manifest.json`、追加式 `stage_events.jsonl`、分阶段日志和输入/输出 SHA 回执。
 - GPT 的原始回答保存在 `gpt_asr_only_timestamp_result.md`；筛掉明确不确定项后的交付歌单是 `songlist.md`。
 - `github_publish_receipt.json` 记录 GPT 输入提示词的发布结果；`chatgpt_send_receipt.json` 记录唯一 GPT job；`gpt_answer_receipt.json` 记录本次答案回读；`github_result_receipt.json` 记录结果文件 commit/push。
+- `bilibili_comment_message.txt`、`bilibili_comment_receipt.json` 记录本轮评论正文、rpid、B 站回读和评论成功飞书通知 message_id。
+- `feishu_send_receipt.json` 仅在显式启用结果文件飞书发送时存在，与评论成功通知分开记录。
 - 验收提示词发布时，核对 `github_publish_receipt.json` 的 `pushed`、唯一 `raw_links` 与 `prompt_sha256`；结果归档会在 push 后读取私库目标分支并逐字节比对本地 `songlist.md`。验收 `github_result_receipt.json` 时要求 `status=pushed`、`readback_status=verified`、SHA-256 和字节数一致，并核对 `commit`、`branch`、`path`。歌单文件使用 LF 换行，避免 Windows 文本换行转换让本地与远端字节不一致。仅有本地 commit 或 push 命令退出码不足以证明远端文件可读。
 - 如果任务在已有 `submitted` 回执后中断，只能继续同一个 job 并回收答案；状态不明或缺少 job ID 时停止重发，保留现场供核对。
 - 每个阶段先验证已有文件和回执，再决定是否执行；已完成的下载、ASR、提示词提交或 GitHub 归档会复用，不自动重做。
+- WDC 已有与本轮正文相同的 `applied` 评论时，只做实时 `verify` 并恢复本地回执；已有不同评论、`applying` 或状态不明时停止，不覆盖、不重复发布。
+- 评论成功通知以 WDC `feishu_notification.status=sent` 和 message_id 为准。独立结果文件发送若状态不明，先核对原消息，不自动重发。
 
 ## GPT 回答回读扩展
 
@@ -80,6 +87,6 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 ## 与生产 SOP 的边界
 
-该工具只处理用户指定的单个视频音频和 ASR。它不调用 Resolve、Biliup、评论区抓取或 V3 命名上下文。评论时间、标题、频道信息、已知歌单和其他模型输出不进入 GPT 输入；如需比较，必须在 GPT 回答归档后另做评估。它不发布 Bilibili 评论。
+该工具只处理用户指定的单个视频音频、ASR 时间戳识别和结果交付。它不调用 Resolve、Biliup 草稿导入、评论区抓取或 V3 命名上下文。评论时间、标题、频道信息、已知歌单和其他模型输出不进入 GPT 首轮输入；评论正文在 GPT 回答归档后只使用本轮确定曲目。评论发布成功后由 WDC 发布流程发送飞书通知。
 
 Timeline SOP 与本流程共用默认浏览器桥和私库发布器，但普通 Timeline job 不开启答案回读。只有这个 ASR-only 入口向桥提交 `capture_answer=true` 和当前 run 内答案路径。

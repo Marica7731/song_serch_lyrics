@@ -472,3 +472,148 @@ def test_capture_path_cannot_be_shared_by_two_jobs(tmp_path: Path):
             capture_answer=True,
             answer_output_path=str(answer_path),
         )
+
+
+def test_build_bilibili_comment_message_keeps_only_start_timestamps(tmp_path: Path):
+    songlist = tmp_path / "songlist.md"
+    songlist.write_text(
+        "# BV test\n\n"
+        "0:22:00-0:25:13 01. Overdose - なとり\n"
+        "1:16:00-1:20:48 02. ヒカリへ - miwa\n",
+        encoding="utf-8",
+    )
+
+    message, song_count = workflow.build_bilibili_comment_message(songlist)
+
+    assert message == "0:22:00 01. Overdose - なとり\n1:16:00 02. ヒカリへ - miwa"
+    assert song_count == 2
+
+
+def test_build_bilibili_comment_message_rejects_uncertain_timestamp_rows(tmp_path: Path):
+    songlist = tmp_path / "songlist.md"
+    songlist.write_text("0:22:00-0:25:13 01. Uncertain - unknown\n", encoding="utf-8")
+
+    with pytest.raises(workflow.RunError, match="不确定曲目"):
+        workflow.build_bilibili_comment_message(songlist)
+
+
+def test_publish_comment_applies_pending_review_and_records_notification(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = tmp_path / f"{bvid}_run"
+    run_root.mkdir()
+    songlist = run_root / "songlist.md"
+    songlist.write_text("0:05:45-0:09:46 01. Song - Artist\n", encoding="utf-8")
+    message = "0:05:45 01. Song - Artist"
+    pending = {"bvid": bvid, "status": "pending", "approved_messages": [], "rpids": []}
+    applied = {
+        "bvid": bvid,
+        "status": "applied",
+        "approved_messages": [message],
+        "song_count": 1,
+        "rpids": ["rpid-1"],
+        "segments": 1,
+        "verification": {"ok": True, "detail": "回读通过 1 条顶层评论"},
+        "applied_at": "2026-10-24T02:00:00+0800",
+        "feishu_notification": {"status": "sent", "detail": "飞书已发送 message_id=om-test"},
+    }
+    show_records = iter((pending, applied))
+    calls: list[tuple[list[str], dict]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[0] == "scp":
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        remote = command[-1]
+        if "find_own_comments" in remote:
+            return subprocess.CompletedProcess(command, 0, stdout="[]", stderr="")
+        if "review_cli" in remote and " show " in remote:
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(next(show_records), ensure_ascii=False), stderr="")
+        if "review_cli" in remote and " approve " in remote:
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"bvid": bvid, "status": "approved", "messages": 1}), stderr="")
+        if "review_cli" in remote and " apply " in remote:
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(applied, ensure_ascii=False), stderr="")
+        if "review_cli" in remote and " verify " in remote:
+            result = {"bvid": bvid, "status": "applied", "verification": applied["verification"]}
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(result, ensure_ascii=False), stderr="")
+        if "rm -f --" in remote:
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+        raise AssertionError(f"unexpected command: {command}")
+
+    monkeypatch.setattr(workflow.subprocess, "run", fake_run)
+    manifest = {"stages": {}}
+
+    receipt = workflow.publish_timestamp_comment_to_wdc(run_root, bvid, songlist, manifest)
+
+    assert receipt["status"] == "applied"
+    assert receipt["song_count"] == 1
+    assert receipt["rpid"] == "rpid-1"
+    assert receipt["feishu_notification"]["message_id"] == "om-test"
+    assert manifest["stages"]["bilibili_comment"]["status"] == "applied"
+    assert manifest["stages"]["feishu_comment_notification"]["status"] == "complete"
+    assert sum(" apply " in command[-1] for command, _ in calls if command[0] == "ssh") == 1
+
+
+def test_publish_comment_recovers_applied_wdc_record_without_reposting(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = tmp_path / f"{bvid}_run"
+    run_root.mkdir()
+    songlist = run_root / "songlist.md"
+    songlist.write_text("0:05:45-0:09:46 01. Song - Artist\n", encoding="utf-8")
+    message = "0:05:45 01. Song - Artist"
+    record = {
+        "bvid": bvid,
+        "status": "applied",
+        "approved_messages": [message],
+        "song_count": 1,
+        "rpids": ["rpid-1"],
+        "segments": 1,
+        "verification": {"ok": True, "detail": "回读通过 1 条顶层评论"},
+        "applied_at": "2026-10-24T02:00:00+0800",
+        "feishu_notification": {"status": "sent", "detail": "飞书已发送 message_id=om-test"},
+    }
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        remote = command[-1]
+        if "review_cli" in remote and " show " in remote:
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(record, ensure_ascii=False), stderr="")
+        if "review_cli" in remote and " verify " in remote:
+            result = {"bvid": bvid, "status": "applied", "verification": record["verification"]}
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(result, ensure_ascii=False), stderr="")
+        raise AssertionError(f"unexpected command: {command}")
+
+    monkeypatch.setattr(workflow.subprocess, "run", fake_run)
+    manifest = {"stages": {}}
+
+    receipt = workflow.publish_timestamp_comment_to_wdc(run_root, bvid, songlist, manifest)
+
+    assert receipt["status"] == "applied"
+    assert receipt["feishu_notification"]["message_id"] == "om-test"
+    assert len(calls) == 3
+    assert all("apply" not in command[-1] and command[0] != "scp" for command in calls)
+
+
+def test_publish_comment_does_not_retry_unconfirmed_request(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = tmp_path / f"{bvid}_run"
+    run_root.mkdir()
+    songlist = run_root / "songlist.md"
+    songlist.write_text("0:05:45-0:09:46 01. Song - Artist\n", encoding="utf-8")
+    message = "0:05:45 01. Song - Artist"
+    workflow.write_json(
+        run_root / "bilibili_comment_receipt.json",
+        {"status": "request_started", "message_sha256": workflow.sha256_bytes(message.encode("utf-8"))},
+    )
+    pending = {"bvid": bvid, "status": "approved", "approved_messages": [message]}
+    calls: list[list[str]] = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(pending), stderr="")
+
+    monkeypatch.setattr(workflow.subprocess, "run", fake_run)
+
+    with pytest.raises(workflow.RunError, match="不重发"):
+        workflow.publish_timestamp_comment_to_wdc(run_root, bvid, songlist, {"stages": {}})
+    assert len(calls) == 1
