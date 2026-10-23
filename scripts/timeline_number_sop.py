@@ -5701,17 +5701,153 @@ def _read_timing_events(path: Path) -> tuple[list[dict[str, Any]], int]:
     return events, invalid
 
 
-def _count_asr_adaptive_timeout_events(path: Path) -> int | None:
-    """Count per-sample timeout attempts from the authoritative ASR log."""
-    try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
-    except OSError:
-        return None
-    return sum(
-        1
-        for line in text.splitlines()
-        if line.lstrip().startswith("ASR_ADAPTIVE_TIMEOUT ")
+def _count_asr_adaptive_timeout_events(paths: Path | list[Path] | tuple[Path, ...]) -> int | None:
+    """Count per-sample timeout attempts across every persisted wrapper attempt log."""
+    candidates = [paths] if isinstance(paths, Path) else list(paths)
+    seen: set[Path] = set()
+    total = 0
+    readable = False
+    for path in candidates:
+        if not isinstance(path, Path) or path in seen:
+            continue
+        seen.add(path)
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        readable = True
+        total += sum(
+            1
+            for line in text.splitlines()
+            if line.lstrip().startswith("ASR_ADAPTIVE_TIMEOUT ")
+        )
+    return total if readable else None
+
+
+def _primary_dual_host_summary(
+    events: list[dict[str, Any]],
+    manifest: dict[str, Any],
+    *,
+    final_successful_job_id: str = "",
+) -> dict[str, Any]:
+    """Reconstruct the first complete two-host primary allocation from receipts."""
+    starts: dict[tuple[str, str], dict[str, Any]] = {}
+    finishes: dict[tuple[str, str], dict[str, Any]] = {}
+    for event in events:
+        job_id = str(event.get("job_id") or "")
+        host = str(event.get("host") or "")
+        phase = str(event.get("phase") or "primary")
+        name = str(event.get("event") or "")
+        if not job_id or host not in {"windows", "mac"} or phase != "primary":
+            continue
+        if name == "host_dispatch_started":
+            starts[(job_id, host)] = event
+        elif name in {"host_dispatch_finished", "host_failed"}:
+            finishes[(job_id, host)] = event
+
+    jobs: dict[str, dict[str, dict[str, Any]]] = {}
+    for (job_id, host), event in finishes.items():
+        jobs.setdefault(job_id, {})[host] = event
+    candidates = [
+        job_id
+        for job_id, hosts in jobs.items()
+        if all(
+            host in hosts
+            and (
+                int(_timing_seconds(hosts[host].get("planned")) or 0) > 0
+                or bool(hosts[host].get("assigned_task_ids"))
+            )
+            for host in ("windows", "mac")
+        )
+    ]
+    if not candidates:
+        return {}
+
+    def job_start(job_id: str) -> float:
+        epochs = [
+            _timing_epoch(starts.get((job_id, host), {}).get("timestamp"))
+            for host in ("windows", "mac")
+        ]
+        available = [value for value in epochs if value is not None]
+        return min(available) if available else float("inf")
+
+    job_id = min(candidates, key=job_start)
+    duration_by_task = {
+        str(task.get("task_id")): _timing_seconds(task.get("duration_seconds"))
+        for task in manifest.get("required_tasks", [])
+        if isinstance(task, dict) and task.get("task_id")
+    }
+    host_metrics: dict[str, dict[str, Any]] = {}
+    all_assigned_ids: set[str] = set()
+    for host in ("windows", "mac"):
+        finish_event = jobs[job_id][host]
+        start_event = starts.get((job_id, host), {})
+        task_ids = [
+            str(task_id)
+            for task_id in (finish_event.get("assigned_task_ids") or start_event.get("assigned_task_ids") or [])
+            if task_id
+        ]
+        unique_task_ids = list(dict.fromkeys(task_ids))
+        all_assigned_ids.update(unique_task_ids)
+        durations = [duration_by_task.get(task_id) for task_id in unique_task_ids]
+        audio_seconds = (
+            round(sum(value for value in durations if value is not None), 3)
+            if unique_task_ids and all(value is not None for value in durations)
+            else None
+        )
+        wall_seconds = _timing_seconds(finish_event.get("elapsed_seconds"))
+        start_epoch = _timing_epoch(start_event.get("timestamp"))
+        finish_epoch = _timing_epoch(finish_event.get("timestamp"))
+        if wall_seconds is None and start_epoch is not None and finish_epoch is not None:
+            wall_seconds = round(finish_epoch - start_epoch, 3)
+        rate = audio_seconds / wall_seconds if audio_seconds is not None and wall_seconds and wall_seconds > 0 else None
+        host_metrics[host] = {
+            "task_count": len(unique_task_ids) if unique_task_ids else _timing_seconds(finish_event.get("planned")),
+            "planned": _timing_seconds(finish_event.get("planned")),
+            "completed": _timing_seconds(finish_event.get("completed")),
+            "failed": _timing_seconds(finish_event.get("failed")),
+            "audio_seconds": audio_seconds,
+            "wall_seconds": wall_seconds,
+            "audio_seconds_per_wall_second": round(rate, 4) if rate is not None else None,
+            "finished_epoch": finish_epoch,
+        }
+
+    required_ids = set(duration_by_task)
+    queue_remaining = max(0, len(required_ids) - len(all_assigned_ids)) if required_ids else None
+    windows_finish = host_metrics["windows"].get("finished_epoch")
+    mac_finish = host_metrics["mac"].get("finished_epoch")
+    idle_tail = (
+        round(abs(windows_finish - mac_finish), 3)
+        if windows_finish is not None and mac_finish is not None and queue_remaining == 0
+        else None
     )
+
+    mac_idle_recovery_tail = None
+    if final_successful_job_id and mac_finish is not None:
+        final_host_finishes = [
+            _timing_epoch(event.get("timestamp"))
+            for event in events
+            if str(event.get("job_id") or "") == final_successful_job_id
+            and event.get("event") == "host_dispatch_finished"
+            and event.get("host") in {"windows", "mac"}
+        ]
+        final_hosts = {
+            str(event.get("host") or "")
+            for event in events
+            if str(event.get("job_id") or "") == final_successful_job_id
+            and event.get("event") == "host_dispatch_finished"
+        }
+        final_finish = max((value for value in final_host_finishes if value is not None), default=None)
+        if final_finish is not None and "mac" not in final_hosts and final_finish > mac_finish:
+            mac_idle_recovery_tail = round(final_finish - mac_finish, 3)
+
+    return {
+        "job_id": job_id,
+        "hosts": host_metrics,
+        "queue_remaining": queue_remaining,
+        "idle_tail_seconds": idle_tail,
+        "mac_idle_recovery_tail_seconds": mac_idle_recovery_tail,
+    }
 
 
 def _dispatch_summary_from_events(
@@ -6241,6 +6377,18 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             asr_manifest,
             preferred_job_id=str(asr_reconciliation.get("final_successful_dispatch_job_id") or ""),
         )
+        primary_dual_dispatch = _primary_dual_host_summary(
+            asr_events,
+            asr_manifest,
+            final_successful_job_id=str(
+                asr_reconciliation.get("final_successful_dispatch_job_id")
+                or asr_distributed.get("job_id")
+                or asr_manifest.get("job_id")
+                or ""
+            ),
+        )
+        asr_attempt_logs = [asr_log_path, *run_root.glob("logs/song_serch_lyrics_comment_timestamp_*.log")]
+        adaptive_timeout_count = _count_asr_adaptive_timeout_events(asr_attempt_logs)
         asr_lane_started = str(asr_lane.get("started_at") or asr_summary.get("workflow_started_at") or "") or None
         asr_lane_finished = str(asr_lane.get("finished_at") or asr_summary.get("workflow_finished_at") or "") or None
         asr_workflow_started = str(
@@ -6323,6 +6471,8 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             "queue_remaining": asr_queue_remaining,
             "idle_tail_seconds": asr_idle_tail,
             "dispatch_summary": dispatch_summary,
+            "primary_dual_dispatch": primary_dual_dispatch,
+            "adaptive_timeout_count": adaptive_timeout_count,
             "dispatch_job_id": dispatch_summary.get("job_id"),
             "reconciliation": asr_reconciliation,
             "mac_result_recovery": mac_result_recovery,
@@ -6623,6 +6773,38 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             f"| {row['timeline_number']} | {lane_interval} | {_timing_duration(row['lane_wall_seconds'])} | "
             f"{workflow_duration} | {last_command_duration} | {integrity} | {windows_summary} | {mac_summary} | {tail_summary} |"
         )
+        primary_dual = row.get("primary_dual_dispatch") or {}
+        if primary_dual:
+            host_summaries = primary_dual.get("hosts") or {}
+            primary_host_fragments = []
+            for host in ("windows", "mac"):
+                metrics = host_summaries.get(host) or {}
+                label = "Windows/CUDA" if host == "windows" else "Mac/MPS"
+                primary_host_fragments.append(
+                    f"{label} {metrics.get('task_count', '未测得')} 项 "
+                    f"({metrics.get('completed', '未测得')}/{metrics.get('planned', '未测得')} 完成，"
+                    f"{metrics.get('failed', '未测得')} 失败) / "
+                    f"{metrics.get('audio_seconds') if metrics.get('audio_seconds') is not None else '未测得'} 音频秒 / "
+                    f"{_timing_duration(metrics.get('wall_seconds'))} / "
+                    f"{metrics.get('audio_seconds_per_wall_second') if metrics.get('audio_seconds_per_wall_second') is not None else '未测得'} 音频秒/墙钟秒"
+                )
+            lines.append(
+                f"- Timeline {row['timeline_number']} 首轮双机主分配 job=`{primary_dual.get('job_id')}`："
+                f"{'；'.join(primary_host_fragments)}；"
+                f"未开始共享队列 {primary_dual.get('queue_remaining') if primary_dual.get('queue_remaining') is not None else '未测得'} 项；"
+                f"两端首轮完成尾差 {_timing_duration(primary_dual.get('idle_tail_seconds'))}。"
+            )
+            recovery_tail = primary_dual.get("mac_idle_recovery_tail_seconds")
+            if recovery_tail is not None and recovery_tail > 0:
+                lines.append(
+                    f"- Timeline {row['timeline_number']} Mac/MPS 首轮完成后至末次成功 ASR 派发的空闲尾差："
+                    f"{_timing_duration(recovery_tail)}；失败项由后续 Windows/CUDA 派发恢复。"
+                )
+            if row.get("adaptive_timeout_count"):
+                lines.append(
+                    f"- Timeline {row['timeline_number']} 全部 wrapper 尝试日志记录单曲自适应超时："
+                    f"{row['adaptive_timeout_count']} 次。"
+                )
         if dispatch_summary:
             dispatch_findings, _dispatch_signals = _dispatch_imbalance_findings(
                 dispatch_summary,
@@ -7108,6 +7290,37 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
+    primary_dual_dispatch = _primary_dual_host_summary(
+        events,
+        manifest,
+        final_successful_job_id=timing_job_id,
+    )
+    if primary_dual_dispatch:
+        primary_hosts = primary_dual_dispatch.get("hosts") or {}
+        primary_fragments = []
+        for host in ("windows", "mac"):
+            metrics = primary_hosts.get(host) or {}
+            label = "Windows/CUDA" if host == "windows" else "Mac/MPS"
+            primary_fragments.append(
+                f"{label} {metrics.get('task_count', '未测得')} 项 "
+                f"({metrics.get('completed', '未测得')}/{metrics.get('planned', '未测得')} 完成，"
+                f"{metrics.get('failed', '未测得')} 失败) / "
+                f"{metrics.get('audio_seconds') if metrics.get('audio_seconds') is not None else '未测得'} 音频秒 / "
+                f"{_timing_duration(metrics.get('wall_seconds'))} / "
+                f"{metrics.get('audio_seconds_per_wall_second') if metrics.get('audio_seconds_per_wall_second') is not None else '未测得'} 音频秒/墙钟秒"
+            )
+        lines.append(
+            f"- 首轮双机主分配 job=`{primary_dual_dispatch.get('job_id')}`："
+            f"{'；'.join(primary_fragments)}；"
+            f"未开始共享队列 {primary_dual_dispatch.get('queue_remaining') if primary_dual_dispatch.get('queue_remaining') is not None else '未测得'} 项；"
+            f"两端首轮完成尾差 {_timing_duration(primary_dual_dispatch.get('idle_tail_seconds'))}。"
+        )
+        recovery_tail = primary_dual_dispatch.get("mac_idle_recovery_tail_seconds")
+        if recovery_tail is not None and recovery_tail > 0:
+            lines.append(
+                f"- Mac/MPS 首轮完成后至末次成功 ASR 派发的空闲尾差：{_timing_duration(recovery_tail)}；"
+                "失败项由后续 Windows/CUDA 派发恢复。"
+            )
     has_host_metrics = False
     total_failures = 0
     timeout_count = 0
@@ -7300,11 +7513,13 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
     )
     timeout_count = max(timeout_count, reconciliation_timeout_count)
     lines.append(f"- 双机事件记录到的 task_retry 数：{retry_total if retry_total is not None else '未测得'}")
-    adaptive_timeout_events = _count_asr_adaptive_timeout_events(asr_log_path)
+    asr_attempt_logs = [asr_log_path]
+    asr_attempt_logs.extend(run_root.glob("logs/song_serch_lyrics_comment_timestamp_*.log"))
+    adaptive_timeout_events = _count_asr_adaptive_timeout_events(asr_attempt_logs)
     lines.append(
         f"- 累计主机失败/回退失败记录：{total_failures if has_host_metrics else '未测得'}；"
         f"主机/恢复异常文本明确含超时的记录：{timeout_count if has_host_metrics else '未测得'}；"
-        f"ASR 主日志中的单曲自适应超时尝试：{adaptive_timeout_events if adaptive_timeout_events is not None else '未测得'}。"
+        f"本运行全部 wrapper 尝试日志中的单曲自适应超时尝试：{adaptive_timeout_events if adaptive_timeout_events is not None else '未测得'}。"
     )
     if asr_reconciliation:
         lines.extend(["", "### ASR 回执恢复核对", ""])

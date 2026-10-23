@@ -4228,9 +4228,48 @@ def test_count_asr_adaptive_timeout_events_from_primary_log(tmp_path):
         "  ASR_ADAPTIVE_TIMEOUT model=whisper source=first.wav\n",
         encoding="utf-8",
     )
+    retry_log_path = tmp_path / "asr-retry.log"
+    retry_log_path.write_text(
+        "ASR_ADAPTIVE_TIMEOUT model=whisper source=first.wav\n",
+        encoding="utf-8",
+    )
 
     assert timeline_sop._count_asr_adaptive_timeout_events(log_path) == 2
+    assert timeline_sop._count_asr_adaptive_timeout_events([log_path, retry_log_path]) == 3
     assert timeline_sop._count_asr_adaptive_timeout_events(tmp_path / "missing.log") is None
+
+
+def test_primary_dual_host_summary_reconstructs_allocation_and_recovery_tail():
+    events = [
+        {"event": "host_dispatch_started", "host": "windows", "phase": "primary", "job_id": "main", "timestamp": 1000.0},
+        {"event": "host_dispatch_started", "host": "mac", "phase": "primary", "job_id": "main", "timestamp": 1000.0},
+        {"event": "host_dispatch_finished", "host": "windows", "phase": "primary", "job_id": "main", "timestamp": 1204.062, "elapsed_seconds": 204.062, "planned": 2, "completed": 1, "failed": 1, "assigned_task_ids": ["w1", "w2"]},
+        {"event": "host_dispatch_finished", "host": "mac", "phase": "primary", "job_id": "main", "timestamp": 1206.75, "elapsed_seconds": 206.75, "planned": 1, "completed": 1, "failed": 0, "assigned_task_ids": ["m1"]},
+        {"event": "host_dispatch_finished", "host": "windows", "phase": "primary", "job_id": "recovery", "timestamp": 1320.0, "planned": 1, "completed": 1, "failed": 0, "assigned_task_ids": ["w2"]},
+    ]
+    manifest = {
+        "required_tasks": [
+            {"task_id": "w1", "duration_seconds": 100.0},
+            {"task_id": "w2", "duration_seconds": 100.0},
+            {"task_id": "m1", "duration_seconds": 200.0},
+        ]
+    }
+
+    summary = timeline_sop._primary_dual_host_summary(
+        events,
+        manifest,
+        final_successful_job_id="recovery",
+    )
+
+    assert summary["job_id"] == "main"
+    assert summary["hosts"]["windows"]["task_count"] == 2
+    assert summary["hosts"]["windows"]["failed"] == 1
+    assert summary["hosts"]["windows"]["audio_seconds"] == 200.0
+    assert summary["hosts"]["mac"]["task_count"] == 1
+    assert summary["hosts"]["mac"]["wall_seconds"] == 206.75
+    assert summary["queue_remaining"] == 0
+    assert summary["idle_tail_seconds"] == 2.688
+    assert summary["mac_idle_recovery_tail_seconds"] == 113.25
 
 
 def test_dispatch_imbalance_findings_flag_idle_host_with_unstarted_work():
