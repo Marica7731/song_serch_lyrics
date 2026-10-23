@@ -500,7 +500,7 @@ atexit.register(_COHERE_ASR_SERVER.close)
 
 WHISPER_JA_760M_REVISION = "00daeaf3b79a85c5c52474147cc80b4370deae7f"
 WHISPER_JA_760M_CUDA_REFERENCE_RTF = 108.509 / 4069.15
-WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR = 3.0
+WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR = 4.5
 
 
 def _whisper_ja_760m_cuda_timeout_budget(
@@ -510,8 +510,9 @@ def _whisper_ja_760m_cuda_timeout_budget(
     """Build a conservative CUDA deadline without changing retry behavior.
 
     A single unusually fast clip must not shrink the deadline below the
-    calibrated host rate. The extra headroom absorbs normal per-clip CUDA
-    variation; it is a task deadline, not a delay before retrying.
+    calibrated host rate. The headroom absorbs per-clip variation and GPU
+    contention with Resolve rendering; it is a task deadline, not a delay
+    before retrying.
     """
     rtf = max(
         WHISPER_JA_760M_CUDA_REFERENCE_RTF,

@@ -34,11 +34,21 @@ class WhisperJa760mRouteTests(unittest.TestCase):
         self.assertGreater(budget["timeout_seconds"], 15.0)
         self.assertGreater(budget["timeout_seconds"], 14.205)
 
+    def test_cuda_timeout_budget_has_headroom_for_resolve_gpu_contention(self):
+        audio_seconds = 162.85
+        budget = _whisper_ja_760m_cuda_timeout_budget(audio_seconds)
+
+        self.assertAlmostEqual(
+            budget["timeout_seconds"],
+            audio_seconds * WHISPER_JA_760M_CUDA_REFERENCE_RTF * 4.5,
+        )
+        self.assertGreater(budget["timeout_seconds"], 19.0)
+
     def test_cuda_timeout_budget_tracks_a_slower_measured_runtime(self):
         budget = _whisper_ja_760m_cuda_timeout_budget(100.0, 0.08)
 
         self.assertAlmostEqual(budget["rtf"], 0.08)
-        self.assertAlmostEqual(budget["timeout_seconds"], 24.0)
+        self.assertAlmostEqual(budget["timeout_seconds"], 36.0)
 
     def test_server_protocol_keeps_non_ascii_transcript_ascii_safe(self):
         stdout = io.StringIO()
