@@ -4,6 +4,7 @@ import json
 import hashlib
 import subprocess
 import sys
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,161 @@ import pytest
 
 from scripts import asr_only_gpt_timestamp as workflow
 from scripts.chatgpt_default_browser_bridge import BridgeError, JobBroker
+
+
+def _write_asr_wav(path: Path, seconds: float = 4.0) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(b"\0\0" * int(16000 * seconds))
+
+
+def test_ensure_asr_uses_moss_q4mix_cuda_and_persists_model_receipt(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    calls: list[dict] = []
+
+    def fake_transcribe(path: str, **kwargs):
+        calls.append({"path": path, **kwargs})
+        return {
+            "text": "ゆーえふおー",
+            "segments": [{"start": 0.2, "end": 1.35, "text": "ゆーえふおー"}],
+            "inference_seconds": 0.75,
+            "device": "wsl2-cuda",
+            "adaptive_timeout": {"timeout_retry_count": 0},
+        }
+
+    monkeypatch.setattr(asr_runner, "transcribe_ja", fake_transcribe)
+    model_root = tmp_path / "models"
+    manifest = {"stages": {}}
+
+    srt = workflow.ensure_asr(run_root, manifest, model_root)
+
+    assert calls == [{
+        "path": str(wav),
+        "engine": "moss",
+        "model_size": "q4mix-v2",
+        "language": "ja",
+        "device": "cuda",
+        "model_root": str(model_root),
+    }]
+    assert "00:00:00,200 --> 00:00:01,350" in srt.read_text(encoding="utf-8")
+    receipt = json.loads((run_root / "asr_output" / "result.json").read_text(encoding="utf-8"))
+    item = receipt["items"][0]
+    assert receipt["model"] == workflow.ASR_MODEL
+    assert receipt["model_sha256"] == workflow.ASR_MODEL_SHA256
+    assert receipt["device"] == "wsl2-cuda"
+    assert item["cuda_backend_verified"] is True
+    assert item["input_sha256"] == workflow.sha256_file(wav)
+    assert item["srt_sha256"] == workflow.sha256_file(srt)
+    assert manifest["stages"]["asr"]["status"] == "complete"
+    assert manifest["stages"]["asr"]["device"] == "wsl2-cuda"
+
+
+def test_ensure_asr_reuses_only_matching_moss_receipt(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    output = run_root / "asr_output"
+    srt = output / "srt" / "asr_source.srt"
+    srt.parent.mkdir(parents=True)
+    srt.write_text("1\n00:00:00,200 --> 00:00:01,350\nゆーえふおー\n", encoding="utf-8")
+    workflow.write_json(
+        output / "result.json",
+        {
+            "model": workflow.ASR_MODEL,
+            "revision": workflow.ASR_ENGINE_REVISION,
+            "model_sha256": workflow.ASR_MODEL_SHA256,
+            "device": "wsl2-cuda",
+            "items": [{
+                "status": "complete",
+                "native_timestamps": True,
+                "device": "wsl2-cuda",
+                "cuda_backend_verified": True,
+                "input_sha256": workflow.sha256_file(wav),
+                "srt_sha256": workflow.sha256_file(srt),
+            }],
+        },
+    )
+
+    def should_not_run(*args, **kwargs):
+        raise AssertionError("a matching completed ASR receipt must be reused")
+
+    monkeypatch.setattr(asr_runner, "transcribe_ja", should_not_run)
+    assert workflow.ensure_asr(run_root, {"stages": {}}, tmp_path / "models") == srt
+
+
+def test_ensure_asr_preserves_foreign_model_artifact(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    output = run_root / "asr_output"
+    srt = output / "srt" / "asr_source.srt"
+    srt.parent.mkdir(parents=True)
+    srt.write_text("Whisper output", encoding="utf-8")
+    old_result = {
+        "revision": "legacy-whisper-revision",
+        "items": [{"status": "complete", "native_timestamps": True}],
+    }
+    workflow.write_json(output / "result.json", old_result)
+    monkeypatch.setattr(
+        asr_runner,
+        "transcribe_ja",
+        lambda *args, **kwargs: pytest.fail("must not rerun or overwrite a foreign result"),
+    )
+
+    with pytest.raises(workflow.RunError, match="已有其他模型"):
+        workflow.ensure_asr(run_root, {"stages": {}}, tmp_path / "models")
+
+    assert srt.read_text(encoding="utf-8") == "Whisper output"
+    assert json.loads((output / "result.json").read_text(encoding="utf-8")) == old_result
+
+
+def test_ensure_asr_does_not_reuse_q4mix_cpu_result(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    output = run_root / "asr_output"
+    srt = output / "srt" / "asr_source.srt"
+    srt.parent.mkdir(parents=True)
+    srt.write_text("CPU result", encoding="utf-8")
+    cpu_result = {
+        "model": workflow.ASR_MODEL,
+        "revision": workflow.ASR_ENGINE_REVISION,
+        "model_sha256": workflow.ASR_MODEL_SHA256,
+        "device": "wsl2-cpu",
+        "items": [{
+            "status": "complete",
+            "native_timestamps": True,
+            "device": "wsl2-cpu",
+            "cuda_backend_verified": False,
+            "input_sha256": workflow.sha256_file(wav),
+            "srt_sha256": workflow.sha256_file(srt),
+        }],
+    }
+    workflow.write_json(output / "result.json", cpu_result)
+    monkeypatch.setattr(
+        asr_runner,
+        "transcribe_ja",
+        lambda *args, **kwargs: pytest.fail("an unverified CPU receipt must not be treated as CUDA completion"),
+    )
+
+    with pytest.raises(workflow.RunError, match="未验证 CUDA 设备"):
+        workflow.ensure_asr(run_root, {"stages": {}}, tmp_path / "models")
+
+    assert srt.read_text(encoding="utf-8") == "CPU result"
+    assert json.loads((output / "result.json").read_text(encoding="utf-8")) == cpu_result
 
 
 def _prepare_tab(broker: JobBroker, client_request_id: str, timeline_number: int = 997) -> str:

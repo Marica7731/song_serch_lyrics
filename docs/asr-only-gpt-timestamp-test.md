@@ -13,7 +13,7 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 
 脚本负责：
 
-1. 用 BBDown 下载音频，规范化为 16 kHz 单声道 WAV，再用 `config.yaml` 固定的 Whisper-JA 760M CUDA 环境生成带原生时间戳的 SRT。
+1. 用 BBDown 下载音频，规范化为 16 kHz 单声道 WAV，再用 MOSS Transcribe-Diarize Base Q4Mix v2（`moss_q4mix_v2`）生成带原生时间戳的 SRT。ASR-only 单曲和批量入口共用 Windows→WSL2 CUDA C API 运行时；运行器校验模型 SHA-256，并确认后端选择 `cuda0` 后才识别，CUDA 不可用时明确失败，不退回 CPU。默认模型目录为 `D:\music_id_models`，可用 `--model-root`（旧别名 `--model-dir`）或 `SONG_ASR_MOSS_MODEL_ROOT` 指定。
 2. 只把通用说明和 SRT 放进匿名提示词，通过现有私库发布器发布，再用默认浏览器桥提交到本轮新 GPT 会话。
 3. 只在本次任务显式启用答案回读时，等待同一会话的最终回答稳定后收回到运行目录。GPT 标记为不确定的行不会进入最终歌单。
 4. 将歌单作为单独文件提交并推送到 `asr_timestamp_results/<BV号>/<运行号>.md`。GPT 不直接持有 GitHub 写权限；本地编排器根据已提交的回答完成归档，并保存提交、SHA 和路径回执。
@@ -79,7 +79,7 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 ## 安装与运行依赖
 
-- Windows Python 3.11、BBDown、FFmpeg/FFprobe，以及 `config.yaml` 中固定的 ASR Python 和模型目录。
+- Windows Python 3.11、BBDown、FFmpeg/FFprobe、可调用 `wsl.exe` 的 WSL2 CUDA 运行环境、仓库内 `.runtime\moss\wsl-cuda\` 库，以及 SHA-256 匹配的 MOSS Q4Mix v2 GGUF（默认 `D:\music_id_models`）。此 ASR-only 模型选择独立于 Timeline SOP 的 `config.yaml`；Timeline SOP 的识别模型与配置不随本变更调整。
 - 已登录 ChatGPT 的默认浏览器、现有本地桥 `http://127.0.0.1:18765` 和本仓库扩展。
 - 现有私库 Git 发布凭据和分支 `song_serch_lyrics`。提示词发布及结果归档都复用仓库 Git 配置，不复制 token 到配置或日志。
 

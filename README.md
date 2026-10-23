@@ -136,6 +136,8 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --language aut
 
 本项目现在维护以下 7 个 DOpus 用户命令：
 
+ASR-only 歌曲时间戳按钮及其批量子流程使用 MOSS Transcribe-Diarize Base Q4Mix v2（`moss_q4mix_v2`）的 WSL2 CUDA 运行时；模型 SHA-256 与 CUDA `cuda0` 后端校验通过后才会生成 ASR 回执。Timeline SOP 的模型配置独立且保持不变。详细运行与回执说明见 [ASR-only GPT 时间戳流程](docs/asr-only-gpt-timestamp-test.md)。
+
 - [全文件夹识别.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别.ouc)：常规大任务全量入口；当前面板、拖入或选中一个根目录后，要求根目录先存在同名 `Timeline *.ale/*.edl` 对。启动时先抓 YouTube 评论区/简介时间戳并生成 `网页版GPT评论预检大提示词_第XX组.md`，随后按 ALE/EDL 生成外部 WAV，并以 `--asr-mode all --asr-source audio_first --asr-audio-format wav` 对所有匹配切片跑 ASR，不等待本地视频切片渲染稳定。需要“评论完整就跳过 ASR”的省算力模式时，用独立的 `评论优先识别` 按钮或 CLI `--asr-mode needs_asr`。这个入口不再额外生成 `网页版GPT批量识别大提示词_第XX组.md`。
 - [全文件夹识别（评论优先）.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件夹识别（评论优先）.ouc)：显示名为 `评论优先识别` 的省算力入口；同样先生成评论预检 MD，但以 `--asr-mode needs_asr --asr-source audio_first` 只跑评论未覆盖、时间戳错位/冲突，以及联网确认存在同名歧义的缺歌手切片。缺歌手但网络上没有其他同名歌时，直接补全规范歌手，不切 WAV。它直接从 ALE/EDL 源文件切出外部 WAV，不等待达芬奇视频切片。
 - [全文件评论获取.ouc](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/dopus_user_commands/全文件评论获取.ouc)：只测试评论区/简介时间戳歌单获取；当前面板、拖入/选中一个根目录，或拖入/选中该目录下任意 `.ale/.edl` 文件后，实时抓 YouTube 评论区/简介，直接输出 `评论区时间戳歌单_mini.md`，内容按 `歌单_*.md` mini 格式排列，只含主歌单和开始时间索引，不跑 ASR。

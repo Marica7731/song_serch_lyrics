@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -26,7 +27,12 @@ RUNS_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamps"
 RESULTS_DIR = REPO_ROOT / "asr_timestamp_results"
 RESULTS_BRANCH = "song_serch_lyrics"
 SONGLIST_FILTER_VERSION = 3
-ASR_SCRIPT = REPO_ROOT / "scripts" / "whisper_ja_760m_worker.py"
+ASR_MODEL = "moss:q4mix-v2"
+ASR_MODEL_SIZE = "q4mix-v2"
+ASR_MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2"
+ASR_ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
+ASR_MODEL_FILENAME = "moss-transcribe-base-q4mix-v2.gguf"
+ASR_MODEL_ROOT_DEFAULT = Path(r"D:\music_id_models")
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
 PROMPT_PREAMBLE = (
     "请仅根据下面 ASR 转写和时间码，按演唱顺序列出能可靠识别的歌曲。"
@@ -328,18 +334,22 @@ def probe_media(path: Path, ffprobe: str) -> dict[str, Any]:
     return {"duration_seconds": duration, "audio_streams": audio}
 
 
-def config_paths() -> tuple[str, str]:
-    try:
-        import yaml  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise RunError("本机 Python 缺少 PyYAML，无法读取固定 ASR 模型配置") from exc
-    payload = yaml.safe_load((REPO_ROOT / "config.yaml").read_text(encoding="utf-8")) or {}
-    paths = payload.get("paths") or {}
-    python_path = str(paths.get("whisper_ja_760m_runtime_python") or "")
-    model_path = str(paths.get("whisper_ja_760m_model_path") or "")
-    if not Path(python_path).is_file() or not Path(model_path).is_dir():
-        raise RunError("固定 Whisper-JA 760M Python 或模型目录不可用；不会切换到其他模型")
-    return python_path, model_path
+def asr_model_root(model_root_override: str = "") -> Path:
+    root = Path(
+        model_root_override
+        or os.environ.get("SONG_ASR_MOSS_MODEL_ROOT")
+        or ASR_MODEL_ROOT_DEFAULT
+    ).expanduser().resolve()
+    model = root / ASR_MODEL_FILENAME
+    if not model.is_file():
+        raise RunError(f"MOSS Q4Mix v2 模型不存在：{model}")
+    if not sha256_matches(model, ASR_MODEL_SHA256):
+        raise RunError("MOSS Q4Mix v2 模型 SHA-256 不匹配；拒绝使用未校验模型")
+    library = REPO_ROOT / ".runtime" / "moss" / "wsl-cuda" / "lib" / "libmoss_td.so"
+    worker = REPO_ROOT / "scripts" / "moss_capi_worker.py"
+    if not library.is_file() or not worker.is_file():
+        raise RunError("MOSS WSL/CUDA 运行时文件不完整；不会切换到 CPU 或其他模型")
+    return root
 
 
 def find_downloaded_audio(run_root: Path) -> Path:
@@ -446,41 +456,166 @@ def ensure_manifest_file(run_root: Path, wav: Path) -> Path:
     return path
 
 
-def ensure_asr(run_root: Path, manifest: dict[str, Any], asr_python: str, model_path: str) -> Path:
+def format_srt_timestamp(seconds: float) -> str:
+    milliseconds = max(0, int(round(float(seconds) * 1000)))
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    whole_seconds, milliseconds = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d},{milliseconds:03d}"
+
+
+def render_asr_srt(segments: list[dict[str, Any]], audio_seconds: float) -> str:
+    lines: list[str] = []
+    for segment in segments:
+        text = re.sub(r"\s+", " ", str(segment.get("text") or "")).strip()
+        if not text:
+            continue
+        try:
+            start = float(segment["start"])
+            end = float(segment["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RunError("MOSS 时间戳片段缺少有效起止字段") from exc
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or end > audio_seconds + 1.0:
+            raise RunError(f"MOSS 返回越界或无效时间戳：{start!r} -> {end!r}")
+        lines.extend(
+            [
+                str(len(lines) // 4 + 1),
+                f"{format_srt_timestamp(start)} --> {format_srt_timestamp(end)}",
+                text,
+                "",
+            ]
+        )
+    if not lines:
+        raise RunError("MOSS 未返回可写入 SRT 的带时间戳正文")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path) -> Path:
     result_path = run_root / "asr_output" / "result.json"
     result = read_json(result_path)
     srt = run_root / "asr_output" / "srt" / "asr_source.srt"
-    if result and result.get("revision") == "00daeaf3b79a85c5c52474147cc80b4370deae7f" and result.get("items"):
+    wav = run_root / "asr_input" / "asr_source.wav"
+    if not wav.is_file():
+        raise RunError(f"ASR 输入 WAV 不存在：{wav}")
+    input_sha256 = sha256_file(wav)
+    if result and result.get("model") == ASR_MODEL and result.get("revision") == ASR_ENGINE_REVISION and result.get("items"):
         item = result["items"][0]
-        if item.get("status") == "complete" and item.get("native_timestamps") is True and srt.is_file() and srt.stat().st_size > 0:
+        if (
+            result.get("model_sha256") == ASR_MODEL_SHA256
+            and result.get("device") == "wsl2-cuda"
+            and item.get("status") == "complete"
+            and item.get("native_timestamps") is True
+            and item.get("device") == "wsl2-cuda"
+            and item.get("cuda_backend_verified") is True
+            and item.get("input_sha256") == input_sha256
+            and srt.is_file()
+            and srt.stat().st_size > 0
+            and sha256_matches(srt, item.get("srt_sha256"))
+        ):
             return srt
     if srt.exists() or (result and result.get("items")):
-        raise RunError("ASR 有部分/不完整结果；先核对检查点，不重复识别已可能完成的内容")
+        raise RunError("ASR 已有其他模型、未验证 CUDA 设备或部分/不完整结果；保留现场，不覆盖或重复识别")
+    if result_path.exists():
+        raise RunError("ASR result.json 已存在但无法确认模型与完整性；保留现场，不覆盖")
 
-    asr_manifest = run_root / "asr_input" / "manifest.json"
-    update_stage(run_root, manifest, "asr", "started", model="transformers_whisper:ja_760m", device="cuda")
-    def launched(pid: int) -> None:
-        update_stage(run_root, manifest, "asr", "running", pid=pid, started_at=now_iso())
-    command = [
-        asr_python,
-        str(ASR_SCRIPT),
-        "--manifest",
-        str(asr_manifest),
-        "--output-dir",
-        str(run_root / "asr_output"),
-        "--model-dir",
-        model_path,
-        "--device",
-        "cuda",
-    ]
-    run_logged(command, cwd=REPO_ROOT, log_path=run_root / "asr_worker.log", stage_callback=launched, timeout_seconds=3 * 60 * 60)
-    result = read_json(result_path)
-    if not result or not result.get("items") or any(item.get("status") != "complete" for item in result["items"]):
-        raise RunError("ASR worker 结束但 result.json 未完整确认")
-    item = result["items"][0]
-    if item.get("native_timestamps") is not True or not srt.is_file() or srt.stat().st_size <= 0:
-        raise RunError("ASR 终态缺少带时间戳的 SRT")
-    update_stage(run_root, manifest, "asr", "complete", audio_seconds=item.get("audio_seconds"), inference_seconds=item.get("inference_seconds"), srt_sha256=sha256_file(srt))
+    try:
+        import wave
+
+        with wave.open(str(wav), "rb") as source:
+            audio_seconds = source.getnframes() / float(source.getframerate())
+    except (OSError, wave.Error, ZeroDivisionError) as exc:
+        raise RunError(f"ASR WAV 无法读取时长：{exc}") from exc
+    update_stage(
+        run_root,
+        manifest,
+        "asr",
+        "started",
+        model=ASR_MODEL,
+        model_sha256=ASR_MODEL_SHA256,
+        device="wsl2-cuda",
+    )
+    update_stage(run_root, manifest, "asr", "running", pid=os.getpid(), started_at=now_iso())
+    started = time.monotonic()
+    log_path = run_root / "asr_worker.log"
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(f"[{now_iso()}] model={ASR_MODEL} device=wsl2-cuda input={wav.name} input_sha256={input_sha256}\n")
+        log.flush()
+        try:
+            from app.lyrics.asr_runner import transcribe_ja
+
+            transcription = transcribe_ja(
+                str(wav),
+                engine="moss",
+                model_size=ASR_MODEL_SIZE,
+                language="ja",
+                device="cuda",
+                model_root=str(model_root),
+            )
+        except Exception as exc:
+            log.write(f"[{now_iso()}] status=failed error={type(exc).__name__}: {exc}\n")
+            raise RunError(f"MOSS Q4Mix v2 CUDA 识别失败：{exc}") from exc
+        finally:
+            log.flush()
+    wall_seconds = round(time.monotonic() - started, 4)
+    if transcription.get("device") != "wsl2-cuda":
+        raise RunError(f"MOSS 返回设备不是 WSL/CUDA：{transcription.get('device')!r}")
+    segments = transcription.get("segments")
+    if not isinstance(segments, list):
+        raise RunError("MOSS 回执缺少分段时间戳")
+    srt_text = render_asr_srt(segments, audio_seconds)
+    if result_path.exists() or srt.exists():
+        raise RunError("ASR 输出在推理期间出现新文件；为保护回执，拒绝覆盖")
+    result_path.parent.mkdir(parents=True, exist_ok=True)
+    srt.parent.mkdir(parents=True, exist_ok=True)
+    temporary_srt = srt.with_name(f".{srt.name}.{uuid.uuid4().hex}.tmp")
+    temporary_srt.write_text(srt_text, encoding="utf-8")
+    temporary_srt.replace(srt)
+    inference_seconds = float(transcription.get("inference_seconds") or wall_seconds)
+    item = {
+        "task_id": "asr_source",
+        "source_name": wav.name,
+        "status": "complete",
+        "model": ASR_MODEL,
+        "model_sha256": ASR_MODEL_SHA256,
+        "input_sha256": input_sha256,
+        "native_timestamps": True,
+        "segment_count": sum(1 for segment in segments if str(segment.get("text") or "").strip()),
+        "audio_seconds": round(audio_seconds, 4),
+        "inference_seconds": round(inference_seconds, 4),
+        "wall_seconds": wall_seconds,
+        "device": "wsl2-cuda",
+        "cuda_backend_verified": True,
+        "adaptive_timeout": transcription.get("adaptive_timeout"),
+        "srt_sha256": sha256_file(srt),
+    }
+    write_json(result_path, {
+        "schema_version": 1,
+        "model": ASR_MODEL,
+        "revision": ASR_ENGINE_REVISION,
+        "model_sha256": ASR_MODEL_SHA256,
+        "device": "wsl2-cuda",
+        "items": [item],
+    })
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(
+            f"[{now_iso()}] status=complete model={ASR_MODEL} device=wsl2-cuda "
+            f"audio_seconds={audio_seconds:.3f} inference_seconds={inference_seconds:.3f} "
+            f"wall_seconds={wall_seconds:.3f} segments={item['segment_count']} srt_sha256={item['srt_sha256']}\n"
+        )
+    update_stage(
+        run_root,
+        manifest,
+        "asr",
+        "complete",
+        model=ASR_MODEL,
+        model_sha256=ASR_MODEL_SHA256,
+        device="wsl2-cuda",
+        audio_seconds=item["audio_seconds"],
+        inference_seconds=item["inference_seconds"],
+        wall_seconds=wall_seconds,
+        segment_count=item["segment_count"],
+        srt_sha256=item["srt_sha256"],
+    )
     return srt
 
 
@@ -1269,13 +1404,7 @@ def run(args: argparse.Namespace) -> int:
         ffmpeg = discover_executable("ffmpeg", str(adjacent_ffmpeg) if adjacent_ffmpeg.is_file() else "")
     ffprobe_path = args.ffprobe or str(Path(ffmpeg).with_name("ffprobe.exe" if os.name == "nt" else "ffprobe"))
     ffprobe = discover_executable("ffprobe", ffprobe_path)
-    asr_python, model_path = config_paths()
-    if args.asr_python:
-        asr_python = discover_executable("python", args.asr_python)
-    if args.model_dir:
-        if not Path(args.model_dir).is_dir():
-            raise RunError("指定模型目录不存在")
-        model_path = str(Path(args.model_dir).resolve())
+    model_root = asr_model_root(args.model_root)
 
     audio = ensure_download(run_root, bvid, manifest, bbdown)
     update_stage(run_root, manifest, "download", "complete", audio=audio.name, bytes=audio.stat().st_size, sha256=sha256_file(audio))
@@ -1291,7 +1420,7 @@ def run(args: argparse.Namespace) -> int:
         "wav_sha256": sha256_file(wav),
     })
     asr_manifest = ensure_manifest_file(run_root, wav)
-    srt = ensure_asr(run_root, manifest, asr_python, model_path)
+    srt = ensure_asr(run_root, manifest, model_root)
     prompt_root, prompt = ensure_prompt(run_root, manifest, srt)
     raw_link = publish_prompt(run_root, manifest, prompt_root, prompt, sys.executable)
 
@@ -1331,8 +1460,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bbdown", default="", help="BBDown.exe 的完整路径")
     parser.add_argument("--ffmpeg", default="", help="ffmpeg 的完整路径")
     parser.add_argument("--ffprobe", default="", help="ffprobe 的完整路径")
-    parser.add_argument("--asr-python", default="", help="覆盖 config.yaml 中固定 ASR Python")
-    parser.add_argument("--model-dir", default="", help="覆盖固定模型目录；不会自动切换模型")
+    parser.add_argument(
+        "--model-root",
+        "--model-dir",
+        dest="model_root",
+        default="",
+        help="MOSS Q4Mix v2 GGUF 模型所在目录（默认 D:\\music_id_models）",
+    )
     parser.add_argument("--submit-timeout", type=float, default=180.0, help="GPT submitted 回执等待秒数")
     parser.add_argument("--publish-comment", action="store_true", help="发布本轮确定曲目的 Bilibili 时间戳评论，并发送飞书成功通知")
     parser.set_defaults(publish_comment=False)
