@@ -37,9 +37,27 @@ foreach ($otherPath in @((Join-Path $AppDataRoot 'Buttons\应用.dop'), (Join-Pa
 
 $repoHash = (Get-FileHash -LiteralPath $repoCommand -Algorithm SHA256).Hash
 $installedCommand = Join-Path $userCommands "$commandName.ouc"
+$installedCommandHash = ''
+$updateCommand = $false
 if (Test-Path -LiteralPath $installedCommand -PathType Leaf) {
-    if ((Get-FileHash -LiteralPath $installedCommand -Algorithm SHA256).Hash -ne $repoHash) {
-        throw "An installed command with local edits already exists; it was left untouched: $installedCommand"
+    $installedCommandHash = (Get-FileHash -LiteralPath $installedCommand -Algorithm SHA256).Hash
+    if ($installedCommandHash -ne $repoHash) {
+        $trackedPath = "dopus_user_commands/$commandName.ouc"
+        $installedBlob = (& git -C $repoRoot hash-object --no-filters -- $installedCommand 2>$null | Out-String).Trim()
+        $installedBlobExitCode = $LASTEXITCODE
+        $trackedCommits = @(& git -C $repoRoot log --format=%H -- $trackedPath 2>$null)
+        $matchesTrackedVersion = $false
+        foreach ($trackedCommit in $trackedCommits) {
+            $trackedBlob = (& git -C $repoRoot rev-parse "$($trackedCommit):$trackedPath" 2>$null | Out-String).Trim()
+            if ($LASTEXITCODE -eq 0 -and $installedBlob -eq $trackedBlob) {
+                $matchesTrackedVersion = $true
+                break
+            }
+        }
+        if ($installedBlobExitCode -ne 0 -or -not $matchesTrackedVersion) {
+            throw "An installed command with local edits already exists; it was left untouched: $installedCommand"
+        }
+        $updateCommand = $true
     }
 }
 
@@ -50,6 +68,11 @@ $offset = if ($hasBom) { 3 } else { 0 }
 $encoding = [System.Text.UTF8Encoding]::new($false, $true)
 $toolbarText = $encoding.GetString($toolbarBytes, $offset, $toolbarBytes.Length - $offset)
 $newline = if ($toolbarText.Contains("`r`n")) { "`r`n" } else { "`n" }
+$desiredTip = '输入多个 BV 号；可选择逐条发布时间戳评论与飞书成功通知。'
+$managedLegacyTips = @(
+    '输入多个 BV 号；依次续跑 ASR、GPT 识别、私库归档与飞书文件发送。',
+    '输入多个 BV 号；依次续跑 ASR、匿名 GPT 时间戳识别、私库归档与飞书文件发送。'
+)
 $xml = [System.Xml.XmlDocument]::new()
 $xml.PreserveWhitespace = $true
 $xml.LoadXml($toolbarText)
@@ -59,6 +82,22 @@ $newToolbarText = $null
 if ($existingButtons.Count -eq 1) {
     $instruction = [string]$existingButtons[0].SelectSingleNode('function/instruction')?.InnerText
     if ($instruction -ne $commandName) { throw "The existing $commandName toolbar button points elsewhere; it was left untouched." }
+    $tipNode = $existingButtons[0].SelectSingleNode('tip')
+    if ($null -eq $tipNode) { throw "The existing $commandName toolbar button has no managed tip; it was left untouched." }
+    $currentTip = [string]$tipNode.InnerText
+    if ($currentTip -ne $desiredTip) {
+        if ($currentTip -notin $managedLegacyTips) { throw "The existing $commandName toolbar tip has local edits; it was left untouched." }
+        $tipPattern = '(<label>' + [regex]::Escape($commandName) + '</label>\s*<tip>).*?(</tip>)'
+        $tipMatch = [regex]::Match($toolbarText, $tipPattern, [Text.RegularExpressions.RegexOptions]::Singleline)
+        if (-not $tipMatch.Success -or [regex]::Matches($toolbarText, $tipPattern, [Text.RegularExpressions.RegexOptions]::Singleline).Count -ne 1) {
+            throw "Could not isolate the managed $commandName toolbar tip; it was left untouched."
+        }
+        $escapedTip = [System.Security.SecurityElement]::Escape($desiredTip)
+        $newToolbarText = $toolbarText.Substring(0, $tipMatch.Index) + $tipMatch.Groups[1].Value + $escapedTip + $tipMatch.Groups[2].Value + $toolbarText.Substring($tipMatch.Index + $tipMatch.Length)
+        $check = [System.Xml.XmlDocument]::new(); $check.LoadXml($newToolbarText)
+        $checkButtons = @($check.SelectNodes("/toolbar/buttons/button[label='$commandName']"))
+        if ($checkButtons.Count -ne 1 -or [string]$checkButtons[0].SelectSingleNode('tip').InnerText -ne $desiredTip) { throw 'Prepared toolbar tip update failed validation.' }
+    }
 } else {
     if ($xml.DocumentElement.Name -ne 'toolbar' -or -not $xml.SelectSingleNode('/toolbar/buttons')) { throw "Unexpected DOpus toolbar XML structure: $ToolbarPath" }
     $closingTag = '</buttons>'
@@ -71,7 +110,7 @@ if ($existingButtons.Count -eq 1) {
     $button = @(
         "${tab}<button backcol=`"none`" display=`"both`" label_pos=`"right`" textcol=`"none`">",
         "${tab}`t<label>$commandName</label>",
-        "${tab}`t<tip>输入多个 BV 号；依次续跑 ASR、GPT 识别、私库归档与飞书文件发送。</tip>",
+        "${tab}`t<tip>$desiredTip</tip>",
         "${tab}`t<icon1>#usercommand</icon1>",
         "${tab}`t<function type=`"normal`">",
         "${tab}`t`t<instruction>$commandName</instruction>",
@@ -90,21 +129,42 @@ Copy-Item -LiteralPath $ToolbarPath -Destination (Join-Path $backupDir ([IO.Path
 if (Test-Path -LiteralPath $installedCommand -PathType Leaf) { Copy-Item -LiteralPath $installedCommand -Destination (Join-Path $backupDir "$commandName.ouc") }
 $createdCommand = $false
 $temporaryToolbar = "$ToolbarPath.asr-timestamp.tmp"
+$temporaryCommand = "$installedCommand.asr-timestamp.tmp"
 try {
+    $currentToolbarHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($ToolbarPath)))
+    if ($currentToolbarHash -ne $toolbarHash) { throw 'The active toolbar changed during installation; the edit was cancelled.' }
+    if (Test-Path -LiteralPath $installedCommand -PathType Leaf) {
+        $currentCommandHash = (Get-FileHash -LiteralPath $installedCommand -Algorithm SHA256).Hash
+        if ($currentCommandHash -ne $installedCommandHash) { throw 'The installed command changed during installation; the edit was cancelled.' }
+    } elseif ($updateCommand) {
+        throw 'The installed command disappeared during installation; the edit was cancelled.'
+    }
     if (-not (Test-Path -LiteralPath $installedCommand -PathType Leaf)) {
         New-Item -ItemType Directory -Force -Path $userCommands | Out-Null
         Copy-Item -LiteralPath $repoCommand -Destination $installedCommand
         $createdCommand = $true
     }
-    $currentHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($ToolbarPath)))
-    if ($currentHash -ne $toolbarHash) { throw 'The active toolbar changed during installation; the edit was cancelled.' }
+    if ($updateCommand) {
+        Copy-Item -LiteralPath $repoCommand -Destination $temporaryCommand -Force
+        if ((Get-FileHash -LiteralPath $temporaryCommand -Algorithm SHA256).Hash -ne $repoHash) { throw 'Prepared UserCommand update hash mismatch.' }
+        Move-Item -LiteralPath $temporaryCommand -Destination $installedCommand -Force
+    }
     if ($null -ne $newToolbarText) {
+        $currentToolbarHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($ToolbarPath)))
+        if ($currentToolbarHash -ne $toolbarHash) { throw 'The active toolbar changed during installation; the edit was cancelled.' }
         [System.IO.File]::WriteAllText($temporaryToolbar, $newToolbarText, [System.Text.UTF8Encoding]::new($hasBom))
         Move-Item -LiteralPath $temporaryToolbar -Destination $ToolbarPath -Force
     }
 } catch {
     if (Test-Path -LiteralPath $temporaryToolbar) { Remove-Item -LiteralPath $temporaryToolbar -Force }
+    if (Test-Path -LiteralPath $temporaryCommand) { Remove-Item -LiteralPath $temporaryCommand -Force }
     if ($createdCommand -and (Test-Path -LiteralPath $installedCommand -PathType Leaf) -and (Get-FileHash -LiteralPath $installedCommand -Algorithm SHA256).Hash -eq $repoHash) { Remove-Item -LiteralPath $installedCommand -Force }
+    if ($updateCommand -and (Test-Path -LiteralPath $installedCommand -PathType Leaf) -and (Get-FileHash -LiteralPath $installedCommand -Algorithm SHA256).Hash -eq $repoHash) {
+        $backupCommand = Join-Path $backupDir "$commandName.ouc"
+        $rollbackCommand = "$installedCommand.asr-timestamp.rollback"
+        Copy-Item -LiteralPath $backupCommand -Destination $rollbackCommand -Force
+        Move-Item -LiteralPath $rollbackCommand -Destination $installedCommand -Force
+    }
     throw
 }
 

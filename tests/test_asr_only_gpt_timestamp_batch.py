@@ -40,6 +40,13 @@ def _write_complete_run(root: Path, bvid: str) -> Path:
             "readback_sha256": single.sha256_file(songlist),
             "readback_bytes": songlist.stat().st_size,
         },
+        "bilibili_comment_receipt.json": {
+            "status": "applied",
+            "bvid": bvid,
+            "songlist_sha256": single.sha256_file(songlist),
+            "verification": {"ok": True},
+            "feishu_notification": {"status": "sent", "message_id": "om-test"},
+        },
     }
     for name, payload in receipts.items():
         (run_root / name).write_text(json.dumps(payload), encoding="utf-8")
@@ -121,6 +128,10 @@ def test_complete_run_requires_matching_receipts_and_songlist_hash(tmp_path: Pat
         True,
         "complete_receipts_valid",
     )
+    assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc", require_comment=True) == (
+        True,
+        "complete_receipts_valid",
+    )
     (run_root / "songlist.md").write_text("modified\n", encoding="utf-8")
     assert batch.validate_complete_receipts(run_root, "BV1ZehV6LEMc") == (
         False,
@@ -171,7 +182,7 @@ def test_batch_continues_after_one_bvid_fails_and_records_partial(tmp_path: Path
     batch_root = tmp_path / "batch"
     calls: list[str] = []
 
-    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float, _publish_comment: bool) -> int:
         calls.append(bvid)
         if bvid == "BV1ZehV6LEMc":
             return 2
@@ -202,7 +213,7 @@ def test_review_required_legacy_target_does_not_block_later_bvid(tmp_path: Path)
     )
     calls: list[str] = []
 
-    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float) -> int:
+    def fake_child(bvid: str, _log: Path, _send: bool, _timeout: float, _publish_comment: bool) -> int:
         calls.append(bvid)
         _write_complete_run(runs_root, bvid)
         return 0
@@ -246,6 +257,74 @@ def test_valid_completed_run_is_not_submitted_or_sent_again(tmp_path: Path):
     assert calls == []
 
 
+def test_publish_comment_only_for_valid_existing_run_without_reprocessing(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+    bvid = "BV1ZehV6LEMc"
+    run_root = _write_complete_run(runs_root, bvid)
+    (run_root / "bilibili_comment_receipt.json").unlink()
+    calls: list[str] = []
+
+    def fake_publish_comment(target_root, target_bvid, songlist, manifest):
+        calls.append(target_bvid)
+        single.write_json(
+            target_root / "bilibili_comment_receipt.json",
+            {
+                "status": "applied",
+                "bvid": target_bvid,
+                "songlist_sha256": single.sha256_file(songlist),
+                "verification": {"ok": True},
+                "feishu_notification": {"status": "sent", "message_id": "om-test"},
+            },
+        )
+        return {"status": "applied"}
+
+    def unexpected_child(*args):
+        raise AssertionError("existing complete run must not rerun ASR/GPT")
+
+    monkeypatch.setattr(single, "publish_timestamp_comment_to_wdc", fake_publish_comment)
+    result = batch.execute_batch(
+        [bvid],
+        batch_root=tmp_path / "batch",
+        runs_root=runs_root,
+        send_feishu=False,
+        publish_comment=True,
+        child_runner=unexpected_child,
+    )
+
+    assert result["status"] == "complete"
+    assert result["targets"][0]["action"] == "publish_comment_existing"
+    assert result["targets"][0]["status"] == "complete"
+    assert calls == [bvid]
+
+
+def test_run_child_passes_comment_option_to_single_runner(tmp_path: Path, monkeypatch):
+    commands: list[list[str]] = []
+
+    class Process:
+        stdout = iter(())
+
+        @staticmethod
+        def wait() -> int:
+            return 0
+
+    def fake_popen(command, **kwargs):
+        commands.append(command)
+        return Process()
+
+    monkeypatch.setattr(batch.subprocess, "Popen", fake_popen)
+    exit_code = batch.run_child(
+        "BV1ZehV6LEMc",
+        tmp_path / "logs" / "run.log",
+        send_feishu=False,
+        submit_timeout=180,
+        publish_comment=True,
+    )
+
+    assert exit_code == 0
+    assert "--publish-comment" in commands[0]
+
+
 def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
     script = batch.REPO_ROOT / "scripts" / "asr_only_gpt_timestamp_batch.py"
     result = subprocess.run(
@@ -255,6 +334,8 @@ def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
             "utf8",
             str(script),
             "BV1TESTABCDE,BV1TESTABCDF",
+            "--publish-comment",
+            "--no-feishu",
             "--dry-run",
         ],
         cwd=tmp_path,
@@ -268,4 +349,26 @@ def test_batch_script_direct_file_dry_run_uses_this_repository(tmp_path: Path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "BV1TESTABCDE\tnew\tnew_run" in result.stdout
     assert "BV1TESTABCDF\tnew\tnew_run" in result.stdout
+    assert "已选择评论发布" in result.stdout
+    assert not list(tmp_path.iterdir())
+
+    no_comment = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            str(script),
+            "BV1TESTABCDE",
+            "--no-feishu",
+            "--dry-run",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    assert no_comment.returncode == 0, no_comment.stdout + no_comment.stderr
+    assert "未启用评论发布" in no_comment.stdout
     assert not list(tmp_path.iterdir())

@@ -230,13 +230,19 @@ def validate_static(
                 raise ValidationError(f"ASR 时间戳批次 BAT 未把目标列表交给 Python 批次脚本: {bat_path}")
             batch_script = repo_root / "scripts" / "asr_only_gpt_timestamp_batch.py"
             script_text = batch_script.read_text(encoding="utf-8") if batch_script.is_file() else ""
+            user_command = repo_root / "dopus_user_commands" / "ASR时间戳批量识别.ouc"
+            user_command_text = user_command.read_text(encoding="utf-8") if user_command.is_file() else ""
             if (
                 "most_recent_resumable_or_complete" not in script_text
                 or "validate_complete_receipts" not in script_text
                 or "继续后续 BV" not in script_text
                 or "--no-feishu" not in script_text
+                or "--publish-comment" not in script_text
+                or "--publish-comment" not in user_command_text
+                or "MsgBox" not in user_command_text
+                or "--publish-comment" not in bat_text
             ):
-                raise ValidationError(f"ASR 时间戳批次脚本缺少续跑、回执校验或逐项续行逻辑: {batch_script}")
+                raise ValidationError(f"ASR 时间戳批次脚本缺少续跑、评论开关、回执校验或逐项续行逻辑: {batch_script}")
         elif "python -m app.cli" not in bat_text:
             raise ValidationError(f"BAT 未调用本地 app.cli: {bat_path}")
         if expected.bat_name == "run_comment_timestamp_precheck.bat":

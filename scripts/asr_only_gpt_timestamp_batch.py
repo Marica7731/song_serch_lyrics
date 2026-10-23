@@ -124,7 +124,12 @@ def most_recent_resumable_or_complete(bvid: str, runs_root: Path = RUNS_ROOT) ->
     return "new", None
 
 
-def validate_complete_receipts(run_root: Path, bvid: str) -> tuple[bool, str]:
+def validate_complete_receipts(
+    run_root: Path,
+    bvid: str,
+    *,
+    require_comment: bool = False,
+) -> tuple[bool, str]:
     manifest = read_json(run_root / "run_manifest.json") or {}
     send_receipt = read_json(run_root / "chatgpt_send_receipt.json") or {}
     answer_receipt = read_json(run_root / "gpt_answer_receipt.json") or {}
@@ -173,11 +178,32 @@ def validate_complete_receipts(run_root: Path, bvid: str) -> tuple[bool, str]:
         return False, "github_readback_sha_mismatch"
     if int(github_receipt.get("readback_bytes", -1)) != songlist.stat().st_size:
         return False, "github_readback_bytes_mismatch"
+    if require_comment:
+        comment_receipt = read_json(run_root / "bilibili_comment_receipt.json") or {}
+        notification = comment_receipt.get("feishu_notification") or {}
+        if comment_receipt.get("status") != "applied":
+            return False, "comment_not_applied"
+        if comment_receipt.get("bvid") != bvid:
+            return False, "comment_bvid_mismatch"
+        if comment_receipt.get("songlist_sha256") != songlist_sha:
+            return False, "comment_songlist_sha_mismatch"
+        if (comment_receipt.get("verification") or {}).get("ok") is not True:
+            return False, "comment_readback_unverified"
+        if notification.get("status") != "sent" or not notification.get("message_id"):
+            return False, "comment_feishu_notification_unconfirmed"
     return True, "complete_receipts_valid"
 
 
-def run_child(bvid: str, log_path: Path, send_feishu: bool, submit_timeout: float) -> int:
+def run_child(
+    bvid: str,
+    log_path: Path,
+    send_feishu: bool,
+    submit_timeout: float,
+    publish_comment: bool = False,
+) -> int:
     command = [sys.executable, "-X", "utf8", "-u", str(REPO_ROOT / "scripts" / "asr_only_gpt_timestamp.py"), bvid]
+    if publish_comment:
+        command.append("--publish-comment")
     if send_feishu:
         command.append("--send-feishu")
     command.extend(["--submit-timeout", str(submit_timeout)])
@@ -221,9 +247,10 @@ def execute_batch(
     batch_root: Path,
     runs_root: Path = RUNS_ROOT,
     send_feishu: bool = True,
+    publish_comment: bool = False,
     submit_timeout: float = 180.0,
     dry_run: bool = False,
-    child_runner: Callable[[str, Path, bool, float], int] = run_child,
+    child_runner: Callable[[str, Path, bool, float, bool], int] = run_child,
     existing_sender: Callable[[Path, str], dict[str, Any]] = send_existing_result,
 ) -> dict[str, Any]:
     plan: list[dict[str, Any]] = []
@@ -234,6 +261,15 @@ def execute_batch(
             if not valid:
                 state = "review_required"
                 reason_text = reason
+            elif publish_comment:
+                comment_valid, comment_reason = validate_complete_receipts(
+                    run_root, bvid, require_comment=True
+                )
+                if not comment_valid:
+                    state = "publish_comment_existing"
+                    reason_text = f"comment_delivery_requested:{comment_reason}"
+                else:
+                    reason_text = "valid_complete_run"
             else:
                 reason_text = "valid_complete_run"
         elif state == "review_required" and run_root:
@@ -253,6 +289,7 @@ def execute_batch(
         "status": "running",
         "created_at": now_iso(),
         "send_feishu": send_feishu,
+        "publish_comment": publish_comment,
         "submit_timeout_seconds": submit_timeout,
         "targets": [
             {**item, "status": "pending", "attempts": 0, "started_at": None, "completed_at": None}
@@ -277,7 +314,25 @@ def execute_batch(
             try:
                 if target["action"] == "review_required":
                     raise RuntimeError(f"已有运行标为 complete 但回执不完整：{target['reason']}；为避免重复提交已停止该 BV")
-                if target["action"] == "complete":
+                if target["action"] == "publish_comment_existing":
+                    run_root = Path(target["run_root"])
+                    run_manifest = read_json(run_root / "run_manifest.json") or {}
+                    songlist = run_root / "songlist.md"
+                    single.publish_timestamp_comment_to_wdc(run_root, bvid, songlist, run_manifest)
+                    valid, reason = validate_complete_receipts(run_root, bvid, require_comment=True)
+                    if not valid:
+                        raise RuntimeError(f"旧运行评论发布后回执不完整：{reason}")
+                    target["status"] = "complete"
+                    target["comment_status"] = "applied"
+                    target["feishu_comment_notification_status"] = "sent"
+                    if send_feishu:
+                        file_receipt = read_json(run_root / "feishu_send_receipt.json") or {}
+                        if file_receipt.get("status") != "sent":
+                            result = existing_sender(run_root, bvid)
+                            if result.get("status") != "sent":
+                                raise RuntimeError("既有结果的飞书文件发送没有 sent 回执")
+                            target["feishu_file_status"] = "sent"
+                elif target["action"] == "complete":
                     run_root = Path(target["run_root"])
                     feishu_receipt = read_json(run_root / "feishu_send_receipt.json") or {}
                     if send_feishu and feishu_receipt.get("status") != "sent":
@@ -289,13 +344,21 @@ def execute_batch(
                     else:
                         target["status"] = "skipped_complete"
                 else:
-                    exit_code = child_runner(bvid, batch_root / "logs" / f"{bvid}.log", send_feishu, submit_timeout)
+                    exit_code = child_runner(
+                        bvid,
+                        batch_root / "logs" / f"{bvid}.log",
+                        send_feishu,
+                        submit_timeout,
+                        publish_comment,
+                    )
                     state_after, run_after = most_recent_resumable_or_complete(bvid, runs_root)
                     if exit_code != 0:
                         raise RuntimeError(f"单 BV 流程退出码 {exit_code}")
                     if state_after != "complete" or run_after is None:
                         raise RuntimeError("子流程退出 0，但未找到 complete 运行清单")
-                    valid, reason = validate_complete_receipts(run_after, bvid)
+                    valid, reason = validate_complete_receipts(
+                        run_after, bvid, require_comment=publish_comment
+                    )
                     if not valid:
                         raise RuntimeError(f"子流程退出 0，但终态回执不完整：{reason}")
                     if send_feishu:
@@ -353,8 +416,10 @@ def execute_batch(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("targets", nargs="+", help="单个或多个 BV 号，可用空格、逗号、分号分隔")
-    parser.add_argument("--send-feishu", dest="send_feishu", action="store_true", default=True, help="每项归档后通过 WDC 文件机器人发给用户（默认开启）")
-    parser.add_argument("--no-feishu", dest="send_feishu", action="store_false", help="只归档私库，不发送飞书文件")
+    parser.add_argument("--send-feishu", dest="send_feishu", action="store_true", help="额外通过 WDC 文件机器人发送结果文件")
+    parser.add_argument("--no-feishu", dest="send_feishu", action="store_false", help="不单独发送结果文件")
+    parser.add_argument("--publish-comment", action="store_true", help="逐项发布确定曲目的 Bilibili 时间戳评论并由 WDC 发送成功通知")
+    parser.set_defaults(send_feishu=True, publish_comment=False)
     parser.add_argument("--submit-timeout", type=float, default=180.0, help="每项 GPT submitted 回执等待秒数")
     parser.add_argument("--dry-run", action="store_true", help="只显示逐项计划，不创建批次或启动任何外部动作")
     args = parser.parse_args(argv)
@@ -365,15 +430,29 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     if args.dry_run:
-        result = execute_batch(bvids, batch_root=Path("dry-run"), send_feishu=args.send_feishu, submit_timeout=args.submit_timeout, dry_run=True)
+        result = execute_batch(
+            bvids,
+            batch_root=Path("dry-run"),
+            send_feishu=args.send_feishu,
+            publish_comment=args.publish_comment,
+            submit_timeout=args.submit_timeout,
+            dry_run=True,
+        )
         for item in result["plan"]:
             print(f"{item['bvid']}\t{item['action']}\t{item['reason']}\t{item['run_root']}")
-        print(f"dry-run 完成；{len(bvids)} 个 BV，不启动下载、ASR、GPT、GitHub 或飞书动作。")
+        comment_mode = "已选择评论发布" if args.publish_comment else "未启用评论发布"
+        print(f"dry-run 完成；{len(bvids)} 个 BV，{comment_mode}；不启动下载、ASR、GPT、GitHub、Bilibili 评论或飞书动作。")
         return 0
     batch_id = datetime.now().strftime("%Y%m%dT%H%M%S") + "_" + uuid.uuid4().hex[:8]
     batch_root = BATCHES_ROOT / batch_id
     try:
-        result = execute_batch(bvids, batch_root=batch_root, send_feishu=args.send_feishu, submit_timeout=args.submit_timeout)
+        result = execute_batch(
+            bvids,
+            batch_root=batch_root,
+            send_feishu=args.send_feishu,
+            publish_comment=args.publish_comment,
+            submit_timeout=args.submit_timeout,
+        )
     except KeyboardInterrupt:
         print(f"批次已中断；运行清单保留在 {batch_root}", file=sys.stderr, flush=True)
         return 130

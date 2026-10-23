@@ -984,6 +984,268 @@ def send_file_to_feishu(run_root: Path, songlist: Path) -> dict[str, Any]:
     return receipt
 
 
+def build_bilibili_comment_message(songlist: Path) -> tuple[str, int]:
+    """Build one clickable timestamp comment from the filtered ASR songlist."""
+    songs: list[str] = []
+    for line in songlist.read_text(encoding="utf-8-sig").splitlines():
+        match = SONG_LINE_RE.match(line)
+        if not match:
+            continue
+        if UNCERTAIN_RE.search(line):
+            raise RunError("过滤后的 songlist 仍包含不确定曲目，拒绝发布评论")
+        start = normalize_song_timestamp(match.group("start"))
+        description = str(match.group("description") or "").strip()
+        songs.append(f"{start} {len(songs) + 1:02d}. {description}")
+    if not songs:
+        raise RunError("songlist 没有可发布的时间戳曲目")
+    message = "\n".join(songs)
+    if len(message) > 1000:
+        raise RunError("时间戳评论超过 Bilibili 单条评论长度限制")
+    return message, len(songs)
+
+
+def _run_wdc_review_cli(bvid: str, action: str, *args: str, timeout: float = 120) -> dict[str, Any]:
+    command = ["python3", "-m", "yt_comment_automation.review_cli", action, "--bvid", bvid, *args]
+    remote_command = "cd /opt/yt-comment-automation && " + " ".join(shlex.quote(part) for part in command)
+    try:
+        result = subprocess.run(
+            ["ssh", "wdc", remote_command],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RunError(f"WDC review_cli {action} 超时；先核对服务器审核记录，不要重发评论") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()[-1000:]
+        raise RunError(f"WDC review_cli {action} 失败（exit {result.returncode}）：{detail}")
+    try:
+        value = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RunError(f"WDC review_cli {action} 未返回有效 JSON；先核对服务器状态") from exc
+    if not isinstance(value, dict):
+        raise RunError(f"WDC review_cli {action} 返回格式无效")
+    return value
+
+
+def _find_wdc_own_comments(bvid: str) -> list[dict[str, Any]]:
+    code = (
+        "import json,sys; from yt_comment_automation import bili_comment; "
+        "cookies=bili_comment.load_cookie_map(); "
+        "rows=bili_comment.find_own_comments(sys.argv[1],cookies); "
+        "print(json.dumps([{'rpid':str(x.rpid),'ctime':x.ctime,'message':x.message} for x in rows],ensure_ascii=False))"
+    )
+    remote_command = (
+        "cd /opt/yt-comment-automation && python3 -c "
+        f"{shlex.quote(code)} {shlex.quote(bvid)}"
+    )
+    try:
+        result = subprocess.run(
+            ["ssh", "wdc", remote_command],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=45,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RunError("读取 WDC 当前评论超时；为防重复发布，停止评论流程") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()[-1000:]
+        raise RunError(f"读取 WDC 当前评论失败（exit {result.returncode}）：{detail}")
+    try:
+        value = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RunError("WDC 当前评论回读格式无效；为防重复发布，停止评论流程") from exc
+    if not isinstance(value, list):
+        raise RunError("WDC 当前评论回读不是列表；为防重复发布，停止评论流程")
+    return [item for item in value if isinstance(item, dict)]
+
+
+def publish_timestamp_comment_to_wdc(
+    run_root: Path,
+    bvid: str,
+    songlist: Path,
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """Approve and publish the current run's filtered songlist through WDC."""
+    message, song_count = build_bilibili_comment_message(songlist)
+    message_bytes = (message + "\n").encode("utf-8")
+    message_sha = sha256_bytes(message.encode("utf-8"))
+    songlist_sha = sha256_file(songlist)
+    message_path = run_root / "bilibili_comment_message.txt"
+    receipt_path = run_root / "bilibili_comment_receipt.json"
+    existing = read_json(receipt_path) or {}
+    if existing.get("message_sha256") and existing.get("message_sha256") != message_sha:
+        raise RunError("本轮已有不同内容的评论回执；不覆盖、不重复发布")
+    message_path.write_bytes(message_bytes)
+
+    record = _run_wdc_review_cli(bvid, "show", timeout=30)
+    approved_messages = [str(item) for item in record.get("approved_messages") or []]
+    record_status = str(record.get("status") or "")
+    verify_result: dict[str, Any] | None = None
+
+    if record_status in {"applied", "applied_unverified"}:
+        if approved_messages != [message]:
+            raise RunError("WDC 已有评论内容与本轮 songlist 不一致；不覆盖、不重复发布")
+        verify_result = _run_wdc_review_cli(bvid, "verify", timeout=90)
+        record = _run_wdc_review_cli(bvid, "show", timeout=30)
+        record_status = str(record.get("status") or "")
+    elif record_status == "applying":
+        raise RunError("WDC 评论处于 applying 状态；先核对评论与通知回执，不重复发布")
+    elif record_status not in {"pending", "approved"}:
+        raise RunError(f"WDC 审核记录状态为 {record_status or 'missing'}；不自动创建或重放评论")
+    else:
+        if existing.get("status") in {"request_started", "unknown", "applied_notification_unconfirmed"}:
+            raise RunError("本地评论动作曾开始但回执未完成；不重发，先核对 WDC 状态")
+        current_comments = _find_wdc_own_comments(bvid)
+        if current_comments:
+            raise RunError("B 站已存在我方评论但 WDC 审核记录未标记 applied；不重复发布")
+        if record_status == "approved" and approved_messages != [message]:
+            raise RunError("WDC 已批准的评论与本轮 songlist 不一致；不覆盖、不重复发布")
+
+        remote_path = "/tmp/asr_timestamp_comment_" + uuid.uuid4().hex + ".txt"
+        uploaded = False
+        try:
+            if record_status == "pending":
+                upload = subprocess.run(
+                    ["scp", str(message_path), f"wdc:{remote_path}"],
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=120,
+                    check=False,
+                )
+                if upload.returncode != 0:
+                    detail = (upload.stderr or upload.stdout or "").strip()[-1000:]
+                    raise RunError(f"上传本轮评论审核文件到 WDC 失败：{detail}")
+                uploaded = True
+                approval = _run_wdc_review_cli(
+                    bvid,
+                    "approve",
+                    "--messages-file",
+                    remote_path,
+                    "--reviewer",
+                    "codex",
+                    "--note",
+                    "ASR-only+GPT 本轮结果；排除明确不确定曲目；用户要求评论区与飞书交付",
+                    timeout=45,
+                )
+                if approval.get("status") != "approved" or int(approval.get("messages") or 0) != 1:
+                    raise RunError("WDC 未确认本轮评论审核通过；未执行发布")
+            write_json(
+                receipt_path,
+                {
+                    "schema_version": 1,
+                    "status": "approved",
+                    "bvid": bvid,
+                    "run_id": run_root.name,
+                    "message_path": message_path.name,
+                    "message_sha256": message_sha,
+                    "message_bytes": len(message.encode("utf-8")),
+                    "songlist_sha256": songlist_sha,
+                    "song_count": song_count,
+                    "approved_at": now_iso(),
+                },
+            )
+            write_json(
+                receipt_path,
+                {
+                    **(read_json(receipt_path) or {}),
+                    "status": "request_started",
+                    "publish_started_at": now_iso(),
+                },
+            )
+            apply_result = _run_wdc_review_cli(bvid, "apply", timeout=180)
+            record_status = str(apply_result.get("status") or "")
+            if record_status not in {"applied", "applied_unverified"}:
+                raise RunError("WDC 未确认评论 applied；已保留本轮回执，不重复发布")
+            verify_result = _run_wdc_review_cli(bvid, "verify", timeout=90)
+            record = _run_wdc_review_cli(bvid, "show", timeout=30)
+        except Exception as exc:
+            current = read_json(receipt_path) or {}
+            if current.get("status") == "request_started":
+                current.update({"status": "unknown", "last_error": str(exc)[:500], "updated_at": now_iso()})
+                write_json(receipt_path, current)
+            raise
+        finally:
+            if uploaded:
+                try:
+                    subprocess.run(
+                        ["ssh", "wdc", f"rm -f -- {shlex.quote(remote_path)}"],
+                        cwd=str(REPO_ROOT),
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=30,
+                        check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+    verification = (verify_result or {}).get("verification") or record.get("verification") or {}
+    notification = record.get("feishu_notification") or {}
+    detail = str(notification.get("detail") or "")
+    message_id = re.search(r"\bmessage_id=([A-Za-z0-9_-]+)", detail)
+    receipt = {
+        "schema_version": 1,
+        "status": "applied" if record_status == "applied" and verification.get("ok") is True else "applied_unverified",
+        "bvid": bvid,
+        "run_id": run_root.name,
+        "message_path": message_path.name,
+        "message_sha256": message_sha,
+        "message_bytes": len(message.encode("utf-8")),
+        "songlist_sha256": songlist_sha,
+        "song_count": song_count,
+        "rpid": (record.get("rpids") or [""])[0],
+        "segments": record.get("segments"),
+        "verification": verification,
+        "applied_at": record.get("applied_at") or now_iso(),
+        "feishu_notification": {
+            **notification,
+            "message_id": message_id.group(1) if message_id else "",
+        },
+        "verified_at": now_iso(),
+    }
+    write_json(receipt_path, receipt)
+    update_stage(
+        run_root,
+        manifest,
+        "bilibili_comment",
+        receipt["status"],
+        rpid=receipt["rpid"],
+        song_count=song_count,
+        segments=receipt["segments"],
+        message_sha256=message_sha,
+        verification=verification,
+    )
+    notification_complete = notification.get("status") == "sent" and bool(receipt["feishu_notification"]["message_id"])
+    update_stage(
+        run_root,
+        manifest,
+        "feishu_comment_notification",
+        "complete" if notification_complete else str(notification.get("status") or "unknown"),
+        message_id=receipt["feishu_notification"]["message_id"],
+        detail=detail,
+    )
+    if receipt["status"] != "applied":
+        raise RunError("评论已提交，但 B 站实时回读未通过；不重复发布")
+    if not notification_complete:
+        receipt["status"] = "applied_notification_unconfirmed"
+        write_json(receipt_path, receipt)
+        raise RunError("评论回读通过，但飞书成功通知未确认；不重复发布评论")
+    return receipt
+
+
 def run(args: argparse.Namespace) -> int:
     global ACTIVE_RUN_ROOT
     bvid = validate_bvid(args.bvid)
@@ -1047,6 +1309,8 @@ def run(args: argparse.Namespace) -> int:
     answer = send_and_capture_answer(run_root, manifest, raw_link, args.submit_timeout)
     songlist = build_songlist(run_root, bvid, answer, srt, manifest)
     github = publish_result_to_github(run_root, bvid, songlist, manifest)
+    if getattr(args, "publish_comment", False):
+        publish_timestamp_comment_to_wdc(run_root, bvid, songlist, manifest)
     if args.send_feishu:
         send_file_to_feishu(run_root, songlist)
     manifest["status"] = "complete"
@@ -1070,7 +1334,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--asr-python", default="", help="覆盖 config.yaml 中固定 ASR Python")
     parser.add_argument("--model-dir", default="", help="覆盖固定模型目录；不会自动切换模型")
     parser.add_argument("--submit-timeout", type=float, default=180.0, help="GPT submitted 回执等待秒数")
-    parser.add_argument("--send-feishu", action="store_true", help="额外通过 WDC yt_comment_automation 机器人发送文件")
+    parser.add_argument("--publish-comment", action="store_true", help="发布本轮确定曲目的 Bilibili 时间戳评论，并发送飞书成功通知")
+    parser.set_defaults(publish_comment=False)
+    parser.add_argument("--send-feishu", action="store_true", help="额外通过 WDC 文件机器人发送结果文件")
     args = parser.parse_args(argv)
     try:
         return run(args)

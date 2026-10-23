@@ -87,6 +87,11 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                 f"<instruction>{repo_root / bat_name} {mode}</instruction>"
                 "</function></usercommand>"
             )
+            if bat_name == "run_asr_only_gpt_timestamp_batch.bat":
+                ouc_text = ouc_text.replace(
+                    "</function>",
+                    "<instruction>MsgBox --publish-comment</instruction></function>",
+                )
             (repo_commands / filename).write_text(ouc_text, encoding="utf-8")
             (installed_commands / filename).write_text(ouc_text, encoding="utf-8")
             bat_modes[bat_name] = mode
@@ -159,7 +164,8 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'set "PYTHONIOENCODING=utf-8"\n'
                     'pushd "%~dp0"\n'
                     'set "TARGETS=%~1"\n'
-                    'py -3.11 -X utf8 -u scripts\\asr_only_gpt_timestamp_batch.py "%TARGETS%"\n'
+                    'set "PUBLISH_COMMENT=--publish-comment"\n'
+                    'py -3.11 -X utf8 -u scripts\\asr_only_gpt_timestamp_batch.py "%TARGETS%" %PUBLISH_COMMENT%\n'
                     'set "RESULT=%ERRORLEVEL%"\n'
                     'popd\n'
                     'exit /b %RESULT%\n',
@@ -169,7 +175,8 @@ class DopusWorkflowValidationTests(unittest.TestCase):
                     'most_recent_resumable_or_complete = True\n'
                     'validate_complete_receipts = True\n'
                     'print("继续后续 BV")\n'
-                    'parser.add_argument("--no-feishu")\n',
+                    'parser.add_argument("--no-feishu")\n'
+                    'parser.add_argument("--publish-comment")\n',
                     encoding="utf-8",
                 )
             if bat_name == "run_comment_timestamp_precheck.bat":

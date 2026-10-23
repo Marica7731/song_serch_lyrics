@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <usercommand backcol="none" hide_from_menu="no" textcol="none">
 	<label>ASR时间戳批量识别</label>
-	<tip>输入一个或多个 BV 号；逐个续跑 ASR、匿名 GPT 时间戳识别、私库归档与飞书文件发送。不会发布 B 站评论。</tip>
+	<tip>输入一个或多个 BV 号；可选择逐条发布时间戳评论并发送成功通知。</tip>
 	<icon1>#usercommand</icon1>
 	<function type="script">
 		<instruction>@script VBScript</instruction>
 		<instruction>Option Explicit</instruction>
 		<instruction>Function OnClick(ByRef clickData)</instruction>
 		<instruction>    DOpus.ClearOutput</instruction>
-		<instruction>    Dim rawTargets, validator, cmd</instruction>
+		<instruction>    Dim rawTargets, validator, cmd, commentChoice, commentFlag</instruction>
 		<instruction>    rawTargets = Trim(InputBox("请输入一个或多个完整 BV 号，使用逗号或空格分隔。", "ASR 时间戳批量识别", ""))</instruction>
 		<instruction>    If Len(rawTargets) = 0 Then</instruction>
 		<instruction>        DOpus.Output "已取消 ASR 时间戳批次。"</instruction>
@@ -21,9 +21,12 @@
 		<instruction>        DOpus.Output "错误：仅接受 BV 号、空格和逗号/分号分隔符。"</instruction>
 		<instruction>        Exit Function</instruction>
 		<instruction>    End If</instruction>
+		<instruction>    commentChoice = MsgBox("是否为每个 BV 发布确定曲目的 Bilibili 时间戳评论，并发送飞书成功通知？", vbYesNo + vbQuestion, "ASR 时间戳评论")</instruction>
+		<instruction>    commentFlag = ""</instruction>
+		<instruction>    If commentChoice = vbYes Then commentFlag = " --publish-comment"</instruction>
 		<instruction>    Set cmd = clickData.func.command</instruction>
 		<instruction>    DOpus.Output "按顺序启动 ASR 时间戳批次；每个 BV 独立续跑并保存运行清单、日志和回执。"</instruction>
-		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_asr_only_gpt_timestamp_batch.bat " &amp; Chr(34) &amp; rawTargets &amp; Chr(34)</instruction>
+		<instruction>    cmd.RunCommand "G:\codex-work\song_serch_lyrics\run_asr_only_gpt_timestamp_batch.bat " &amp; Chr(34) &amp; rawTargets &amp; Chr(34) &amp; commentFlag</instruction>
 		<instruction>End Function</instruction>
 	</function>
 </usercommand>

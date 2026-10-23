@@ -103,6 +103,64 @@ class AsrTimestampDopusInstallerTests(unittest.TestCase):
         self.assertEqual(self.toolbar.read_bytes(), before)
         self.assertFalse((self.user_commands / f"{COMMAND}.ouc").exists())
 
+    def test_updates_only_a_tracked_usercommand_and_managed_toolbar_tip(self) -> None:
+        current_command = (REPO_ROOT / "dopus_user_commands" / f"{COMMAND}.ouc").read_bytes()
+        head_command = subprocess.run(
+            ["git", "show", f"HEAD:dopus_user_commands/{COMMAND}.ouc"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        old_ref = "HEAD^" if head_command == current_command else "HEAD"
+        tracked = subprocess.run(
+            ["git", "show", f"{old_ref}:dopus_user_commands/{COMMAND}.ouc"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            timeout=10,
+            check=True,
+        ).stdout
+        installed_command = self.user_commands / f"{COMMAND}.ouc"
+        installed_command.write_bytes(tracked)
+        old_tip = "输入多个 BV 号；依次续跑 ASR、GPT 识别、私库归档与飞书文件发送。"
+        self.toolbar.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?><toolbar><buttons>'
+            f'<button><label>{COMMAND}</label><tip>{old_tip}</tip><function><instruction>{COMMAND}</instruction></function></button>'
+            '</buttons></toolbar>',
+            encoding="utf-8",
+        )
+        before_toolbar = self.toolbar.read_bytes()
+
+        result = self._run_installer()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            installed_command.read_bytes(),
+            (REPO_ROOT / "dopus_user_commands" / f"{COMMAND}.ouc").read_bytes(),
+        )
+        button = ET.parse(self.toolbar).getroot().find("./buttons/button")
+        self.assertEqual(button.findtext("tip"), "输入多个 BV 号；可选择逐条发布时间戳评论与飞书成功通知。")
+        backups = list(self.backup_root.rglob(f"{COMMAND}.ouc"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), tracked)
+        toolbar_backups = list(self.backup_root.rglob("Applications.dop"))
+        self.assertEqual(len(toolbar_backups), 1)
+        self.assertEqual(toolbar_backups[0].read_bytes(), before_toolbar)
+
+    def test_refuses_locally_edited_usercommand_without_writing(self) -> None:
+        installed_command = self.user_commands / f"{COMMAND}.ouc"
+        installed_command.write_text("local edit\n", encoding="utf-8")
+        before_command = installed_command.read_bytes()
+        before_toolbar = self.toolbar.read_bytes()
+
+        result = self._run_installer()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("local edits", result.stderr)
+        self.assertEqual(installed_command.read_bytes(), before_command)
+        self.assertEqual(self.toolbar.read_bytes(), before_toolbar)
+        self.assertFalse(self.backup_root.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
