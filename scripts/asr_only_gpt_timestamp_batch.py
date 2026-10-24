@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -27,6 +28,25 @@ RUNS_ROOT = single.RUNS_ROOT
 BATCHES_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamp_batches"
 VALID_BVID = re.compile(r"BV[0-9A-Za-z]{10}\Z")
 SEPARATORS = re.compile(r"[\s,;，；、]+")
+MAX_ASR_CHILD_ATTEMPTS = 3
+ASR_BATCH_RETRY_DELAY_SECONDS = 2.0
+POST_ASR_RECEIPT_NAMES = (
+    "asr_only_timestamp_test_prompt.md",
+    "asr_only_timestamp_prompt.md",
+    "prompt_build_receipt.json",
+    "github_publish_receipt.json",
+    "chatgpt_tab_prepare_receipt.json",
+    "chatgpt_send_receipt.json",
+    "gpt_answer_receipt.json",
+    "gpt_asr_only_timestamp_result.md",
+    "songlist.md",
+    "songlist_receipt.json",
+    "github_result_receipt.json",
+    "bilibili_comment_message.txt",
+    "bilibili_comment_receipt.json",
+    "feishu_message.txt",
+    "feishu_send_receipt.json",
+)
 
 
 def now_iso() -> str:
@@ -122,6 +142,67 @@ def most_recent_resumable_or_complete(bvid: str, runs_root: Path = RUNS_ROOT) ->
     if paths:
         return "complete", paths[0]
     return "new", None
+
+
+def is_process_running(pid: Any) -> bool | None:
+    """Return whether a recorded ASR process is alive; None means unverified."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if sys.platform == "win32":
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode != 0:
+            return None
+        return re.search(rf'"[^"\r\n]+","{pid}",', result.stdout) is not None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def safe_to_retry_asr_failure(run_root: Path, bvid: str) -> bool:
+    """Allow an automatic same-run retry only before any post-ASR side effect."""
+    manifest = read_json(run_root / "run_manifest.json") or {}
+    if manifest.get("bvid") != bvid or manifest.get("status") not in {"incomplete", "running"}:
+        return False
+    asr_stage = (manifest.get("stages") or {}).get("asr") or {}
+    stage_status = asr_stage.get("status")
+    retryable_asr_state = stage_status == "failed"
+    if stage_status in {"started", "running"}:
+        retryable_asr_state = is_process_running(asr_stage.get("pid")) is False
+    if not retryable_asr_state:
+        return False
+
+    audio_receipt = read_json(run_root / "audio_receipt.json") or {}
+    wav = run_root / "asr_input" / "asr_source.wav"
+    expected_wav_sha = str(audio_receipt.get("wav_sha256") or "")
+    if not wav.is_file() or not expected_wav_sha or not single.sha256_matches(wav, expected_wav_sha):
+        return False
+    if (run_root / "asr_output" / "result.json").exists():
+        return False
+    srt_root = run_root / "asr_output" / "srt"
+    if srt_root.is_dir() and any(srt_root.glob("*.srt")):
+        return False
+    if any((run_root / name).exists() for name in POST_ASR_RECEIPT_NAMES):
+        return False
+    return True
 
 
 def validate_complete_receipts(
@@ -291,6 +372,7 @@ def execute_batch(
         "send_feishu": send_feishu,
         "publish_comment": publish_comment,
         "submit_timeout_seconds": submit_timeout,
+        "asr_retry_max_child_attempts": MAX_ASR_CHILD_ATTEMPTS,
         "targets": [
             {**item, "status": "pending", "attempts": 0, "started_at": None, "completed_at": None}
             for item in plan
@@ -344,29 +426,58 @@ def execute_batch(
                     else:
                         target["status"] = "skipped_complete"
                 else:
-                    exit_code = child_runner(
-                        bvid,
-                        batch_root / "logs" / f"{bvid}.log",
-                        send_feishu,
-                        submit_timeout,
-                        publish_comment,
-                    )
-                    state_after, run_after = most_recent_resumable_or_complete(bvid, runs_root)
-                    if exit_code != 0:
-                        raise RuntimeError(f"单 BV 流程退出码 {exit_code}")
-                    if state_after != "complete" or run_after is None:
-                        raise RuntimeError("子流程退出 0，但未找到 complete 运行清单")
-                    valid, reason = validate_complete_receipts(
-                        run_after, bvid, require_comment=publish_comment
-                    )
-                    if not valid:
-                        raise RuntimeError(f"子流程退出 0，但终态回执不完整：{reason}")
-                    if send_feishu:
-                        feishu_receipt = read_json(run_after / "feishu_send_receipt.json") or {}
-                        if feishu_receipt.get("status") != "sent":
-                            raise RuntimeError("结果已归档但缺少飞书文件 sent 回执")
-                    target["status"] = "complete"
-                    target["run_root"] = str(run_after)
+                    while True:
+                        exit_code = child_runner(
+                            bvid,
+                            batch_root / "logs" / f"{bvid}.log",
+                            send_feishu,
+                            submit_timeout,
+                            publish_comment,
+                        )
+                        state_after, run_after = most_recent_resumable_or_complete(bvid, runs_root)
+                        if exit_code != 0:
+                            if (
+                                run_after is not None
+                                and target["attempts"] < MAX_ASR_CHILD_ATTEMPTS
+                                and safe_to_retry_asr_failure(run_after, bvid)
+                            ):
+                                target["retry_count"] = int(target.get("retry_count") or 0) + 1
+                                target["last_retry_reason"] = "asr_failed_before_external_side_effects"
+                                target["attempts"] += 1
+                                target["last_run_root"] = str(run_after)
+                                write_json(manifest_path, manifest)
+                                append_event(events_path, {
+                                    "stage": "target_retry",
+                                    "status": "scheduled",
+                                    "bvid": bvid,
+                                    "attempt": target["attempts"],
+                                    "max_attempts": MAX_ASR_CHILD_ATTEMPTS,
+                                    "run_root": str(run_after),
+                                    "reason": target["last_retry_reason"],
+                                })
+                                print(
+                                    f"[{index}/{len(bvids)}] {bvid} ASR 失败；复用同一运行目录自动重试 "
+                                    f"({target['attempts']}/{MAX_ASR_CHILD_ATTEMPTS})",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                                time.sleep(ASR_BATCH_RETRY_DELAY_SECONDS * target["retry_count"])
+                                continue
+                            raise RuntimeError(f"单 BV 流程退出码 {exit_code}")
+                        if state_after != "complete" or run_after is None:
+                            raise RuntimeError("子流程退出 0，但未找到 complete 运行清单")
+                        valid, reason = validate_complete_receipts(
+                            run_after, bvid, require_comment=publish_comment
+                        )
+                        if not valid:
+                            raise RuntimeError(f"子流程退出 0，但终态回执不完整：{reason}")
+                        if send_feishu:
+                            feishu_receipt = read_json(run_after / "feishu_send_receipt.json") or {}
+                            if feishu_receipt.get("status") != "sent":
+                                raise RuntimeError("结果已归档但缺少飞书文件 sent 回执")
+                        target["status"] = "complete"
+                        target["run_root"] = str(run_after)
+                        break
                 target["completed_at"] = now_iso()
                 target.pop("error", None)
                 append_event(events_path, {"stage": "target", "status": target["status"], "bvid": bvid, "run_root": target.get("run_root", "")})
@@ -394,15 +505,23 @@ def execute_batch(
             finally:
                 write_json(manifest_path, manifest)
 
-        manifest["status"] = "partial" if failed or needs_review else "complete"
+        complete_count = sum(item["status"] in {"complete", "skipped_complete"} for item in manifest["targets"])
+        failed_count = sum(item["status"] == "failed" for item in manifest["targets"])
+        review_count = sum(item["status"] == "review_required" for item in manifest["targets"])
+        if not failed and not needs_review:
+            manifest["status"] = "complete"
+        elif complete_count == 0 and failed_count > 0:
+            manifest["status"] = "failed"
+        else:
+            manifest["status"] = "partial"
         manifest["completed_at"] = now_iso()
         write_json(manifest_path, manifest)
         append_event(events_path, {
             "stage": "batch",
             "status": manifest["status"],
-            "complete_count": sum(item["status"] in {"complete", "skipped_complete"} for item in manifest["targets"]),
-            "failed_count": sum(item["status"] == "failed" for item in manifest["targets"]),
-            "review_required_count": sum(item["status"] == "review_required" for item in manifest["targets"]),
+            "complete_count": complete_count,
+            "failed_count": failed_count,
+            "review_required_count": review_count,
         })
         return manifest
     except KeyboardInterrupt:

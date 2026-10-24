@@ -91,9 +91,20 @@ class _MossWslServer:
         # record transaction so concurrent callers never calculate from stale history.
         self._adaptive_sample_lock = threading.Lock()
 
-    def adaptive_timeout(self, audio_seconds: float) -> dict[str, float | int | str]:
+    def adaptive_timeout(
+        self,
+        audio_seconds: float,
+        *,
+        multiplier: float = 2.0,
+        cold_start_timeout_seconds: float = 300.0,
+    ) -> dict[str, float | int | str]:
         with self._lock:
-            return adaptive_timeout_budget(audio_seconds, list(self._adaptive_samples))
+            return adaptive_timeout_budget(
+                audio_seconds,
+                list(self._adaptive_samples),
+                multiplier=multiplier,
+                cold_start_timeout_seconds=cold_start_timeout_seconds,
+            )
 
     def record_completed_sample(self, audio_seconds: float, inference_seconds: float) -> None:
         if audio_seconds <= 0 or inference_seconds <= 0:
@@ -115,6 +126,11 @@ class _MossWslServer:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=5)
+
+    def reset_after_failure(self) -> None:
+        """Restart the native worker before retrying a failed CUDA inference."""
+        with self._lock:
+            self._stop()
 
     def _read_stdout(self, process: subprocess.Popen, target_queue: queue.Queue[str | None]) -> None:
         assert process.stdout is not None
@@ -214,6 +230,7 @@ class _MossWslServer:
         library_path: Path,
         worker_path: Path,
         timeout: float,
+        max_new_tokens: int = 0,
     ) -> dict:
         with self._lock:
             identity = (str(model_path.resolve()), str(library_path.resolve()), str(worker_path.resolve()))
@@ -225,7 +242,17 @@ class _MossWslServer:
                 raise RuntimeError("MOSS WSL worker failed to start")
             request_id = f"{os.getpid()}-{threading.get_ident()}-{threading.get_native_id()}"
             request_started = time.monotonic()
-            process.stdin.write(json.dumps({"id": request_id, "input": _windows_path_to_wsl(audio_path), "language": language}) + "\n")
+            process.stdin.write(
+                json.dumps(
+                    {
+                        "id": request_id,
+                        "input": _windows_path_to_wsl(audio_path),
+                        "language": language,
+                        "max_new_tokens": int(max_new_tokens),
+                    }
+                )
+                + "\n"
+            )
             process.stdin.flush()
             result = self._next_json(timeout=timeout)
             if result.get("id") != request_id:
@@ -787,11 +814,17 @@ _WHISPER_JA_760M_SERVER = _WhisperJa760mServer()
 atexit.register(_WHISPER_JA_760M_SERVER.close)
 
 
+MOSS_TRANSCRIPTION_RETRY_LIMIT = 1
+MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS = 2.0
+
+
 def _transcribe_moss_wsl_unlocked(
     segment_wav: str,
     model_size: str,
     language: str,
     model_root: str | None,
+    max_new_tokens: int = 0,
+    timeout_multiplier: float = 2.0,
 ) -> dict:
     if os.name != "nt":
         raise RuntimeError("The MOSS local runtime is configured for Windows through WSL2; Mac runs use the distributed Metal worker.")
@@ -812,21 +845,22 @@ def _transcribe_moss_wsl_unlocked(
             audio_seconds = audio.getnframes() / max(1.0, float(audio.getframerate()))
     except (OSError, wave.Error):
         audio_seconds = 180.0
-    budget = _MOSS_WSL_SERVER.adaptive_timeout(audio_seconds)
+    budget = _MOSS_WSL_SERVER.adaptive_timeout(audio_seconds, multiplier=timeout_multiplier)
     timeout = float(budget["timeout_seconds"])
     print(
         f"ASR_ADAPTIVE_BUDGET model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
         f"audio_seconds={audio_seconds:.3f} baseline_samples={budget['baseline_samples']} "
         f"rtf={float(budget['rtf']):.6f} expected_seconds={float(budget['expected_seconds']):.3f} "
-        f"timeout_seconds={timeout:.3f} retry_limit=1",
+        f"timeout_seconds={timeout:.3f} retry_limit={MOSS_TRANSCRIPTION_RETRY_LIMIT}",
         flush=True,
     )
     timeout_retry_count = 0
+    runtime_retry_count = 0
     completed_inference_seconds = 0.0
     timed_out_seconds = 0.0
     result: dict[str, Any] | None = None
     diagnostic_attempts: list[dict[str, Any]] = []
-    for timeout_attempt in range(2):
+    for timeout_attempt in range(MOSS_TRANSCRIPTION_RETRY_LIMIT + 1):
         attempt_elapsed = 0.0
         attempt_started = time.monotonic()
         remaining = timeout
@@ -838,12 +872,49 @@ def _transcribe_moss_wsl_unlocked(
                 library_path=library_path,
                 worker_path=worker_path,
                 timeout=remaining,
+                max_new_tokens=max_new_tokens,
             )
             request_elapsed = float(result.pop("_request_inference_seconds", 0.0))
             attempt_elapsed += request_elapsed
             remaining = timeout - attempt_elapsed
             diagnostic_attempts = [{"language": language, **result}]
-            if (not result.get("text") or not result.get("segments")) and str(language).strip().lower() != "auto":
+            segments = result.get("segments")
+            if (
+                isinstance(segments, list)
+                and segments
+                and not result.get("text")
+                and all(isinstance(segment, dict) and segment.get("kind") == "acoustic_event" for segment in segments)
+            ):
+                result["acoustic_event_only"] = True
+                result["acoustic_event_marker_count"] = len(segments)
+                result["segments"] = []
+                print(
+                    f"ASR_ACOUSTIC_EVENTS_ONLY source={audio_path.name} "
+                    f"markers={result['acoustic_event_marker_count']} language={language}",
+                    flush=True,
+                )
+            elif (
+                isinstance(segments, list)
+                and segments
+                and not result.get("text")
+                and any(isinstance(segment, dict) and segment.get("kind") == "empty_transcription" for segment in segments)
+                and all(
+                    isinstance(segment, dict)
+                    and segment.get("kind") in {"acoustic_event", "empty_transcription"}
+                    for segment in segments
+                )
+            ):
+                result["empty_transcription_only"] = True
+                result["empty_transcription_marker_count"] = sum(
+                    1 for segment in segments if segment.get("kind") == "empty_transcription"
+                )
+                result["segments"] = []
+                print(
+                    f"ASR_EMPTY_TRANSCRIPTION_MARKERS_ONLY source={audio_path.name} "
+                    f"markers={result['empty_transcription_marker_count']} language={language}",
+                    flush=True,
+                )
+            elif (not result.get("text") or not result.get("segments")) and str(language).strip().lower() != "auto":
                 if remaining <= 0:
                     raise TimeoutError(f"MOSS adaptive sample budget exhausted after {attempt_elapsed:.1f}s")
                 print(
@@ -857,6 +928,7 @@ def _transcribe_moss_wsl_unlocked(
                     library_path=library_path,
                     worker_path=worker_path,
                     timeout=remaining,
+                    max_new_tokens=max_new_tokens,
                 )
                 attempt_elapsed += float(result.pop("_request_inference_seconds", 0.0))
                 diagnostic_attempts.append({"language": "auto", **result})
@@ -865,7 +937,7 @@ def _transcribe_moss_wsl_unlocked(
         except TimeoutError as exc:
             attempt_elapsed = max(attempt_elapsed, time.monotonic() - attempt_started)
             timed_out_seconds += attempt_elapsed
-            will_retry = timeout_attempt == 0
+            will_retry = timeout_attempt < MOSS_TRANSCRIPTION_RETRY_LIMIT
             print(
                 f"ASR_ADAPTIVE_TIMEOUT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
                 f"attempt={timeout_attempt + 1} elapsed_seconds={attempt_elapsed:.3f} "
@@ -873,19 +945,44 @@ def _transcribe_moss_wsl_unlocked(
                 f"retry={int(will_retry)} reason={type(exc).__name__}",
                 flush=True,
             )
-            if timeout_attempt == 0:
+            _MOSS_WSL_SERVER.reset_after_failure()
+            if will_retry:
                 timeout_retry_count = 1
+                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * (timeout_attempt + 1))
                 continue
             print(
                 f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
-                f"status=terminal_timeout retry_count={timeout_retry_count} "
+                f"status=terminal_timeout retry_count={timeout_retry_count + runtime_retry_count} "
                 f"attempted_seconds={timed_out_seconds:.3f} baseline_samples={budget['baseline_samples']}",
                 flush=True,
             )
             raise TimeoutError(
-                f"MOSS sample exceeded adaptive timeout twice; audio_seconds={audio_seconds:.3f} "
+                f"MOSS sample exceeded adaptive timeout; attempts={timeout_attempt + 1} audio_seconds={audio_seconds:.3f} "
                 f"timeout_seconds={timeout:.3f} attempted_seconds={timed_out_seconds:.3f} "
                 f"baseline_samples={budget['baseline_samples']}"
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - native CUDA failures can be transient.
+            attempt_elapsed = max(attempt_elapsed, time.monotonic() - attempt_started)
+            will_retry = timeout_attempt < MOSS_TRANSCRIPTION_RETRY_LIMIT
+            detail = " ".join(str(exc).split())[:500]
+            print(
+                f"ASR_ADAPTIVE_RETRY model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+                f"attempt={timeout_attempt + 1} elapsed_seconds={attempt_elapsed:.3f} "
+                f"retry={int(will_retry)} reason={type(exc).__name__} error={detail}",
+                flush=True,
+            )
+            _MOSS_WSL_SERVER.reset_after_failure()
+            if will_retry:
+                runtime_retry_count += 1
+                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * (timeout_attempt + 1))
+                continue
+            print(
+                f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
+                f"status=terminal_error retry_count={timeout_retry_count + runtime_retry_count}",
+                flush=True,
+            )
+            raise RuntimeError(
+                f"MOSS inference failed after {timeout_attempt + 1} attempts: {type(exc).__name__}: {exc}"
             ) from exc
     if result is None:
         raise RuntimeError("MOSS adaptive-timeout loop ended without a result")
@@ -895,15 +992,34 @@ def _transcribe_moss_wsl_unlocked(
     result["adaptive_timeout"] = {
         **budget,
         "timeout_retry_count": timeout_retry_count,
+        "runtime_retry_count": runtime_retry_count,
         "inference_seconds": round(completed_inference_seconds, 4),
     }
     print(
         f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
-        f"status={'timestamped_transcript' if result.get('text') and result.get('segments') else 'no_timestamped_transcript'} "
-        f"inference_seconds={completed_inference_seconds:.3f} retry_count={timeout_retry_count}",
+        f"status={'acoustic_event_only' if result.get('acoustic_event_only') else 'empty_transcription_only' if result.get('empty_transcription_only') else 'timestamped_transcript' if result.get('text') and result.get('segments') else 'no_timestamped_transcript'} "
+        f"inference_seconds={completed_inference_seconds:.3f} retry_count={timeout_retry_count + runtime_retry_count}",
         flush=True,
     )
     if not result.get("text") or not result.get("segments"):
+        if result.get("acoustic_event_only") or result.get("empty_transcription_only"):
+            diagnostic_error = (
+                "MOSS returned only speakerless acoustic-event annotations"
+                if result.get("acoustic_event_only")
+                else "MOSS returned speaker timestamps without transcription text"
+            )
+            diagnostic = write_transcript_diagnostic(
+                audio_path.parent,
+                audio_path.stem,
+                source_name=audio_path.name,
+                model="moss:q4mix-v2",
+                attempts=diagnostic_attempts,
+                error=diagnostic_error,
+            )
+            result["diagnostic_path"] = str(audio_path.parent / diagnostic["diagnostic_path"])
+            result["diagnostic_sha256"] = diagnostic["diagnostic_sha256"]
+            result.update({"engine": "moss", "model_size": model_size, "device": "wsl2-cuda"})
+            return result
         error_message = "MOSS returned no timestamped transcription segments after one language=auto review"
         diagnostic = write_transcript_diagnostic(
             audio_path.parent,
@@ -930,11 +1046,20 @@ def _transcribe_moss_wsl(
     model_size: str,
     language: str,
     model_root: str | None,
+    max_new_tokens: int = 0,
+    timeout_multiplier: float = 2.0,
 ) -> dict:
     # The shared WSL model accepts only one request at a time. Keep adaptive budget
     # selection and history update inside the same serialized sample transaction.
     with _MOSS_WSL_SERVER._adaptive_sample_lock:
-        return _transcribe_moss_wsl_unlocked(segment_wav, model_size, language, model_root)
+        return _transcribe_moss_wsl_unlocked(
+            segment_wav,
+            model_size,
+            language,
+            model_root,
+            max_new_tokens=max_new_tokens,
+            timeout_multiplier=timeout_multiplier,
+        )
 
 
 def transcribe_ja(
@@ -950,6 +1075,8 @@ def transcribe_ja(
     cohere_processor_path: str | None = None,
     whisper_runtime_python: str | None = None,
     whisper_model_path: str | None = None,
+    max_new_tokens: int = 0,
+    timeout_multiplier: float = 2.0,
 ) -> dict:
     if engine == "whisper_transformers":
         if model_size not in {"ja_760m", "760m", WHISPER_JA_760M_REVISION}:
@@ -1009,7 +1136,14 @@ def transcribe_ja(
             device=run_device,
         )
     if engine == "moss":
-        return _transcribe_moss_wsl(segment_wav, model_size, language, model_root)
+        return _transcribe_moss_wsl(
+            segment_wav,
+            model_size,
+            language,
+            model_root,
+            max_new_tokens=max_new_tokens,
+            timeout_multiplier=timeout_multiplier,
+        )
     if engine != "faster_whisper":
         raise ValueError(f"Unsupported ASR engine: {engine}")
     try:

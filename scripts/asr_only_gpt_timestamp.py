@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import traceback
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +34,11 @@ ASR_MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a1177
 ASR_ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
 ASR_MODEL_FILENAME = "moss-transcribe-base-q4mix-v2.gguf"
 ASR_MODEL_ROOT_DEFAULT = Path(r"D:\music_id_models")
+ASR_LONG_WINDOW_CORE_SECONDS = 1800
+ASR_LONG_WINDOW_CONTEXT_SECONDS = 5
+ASR_LEGACY_CHUNK_CORE_SECONDS = 180
+ASR_WINDOW_CHECKPOINT_NAME = "moss_long_window_checkpoint.json"
+ASR_LEGACY_CHECKPOINT_NAME = "moss_chunk_checkpoint.json"
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
 PROMPT_PREAMBLE = (
     "请仅根据下面 ASR 转写和时间码，按演唱顺序列出能可靠识别的歌曲。"
@@ -490,6 +496,291 @@ def render_asr_srt(segments: list[dict[str, Any]], audio_seconds: float) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _asr_window_identity(params: Any, total_frames: int, core_seconds: int) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "model": ASR_MODEL,
+        "revision": ASR_ENGINE_REVISION,
+        "model_sha256": ASR_MODEL_SHA256,
+        "input_sha256": None,
+        "frame_rate": int(params.framerate),
+        "channels": int(params.nchannels),
+        "sample_width": int(params.sampwidth),
+        "frame_count": int(total_frames),
+        "core_seconds": int(core_seconds),
+        "context_seconds": ASR_LONG_WINDOW_CONTEXT_SECONDS,
+    }
+
+
+def _asr_window_record_sha256(record: dict[str, Any]) -> str:
+    payload = {key: value for key, value in record.items() if key != "record_sha256"}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _valid_asr_window_record(
+    record: Any,
+    *,
+    index: int,
+    core_start_frame: int,
+    core_end_frame: int,
+    window_start_frame: int,
+    window_end_frame: int,
+) -> bool:
+    if not isinstance(record, dict) or record.get("status") != "complete":
+        return False
+    if record.get("record_sha256") != _asr_window_record_sha256(record):
+        return False
+    expected = {
+        "index": index,
+        "core_start_frame": core_start_frame,
+        "core_end_frame": core_end_frame,
+        "window_start_frame": window_start_frame,
+        "window_end_frame": window_end_frame,
+    }
+    return all(record.get(key) == value for key, value in expected.items()) and isinstance(record.get("segments"), list)
+
+
+def transcribe_long_wav_in_windows(
+    run_root: Path,
+    manifest: dict[str, Any],
+    wav: Path,
+    *,
+    input_sha256: str,
+    audio_seconds: float,
+    model_root: str | Path,
+) -> dict[str, Any]:
+    """Transcribe long audio in few long CUDA windows, reusing compatible checkpoints."""
+    import wave
+
+    from app.lyrics.asr_runner import transcribe_ja
+
+    with wave.open(str(wav), "rb") as source:
+        params = source.getparams()
+        if params.comptype != "NONE":
+            raise RunError(f"ASR 长音频窗口只支持未压缩 WAV，当前格式为 {params.comptype!r}")
+        frame_rate = int(params.framerate)
+        total_frames = int(source.getnframes())
+        if frame_rate <= 0 or total_frames <= 0:
+            raise RunError("ASR 长音频窗口输入 WAV 的采样率或帧数无效")
+
+        def make_identity(core_seconds: int) -> dict[str, Any]:
+            identity = _asr_window_identity(params, total_frames, core_seconds)
+            identity["input_sha256"] = input_sha256
+            return identity
+
+        legacy_path = wav.parent / ASR_LEGACY_CHECKPOINT_NAME
+        legacy_saved = read_json(legacy_path) or {}
+        legacy_identity = make_identity(ASR_LEGACY_CHUNK_CORE_SECONDS)
+        use_legacy = (
+            isinstance(legacy_saved, dict)
+            and all(legacy_saved.get(key) == value for key, value in legacy_identity.items())
+            and isinstance(legacy_saved.get("chunks"), dict)
+            and bool(legacy_saved["chunks"])
+        )
+        if use_legacy:
+            core_seconds = ASR_LEGACY_CHUNK_CORE_SECONDS
+            checkpoint_path = legacy_path
+            identity = legacy_identity
+            saved = legacy_saved
+            strategy = "resume_legacy_checkpoint"
+        else:
+            core_seconds = ASR_LONG_WINDOW_CORE_SECONDS
+            checkpoint_path = wav.parent / ASR_WINDOW_CHECKPOINT_NAME
+            identity = make_identity(core_seconds)
+            saved = read_json(checkpoint_path) or {}
+            if not isinstance(saved, dict) or any(saved.get(key) != value for key, value in identity.items()):
+                saved = {}
+            strategy = "long_form_windows"
+
+        core_frames = max(1, int(round(core_seconds * frame_rate)))
+        context_frames = max(0, int(round(ASR_LONG_WINDOW_CONTEXT_SECONDS * frame_rate)))
+        window_count = (total_frames + core_frames - 1) // core_frames
+        saved_chunks = saved.get("chunks")
+        chunks = dict(saved_chunks) if isinstance(saved_chunks, dict) else {}
+        completed = sum(
+            1
+            for index in range(window_count)
+            if _valid_asr_window_record(
+                chunks.get(str(index)),
+                index=index,
+                core_start_frame=index * core_frames,
+                core_end_frame=min(total_frames, (index + 1) * core_frames),
+                window_start_frame=max(0, index * core_frames - context_frames),
+                window_end_frame=min(total_frames, (index + 1) * core_frames + context_frames),
+            )
+        )
+        print(
+            f"ASR_WINDOW_PLAN model={ASR_MODEL} device=wsl2-cuda strategy={strategy} "
+            f"audio_seconds={audio_seconds:.3f} core_seconds={core_seconds} "
+            f"windows={window_count} reused={completed} remaining={window_count - completed}",
+            flush=True,
+        )
+        update_stage(
+            run_root,
+            manifest,
+            "asr",
+            "running",
+            window_total=window_count,
+            window_completed=completed,
+            window_core_seconds=core_seconds,
+            window_checkpoint=checkpoint_path.name,
+            window_strategy=strategy,
+        )
+
+        for index in range(window_count):
+            core_start = index * core_frames
+            core_end = min(total_frames, core_start + core_frames)
+            window_start = max(0, core_start - context_frames)
+            window_end = min(total_frames, core_end + context_frames)
+            key = str(index)
+            if _valid_asr_window_record(
+                chunks.get(key),
+                index=index,
+                core_start_frame=core_start,
+                core_end_frame=core_end,
+                window_start_frame=window_start,
+                window_end_frame=window_end,
+            ):
+                continue
+
+            chunk_path = wav.parent / f".{wav.stem}.moss-window-{index + 1:04d}-{uuid.uuid4().hex}.wav"
+            frame_count = window_end - window_start
+            chunk_audio_seconds = frame_count / frame_rate
+            max_new_tokens = min(16_384, max(5_120, int(math.ceil(chunk_audio_seconds * 48))))
+            try:
+                source.setpos(window_start)
+                frames = source.readframes(frame_count)
+                expected_bytes = frame_count * params.nchannels * params.sampwidth
+                if len(frames) != expected_bytes:
+                    raise RunError(
+                        f"ASR 窗口读取不完整：index={index + 1}/{window_count} "
+                        f"expected_bytes={expected_bytes} actual_bytes={len(frames)}"
+                    )
+                with wave.open(str(chunk_path), "wb") as target:
+                    target.setparams(
+                        (int(params.nchannels), int(params.sampwidth), frame_rate, frame_count, params.comptype, params.compname)
+                    )
+                    target.writeframes(frames)
+                transcription = transcribe_ja(
+                    str(chunk_path),
+                    engine="moss",
+                    model_size=ASR_MODEL_SIZE,
+                    language="ja",
+                    device="cuda",
+                    model_root=str(model_root),
+                    max_new_tokens=max_new_tokens,
+                    timeout_multiplier=4.0,
+                )
+            finally:
+                chunk_path.unlink(missing_ok=True)
+
+            if transcription.get("device") != "wsl2-cuda":
+                raise RunError(f"MOSS 窗口返回设备不是 WSL/CUDA：{transcription.get('device')!r}")
+            raw_segments = transcription.get("segments")
+            if not isinstance(raw_segments, list):
+                raise RunError(f"MOSS 窗口缺少时间戳分段：index={index + 1}/{window_count}")
+            selected_segments: list[dict[str, Any]] = []
+            offset_seconds = window_start / frame_rate
+            core_start_seconds = (core_start - window_start) / frame_rate
+            core_end_seconds = (core_end - window_start) / frame_rate
+            for segment in raw_segments:
+                if not isinstance(segment, dict):
+                    raise RunError(f"MOSS 窗口返回无效分段：index={index + 1}/{window_count}")
+                text = re.sub(r"\s+", " ", str(segment.get("text") or "")).strip()
+                if not text or segment.get("kind") in {"acoustic_event", "empty_transcription"}:
+                    continue
+                try:
+                    local_start = float(segment["start"])
+                    local_end = float(segment["end"])
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise RunError(f"MOSS 窗口时间戳无效：index={index + 1}/{window_count}") from exc
+                if not math.isfinite(local_start) or not math.isfinite(local_end) or local_start < 0 or local_end <= local_start:
+                    raise RunError(f"MOSS 窗口时间戳范围无效：index={index + 1}/{window_count}")
+                midpoint = (local_start + local_end) / 2
+                is_last = index == window_count - 1
+                if midpoint < core_start_seconds or (
+                    midpoint >= core_end_seconds and not (is_last and midpoint <= chunk_audio_seconds)
+                ):
+                    continue
+                selected_segments.append(
+                    {
+                        "start": max(0.0, offset_seconds + local_start),
+                        "end": min(audio_seconds, offset_seconds + local_end),
+                        "text": text,
+                    }
+                )
+
+            record = {
+                "status": "complete",
+                "index": index,
+                "core_start_frame": core_start,
+                "core_end_frame": core_end,
+                "window_start_frame": window_start,
+                "window_end_frame": window_end,
+                "segments": selected_segments,
+                "inference_seconds": float(transcription.get("inference_seconds") or 0.0),
+                "adaptive_timeout": transcription.get("adaptive_timeout"),
+                "acoustic_event_only": bool(transcription.get("acoustic_event_only")),
+                "acoustic_event_marker_count": int(transcription.get("acoustic_event_marker_count") or 0),
+                "empty_transcription_marker_count": int(transcription.get("empty_transcription_marker_count") or 0),
+                "empty_transcription_fallback": None,
+                "max_new_tokens": max_new_tokens,
+                "diagnostic_sha256": transcription.get("diagnostic_sha256"),
+            }
+            record["record_sha256"] = _asr_window_record_sha256(record)
+            chunks[key] = record
+            write_json(checkpoint_path, {**identity, "chunks": chunks})
+            completed = sum(
+                1
+                for saved_index in range(window_count)
+                if _valid_asr_window_record(
+                    chunks.get(str(saved_index)),
+                    index=saved_index,
+                    core_start_frame=saved_index * core_frames,
+                    core_end_frame=min(total_frames, (saved_index + 1) * core_frames),
+                    window_start_frame=max(0, saved_index * core_frames - context_frames),
+                    window_end_frame=min(total_frames, (saved_index + 1) * core_frames + context_frames),
+                )
+            )
+            update_stage(
+                run_root,
+                manifest,
+                "asr",
+                "running",
+                window_total=window_count,
+                window_completed=completed,
+                current_window=index + 1,
+                window_checkpoint_sha256=sha256_file(checkpoint_path),
+            )
+            print(
+                f"ASR_WINDOW_COMPLETE index={index + 1}/{window_count} segments={len(selected_segments)} "
+                f"inference_seconds={record['inference_seconds']:.3f}",
+                flush=True,
+            )
+
+    segments = [segment for index in range(window_count) for segment in chunks[str(index)]["segments"]]
+    segments.sort(key=lambda segment: (float(segment["start"]), float(segment["end"])))
+    if not segments:
+        raise RunError(f"MOSS long-audio windows returned no timestamped text; checkpoint={checkpoint_path}")
+    return {
+        "text": "".join(str(segment["text"]) for segment in segments),
+        "segments": segments,
+        "engine": "moss",
+        "model_size": ASR_MODEL_SIZE,
+        "device": "wsl2-cuda",
+        "inference_seconds": round(sum(float(chunks[str(index)].get("inference_seconds") or 0.0) for index in range(window_count)), 4),
+        "adaptive_timeout": {
+            "strategy": strategy,
+            "window_core_seconds": core_seconds,
+            "window_context_seconds": ASR_LONG_WINDOW_CONTEXT_SECONDS,
+            "window_count": window_count,
+            "checkpoint": checkpoint_path.name,
+            "checkpoint_sha256": sha256_file(checkpoint_path),
+        },
+    }
+
+
 def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path) -> Path:
     result_path = run_root / "asr_output" / "result.json"
     result = read_json(result_path)
@@ -525,6 +816,7 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
             audio_seconds = source.getnframes() / float(source.getframerate())
     except (OSError, wave.Error, ZeroDivisionError) as exc:
         raise RunError(f"ASR WAV 无法读取时长：{exc}") from exc
+    manifest.setdefault("stages", {})["asr"] = {}
     update_stage(
         run_root,
         manifest,
@@ -543,16 +835,41 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         try:
             from app.lyrics.asr_runner import transcribe_ja
 
-            transcription = transcribe_ja(
-                str(wav),
-                engine="moss",
-                model_size=ASR_MODEL_SIZE,
-                language="ja",
-                device="cuda",
-                model_root=str(model_root),
-            )
+            if audio_seconds > ASR_LONG_WINDOW_CORE_SECONDS:
+                transcription = transcribe_long_wav_in_windows(
+                    run_root,
+                    manifest,
+                    wav,
+                    input_sha256=input_sha256,
+                    audio_seconds=audio_seconds,
+                    model_root=model_root,
+                )
+            else:
+                transcription = transcribe_ja(
+                    str(wav),
+                    engine="moss",
+                    model_size=ASR_MODEL_SIZE,
+                    language="ja",
+                    device="cuda",
+                    model_root=str(model_root),
+                )
         except Exception as exc:
-            log.write(f"[{now_iso()}] status=failed error={type(exc).__name__}: {exc}\n")
+            detail = f"{type(exc).__name__}: {exc}"
+            log.write(f"[{now_iso()}] status=failed error={detail}\n")
+            log.write(traceback.format_exc())
+            log.flush()
+            update_stage(
+                run_root,
+                manifest,
+                "asr",
+                "failed",
+                model=ASR_MODEL,
+                model_sha256=ASR_MODEL_SHA256,
+                device="wsl2-cuda",
+                pid=os.getpid(),
+                error_type=type(exc).__name__,
+                error=detail,
+            )
             raise RunError(f"MOSS Q4Mix v2 CUDA 识别失败：{exc}") from exc
         finally:
             log.flush()

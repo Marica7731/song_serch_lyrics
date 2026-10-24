@@ -58,6 +58,28 @@ class MossCapiTests(unittest.TestCase):
             ],
         )
 
+    def test_parses_speakerless_music_annotations_as_acoustic_events(self):
+        segments = parse_moss_transcript("[1.22][музыка][1.72][1.72][музыка][2.22]")
+
+        self.assertEqual(
+            segments,
+            [
+                {"start": 1.22, "end": 1.72, "speaker": None, "text": "музыка", "kind": "acoustic_event"},
+                {"start": 1.72, "end": 2.22, "speaker": None, "text": "музыка", "kind": "acoustic_event"},
+            ],
+        )
+
+    def test_preserves_speaker_timestamps_without_text_for_window_fallback(self):
+        segments = parse_moss_transcript("[0.96][S01][1.02][1.02][S01][1.08]")
+
+        self.assertEqual(
+            segments,
+            [
+                {"start": 0.96, "end": 1.02, "speaker": "S01", "text": "", "kind": "empty_transcription"},
+                {"start": 1.02, "end": 1.08, "speaker": "S01", "text": "", "kind": "empty_transcription"},
+            ],
+        )
+
     def test_srt_time_format_rounds_to_milliseconds(self):
         self.assertEqual(format_srt_time(3661.2346), "01:01:01,235")
 

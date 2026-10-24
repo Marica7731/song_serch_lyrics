@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-_START_RE = re.compile(r"\[(?P<start>\d+(?:\.\d+)?)\]\[(?P<speaker>S\d+)\]")
+_MARKER_RE = re.compile(r"\[(?P<start>\d+(?:\.\d+)?)\]\[(?P<marker>(?!\d+(?:\.\d+)?\])[^\]]+)\]")
 _TIME_RE = re.compile(r"\[(\d+(?:\.\d+)?)\]")
 
 
@@ -56,8 +56,8 @@ def adaptive_timeout_budget(
 
 
 def parse_moss_transcript(transcript: str) -> list[dict[str, Any]]:
-    """Parse MOSS ``[start][speaker]text[end]`` markers into timed segments."""
-    starts = list(_START_RE.finditer(transcript or ""))
+    """Parse speech and speakerless acoustic-event markers into timed segments."""
+    starts = list(_MARKER_RE.finditer(transcript or ""))
     segments: list[dict[str, Any]] = []
     for index, match in enumerate(starts):
         region_end = starts[index + 1].start() if index + 1 < len(starts) else len(transcript)
@@ -67,10 +67,18 @@ def parse_moss_transcript(transcript: str) -> list[dict[str, Any]]:
             continue
         start = float(match.group("start"))
         end = float(end_match.group(1))
-        text = region[: end_match.start()].strip()
-        if not text or end <= start:
+        marker = match.group("marker").strip()
+        is_speaker = re.fullmatch(r"S\d+", marker) is not None
+        text = region[: end_match.start()].strip() if is_speaker else marker
+        if end <= start:
             continue
-        segments.append({"start": start, "end": end, "speaker": match.group("speaker"), "text": text})
+        if is_speaker:
+            if text:
+                segments.append({"start": start, "end": end, "speaker": marker, "text": text})
+            else:
+                segments.append({"start": start, "end": end, "speaker": marker, "text": "", "kind": "empty_transcription"})
+        elif text:
+            segments.append({"start": start, "end": end, "speaker": None, "text": text, "kind": "acoustic_event"})
     return segments
 
 

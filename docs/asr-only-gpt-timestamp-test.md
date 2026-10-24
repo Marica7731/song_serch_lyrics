@@ -33,7 +33,9 @@ py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyy
 
 不发布评论时省略 `--publish-comment`；可加 `--no-feishu` 关闭独立结果文件发送。先用 `--dry-run` 查看逐项计划；启用评论时，有效的已完成运行会只补评论交付，不重跑 ASR/GPT。dry-run 不启动 BBDown、ASR、GPT、GitHub、Bilibili 评论或飞书动作。
 
-正式批次按顺序续跑；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。某个 BV 失败时保留错误并继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
+正式批次按顺序续跑；MOSS CUDA 推理遇到超时或运行时错误时，会重启原生 worker 并在同一 WAV 上重试一次。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。ASR 失败会明确记为 `failed`。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
+
+ASR-only 对不超过 30 分钟的音频把完整 WAV 一次交给 MOSS C API；更长音频使用 30 分钟核心窗口和 5 秒边界上下文，按原始时间轴去重合并，并逐窗写入 `moss_long_window_checkpoint.json`。若同一运行已有匹配检查点，先校验模型、源 WAV、窗口边界和每条记录的 SHA-256，再复用已完成窗口；旧 `moss_chunk_checkpoint.json` 仅为兼容续跑而读取，新任务不会再使用 180 秒固定窗口。约 3.5 小时的新音频通常为 7 个窗口。30 分钟给 MOSS 输出留出余量；官方仓库的[长音频截断报告](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/26)记录了约 39–41 分钟后停止的复现。每个临时窗口 WAV 在推理后清理，完整源 WAV 保留。每窗 `max_new_tokens` 上限为 16,384，并按同模型实测 RTF 设 4 倍超时；MOSS 只走校验过的 WSL2 CUDA 后端，不回退 CPU。没有完整有效 SRT 时，不会提交 GPT 或交付部分转写。
 
 安装按钮到当前已有工具栏（不创建或重排工具栏）：
 

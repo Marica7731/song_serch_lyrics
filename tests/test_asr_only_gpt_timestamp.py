@@ -68,6 +68,99 @@ def test_ensure_asr_uses_moss_q4mix_cuda_and_persists_model_receipt(tmp_path: Pa
     assert manifest["stages"]["asr"]["device"] == "wsl2-cuda"
 
 
+def test_ensure_asr_marks_native_failure_failed_for_same_run_retry(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    manifest = {"stages": {}}
+
+    def fail_transcription(*_args, **_kwargs):
+        raise RuntimeError("transcription failed")
+
+    monkeypatch.setattr(asr_runner, "transcribe_ja", fail_transcription)
+    with pytest.raises(workflow.RunError, match="transcription failed"):
+        workflow.ensure_asr(run_root, manifest, tmp_path / "models")
+
+    assert manifest["stages"]["asr"]["status"] == "failed"
+    assert manifest["stages"]["asr"]["error"] == "RuntimeError: transcription failed"
+    assert "Traceback" in (run_root / "asr_worker.log").read_text(encoding="utf-8")
+
+
+def test_ensure_asr_long_audio_uses_one_full_file_cuda_call(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_long_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav, seconds=181)
+    calls: list[dict] = []
+
+    def fake_transcribe(path: str, **kwargs):
+        with wave.open(path, "rb") as audio:
+            duration = audio.getnframes() / audio.getframerate()
+        calls.append({"path": Path(path), "duration": duration, **kwargs})
+        return {
+            "text": "long audio",
+            "segments": [{"start": 180.2, "end": 180.8, "text": "long audio"}],
+            "inference_seconds": 1.0,
+            "device": "wsl2-cuda",
+        }
+
+    monkeypatch.setattr(asr_runner, "transcribe_ja", fake_transcribe)
+    manifest = {"stages": {"asr": {"status": "running", "chunk_total": 70, "chunk_completed": 64, "error": "stale"}}}
+    srt = workflow.ensure_asr(run_root, manifest, tmp_path / "models")
+
+    assert len(calls) == 1
+    assert calls[0]["path"] == wav
+    assert calls[0]["duration"] == 181
+    assert calls[0]["engine"] == "moss"
+    assert calls[0]["device"] == "cuda"
+    assert "chunk_total" not in manifest["stages"]["asr"]
+    assert "error" not in manifest["stages"]["asr"]
+    assert "00:03:00,200 --> 00:03:00,800\nlong audio" in srt.read_text(encoding="utf-8")
+    item = workflow.read_json(run_root / "asr_output" / "result.json")["items"][0]
+    assert item["device"] == "wsl2-cuda"
+
+
+def test_ensure_asr_long_windows_checkpoint_and_restore_global_timestamps(tmp_path: Path, monkeypatch):
+    from app.lyrics import asr_runner
+
+    run_root = tmp_path / "BVtest_window_run"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav, seconds=25)
+    monkeypatch.setattr(workflow, "ASR_LONG_WINDOW_CORE_SECONDS", 10)
+    monkeypatch.setattr(workflow, "ASR_LEGACY_CHUNK_CORE_SECONDS", 4)
+    monkeypatch.setattr(workflow, "ASR_LONG_WINDOW_CONTEXT_SECONDS", 2)
+    calls: list[Path] = []
+
+    def fake_transcribe(path: str, **_kwargs):
+        calls.append(Path(path))
+        with wave.open(path, "rb") as audio:
+            duration = audio.getnframes() / audio.getframerate()
+        local_start = 1.0 if len(calls) == 1 else 3.0
+        return {
+            "text": "speech",
+            "segments": [{"start": local_start, "end": local_start + 1.0, "text": "speech"}],
+            "inference_seconds": duration / 10,
+            "device": "wsl2-cuda",
+        }
+
+    monkeypatch.setattr(asr_runner, "transcribe_ja", fake_transcribe)
+    manifest = {"stages": {}}
+    srt = workflow.ensure_asr(run_root, manifest, tmp_path / "models")
+
+    assert len(calls) == 3
+    assert all(path.parent == wav.parent for path in calls)
+    assert not list(wav.parent.glob(".asr_source.moss-window-*.wav"))
+    rendered = srt.read_text(encoding="utf-8")
+    assert "00:00:01,000 --> 00:00:02,000\nspeech" in rendered
+    assert "00:00:11,000 --> 00:00:12,000\nspeech" in rendered
+    assert "00:00:21,000 --> 00:00:22,000\nspeech" in rendered
+    receipt = workflow.read_json(run_root / "asr_output" / "result.json")
+    assert receipt["items"][0]["adaptive_timeout"]["window_count"] == 3
+
+
 def test_ensure_asr_reuses_only_matching_moss_receipt(tmp_path: Path, monkeypatch):
     from app.lyrics import asr_runner
 

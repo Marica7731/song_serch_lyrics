@@ -12,8 +12,11 @@ from scripts import asr_only_gpt_timestamp_batch as batch
 
 
 def _write_complete_run(root: Path, bvid: str) -> Path:
-    run_root = root / f"{bvid}_fixture"
-    run_root.mkdir(parents=True)
+    return _populate_complete_run(root / f"{bvid}_fixture", bvid)
+
+
+def _populate_complete_run(run_root: Path, bvid: str) -> Path:
+    run_root.mkdir(parents=True, exist_ok=True)
     answer = run_root / "gpt_asr_only_timestamp_result.md"
     answer.write_text("00:10 歌名 - 歌手\n", encoding="utf-8")
     songlist = run_root / "songlist.md"
@@ -53,6 +56,26 @@ def _write_complete_run(root: Path, bvid: str) -> Path:
     return run_root
 
 
+def _write_retryable_asr_run(root: Path, bvid: str) -> Path:
+    run_root = root / f"{bvid}_retry"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    wav.parent.mkdir(parents=True)
+    wav.write_bytes(b"fixture wav input")
+    (run_root / "audio_receipt.json").write_text(
+        json.dumps({"wav_sha256": single.sha256_file(wav)}), encoding="utf-8"
+    )
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({
+            "bvid": bvid,
+            "status": "incomplete",
+            "last_error": "MOSS Q4Mix v2 CUDA 识别失败：RuntimeError: transcription failed",
+            "stages": {"asr": {"status": "failed"}},
+        }),
+        encoding="utf-8",
+    )
+    return run_root
+
+
 def test_parse_bvids_accepts_separators_and_deduplicates_in_order():
     assert batch.parse_bvids(["BV1ZehV6LEMc，BV15Vn26kEGu", "BV1ZehV6LEMc"]) == [
         "BV1ZehV6LEMc",
@@ -83,6 +106,21 @@ def test_existing_incomplete_run_takes_precedence_for_resume(tmp_path: Path):
     assert state == "resume"
     assert selected == incomplete
     assert complete.exists()
+
+
+def test_safe_asr_retry_recovers_old_running_stage_but_blocks_post_asr_receipts(tmp_path: Path, monkeypatch):
+    bvid = "BV1ZehV6LEMc"
+    run_root = _write_retryable_asr_run(tmp_path, bvid)
+    manifest = json.loads((run_root / "run_manifest.json").read_text(encoding="utf-8"))
+    manifest["stages"]["asr"].update({"status": "running", "pid": 12345})
+    (run_root / "run_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(batch, "is_process_running", lambda _pid: False)
+
+    assert batch.safe_to_retry_asr_failure(run_root, bvid) is True
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "job-1"}), encoding="utf-8"
+    )
+    assert batch.safe_to_retry_asr_failure(run_root, bvid) is False
 
 
 def test_legacy_prompt_without_submission_receipt_requires_review(tmp_path: Path):
@@ -202,6 +240,74 @@ def test_batch_continues_after_one_bvid_fails_and_records_partial(tmp_path: Path
     assert [target["status"] for target in result["targets"]] == ["failed", "complete"]
     assert (batch_root / "batch_manifest.json").is_file()
     assert (batch_root / "batch_events.jsonl").is_file()
+
+
+def test_batch_with_no_successful_targets_is_failed(tmp_path: Path):
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+
+    result = batch.execute_batch(
+        ["BV1ZehV6LEMc"],
+        batch_root=tmp_path / "batch",
+        runs_root=runs_root,
+        send_feishu=False,
+        child_runner=lambda *_args: 2,
+    )
+
+    assert result["status"] == "failed"
+    assert result["targets"][0]["status"] == "failed"
+
+
+def test_batch_retries_an_orphaned_running_asr_stage(tmp_path: Path, monkeypatch):
+    run_root = _write_retryable_asr_run(tmp_path, "BV1ZehV6LEMc")
+    manifest_path = run_root / "run_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["stages"]["asr"] = {"status": "running", "pid": 12345}
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    monkeypatch.setattr(batch, "is_process_running", lambda _pid: True)
+    assert not batch.safe_to_retry_asr_failure(run_root, "BV1ZehV6LEMc")
+
+    monkeypatch.setattr(batch, "is_process_running", lambda _pid: False)
+    assert batch.safe_to_retry_asr_failure(run_root, "BV1ZehV6LEMc")
+
+
+def test_batch_retries_only_safe_asr_failure_and_finishes_same_run(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    runs_root.mkdir()
+    batch_root = tmp_path / "batch"
+    bvid = "BV1ZehV6LEMc"
+    calls: list[str] = []
+    run_roots: list[Path] = []
+    monkeypatch.setattr(batch.time, "sleep", lambda _seconds: None)
+
+    def fake_child(target_bvid: str, _log: Path, _send: bool, _timeout: float, _publish_comment: bool) -> int:
+        calls.append(target_bvid)
+        if len(calls) == 1:
+            run_root = _write_retryable_asr_run(runs_root, target_bvid)
+            run_roots.append(run_root)
+            return 2
+        _populate_complete_run(run_roots[0], target_bvid)
+        return 0
+
+    result = batch.execute_batch(
+        [bvid],
+        batch_root=batch_root,
+        runs_root=runs_root,
+        send_feishu=False,
+        child_runner=fake_child,
+    )
+
+    target = result["targets"][0]
+    assert result["status"] == "complete"
+    assert target["status"] == "complete"
+    assert target["attempts"] == 2
+    assert target["retry_count"] == 1
+    assert target["run_root"] == str(run_roots[0])
+    assert calls == [bvid, bvid]
+    events = (batch_root / "batch_events.jsonl").read_text(encoding="utf-8")
+    assert '"stage":"target_retry"' in events
+    assert "asr_failed_before_external_side_effects" in events
 
 
 def test_review_required_legacy_target_does_not_block_later_bvid(tmp_path: Path):

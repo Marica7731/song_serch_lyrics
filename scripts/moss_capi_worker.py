@@ -64,9 +64,13 @@ def _audio_seconds(path: Path) -> float:
         return audio.getnframes() / float(audio.getframerate())
 
 
-def _transcribe(library, context, audio_path: Path, language: str) -> dict[str, Any]:
+def _transcribe(library, context, audio_path: Path, language: str, max_new_tokens: int = 0) -> dict[str, Any]:
     started = time.perf_counter()
-    output_ptr = library.moss_transcribe_capi_transcribe_path(context, os.fsencode(audio_path.resolve()), 0)
+    output_ptr = library.moss_transcribe_capi_transcribe_path(
+        context,
+        os.fsencode(audio_path.resolve()),
+        int(max_new_tokens),
+    )
     elapsed = time.perf_counter() - started
     if not output_ptr:
         error = library.moss_transcribe_capi_last_error(context)
@@ -77,7 +81,19 @@ def _transcribe(library, context, audio_path: Path, language: str) -> dict[str, 
     finally:
         library.moss_transcribe_capi_free_string(output_ptr)
     segments = parse_moss_transcript(transcript)
-    return {"text": "".join(segment["text"] for segment in segments).strip(), "transcript_markers": transcript, "segments": segments, "language": language, "inference_seconds": round(elapsed, 4)}
+    speech_segments = [
+        segment
+        for segment in segments
+        if segment.get("kind") not in {"acoustic_event", "empty_transcription"}
+    ]
+    return {
+        "text": "".join(segment["text"] for segment in speech_segments).strip(),
+        "transcript_markers": transcript,
+        "segments": segments,
+        "language": language,
+        "max_new_tokens": int(max_new_tokens),
+        "inference_seconds": round(elapsed, 4),
+    }
 
 
 def _batch_server(library_path: str, model_path: str, threads: int, kv_evict_seconds: int, connection) -> None:
@@ -100,6 +116,7 @@ def _batch_server(library_path: str, model_path: str, threads: int, kv_evict_sec
                     context,
                     Path(request["input"]),
                     str(request.get("language") or "ja"),
+                    int(request.get("max_new_tokens") or 0),
                 )
                 result["inference_seconds"] = round(time.perf_counter() - started, 4)
                 connection.send({"ok": True, "result": result})
@@ -190,7 +207,13 @@ def _serve(args: argparse.Namespace) -> int:
                 request = json.loads(line)
                 audio_path = Path(str(request["input"]))
                 language = str(request.get("language") or "ja")
-                result = _transcribe(library, context, audio_path, language)
+                result = _transcribe(
+                    library,
+                    context,
+                    audio_path,
+                    language,
+                    int(request.get("max_new_tokens") or 0),
+                )
                 result.update({
                     "engine": "moss_capi",
                     "model": "moss:q4mix-v2",
