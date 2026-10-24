@@ -1561,6 +1561,72 @@ def test_resolve_supervisor_recovers_worker_exit_with_stale_running_state():
     assert not timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 0}, False)
 
 
+def test_resolve_supervisor_resumes_other_failed_lane_after_shared_worker_finishes():
+    failed_lane = ["failed", "completed"]
+
+    assert not timeline_sop._resolve_queue_checkpoint_recovery_needed(
+        {"state": "running", "worker_pid": 55492},
+        True,
+        failed_lane,
+    )
+    assert timeline_sop._resolve_queue_checkpoint_recovery_needed(
+        {"state": "completed", "worker_pid": 55492},
+        False,
+        failed_lane,
+    )
+    assert not timeline_sop._resolve_queue_checkpoint_recovery_needed(
+        {"state": "completed", "worker_pid": 55492},
+        False,
+        ["completed", "completed"],
+    )
+
+
+def test_resolve_batch_worker_retries_transient_api_connection(monkeypatch):
+    calls: list[str] = []
+
+    class Project:
+        def GetName(self):
+            return "Test Project"
+
+    project = Project()
+
+    class Manager:
+        def GetCurrentProject(self):
+            return project
+
+    class Resolve:
+        def GetProjectManager(self):
+            return Manager()
+
+    resolve = Resolve()
+
+    class DVR:
+        def scriptapp(self, name):
+            calls.append(name)
+            return resolve if len(calls) == 3 else None
+
+    clock = {"value": 0.0}
+
+    def monotonic():
+        current = clock["value"]
+        clock["value"] += 0.25
+        return current
+
+    monkeypatch.setattr(batch_resolve_worker, "_resolve_application_alive", lambda: True)
+    monkeypatch.setattr(batch_resolve_worker.time, "monotonic", monotonic)
+    monkeypatch.setattr(batch_resolve_worker.time, "sleep", lambda _seconds: None)
+
+    connected_resolve, manager, connected_project = batch_resolve_worker._connect_resolve_project(
+        DVR(),
+        "Test Project",
+    )
+
+    assert calls == ["Resolve", "Resolve", "Resolve"]
+    assert connected_resolve is resolve
+    assert isinstance(manager, Manager)
+    assert connected_project is project
+
+
 def test_render_job_verification_rejects_duplicate_resolve_clip_prefix(tmp_path: Path):
     job = {
         "TimelineName": "Timeline 20",
@@ -5285,15 +5351,25 @@ def test_interrupted_resolve_plan_uses_full_edl_source_name_when_resolve_name_is
     assert result["ranges"] == []
 
 
-def test_interrupted_resolve_without_imports_uses_one_full_timeline_recovery_job():
+def test_interrupted_resolve_uses_full_timeline_job_only_without_existing_outputs():
     plan = {
         "valid_outputs": ["E:/clip/a/source/V1-0001.mp4"],
         "invalid_outputs": [],
         "missing_outputs": ["E:/clip/a/source/V1-0002.mp4"],
     }
 
-    assert batch_resolve_worker._can_recover_as_one_full_timeline_job(
+    assert not batch_resolve_worker._can_recover_as_one_full_timeline_job(
         plan,
+        imported_video_ids=set(),
+        excluded_event_numbers=set(),
+    )
+    assert batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        {"valid_outputs": [], "invalid_outputs": [], "missing_outputs": ["missing.mp4"]},
+        imported_video_ids=set(),
+        excluded_event_numbers=set(),
+    )
+    assert not batch_resolve_worker._can_recover_as_one_full_timeline_job(
+        {"valid_outputs": [], "invalid_outputs": ["corrupt.mp4"], "missing_outputs": ["missing.mp4"]},
         imported_video_ids=set(),
         excluded_event_numbers=set(),
     )

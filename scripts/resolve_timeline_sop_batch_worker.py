@@ -210,15 +210,31 @@ def _connect_resolve_project(
         if not executable.is_file():
             raise FileNotFoundError(f"Resolve executable is missing: {executable}")
         subprocess.Popen([str(executable)], cwd=str(install_root))
-    try:
-        resolve = dvr.scriptapp("Resolve")
-    except Exception as exc:  # noqa: BLE001 - report the immediate scripting API failure.
-        raise RuntimeError(f"Resolve scripting API call failed: {type(exc).__name__}: {exc}") from exc
-    if resolve is None:
-        raise RuntimeError("Resolve scripting API returned no app connection; no reconnect wait was performed")
-    manager = resolve.GetProjectManager()
-    if manager is None:
-        raise RuntimeError("Resolve project manager is unavailable; no reconnect wait was performed")
+    connect_deadline = time.monotonic() + 30.0
+    last_connect_error = ""
+    resolve = None
+    manager = None
+    connect_attempts = 0
+    while time.monotonic() < connect_deadline:
+        connect_attempts += 1
+        try:
+            resolve = dvr.scriptapp("Resolve")
+            manager = resolve.GetProjectManager() if resolve is not None else None
+            if resolve is not None and manager is not None:
+                break
+            last_connect_error = (
+                "Resolve scripting API returned no app connection"
+                if resolve is None
+                else "Resolve project manager is unavailable"
+            )
+        except Exception as exc:  # noqa: BLE001 - reconnect to transient local scripting API startup failures.
+            last_connect_error = f"{type(exc).__name__}: {exc}"
+        time.sleep(min(1.0, max(0.0, connect_deadline - time.monotonic())))
+    if resolve is None or manager is None:
+        raise RuntimeError(
+            "Resolve scripting API did not become available within "
+            f"30s after {connect_attempts} attempts: {last_connect_error}"
+        )
     project = manager.GetCurrentProject()
     if project is None:
         if not expected_project_name:
@@ -562,8 +578,14 @@ def _can_recover_as_one_full_timeline_job(
     imported_video_ids: set[str],
     excluded_event_numbers: set[int],
 ) -> bool:
-    """Use the SOP's single Individual Clips job when the run has no outputs to preserve."""
-    return bool(recovery_plan.get("missing_outputs")) and not imported_video_ids and not excluded_event_numbers
+    """Use a full timeline job only when there are no valid or corrupt outputs to preserve."""
+    return (
+        bool(recovery_plan.get("missing_outputs"))
+        and not recovery_plan.get("valid_outputs")
+        and not recovery_plan.get("invalid_outputs")
+        and not imported_video_ids
+        and not excluded_event_numbers
+    )
 
 
 def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:

@@ -25,6 +25,9 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
 - 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
+- 多时间线共享 Resolve worker 恢复其中一条时间线时，worker 存活期间不并发启动第二个 Resolve 作业；该 worker 结束后，协调器必须继续检查所有失败/超时 lane，不能把活动 lane 的恢复当作整批恢复，也不能漏掉另一条横屏/竖屏时间线。
+- 部分渲染恢复必须逐事件 ffprobe，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
+- Resolve 脚本连接的短暂断连需在有界窗口内重连；一次 `scriptapp()` 返回空值不能直接结束恢复尝试。连接超时后保留清晰错误和尝试次数，交给同一检查点继续恢复。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
 - `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；低于 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。

@@ -1242,6 +1242,21 @@ def _resolve_queue_worker_requires_recovery(queue_state: dict[str, Any], worker_
     return state in {"preparing", "running"} and int(queue_state.get("worker_pid") or 0) > 0
 
 
+def _resolve_queue_checkpoint_recovery_needed(
+    queue_state: dict[str, Any],
+    worker_alive: bool,
+    lane_render_states: list[str],
+) -> bool:
+    """Resume failed timeline lanes after the currently active shared Resolve worker exits."""
+    if _resolve_queue_worker_requires_recovery(queue_state, worker_alive):
+        return True
+    if worker_alive:
+        return False
+    if str(queue_state.get("state") or "") not in {"completed", "already_terminal"}:
+        return False
+    return any(state in {"failed", "timed_out"} for state in lane_render_states)
+
+
 class _ResolveRunStateProcess:
     """Expose a batch worker's per-timeline receipt through the Popen poll interface."""
 
@@ -5149,8 +5164,17 @@ def run_timeline_batch(
                 if queue_worker_pid > 0 and queue_worker_started is not None
                 else False
             )
-            queue_terminal_failure = _resolve_queue_worker_requires_recovery(queue_state, queue_worker_alive)
-            if queue_terminal_failure:
+            lane_render_states = [
+                str((_read_json(run_root / "resolve_render_state.json") or {}).get("render_state") or "")
+                for _number, run_root, _item in futures.values()
+            ]
+            queue_recovery_needed = _resolve_queue_checkpoint_recovery_needed(
+                queue_state,
+                queue_worker_alive,
+                lane_render_states,
+            )
+            if queue_recovery_needed:
+                recovery_worker_started = False
                 for number, run_root, item in list(futures.values()):
                     render_path = run_root / "resolve_render_state.json"
                     render_state = _read_json(render_path) or {}
@@ -5236,6 +5260,8 @@ def run_timeline_batch(
                     try:
                         recover_resolve_checkpoint(number, run_root, attempt)
                         item.pop("next_resolve_recovery_at", None)
+                        if resolve_process is not None and resolve_process.poll() is None:
+                            recovery_worker_started = True
                     except Exception as recovery_exc:  # noqa: BLE001 - keep the live lane and schedule another checkpoint retry.
                         recovery_detail = f"Resolve自动恢复失败：{type(recovery_exc).__name__}: {recovery_exc}"
                         retry_delay = _resolve_recovery_retry_delay(attempt)
@@ -5258,6 +5284,10 @@ def run_timeline_batch(
                         )
                         _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] {recovery_detail}\n")
                         save_manifest()
+                        if resolve_process is not None and resolve_process.poll() is None:
+                            recovery_worker_started = True
+                    if recovery_worker_started:
+                        break
             for future, (number, run_root, item) in list(futures.items()):
                 if not future.done():
                     continue
