@@ -57,7 +57,7 @@ Biliup 导入回执中的实际合集/分区 ID 优先从 `run_universal_import`
 - T0 是按钮启动编排脚本的时刻；timeline_sop_state.json 保存每条工作线的状态、起始和结束时间、已用秒数、预期检查点和下一步。
 - timeline_sop_events.jsonl 为追加式阶段日志；Resolve 单独写 resolve_render_state.json、resolve_export_ready.json 和 timeline_sources.json。
 - 所有必需工作线都到达定义终态后，在运行目录生成 `timeline_sop_timing_report.md`；partial/failed 运行不得生成或宣称完整报告。报告逐项列出 T0→终态墙钟、台账累计时间、各 lane 阶段回执窗口与首次开始→终态的生命周期跨度、Resolve 渲染时间、ASR 工作流与分布式协调器时间、Windows/CUDA 和 Mac/MPS 主机墙钟、分配任务数与素材时长、实测速度、批次/任务耗时、可得的推理/加载/上传/预传/清理耗时、队列余量、重试/超时和端间完成尾差。Resolve 渲染窗口以实际 render_started_at→render_finished_at 为准；Biliup 导入窗口以第一条派发→全部来源队列回读/分组确认时间为准。另列的 lane 生命周期跨度从首次 started_at 到终态回执，包含排队、依赖和恢复等待，不能当作工具运行时间。不同口径分别标注；持久 elapsed_seconds 与时间戳跨度不一致时列出差值，回执缺失时写“未测得”，不从聊天记录补数。任何可测端间尾差或明显单任务长尾均作为待查信号，不能直接写成正常。
-- 空闲端领取共享队列前，按当前实测速率、setup 和未开始任务估算：仅当活跃端在完成当前批次并处理完整队列后，仍能至少提前 5% 或 1 秒于空闲端完成最短单曲时，才让活跃端继续领队列；写 `host_pool_claim_deferred` 和双方 ETA 作为依据。其他情况下空闲端立即领取。此判定不抢占或重复派发运行中、已完成任务。
+- 主机完成当前批次或转为空闲时，只要共享队列仍有未开始任务，立即由空闲端领取最短的一项，再按两端最新实测速率、setup 和队列余量重估；较快对端预计能先清空队列不能作为空闲端不领取的理由。记录两端 ETA 与分配依据，但只重分配共享队列中的未开始任务，不抢占、不重复派发运行中或已完成任务。预传仍遵守上文 peer-window 边界，不为预传预留会拖长对端完成时间的任务。
 - `timeline_sop_state.json` 顶层与 workflow lane 的 `finished_at` 必须表示所有必需 lane 到达终态的时间；GPT 的 `submitted_at` 只表示网页提交时刻，保留在 GPT 回执中，不能覆盖 SOP 终态时间或 workflow 耗时。
 - 计时数据入口：`scripts/timeline_number_sop.py` 的 `RunLedger.record`、`_write_timing_report`、`_finish_run` 与 `inspect_timeline_run`；双机 ASR 事件由 `app/transcribe/distributed.py` 的 `emit_progress` 写入 manifest 同目录 `distributed_asr_events.jsonl`。后续若改报告字段或口径，沿这些入口改实现，并同步更新本节与[续跑指南](timeline-sop-continuation.md)；不要另找无关文档存放 SOP 规则。
 - 批次的 `batch_manifest.json` 记录每条时间线的执行顺序、独立运行目录、退出码和终态；续跑独立工作线后会按子运行台账同步父批次，并在运行目录写 `batch_manifest_sync_receipt.json`，保留状态变化历史。每条运行均须在退出前将所有工作线写成终态，不把已退出的流程留作“运行中”。

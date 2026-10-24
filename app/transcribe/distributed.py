@@ -660,7 +660,7 @@ def _idle_host_peer_drain_decision(
     host_setup_seconds: float | None = None,
     peer_setup_seconds: float | None = None,
 ) -> dict[str, float] | None:
-    """Avoid an indivisible slow-host tail when the active peer can drain the queue sooner."""
+    """Estimate whether the active peer could drain the queue before this host's shortest task."""
     if not unstarted_tasks or peer_remaining_wall_seconds is None:
         return None
     own_rate = float(host_rate or 0.0)
@@ -3263,8 +3263,9 @@ def run_distributed_audio_asr(
                             decision_reason = "balance_idle_lanes_by_predicted_makespan"
                         else:
                             decision_reason = "peer_batch_complete_rate_unavailable"
+                idle_host_peer_drain_estimate: dict[str, float] | None = None
                 if not prefetch and shared_pool and other_host_active:
-                    drain_decision = _idle_host_peer_drain_decision(
+                    idle_host_peer_drain_estimate = _idle_host_peer_drain_decision(
                         shared_pool,
                         rate,
                         peer_rate,
@@ -3272,30 +3273,13 @@ def run_distributed_audio_asr(
                         host_setup_seconds=own_setup,
                         peer_setup_seconds=peer_setup,
                     )
-                    if drain_decision is not None:
-                        queue_remaining, queue_audio_seconds = _queue_snapshot()
-                        emit_progress(
-                            {
-                                "event": "host_pool_claim_deferred",
-                                "host": host,
-                                "phase": "primary",
-                                "assigned_task_ids": list(assignments[host]),
-                                "current_batch_task_ids": list(active_batch_fields.get("batch_task_ids") or []),
-                                "queue_remaining": queue_remaining,
-                                "queue_audio_seconds": round(queue_audio_seconds, 3),
-                                "estimated_audio_seconds_per_second": rate,
-                                "peer_estimated_audio_seconds_per_second": peer_rate,
-                                "peer_remaining_wall_seconds": round(peer_remaining_wall_seconds, 3)
-                                if peer_remaining_wall_seconds is not None
-                                else None,
-                                **{
-                                    key: round(value, 3)
-                                    for key, value in drain_decision.items()
-                                },
-                                "makespan_decision": "faster_peer_can_drain_shared_queue_before_idle_host_finishes_shortest_task",
-                            }
-                        )
-                        return []
+                    if idle_host_peer_drain_estimate is not None:
+                        # An idle host must take available unstarted work even
+                        # when the peer is predicted to drain sooner. Limit this
+                        # override to the shortest single item, then recalculate
+                        # from fresh rates when the task completes.
+                        target_work_seconds = 0.0
+                        decision_reason = "idle_host_claimed_shortest_unstarted_task"
                 if prefetch and shared_pool:
                     own_remaining_wall_seconds = _active_batch_eta_seconds(
                         active_batch_fields,
@@ -3429,6 +3413,12 @@ def run_distributed_audio_asr(
                     if peer_remaining_wall_seconds is not None
                     else None,
                     "makespan_decision": decision_reason,
+                    "idle_host_peer_drain_estimate": {
+                        key: round(value, 3)
+                        for key, value in idle_host_peer_drain_estimate.items()
+                    }
+                    if idle_host_peer_drain_estimate is not None
+                    else None,
                     "chunk_min_wall_seconds": DYNAMIC_BATCH_MIN_WALL_SECONDS,
                     "chunk_max_wall_seconds": DYNAMIC_BATCH_MAX_WALL_SECONDS,
                     "chunk_min_work_seconds": DYNAMIC_BATCH_MIN_WORK_SECONDS,

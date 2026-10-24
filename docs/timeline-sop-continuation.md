@@ -83,7 +83,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 - 若外层状态落后，但 `distributed_asr_run.json` 显示完整且每个必需 SRT 与 V3 提示词仍在，可用 `asr_completion_reconciliation_receipt.json` 记录逐项校验、来源哈希和异常；不要伪造或覆盖原始 worker 日志。基于重建摘要续跑时，只有通过 `_parse_asr_terminal_json` 的完整性校验才能完成 ASR lane。
 - 双机汇总必须从 `host_dispatch_finished` 和逐任务事件重建，不能把 manifest 中最后一批的 `completed/failed` 当成整端计数。主批次失败只在同 job 的任务 ID 后续出现成功回执时计为已恢复；报告仍分别列出主批次失败与回退成功，不得把失败数折叠为零。若恢复回执提供 `final_successful_dispatch_job_id`，分配、速度和墙钟只统计该派发；失败/重试/超时仍按完整事件累计，端间尾差仍标作待核。
-- 若事件显示空闲端因最短不可拆分任务形成明显长尾，先核算活跃端完成当前批次并清空完整剩余队列的 ETA 与空闲端完成最短任务的 ETA。仅在活跃端至少快 5% 或 1 秒时允许它继续领取队列，并要求 `host_pool_claim_deferred` 留下队列、速率与 ETA；否则空闲端应立即领取。不得抢占运行中任务，也不得把这类尾差只记录而不核查调度原因。
+- 若事件显示空闲尾差或单端长尾，核算两端实测速率、当前任务、预留量、共享队列、setup、上传/预传和 ETA。共享队列有未开始任务时，空闲端必须先领取最短的一项并在完成后重新估算；即使活跃端预计更快清空队列，也不能让空闲端直接退出。只重分配未开始项，不抢占运行中任务；不得把尾差只记录而不核查调度原因。
 
 接手相关代码时，先读取当前 SOP、此处的交接路由、目标运行目录的 `timeline_sop_state.json`、ASR 终态日志及 `distributed_asr_run.json`/事件日志，再决定要改哪一层。只修改报告或计时行为时，不重跑 Resolve、Biliup 导入或网页 GPT；不批量回填历史运行。若用户当前要求修正本轮报告，且运行回执证明计时字段错误，可重生成本轮报告并明确保留更正依据。完成代码变更后同步更新 [SOP 的日志与计时章节](timeline-number-sop.md#日志与计时) 和 README 的入口说明，并在交接中写明具体函数、回执路径、已做改动与下一步。
 
