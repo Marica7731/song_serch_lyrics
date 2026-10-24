@@ -140,9 +140,14 @@ def _supervision_prompt_card(
         f"{run_header}"
         f"启动方式：{mode}\n"
         "说明：以下是给 Codex/飞书转发的监督目标，不是发给网页 GPT 的歌曲提示词。\n"
+        "项目目录：G:\\codex-work\\song_serch_lyrics；开始前读取该项目的 AGENTS.md、docs\\timeline-number-sop.md 和 docs\\timeline-sop-continuation.md。"
+        "Biliup 行为入口：D:\\Projects\\biliup-app-current\\AGENTS.md 与 docs\\resolve-asr-biliup-parallel-sop.md。\n"
         "\n"
         "可直接转发：\n"
         f"请监督并修正 Timeline {timeline_label} SOP（{run_description}）。"
+        "先核对现有协调器、Resolve 作业和各 lane 新鲜回执；协调器仍持有本批锁时接续观察现有实例，不重复启动整批。"
+        "Resolve 或导入 lane 出现 failed/partial/timeout 时，立即修复可定位的代码或状态问题，并从同一运行目录的检查点只续跑未完成项；"
+        "失败/跳过/进度百分比都不算完成，必须继续到真实终态回执，不能只写报告后结束。"
         "持续跟进 Resolve、ASR、Biliup 导入和网页 GPT 提交，发现异常就修复并从已完成回执续跑，"
         "不要把失败或跳过当作完成，也不要重复渲染、重复导入或重复提交已完成/状态不明的动作。"
         "同时重点监控 ASR 的 Windows/CUDA 与 Mac/MPS 时间分配：每次一端完成批次或转为空闲时，核对两端实测速度、队列余量、当前任务及预计剩余时间；"
@@ -663,7 +668,16 @@ def _record_resolve_render_lane_state(ledger: RunLedger, render_state: dict[str,
         )
     elif status in {"queued", "running"}:
         recovery = render_state.get("render_recovery_plan") or {}
-        valid_outputs = len(recovery.get("valid_outputs") or []) if isinstance(recovery, dict) else 0
+        raw_valid_outputs = recovery.get("valid_outputs") if isinstance(recovery, dict) else None
+        if isinstance(raw_valid_outputs, int) and not isinstance(raw_valid_outputs, bool):
+            # Recovery plans persist this field as a count; older plans may
+            # persist the actual paths. Accept both receipt shapes so lane
+            # bookkeeping cannot crash before Biliup gets another chance.
+            valid_outputs = max(0, raw_valid_outputs)
+        elif isinstance(raw_valid_outputs, (list, tuple, set, frozenset, dict)):
+            valid_outputs = len(raw_valid_outputs)
+        else:
+            valid_outputs = 0
         ledger.record(
             "resolve_export_render",
             "running",
@@ -1255,6 +1269,37 @@ def _resolve_queue_checkpoint_recovery_needed(
     if str(queue_state.get("state") or "") not in {"completed", "already_terminal"}:
         return False
     return any(state in {"failed", "timed_out"} for state in lane_render_states)
+
+
+def _latest_resolve_queue_state_path(batch_root: Path, default_path: Path) -> Path:
+    """Reattach to the newest persisted recovery queue after a supervisor restart."""
+    candidates: list[tuple[float, int, Path]] = []
+    paths = [default_path]
+    recovery_root = batch_root / "render_recovery"
+    if recovery_root.is_dir():
+        paths.extend(recovery_root.glob("Timeline*_attempt*/resolve_batch_queue_state.json"))
+    for path in paths:
+        state = _read_json(path)
+        if not isinstance(state, dict):
+            continue
+        state_name = str(state.get("state") or "")
+        if path != default_path and not state.get("jobs") and state_name not in {"preparing", "running"}:
+            continue
+        started = 0.0
+        try:
+            started = datetime.fromisoformat(str(state.get("started_at") or "")).timestamp()
+        except ValueError:
+            try:
+                started = path.stat().st_mtime
+            except OSError:
+                continue
+        attempt = -1
+        try:
+            attempt = int(path.parent.name.rsplit("_attempt", 1)[1])
+        except (IndexError, ValueError):
+            pass
+        candidates.append((started, attempt, path))
+    return max(candidates, key=lambda item: (item[0], item[1]))[2] if candidates else default_path
 
 
 class _ResolveRunStateProcess:
@@ -4897,7 +4942,12 @@ def run_timeline_batch(
     futures: dict[Future[int], tuple[int, Path, dict[str, Any]]] = {}
     pending_resumes: list[tuple[float, int, Path, dict[str, Any], int]] = []
     last_report = time.monotonic()
-    active_queue_state_path = queue_state_path
+    active_queue_state_path = _latest_resolve_queue_state_path(batch_root, queue_state_path)
+
+    def active_queue_console_path() -> Path:
+        if active_queue_state_path == queue_state_path:
+            return resolve_console
+        return active_queue_state_path.parent / "resolve_batch_queue_worker.log"
 
     def submit_run(number: int, run_root: Path, item: dict[str, Any]) -> Future[int]:
         def record_run_root(path: Path, entry: dict[str, Any] = item) -> None:
@@ -4946,13 +4996,15 @@ def run_timeline_batch(
                 queue_lock_held = False
             queue_lock.acquire()
             queue_lock_held = True
+            observer_state_path = active_queue_state_path
+            observer_console_path = active_queue_console_path()
             resolve_process, observer_started = _reuse_or_start_resolve_observer(
                 resolve_process,
                 active_queue_state_path,
-                queue_state_path,
-                lambda: _start_resolve_batch_observer(queue_state_path, resolve_console),
+                observer_state_path,
+                lambda: _start_resolve_batch_observer(observer_state_path, observer_console_path),
             )
-            active_queue_state_path = queue_state_path
+            active_queue_state_path = observer_state_path
             _append_log(
                 run_root / "logs" / "automatic_resume.jsonl",
                 json.dumps(
@@ -5083,7 +5135,7 @@ def run_timeline_batch(
         controller_lock_held = True
         queue_lock.acquire()
         queue_lock_held = True
-        queue_state = _read_json(queue_state_path) or {}
+        queue_state = _read_json(active_queue_state_path) or {}
         render_receipts = [
             _read_json(run_root / "resolve_render_state.json") or {}
             for run_root in run_roots
@@ -5103,7 +5155,9 @@ def run_timeline_batch(
                 f"[{_stamp()}] [resolve_queue] recovered completed render checkpoints; no render job requeued",
                 flush=True,
             )
-        elif resume_batch_root is not None and queue_state.get("jobs"):
+        elif resume_batch_root is not None and (
+            queue_state.get("jobs") or active_queue_state_path != queue_state_path
+        ):
             worker_pid = int(queue_state.get("worker_pid") or 0)
             worker_started_raw = str(queue_state.get("started_at") or "")
             try:
@@ -5120,10 +5174,18 @@ def run_timeline_batch(
                     f"[{_stamp()}] [resolve_queue] reattached to live worker pid={worker_pid}; existing jobs remain untouched",
                     flush=True,
                 )
-            else:
-                resolve_process = _start_resolve_batch_observer(queue_state_path, resolve_console)
+            elif queue_state.get("jobs"):
+                resolve_process = _start_resolve_batch_observer(
+                    active_queue_state_path,
+                    active_queue_console_path(),
+                )
                 print(
-                    f"[{_stamp()}] [resolve_queue] attached read-only observer; no job will be requeued",
+                    f"[{_stamp()}] [resolve_queue] attached read-only observer to {active_queue_state_path}; no job will be requeued",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[{_stamp()}] [resolve_queue] latest recovery attempt has no submitted jobs; recover its saved checkpoint without starting the base timeline plan",
                     flush=True,
                 )
         else:
@@ -5216,8 +5278,16 @@ def run_timeline_batch(
                         or "Resolve queue worker ended before the render receipt reached a terminal state"
                     )
                     if render_status in {"running", "queued", "timed_out"}:
-                        resolve_alive = _resolve_application_alive()
-                        recovered_status = "timed_out" if resolve_alive is not False else "failed"
+                        if not queue_state.get("jobs") and not queue_worker_alive:
+                            # No Resolve job was accepted by this recovery
+                            # attempt, so there is nothing to observe or risk
+                            # duplicating. Replan from the saved outputs now.
+                            resolve_alive = None
+                            recovered_status = "failed"
+                            render_error = "Resolve recovery worker exited before submitting a render job"
+                        else:
+                            resolve_alive = _resolve_application_alive()
+                            recovered_status = "timed_out" if resolve_alive is not False else "failed"
                     else:
                         resolve_alive = None
                         recovered_status = "failed"

@@ -307,7 +307,17 @@ def _plan_interrupted_render_ranges(
         # The live Resolve API can return a shortened clip name even when the
         # ALE/EDL source group and rendered filename retain the full Source Name.
         # Build recovery paths from the saved EDL-backed group metadata first.
-        source_name = Path(str(group.get("source_name") or item.get("source_name") or "")).stem
+        raw_source_name = str(group.get("source_name") or item.get("source_name") or "").strip()
+        source_path = Path(raw_source_name)
+        # Saved source groups store an already-extensionless Source Name. Do
+        # not run Path.stem on that value again: titles often contain periods
+        # before hashtags (for example "song. #vtuber"), and a second stem
+        # pass silently truncates everything after that period.
+        source_name = (
+            source_path.stem
+            if source_path.suffix.lower() in {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".flv"}
+            else source_path.name
+        )
         if not source_name:
             raise ValueError(f"Timeline event {event_number} has no source name")
         target_dir = Path(str(group.get("target_dir") or "")).resolve()

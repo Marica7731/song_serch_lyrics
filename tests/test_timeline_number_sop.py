@@ -553,6 +553,10 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert "时间线：22–23" in card
     assert "Timeline 22 子运行目录：" in card
     assert "Timeline 23 子运行目录：" in card
+    assert "项目目录：G:\\codex-work\\song_serch_lyrics" in card
+    assert "docs\\timeline-number-sop.md" in card
+    assert "docs\\resolve-asr-biliup-parallel-sop.md" in card
+    assert "失败/跳过/进度百分比都不算完成" in card
     assert "不要自动投稿" not in card
     assert not (Path(manifest["runs"][0]["run_root"]) / "codex_supervision_prompt.txt").exists()
     assert not (Path(manifest["runs"][1]["run_root"]) / "codex_supervision_prompt.txt").exists()
@@ -1579,6 +1583,30 @@ def test_resolve_supervisor_resumes_other_failed_lane_after_shared_worker_finish
         False,
         ["completed", "completed"],
     )
+
+
+def test_resume_batch_reattaches_to_latest_resolve_recovery_queue(tmp_path: Path):
+    batch_root = tmp_path / "batch"
+    default_path = batch_root / "resolve_batch_queue_state.json"
+    default_path.parent.mkdir(parents=True)
+    default_path.write_text(
+        json.dumps({"state": "partial", "started_at": "2026-10-25T04:00:00+08:00", "jobs": [{"job_id": "old"}]}),
+        encoding="utf-8",
+    )
+    older = batch_root / "render_recovery" / "Timeline51_attempt29" / "resolve_batch_queue_state.json"
+    latest = batch_root / "render_recovery" / "Timeline51_attempt30" / "resolve_batch_queue_state.json"
+    older.parent.mkdir(parents=True)
+    latest.parent.mkdir(parents=True)
+    older.write_text(
+        json.dumps({"state": "partial", "started_at": "2026-10-25T04:59:00+08:00", "jobs": [{"job_id": "older"}]}),
+        encoding="utf-8",
+    )
+    latest.write_text(
+        json.dumps({"state": "running", "started_at": "2026-10-25T05:03:37+08:00", "worker_pid": 11796, "jobs": [{"job_id": "live"}]}),
+        encoding="utf-8",
+    )
+
+    assert timeline_sop._latest_resolve_queue_state_path(batch_root, default_path) == latest
 
 
 def test_resolve_batch_worker_retries_transient_api_connection(monkeypatch):
@@ -3557,6 +3585,24 @@ def test_resolve_render_recovery_returns_lane_to_running_without_resetting_time(
     assert "finished_at" not in lane
 
 
+def test_resolve_render_recovery_lane_accepts_persisted_valid_output_count(tmp_path: Path):
+    run_root = tmp_path / "run"
+    ledger = timeline_sop.RunLedger(run_root, 51)
+
+    timeline_sop._record_resolve_render_lane_state(
+        ledger,
+        {
+            "render_state": "running",
+            "render_attempt": 34,
+            "render_recovery_plan": {"valid_outputs": 180},
+        },
+    )
+
+    state = json.loads((run_root / "timeline_sop_state.json").read_text(encoding="utf-8"))
+    assert state["lanes"]["resolve_export_render"]["state"] == "running"
+    assert "verified existing outputs=180" in state["lanes"]["resolve_export_render"]["detail"]
+
+
 def test_finish_run_closes_any_lane_left_running(tmp_path: Path, monkeypatch):
     notices: list[str] = []
     monkeypatch.setattr(timeline_sop, "send_feishu_text", lambda message: notices.append(message) or True)
@@ -5332,6 +5378,44 @@ def test_interrupted_resolve_plan_uses_full_edl_source_name_when_resolve_name_is
         {
             "video_id": "sourceA",
             "source_name": truncated_resolve_name,
+            "start_frame": 0,
+            "end_frame": 10,
+        }
+    ]
+
+    result = batch_resolve_worker._plan_interrupted_render_ranges(
+        items,
+        source_groups,
+        render_output_root=output_root,
+        imported_video_ids={"sourceA"},
+        probe_output=lambda path: path == valid_output,
+    )
+
+    assert result["valid_outputs"] == [str(valid_output.resolve())]
+    assert result["invalid_outputs"] == []
+    assert result["missing_outputs"] == []
+    assert result["ranges"] == []
+
+
+def test_interrupted_resolve_plan_preserves_extensionless_source_name_with_period_and_tags(tmp_path: Path):
+    output_root = tmp_path / "rendered"
+    source_name_with_extension = "[2026-10-24][sourceA] Yadokari. #vtuber #歌枠.mp4"
+    saved_source_name = Path(source_name_with_extension).stem
+    target_dir = output_root / saved_source_name
+    target_dir.mkdir(parents=True)
+    valid_output = target_dir / f"V1-0001_{saved_source_name}.mp4"
+    valid_output.write_bytes(b"valid render")
+    source_groups = [
+        {
+            "video_id": "sourceA",
+            "source_name": saved_source_name,
+            "target_dir": str(target_dir),
+        }
+    ]
+    items = [
+        {
+            "video_id": "sourceA",
+            "source_name": "[2026-10-24][sourceA] Yadokari",
             "start_frame": 0,
             "end_frame": 10,
         }

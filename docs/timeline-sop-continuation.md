@@ -26,6 +26,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
 - 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
 - 多时间线共享 Resolve worker 恢复其中一条时间线时，worker 存活期间不并发启动第二个 Resolve 作业；该 worker 结束后，协调器必须继续检查所有失败/超时 lane，不能把活动 lane 的恢复当作整批恢复，也不能漏掉另一条横屏/竖屏时间线。
+- 批次监督器重启时，从 `render_recovery/Timeline*_attempt*/resolve_batch_queue_state.json` 与基础队列回执中选择最新有效队列；校验其 worker PID 和启动时间，仍存活就接回同一个 worker 与 job IDs，不能退回旧队列或创建重复渲染。最新恢复回执没有提交任何 job 且 worker 已退出时，按已验证的输出重新规划缺口，不启动基础整时间线计划。恢复计划中的 `valid_outputs` 兼容文件路径列表和数量字段，台账读取失败不能中断 ASR/Biliup 已就绪的续跑。
 - 部分渲染恢复必须逐事件 ffprobe，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
 - Resolve 脚本连接的短暂断连需在有界窗口内重连；一次 `scriptapp()` 返回空值不能直接结束恢复尝试。连接超时后保留清晰错误和尝试次数，交给同一检查点继续恢复。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
