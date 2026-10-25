@@ -5824,6 +5824,50 @@ def _count_asr_adaptive_timeout_events(paths: Path | list[Path] | tuple[Path, ..
     return total if readable else None
 
 
+def _read_windows_asr_wrapper_timings(path: Path) -> dict[str, float | None]:
+    """Read Windows CUDA model startup and inference totals from this run's wrapper log."""
+    values: dict[str, list[float]] = {
+        "model_load_seconds": [],
+        "startup_seconds": [],
+        "inference_seconds": [],
+    }
+    try:
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        lines = []
+
+    for line in lines:
+        stripped = line.lstrip()
+        if not stripped.startswith(("ASR_MODEL_READY ", "ASR_ADAPTIVE_RESULT ")):
+            continue
+        fields: dict[str, str] = {}
+        for token in stripped.split():
+            if "=" in token:
+                name, value = token.split("=", 1)
+                fields[name] = value
+        if fields.get("model") != "whisper_transformers:ja_760m":
+            continue
+        if not fields.get("device", "").startswith("cuda"):
+            continue
+
+        metrics = (
+            ("model_load_seconds", "model_load_seconds"),
+            ("startup_seconds", "startup_seconds"),
+        ) if stripped.startswith("ASR_MODEL_READY ") else (("inference_seconds", "inference_seconds"),)
+        for field_name, output_name in metrics:
+            try:
+                seconds = float(fields[field_name])
+            except (KeyError, ValueError):
+                continue
+            if 0 <= seconds < float("inf"):
+                values[output_name].append(seconds)
+
+    return {
+        name: round(sum(samples), 3) if samples else None
+        for name, samples in values.items()
+    }
+
+
 def _primary_dual_host_summary(
     events: list[dict[str, Any]],
     manifest: dict[str, Any],
@@ -7548,7 +7592,7 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         ("post_run_cleanup_seconds", "远端清理"),
     )
     lines.extend(["", "### 批次与等待拆分", ""])
-    lines.append("Windows/CUDA 单曲墙钟包括前处理、模型加载、推理和写盘；本机 worker 没有分别输出的阶段秒数就标为未测得。Mac/MPS 子阶段来自远端批次回执；这些阶段可能并行或重叠，不应相加当作主机墙钟。")
+    lines.append("Windows/CUDA 模型加载、启动和推理优先取结构化主机摘要；缺字段时从本运行 wrapper 日志汇总 Whisper-JA 760M/CUDA 记录。单曲墙钟还包括前处理与写盘，未单独输出的阶段仍标为未测得。Mac/MPS 子阶段来自远端批次回执；这些阶段可能并行或重叠，不应相加当作主机墙钟。")
     lines.append("| 项目 | Windows/CUDA | Mac/MPS |")
     lines.append("| --- | ---: | ---: |")
     batch_wall_stats: dict[str, tuple[float | None, float | None]] = {}
@@ -7565,10 +7609,20 @@ def _write_timing_report(ledger: RunLedger, run_root: Path) -> Path:
         )
     )
     windows_summary = host_results.get("windows") if isinstance(host_results.get("windows"), dict) else {}
+    windows_wrapper_timings = _read_windows_asr_wrapper_timings(run_root / "logs" / "asr_wrapper_console.log")
+    windows_model_load = _timing_seconds(windows_summary.get("model_load_seconds"))
+    if windows_model_load is None:
+        windows_model_load = windows_wrapper_timings.get("model_load_seconds")
+    windows_startup = _timing_seconds(windows_summary.get("startup_seconds"))
+    if windows_startup is None:
+        windows_startup = windows_wrapper_timings.get("startup_seconds")
     windows_inference = _timing_seconds(windows_summary.get("attempted_inference_seconds"))
     if windows_inference is not None and windows_inference <= 0:
         windows_inference = None
-    lines.append("| Windows/CUDA 模型加载 | 未测得 | — |")
+    if windows_inference is None:
+        windows_inference = windows_wrapper_timings.get("inference_seconds")
+    lines.append(f"| Windows/CUDA 启动累计 | {_timing_duration(windows_startup)} | — |")
+    lines.append(f"| Windows/CUDA 模型加载 | {_timing_duration(windows_model_load)} | — |")
     lines.append(f"| Windows/CUDA 累计推理 | {_timing_duration(windows_inference)} | — |")
     for key, label in mac_timing_keys:
         values = [

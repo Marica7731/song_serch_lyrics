@@ -3997,6 +3997,19 @@ def test_timing_report_scopes_host_wall_to_reconciled_successful_dispatch(tmp_pa
     manifest_path = run_root / "distributed_asr_run.json"
     events_path = run_root / "distributed_asr_events.jsonl"
     manifest_path.write_text(json.dumps({"queue_remaining_count": 0}), encoding="utf-8")
+    wrapper_log_dir = run_root / "logs"
+    wrapper_log_dir.mkdir()
+    (wrapper_log_dir / "asr_wrapper_console.log").write_text(
+        "ASR_MODEL_READY model=whisper_transformers:ja_760m revision=test device=cuda:0 "
+        "model_load_seconds=41.160 startup_seconds=41.313\n"
+        "ASR_ADAPTIVE_RESULT model=whisper_transformers:ja_760m revision=test device=cuda "
+        "source=first.wav inference_seconds=5.127 retry_count=0\n"
+        "ASR_ADAPTIVE_RESULT model=whisper_transformers:ja_760m revision=test device=cuda "
+        "source=second.wav inference_seconds=3.394 retry_count=1\n"
+        "ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda "
+        "source=other.wav inference_seconds=999.000 retry_count=0\n",
+        encoding="utf-8",
+    )
     events = [
         {"event": "host_dispatch_started", "host": "mac", "job_id": "old-job", "timestamp": 1000},
         {"event": "host_dispatch_finished", "host": "mac", "job_id": "old-job", "timestamp": 1040},
@@ -4094,6 +4107,10 @@ def test_timing_report_scopes_host_wall_to_reconciled_successful_dispatch(tmp_pa
     assert "协调器已持久化的累计计时短于完整 T0 到终态墙钟" in report
     assert "双机墙钟、分配数和速度表按最终成功派发 job `success-job`" in report
     assert "60-second CUDA model-load timeout" in report
+    assert "| Windows/CUDA 启动累计 | 41.313 秒（00:00:41） | — |" in report
+    assert "| Windows/CUDA 模型加载 | 41.160 秒（00:00:41） | — |" in report
+    assert "| Windows/CUDA 累计推理 | 8.521 秒（00:00:08） | — |" in report
+    assert "999.000 秒" not in report
     assert "40.000 秒（00:00:40）" not in report
     assert "提交回执时间 `2026-10-20T06:48:04.859+08:00`" in report
     assert "提交回执时间 `1792450084.8495`" not in report
