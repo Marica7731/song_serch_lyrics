@@ -133,9 +133,11 @@ def _transcribe(runtime, audio_path: Path, language: str) -> dict[str, Any]:
 
 
 def _server(model_dir: Path, device: str) -> int:
+    load_started = time.perf_counter()
     try:
         runtime = _load_runtime(model_dir, device)
-        print(json.dumps({"event": "READY", "ok": True, "revision": MODEL_REVISION, "device": str(runtime[0].device)}, ensure_ascii=True, separators=(",", ":")), flush=True)
+        load_seconds = time.perf_counter() - load_started
+        print(json.dumps({"event": "READY", "ok": True, "revision": MODEL_REVISION, "device": str(runtime[0].device), "load_seconds": round(load_seconds, 4)}, ensure_ascii=True, separators=(",", ":")), flush=True)
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({"event": "READY", "ok": False, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=True, separators=(",", ":")), flush=True)
         return 2

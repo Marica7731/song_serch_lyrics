@@ -1791,7 +1791,7 @@ def _materialize_audio_asr_files(
     audio_format: str,
     asr_mode: str = "needs_asr",
 ) -> dict[str, list[str]]:
-    """Create/reuse ASR audio only for importable EDL events at least 15 seconds long."""
+    """Create/reuse ASR audio only for importable EDL events longer than 15 seconds."""
     from app.songfind.short_slice_policy import (
         importable_event_numbers,
         short_slice_details,
@@ -1819,7 +1819,7 @@ def _materialize_audio_asr_files(
     if short_by_video_id:
         short_count = sum(len(items) for items in short_by_video_id.values())
         print(
-            f"短切片规则：已从 ASR 清单排除 {short_count} 段（EDL 时长小于 15 秒）；"
+            f"短切片规则：已从 ASR 清单排除 {short_count} 段（EDL 时长不超过 15 秒）；"
             + ", ".join(
                 f"{video_id}#{item['event_number']}={item['edl_duration_seconds']}s"
                 for video_id, items in short_by_video_id.items()
@@ -3427,7 +3427,7 @@ def main() -> None:
                 )
                 if not files_for_video:
                     print(
-                        f"ASR 排除：{video_id} 没有达到 15 秒且需要识别的切片；不生成 ASR/GPT 歌词内容。",
+                        f"ASR 排除：{video_id} 没有超过 15 秒且需要识别的切片；不生成 ASR/GPT 歌词内容。",
                         flush=True,
                     )
                     continue
@@ -3600,7 +3600,7 @@ def main() -> None:
                 files_for_video = _asr_files_for_video(folder, precheck, video_id, target_mode, config)
                 if not files_for_video:
                     print(
-                        f"ASR 排除：{video_id} 没有达到 15 秒且需要识别的切片；不生成 ASR/GPT 歌词内容。",
+                        f"ASR 排除：{video_id} 没有超过 15 秒且需要识别的切片；不生成 ASR/GPT 歌词内容。",
                         flush=True,
                     )
                     continue
@@ -4006,7 +4006,7 @@ def main() -> None:
                                 )
                         if not files_for_video:
                             print(
-                                f"ASR 排除：{video_id} 的待识别切片全部小于 15 秒；保留来源命名项，不生成该段 ASR/GPT 内容。",
+                                f"ASR 排除：{video_id} 的待识别切片全部不超过 15 秒；保留来源命名项，不生成该段 ASR/GPT 内容。",
                                 flush=True,
                             )
                             states.pop(video_id, None)

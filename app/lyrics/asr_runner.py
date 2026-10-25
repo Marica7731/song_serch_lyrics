@@ -617,6 +617,7 @@ class _WhisperJa760mServer:
                 "PYTHONUNBUFFERED": "1",
             }
         )
+        startup_started = time.monotonic()
         process = subprocess.Popen(
             [
                 str(runtime_python),
@@ -672,9 +673,12 @@ class _WhisperJa760mServer:
         if str(ready.get("revision") or "") != WHISPER_JA_760M_REVISION:
             self._stop_locked()
             raise RuntimeError("Whisper-JA 760M worker loaded an unexpected model revision")
+        load_seconds = ready.get("load_seconds")
+        load_detail = f"model_load_seconds={float(load_seconds):.3f}" if load_seconds is not None else "model_load_seconds=unknown"
+        startup_seconds = time.monotonic() - startup_started
         print(
             f"ASR_MODEL_READY model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
-            f"device={ready.get('device')}",
+            f"device={ready.get('device')} {load_detail} startup_seconds={startup_seconds:.3f}",
             flush=True,
         )
 

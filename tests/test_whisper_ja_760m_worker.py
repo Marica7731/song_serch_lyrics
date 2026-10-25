@@ -10,10 +10,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.lyrics import asr_runner
 from app.lyrics.asr_runner import (
     WHISPER_JA_760M_REVISION,
     WHISPER_JA_760M_CUDA_REFERENCE_RTF,
     _WHISPER_JA_760M_SERVER,
+    _WhisperJa760mServer,
     _whisper_ja_760m_cuda_timeout_budget,
     transcribe_ja,
 )
@@ -23,6 +25,69 @@ from scripts.whisper_ja_760m_worker import _format_srt_time, _write_srt
 
 
 class WhisperJa760mRouteTests(unittest.TestCase):
+    def test_windows_server_logs_model_load_and_startup_seconds(self):
+        output = io.StringIO()
+        ready = json.dumps(
+            {
+                "event": "READY",
+                "ok": True,
+                "revision": WHISPER_JA_760M_REVISION,
+                "device": "cuda:0",
+                "load_seconds": 2.5,
+            }
+        )
+
+        class FakeProcess:
+            pid = 123
+
+            def __init__(self):
+                self.stdin = io.StringIO()
+                self.stdout = io.StringIO(ready + "\n")
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+        process = FakeProcess()
+        server = _WhisperJa760mServer()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            runtime_python = root / "python.exe"
+            runtime_python.write_bytes(b"")
+            model_dir = root / "model"
+            model_dir.mkdir()
+            (model_dir / "config.json").write_text("{}", encoding="utf-8")
+            (model_dir / "model.safetensors").write_bytes(b"")
+            with (
+                mock.patch.object(asr_runner.subprocess, "Popen", return_value=process),
+                mock.patch.object(worker.sys, "stdout", output),
+            ):
+                server._start_locked(runtime_python, model_dir, "cuda:0")
+            server._stop_locked()
+
+        self.assertIn("model_load_seconds=2.500", output.getvalue())
+        self.assertIn("startup_seconds=", output.getvalue())
+
+    def test_server_ready_reports_model_load_seconds(self):
+        stdout = io.StringIO()
+        with (
+            mock.patch.object(worker, "_load_runtime", return_value=(SimpleNamespace(device="cuda:0"), None, None)),
+            mock.patch.object(worker.sys, "stdin", io.StringIO("")),
+            mock.patch.object(worker.sys, "stdout", stdout),
+            mock.patch.object(worker.time, "perf_counter", side_effect=[10.0, 12.5]),
+        ):
+            self.assertEqual(worker._server(Path("unused"), "cuda"), 0)
+
+        ready = json.loads(stdout.getvalue())
+        self.assertEqual(ready["event"], "READY")
+        self.assertEqual(ready["device"], "cuda:0")
+        self.assertEqual(ready["load_seconds"], 2.5)
+
     def test_cuda_timeout_budget_keeps_calibrated_floor_and_headroom(self):
         budget = _whisper_ja_760m_cuda_timeout_budget(273.4, 0.023088)
 

@@ -5821,6 +5821,8 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
     assert "空闲端仍有可领取的未开始任务" in card
     assert "空闲尾差" in card
     assert "不抢占或重复派发运行中、已完成任务" in card
+    assert "时长不超过 15 秒的片段不进入 ASR/GPT" in card
+    assert "15 秒以下片段" not in card
 
 
 def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):

@@ -30,7 +30,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 部分渲染恢复必须逐事件 ffprobe，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
 - Resolve 脚本连接的短暂断连需在有界窗口内重连；一次 `scriptapp()` 返回空值不能直接结束恢复尝试。连接超时后保留清晰错误和尝试次数，交给同一检查点继续恢复。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
-- `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；低于 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
+- `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；不超过 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
 - 核对合集路由时，以该回执 `import_result.sessions[]` 中与 `session_id` 一致的活动会话 `fields.season_id` / `section_id`（兼容 camelCase）为实际值；不能把顶层汇总的空值直接解释为无合集，也不能只凭 `route_preview` 宣称实际路由完成。
 - 多时间线批次保留每条时间线独立可复制的 V3 小提示词。若实际使用父批次合并提交，按原输入顺序聚合全部子时间线来源 ID，并核对父级清单、完整上下文和新的 `submitted` 回执；若按子时间线分别提交，则逐条核对子提示词、上下文和各自新的 `submitted` 回执，不要求不存在的父级合并文件或回执。无论采用哪条路径，缺少一个子时间线的有效回执都不能算整批 GPT 完成。批次完成报告使用 `timeline_batch_timing_report.md`，分别列出 Resolve 实际渲染、排队等待、Biliup 最终队列回读和 GPT 提交时刻。
