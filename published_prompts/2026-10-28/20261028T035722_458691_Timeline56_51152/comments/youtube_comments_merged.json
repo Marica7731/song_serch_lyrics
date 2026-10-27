@@ -1,0 +1,39 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "GuPiy2lEfag",
+      "source_url": "https://www.youtube.com/watch?v=GuPiy2lEfag&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "6:17 Treasure / hiro\n14:52 プラネタリウム / 大塚愛\n22:12 金魚花火 / 大塚愛\n30:28 White Rabbit / 緑黄色社会\n42:48 情熱 / [iksi:d]\n50:25 晴る / ヨルシカ\n1:06:17 君がいるから・・ / 西脇唯\n1:17:53 笑顔の訳 / 引田香織\n1:25:26 oblivious / Kalafina\n1:32:45 光の旋律 / Kalafina\n1:40:58 to the beginning / Kalafina\n1:48:38 lacrimosa / Kalafina\n1:55:34 NO EXIT ORION / Printemps"
+        },
+        {
+          "text": "Que maravilloso concierto de canto que estoy volviendo a disfrutar nuevamente con esa voz tan pura y bien hermosa que lo atesorare por siempre.\nLa verdad nunca me canso de escucharte cantar tus magníficas canciones cada día de la semana y espero que descanses muy bien, mi futura esposa llamada Ukuna ❤️💌💍👩‍❤️‍💋‍👨💒🎋"
+        },
+        {
+          "text": "配信お疲れさまでしたー\n金田一！！"
+        },
+        {
+          "text": "ピタ♪ゴラ♪スイッチ:_うちゃうた::_TSKR:"
+        },
+        {
+          "text": "タイムスタンプありがとうだよーー😭✨"
+        },
+        {
+          "text": "毎日聴いても飽きないって言ってもらえるの、嬉しいよー😭✨"
+        },
+        {
+          "text": "大人になって読み直したら\n金田一なかなかに凄かったです😌"
+        },
+        {
+          "text": "急に口ずさみたくなっちゃうよね😊笑"
+        }
+      ]
+    }
+  ]
+}
