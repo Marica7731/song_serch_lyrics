@@ -45,6 +45,23 @@ class ValidateSonglistNamingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "feat\\. 后禁止空格"):
                 validate_markdown(path, require_evidence=True)
 
+    def test_rejects_space_after_feat_for_sekai_voice(self):
+        text = """## [2026-07-27][abc123DEF45] VTuber
+
+```text
+01. エリカの憂い - 香椎モイミ feat. 星界
+```
+
+### 独立核验证据
+
+- 01. エリカの憂い / 香椎モイミ feat. 星界 | https://example.com/erika
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "songlist.md"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "feat\\. 后禁止空格"):
+                validate_markdown(path, require_evidence=True)
+
     def test_rejects_missing_or_mismatched_evidence(self):
         text = """## [2026-07-27][abc123DEF45] VTuber
 

@@ -207,7 +207,7 @@ DOpus 脚本会先在 `%TEMP%\music_id_local_dopus_launch_locks` 创建 45 秒�
 - `全文件夹识别` 只生成并持续更新 `网页版GPT评论预检大提示词_第XX组.md`；提示词要求网页模型将完整合并 Markdown 保存为可下载附件，附件使用短 ASCII 文件名，正文继续保留标准中文文件名行、日文原标题及固定歌单结构；无法创建附件时只返回短状态，不得把大文件以内联文本展开。文件内每个视频是一个 `# [YYYY-MM-DD][VIDEO_ID] VTuber` section。每个 section 只能包含标准文件名行、标题、`## 主歌单`、`## 开始时间版索引`、`## 起止时间版索引` 和三个 `text` 代码块；不得追加来源、修正备注、人工核对节或未确定汇总。三段条目数必须严格等于 EDL source in/out 对齐条数，额外评论不得擅自增加分 P；同一场不会被拆到两个大 MD。旧版残留的 `网页版GPT批量识别大提示词*.md` 会在全文件夹识别结束时归档到 `_旧预检提示词备份`
 - Codex 并行识别的专门说明见 [docs/codex_song_identification_prompts.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_song_identification_prompts.md)
 - Codex 常规歌单整理优先走评论区/简介候选、EDL 对齐和独立交叉核验。DOpus 只作为手动转写入口。完整流程见 [docs/codex_regular_songlist_workflow.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_regular_songlist_workflow.md)
-- 最终完整时间戳歌单在 `E:\clip` 留存副本，并按来源视频日期归档到私库 `songlists/<YYYY-MM-DD>/`；这与提示词副本 `published_prompts/<date>/<run-id>` 分开，归档不等于投稿。归档步骤见 [常规歌单整理流程](docs/codex_regular_songlist_workflow.md)。
+- 最终完整时间戳歌单在 `E:\clip` 留存本地交付副本。只有用户明确要求归档时，才按来源视频日期（多日合并按日期范围）归档到私库 `songlists/<日期>/`；这与提示词副本 `published_prompts/<date>/<run-id>` 分开，归档不等于投稿，也不是每轮 SOP 的完成条件。归档步骤见 [常规歌单整理流程](docs/codex_regular_songlist_workflow.md)。
 - 疑难歌词、原创曲、ASR 错词和错位时间戳的长期线索见 [docs/codex_difficult_lyrics.md](/C:/Users/终焉/Documents/Codex/song_serch_lyrics/docs/codex_difficult_lyrics.md)
 
 单曲文件入口的输出约定是：

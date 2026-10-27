@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-from app.songfind.prompt_rules import JAPANESE_LYRIC_SEARCH_RULE
+from app.songfind.prompt_rules import FEATURED_ARTIST_FORMAT_RULE, JAPANESE_LYRIC_SEARCH_RULE
 
 JP_CHAR_RE = re.compile(r"[ぁ-んァ-ン一-龯ー]")
 LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
@@ -431,7 +431,9 @@ def build_web_prompt(
         "2.8.4 RADWIMPS 的 `前前前世` 和 `スパークル` 很容易混淆，不能只凭歌手或《君の名は。》来源判断；必须用歌词关键词核对：`前前前世` 常见线索是 `前前前世から僕は`，`スパークル` 常见线索是 `まだこの世界は僕を飼いならしてたいみたいだ`、`美しくもがくよ`、`互いの砂時計`。\n"
         "2.8.5 易混曲必须二次判定：凡是同一歌手、同一作品、同一系列、同一动画/电影、同一歌枠高频曲之间可能混淆的条目，必须先从 ASR 中抽取 2 到 4 句较独特的连续歌词片段逐项命中；如果 ASR 命中的歌词明显属于 A 曲，而评论候选、模型直觉或常见歌单倾向 B 曲，以歌词命中为准。只有歌手、作品、曲风或标题候选对得上，但歌词没有命中时，不能定稿，必须写未确定。\n"
         "2.8.6 输出前逐项自检评论候选、ASR 歌词与网页结果是否存在明显冲突；有合理且无冲突的候选即可定稿，不要因为没有官方链接而写未确定。\n"
-        "2.8.7 如果正式写法里歌名后带 `feat.`、`featuring`、`with`、客演歌手或括号里的客演所属团体，主结果里尽量把这段移到歌手字段，不要留在歌名字段；例如不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`，应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`。\n"
+        "2.8.7 "
+        + FEATURED_ARTIST_FORMAT_RULE
+        + "\n"
         "2.9 原创主、原唱、原曲作者优先；不要把翻唱者、直播主或 cover 页面当作歌手，除非证据表明那就是原始发表名义。\n"
         "2.10 术力口/VOCALOID/UTAU/CeVIO 等歌曲必须写成 `P主或作者 feat.原始音源歌姬/声库`；如果是多个音源，用 `・` 连接，例如 `鏡音リン・鏡音レン`，不要用逗号或斜杠。缺少可核验音源时输出未确定。\n"
         "2.11 虚拟偶像、企划曲、团体名按官方名写，例如 `hololive IDOL PROJECT`、`星街すいせい`、`AZKi`、`ReGLOSS`；不要自行缩写或改成频道名。\n"

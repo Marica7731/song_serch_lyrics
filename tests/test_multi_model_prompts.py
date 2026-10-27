@@ -262,8 +262,9 @@ class ParallelPromptIndexTests(unittest.TestCase):
             ]
         )
 
-        self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
-        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
+        self.assertIn("`紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
+        self.assertIn("春を待つ - Islet feat. 倚水", text)
+        self.assertNotIn("不得把 `feat.` 从标题移入歌手字段", text)
         self.assertNotIn("未确定文件", text)
         self.assertIn("前前前世", text)
         self.assertIn("スパークル", text)

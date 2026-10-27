@@ -1572,8 +1572,8 @@ class CommentSourceDriftTests(unittest.TestCase):
         self.assertIn("まだこの世界は僕を飼いならしてたいみたいだ", text)
         self.assertIn("易混曲必须二次判定", text)
         self.assertIn("有合理且无冲突的候选即可定稿", text)
-        self.assertIn("不要写 `紋白蝶 feat.石原慎也(Saucy Dog) - 東京スカパラダイスオーケストラ`", text)
-        self.assertIn("应写 `紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)`", text)
+        self.assertIn("春を待つ - Islet feat. 倚水", text)
+        self.assertIn("紋白蝶 - 東京スカパラダイスオーケストラ feat.石原慎也(Saucy Dog)", text)
 
         self.assertIn("日文原曲必须使用日文原标题", text)
         self.assertIn("禁止把罗马音", text)
