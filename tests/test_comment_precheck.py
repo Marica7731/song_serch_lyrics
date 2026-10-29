@@ -314,6 +314,11 @@ class CommentSourceDriftTests(unittest.TestCase):
     def test_final_identity_allows_official_latin_title(self):
         self.assertEqual(final_song_identity_error("IRIS OUT", "米津玄師"), "")
 
+    def test_final_identity_moves_feature_credit_out_of_song_title(self):
+        self.assertIn("客演者必须放在歌手字段", final_song_identity_error("春を待つ (feat. 倚水)", "Islet"))
+        self.assertIn("客演者必须放在歌手字段", final_song_identity_error("紋白蝶 feat.石原慎也(Saucy Dog)", "東京スカパラダイスオーケストラ"))
+        self.assertEqual(final_song_identity_error("春を待つ", "Islet feat. 倚水"), "")
+
     def test_asr_prompt_section_includes_incomplete_status(self):
         lines = _format_asr_prompt_section([f"{ASR_PROMPT_STATUS_PREFIX}ASR 未完成：已回填已有 SRT 1~34/35；将从 35 开始重跑。"])
         text = "\n".join(lines)

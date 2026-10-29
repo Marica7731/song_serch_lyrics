@@ -388,6 +388,7 @@ SYNTH_VOICE_KEYWORDS = (
     "星界",
 )
 SONG_SOURCE_SUFFIX_RE = re.compile(r"\s+「[^」]+」\s*$")
+FEATURED_ARTIST_IN_TITLE_RE = re.compile(r"(?i)(?:^|[\s(（])(?:feat\.|ft\.|featuring\b)\s*\S")
 
 # R09（参照 Marica7731/yt-comment-automation 的 RULES.md）：这些符号是正式歌名或
 # credit 的一部分（DISH// 的 //、♡、ryo(supercell) 的括号 credit），任何清洗步骤
@@ -2309,6 +2310,8 @@ def final_song_identity_error(title: str, artist: str) -> str:
         return "时间戳和主歌单均禁止追加歌曲来源尾注"
     if not title or not artist:
         return "歌名或歌手为空"
+    if FEATURED_ARTIST_IN_TITLE_RE.search(title):
+        return "客演者必须放在歌手字段，格式为 主艺人 feat. 客演者；歌名只保留歌曲本体"
     normalized_identity = (
         unicodedata.normalize("NFKC", title).casefold(),
         unicodedata.normalize("NFKC", artist).casefold(),
