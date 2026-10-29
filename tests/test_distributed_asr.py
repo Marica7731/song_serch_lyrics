@@ -1677,6 +1677,115 @@ class DistributedAsrTests(unittest.TestCase):
                 len(files),
             )
 
+    def test_mac_recovers_after_preflight_failure_and_claims_only_shared_unstarted_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_root = root / "work"
+            files = []
+            for index in range(1, 101):
+                audio = work_root / "video" / f"V1-{index:04d}_aaa11111111.wav"
+                _write_wav(audio, index)
+                files.append(str(audio))
+
+            seen = {"windows": set(), "mac": set()}
+            calls = {"windows": 0, "mac": 0, "probe": 0}
+            seen_lock = threading.Lock()
+
+            def probe(_host, _timeout):
+                calls["probe"] += 1
+                if calls["probe"] == 1:
+                    return {"host": "mac", "available": False, "error": "temporary offline"}
+                return {"host": "mac", "available": True, "os": "Darwin", "arch": "arm64"}
+
+            def complete(host, tasks):
+                ids = {str(task["task_id"]) for task in tasks}
+                with seen_lock:
+                    self.assertFalse(seen["windows"] & ids)
+                    self.assertFalse(seen["mac"] & ids)
+                    seen[host].update(ids)
+                for task in tasks:
+                    _write_usable_srt(Path(task["srt_path"]))
+                return {
+                    "planned": len(tasks),
+                    "completed": len(tasks),
+                    "failed": 0,
+                    "completed_task_ids": sorted(ids),
+                    "evidence_task_ids": sorted(ids),
+                    "attempted_task_ids": sorted(ids),
+                    "cleanup_verified": True,
+                }
+
+            def windows_run(tasks, **_kwargs):
+                calls["windows"] += 1
+                result = complete("windows", tasks)
+                time.sleep(0.02)
+                return result
+
+            def mac_run(tasks, **_kwargs):
+                calls["mac"] += 1
+                return complete("mac", tasks)
+
+            with mock.patch.object(distributed, "probe_remote_mac", side_effect=probe), mock.patch.object(
+                distributed, "run_windows_tasks", side_effect=windows_run
+            ), mock.patch.object(distributed, "run_remote_mac_tasks", side_effect=mac_run), mock.patch.object(
+                distributed, "MAC_PREFLIGHT_RETRY_INTERVAL_SECONDS", 0.01
+            ), mock.patch.object(distributed, "MAC_PREFLIGHT_RECOVERY_WINDOW_SECONDS", 0.5), mock.patch.object(
+                distributed, "DYNAMIC_BATCH_MAX_TASKS", 1
+            ):
+                result = distributed.run_distributed_audio_asr(
+                    {"aaa11111111": files},
+                    work_root=work_root,
+                    repo_root=root,
+                    model_specs=[],
+                    device="cuda",
+                    config_path=None,
+                    config_overrides=None,
+                    primary_label="whisper_transformers.ja_760m",
+                    windows_workers=1,
+                    remote_mode="auto",
+                    remote_host="mac",
+                )
+
+            required_ids = {
+                str(task["task_id"])
+                for task in distributed.build_required_tasks(
+                    {"aaa11111111": files}, "whisper_transformers.ja_760m"
+                )
+            }
+            self.assertEqual(result["status"], "complete")
+            mac_result = result.get("hosts", {}).get("mac", {})
+            mac_summary = {
+                key: mac_result.get(key)
+                for key in (
+                    "planned",
+                    "completed",
+                    "failed",
+                    "error",
+                    "preflight_failures",
+                    "preflight_requeued_task_ids",
+                )
+            }
+            self.assertGreaterEqual(
+                calls["probe"],
+                2,
+                f"calls={calls}; mac={mac_summary}; events={result.get('events_path')}",
+            )
+            self.assertGreater(calls["mac"], 0)
+            self.assertEqual(seen["windows"] | seen["mac"], required_ids)
+            self.assertFalse(seen["windows"] & seen["mac"])
+            manifest = json.loads((work_root / distributed.RUN_MANIFEST_NAME).read_text(encoding="utf-8"))
+            self.assertTrue(manifest["remote_preflight_retries"][0]["available"])
+            self.assertTrue(manifest["hosts"]["mac"]["preflight_failures"])
+            events = [
+                json.loads(line)
+                for line in (work_root / "distributed_asr_events.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.strip()
+            ]
+            self.assertTrue(any(event.get("event") == "host_pool_returned" for event in events))
+            self.assertTrue(any(event.get("event") == "host_pool_recovered" for event in events))
+
     def test_auto_mode_windows_starts_while_mac_preflight_is_still_running(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1762,7 +1871,7 @@ class DistributedAsrTests(unittest.TestCase):
             self.assertNotIn("error", error_box)
             self.assertEqual(result_box["result"]["status"], "complete")
 
-    def test_auto_mode_mac_preflight_failure_falls_back_without_upload_or_cleanup_wait(self):
+    def test_auto_mode_mac_preflight_failure_returns_unstarted_seed_without_upload(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             work_root = root / "work"
@@ -1818,12 +1927,22 @@ class DistributedAsrTests(unittest.TestCase):
 
             self.assertEqual(result["status"], "complete")
             self.assertTrue(result["remote_cleanup_verified"])
-            self.assertTrue(any(phase == "fallback" for phase, _ids in windows_calls))
+            self.assertTrue(any(phase == "primary" for phase, _ids in windows_calls))
+            self.assertFalse(any(phase == "fallback" for phase, _ids in windows_calls))
             windows_ids = [task_id for _phase, ids in windows_calls for task_id in ids]
             self.assertEqual(len(windows_ids), len(set(windows_ids)))
             self.assertEqual(len(windows_ids), 4)
             manifest = json.loads((work_root / distributed.RUN_MANIFEST_NAME).read_text(encoding="utf-8"))
             self.assertFalse(manifest["remote_probe"]["available"])
+            self.assertTrue(manifest["hosts"]["mac"]["preflight_failures"])
+            events = [
+                json.loads(line)
+                for line in (work_root / "distributed_asr_events.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.strip()
+            ]
+            self.assertTrue(any(event.get("event") == "host_pool_returned" for event in events))
 
     def test_missing_mac_result_is_assigned_to_windows_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:

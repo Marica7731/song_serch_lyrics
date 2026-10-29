@@ -76,6 +76,8 @@ DYNAMIC_INITIAL_TARGET_WALL_SECONDS = 120.0
 DYNAMIC_COLD_START_AUDIO_SECONDS = 120.0
 DYNAMIC_INITIAL_MAX_TASKS = 8
 DYNAMIC_THROUGHPUT_PROFILE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+MAC_PREFLIGHT_RETRY_INTERVAL_SECONDS = 2.0
+MAC_PREFLIGHT_RECOVERY_WINDOW_SECONDS = 30.0
 
 
 class DistributedAsrError(RuntimeError):
@@ -3055,6 +3057,7 @@ def run_distributed_audio_asr(
                 "current_task_id": "",
                 "current_task_started_monotonic": None,
                 "has_live_batch_measurement": False,
+                "preflight_failures": [],
             }
             for host, batch in initial_batches.items()
         }
@@ -3126,7 +3129,7 @@ def run_distributed_audio_asr(
                     except Exception as exc:  # noqa: BLE001 - stale cleanup is not a run gate.
                         stale_cleanup_verified = False
                         stale_cleanup_error = f"{type(exc).__name__}: {exc}"
-                mac_batch_state["preflight_checked"] = True
+                mac_batch_state["preflight_checked"] = bool(resolved_probe.get("available"))
                 probe = dict(resolved_probe)
                 with manifest_lock:
                     run_manifest["remote_probe"] = dict(probe)
@@ -3554,6 +3557,153 @@ def run_distributed_audio_asr(
                 mac_prefetch_state["started_for_batch"] = False
             return list(reservation["tasks"])
 
+        def _return_unstarted_mac_batch(batch: list[dict[str, Any]]) -> list[str]:
+            """Return only a preflight-rejected Mac batch to the shared queue."""
+            released_ids: list[str] = []
+            with queue_lock:
+                queued_ids = {str(task.get("task_id") or "") for task in shared_pool}
+                for task in reversed(batch):
+                    task_id = str(task.get("task_id") or "")
+                    if not task_id:
+                        continue
+                    if _is_srt_evidence_available(Path(task["srt_path"])):
+                        released_ids.append(task_id)
+                        continue
+                    if task_id not in queued_ids:
+                        shared_pool.insert(0, task)
+                        queued_ids.add(task_id)
+                    released_ids.append(task_id)
+
+                if released_ids:
+                    released = set(released_ids)
+                    assignments["mac"] = [
+                        task_id for task_id in assignments["mac"] if task_id not in released
+                    ]
+                    host_runtime["mac"]["planned"] = max(
+                        0, int(host_runtime["mac"]["planned"]) - len(released_ids)
+                    )
+                    host_runtime["mac"]["batch_task_ids"] = []
+                    host_runtime["mac"]["current_task_id"] = ""
+                    host_runtime["mac"]["current_task_started_monotonic"] = None
+
+            released_ids.reverse()
+            if released_ids:
+                queue_remaining, queue_audio_seconds = _queue_snapshot()
+                emit_progress(
+                    {
+                        "event": "host_pool_returned",
+                        "host": "mac",
+                        "phase": "preflight_recovery",
+                        "reason": "preflight_failed_before_inference",
+                        "task_ids": released_ids,
+                        "queue_remaining": queue_remaining,
+                        "queue_audio_seconds": round(queue_audio_seconds, 3),
+                    }
+                )
+            return released_ids
+
+        def _retry_mac_preflight_and_claim() -> list[dict[str, Any]]:
+            """Rejoin an idle Mac worker while unstarted shared work remains."""
+            nonlocal probe
+            recovery_started = time.monotonic()
+            recovery_deadline = recovery_started + MAC_PREFLIGHT_RECOVERY_WINDOW_SECONDS
+            attempt = 0
+            while True:
+                queue_remaining, queue_audio_seconds = _queue_snapshot()
+                if queue_remaining <= 0:
+                    outcome = "queue_empty"
+                    break
+                if time.monotonic() >= recovery_deadline:
+                    outcome = "recovery_window_expired"
+                    break
+
+                attempt += 1
+                preflight_started = time.monotonic()
+                try:
+                    resolved_probe = probe_remote_mac(remote_host, connect_timeout_seconds)
+                except Exception as exc:  # noqa: BLE001 - keep the shared queue moving.
+                    resolved_probe = {
+                        "host": remote_host,
+                        "available": False,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                probe = dict(resolved_probe)
+                elapsed = round(time.monotonic() - preflight_started, 3)
+                attempt_receipt = {
+                    "attempt": attempt,
+                    "checked_at_utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                    "available": bool(probe.get("available")),
+                    "elapsed_seconds": elapsed,
+                    "error": str(probe.get("error") or ""),
+                }
+                with manifest_lock:
+                    run_manifest["remote_probe"] = dict(probe)
+                    run_manifest.setdefault("remote_preflight_retries", []).append(
+                        attempt_receipt
+                    )
+                    run_manifest["remote_preflight_seconds"] = round(
+                        float(run_manifest.get("remote_preflight_seconds") or 0.0) + elapsed,
+                        3,
+                    )
+                    _atomic_write_json(manifest_path, run_manifest)
+                queue_remaining, queue_audio_seconds = _queue_snapshot()
+                emit_progress(
+                    {
+                        "event": "remote_preflight_retried",
+                        "host": "mac",
+                        "phase": "preflight_recovery",
+                        **attempt_receipt,
+                        "queue_remaining": queue_remaining,
+                        "queue_audio_seconds": round(queue_audio_seconds, 3),
+                        "windows_rate": host_runtime.get("windows", {}).get("rate"),
+                        "mac_rate": host_runtime.get("mac", {}).get("rate"),
+                    }
+                )
+                if probe.get("available"):
+                    mac_batch_state["preflight_checked"] = True
+                    with queue_lock:
+                        active_hosts.add("mac")
+                    emit_progress(
+                        {
+                            "event": "host_pool_recovered",
+                            "host": "mac",
+                            "phase": "preflight_recovery",
+                            "attempt": attempt,
+                            "queue_remaining": queue_remaining,
+                            "queue_audio_seconds": round(queue_audio_seconds, 3),
+                            "windows_rate": host_runtime.get("windows", {}).get("rate"),
+                            "mac_rate": host_runtime.get("mac", {}).get("rate"),
+                        }
+                    )
+                    return _claim_next_batch("mac")
+
+                if queue_remaining <= 0 or time.monotonic() >= recovery_deadline:
+                    outcome = "queue_empty" if queue_remaining <= 0 else "recovery_window_expired"
+                    break
+                time.sleep(
+                    min(
+                        MAC_PREFLIGHT_RETRY_INTERVAL_SECONDS,
+                        max(0.0, recovery_deadline - time.monotonic()),
+                    )
+                )
+
+            with queue_lock:
+                active_hosts.discard("mac")
+            queue_remaining, queue_audio_seconds = _queue_snapshot()
+            emit_progress(
+                {
+                    "event": "host_pool_recovery_finished",
+                    "host": "mac",
+                    "phase": "preflight_recovery",
+                    "outcome": outcome,
+                    "attempts": attempt,
+                    "elapsed_seconds": round(time.monotonic() - recovery_started, 3),
+                    "queue_remaining": queue_remaining,
+                    "queue_audio_seconds": round(queue_audio_seconds, 3),
+                }
+            )
+            return []
+
         def _host_worker(
             host: str,
             runner: Callable[
@@ -3660,7 +3810,9 @@ def run_distributed_audio_asr(
                     result = runner(list(batch), _batch_progress)
                     result = dict(result or {})
                     result.setdefault("planned", len(batch))
-                    result["planned"] = int(result.get("planned") or len(batch))
+                    result["planned"] = int(
+                        result["planned"] if result.get("planned") is not None else len(batch)
+                    )
                     result["completed"] = int(result.get("completed") or 0)
                     result["failed"] = int(
                         result.get("failed")
@@ -3674,22 +3826,42 @@ def run_distributed_audio_asr(
                         or [],
                     )
                 except Exception as exc:  # noqa: BLE001 - fallback handles missing outputs once.
+                    error_text = f"{type(exc).__name__}: {exc}"
+                    preflight_failed_before_inference = (
+                        host == "mac"
+                        and not mac_batch_state["preflight_checked"]
+                        and not mac_batch_state["remote_batch_started"]
+                        and "Mac ASR 自动模式预检失败" in error_text
+                    )
+                    requeued_ids = (
+                        _return_unstarted_mac_batch(batch)
+                        if preflight_failed_before_inference
+                        else []
+                    )
                     result = {
-                        "planned": len(batch),
+                        "planned": 0 if preflight_failed_before_inference else len(batch),
                         "completed": 0,
-                        "failed": len(batch),
+                        "failed": 0 if preflight_failed_before_inference else len(batch),
                         "attempted_task_ids": [],
-                        "error": f"{type(exc).__name__}: {exc}",
+                        "error": "" if preflight_failed_before_inference else error_text,
+                        "preflight_error": error_text if preflight_failed_before_inference else "",
+                        "preflight_requeued_task_ids": requeued_ids,
                         "failures": [
                             {
                                 "task_id": str(task.get("task_id") or ""),
-                                "error": f"{type(exc).__name__}: {exc}",
+                                "error": error_text,
                             }
                             for task in batch
+                            if not preflight_failed_before_inference
                         ],
                     }
-                    with queue_lock:
-                        active_hosts.discard(host)
+                    if preflight_failed_before_inference:
+                        host_runtime["mac"].setdefault("preflight_failures", []).append(
+                            error_text
+                        )
+                    else:
+                        with queue_lock:
+                            active_hosts.discard(host)
 
                 elapsed = round(time.monotonic() - batch_started_monotonic, 3)
                 result["elapsed_seconds"] = elapsed
@@ -3803,7 +3975,10 @@ def run_distributed_audio_asr(
                         "remote_batch_timing": result.get("remote_batch_timing"),
                     }
                 )
-                batch = _next_mac_batch_or_claim(host)
+                if result.get("preflight_error"):
+                    batch = _retry_mac_preflight_and_claim()
+                else:
+                    batch = _next_mac_batch_or_claim(host)
 
             with queue_lock:
                 active_hosts.discard(host)
@@ -3820,6 +3995,10 @@ def run_distributed_audio_asr(
             merged["completed"] = int(merged.get("completed") or 0)
             merged["failed"] = int(merged.get("failed") or 0)
             merged["assigned_task_ids"] = list(assignments[host])
+            if host == "mac":
+                merged["preflight_failures"] = list(
+                    host_runtime[host].get("preflight_failures") or []
+                )
             merged["batch_count"] = host_runtime[host]["batch_count"]
             merged["estimated_audio_seconds_per_second"] = host_runtime[host]["rate"]
             merged["throughput_basis"] = host_runtime[host]["rate_basis"]
