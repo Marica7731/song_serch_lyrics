@@ -61,6 +61,11 @@ popd
 exit /b 0
 
 :after_collect_extra_args
+set "BILIUP_TITLE_V3_ARG=--biliup-title-v3"
+if /I "%SONG_SERCH_SKIP_BILIUP_TITLE_V3%"=="1" (
+  set "BILIUP_TITLE_V3_ARG="
+  echo Timeline SOP defers Biliup V3 context to the GPT lane.
+)
 pushd "%~dp0" || exit /b 1
 
 echo Full-folder identify mode selected by extra args.
@@ -74,8 +79,8 @@ set "LOG_FILE=%LOG_ROOT%\song_serch_lyrics_comment_timestamp_%ROOT_TAG%_%RANDOM%
 echo Persistent log: "%LOG_FILE%"
 >"%LOG_FILE%" echo [wrapper] started %DATE% %TIME%
 >>"%LOG_FILE%" echo [wrapper] root=%ROOT%
->>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m %EXTRA_ARGS%
-python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
+>>"%LOG_FILE%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 %BILIUP_TITLE_V3_ARG% --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m %EXTRA_ARGS%
+python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 %BILIUP_TITLE_V3_ARG% --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m %EXTRA_ARGS% >>"%LOG_FILE%" 2>&1
 
 set "ERR=%ERRORLEVEL%"
 set "ORIGINAL_ERR=%ERR%"
@@ -143,8 +148,8 @@ echo Strict completion validation failed; automatically resuming once to fill ga
 echo Validation output is preserved at "%VALIDATION_OUTPUT%".
 set "RESUME_LOG=%LOG_FILE%.auto_resume.log"
 >"%RESUME_LOG%" echo [wrapper] auto_resume after teardown validation failure
->>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m --asr-mode all --asr-source audio_first --asr-audio-format wav
-python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 --biliup-title-v3 --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
+>>"%RESUME_LOG%" echo [wrapper] command=python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 %BILIUP_TITLE_V3_ARG% --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m --asr-mode all --asr-source audio_first --asr-audio-format wav
+python -m app.cli full-folder-identify "%ROOT%" --render-output-root "E:\clip\a" --models whisper_transformers:ja_760m --primary-model whisper_transformers.ja_760m --device cuda --language ja --num-workers 1 --parallel-transcribe-workers 3 --videos-per-prompt 3 %BILIUP_TITLE_V3_ARG% --remote-asr auto --remote-asr-host daily-song-list-mac --remote-asr-share 0.333 --remote-asr-model whisper_transformers:ja_760m --asr-mode all --asr-source audio_first --asr-audio-format wav %EXTRA_ARGS% >>"%RESUME_LOG%" 2>&1
 set "RESUME_ERR=%ERRORLEVEL%"
 >>"%RESUME_LOG%" echo [wrapper] exit_code=%RESUME_ERR%
 echo Auto-resume persistent log: "%RESUME_LOG%"

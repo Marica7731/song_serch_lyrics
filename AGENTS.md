@@ -38,8 +38,9 @@
 
 ## 启动方式（用户已配置，勿改）
 
+- Timeline 编号 SOP 通过 `SONG_SERCH_SKIP_BILIUP_TITLE_V3=1` 让 ASR wrapper 跳过内嵌 Biliup 命名上下文请求；来源级 ASR 提示词照常生成，完整 V3 上下文由独立 GPT lane 构建与验证。Biliup MCP 上下文超时只能续跑 GPT/命名阶段，不能把已完成 ASR 误判失败或重启；该阶段连续失败时持久化 15 秒起、最长 300 秒的指数退避，禁止每分钟反复触发同一长超时；独立全文件夹入口默认仍启用 V3。
 - DOpus 按钮 `全文件夹识别` → `run_comment_timestamp_precheck.bat <root> --asr-mode all --asr-source audio_first --asr-audio-format wav`。
-- 实际命令由 `run_comment_timestamp_precheck.bat` 组装：带 `--biliup-title-v3 --render-output-root "E:\clip\a"`，ALE/EDL 工作根目录与 Resolve 源名称输出根目录分开传入。生产命令不得带 `--delete-small-direct-videos-mb`；宽泛删除默认关闭，源视频必须保留。
+- 普通全文件夹命令由 `run_comment_timestamp_precheck.bat` 组装时默认带 `--biliup-title-v3 --render-output-root "E:\clip\a"`；Timeline 编号 SOP 的 ASR 子进程通过上述环境变量跳过 V3 上下文阶段。ALE/EDL 工作根目录与 Resolve 源名称输出根目录分开传入。生产命令不得带 `--delete-small-direct-videos-mb`；宽泛删除默认关闭，源视频必须保留。
 - 持久化日志：编号 SOP 放在 `run_artifacts\timeline_sop_runs\<run-id>\logs`；独立 wrapper 默认放在仓库 `run_artifacts\asr_logs`。用户可直接从项目目录找到并转发日志。
 
 ## "盯"流程的约定（用户明确要求）

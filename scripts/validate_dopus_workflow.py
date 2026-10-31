@@ -288,11 +288,26 @@ def validate_static(
                 raise ValidationError(
                     f"comment precheck BAT must preserve source videos and use EDL-scoped render cleanup: {bat_path}"
                 )
-            if len(identify_commands) < 2 or any(
-                "--biliup-title-v3" not in line for line in identify_commands
+            v3_flag_is_conditionally_enabled = (
+                re.search(
+                    r'set\s+"BILIUP_TITLE_V3_ARG=--biliup-title-v3"',
+                    bat_text,
+                    re.IGNORECASE,
+                )
+                and re.search(
+                    r'if\s+/I\s+"%SONG_SERCH_SKIP_BILIUP_TITLE_V3%"\s*==\s*"1"',
+                    bat_text,
+                    re.IGNORECASE,
+                )
+                and all("%BILIUP_TITLE_V3_ARG%" in line for line in identify_commands)
+            )
+            v3_flag_is_explicit = all("--biliup-title-v3" in line for line in identify_commands)
+            if len(identify_commands) < 2 or not (
+                v3_flag_is_explicit or v3_flag_is_conditionally_enabled
             ):
                 raise ValidationError(
-                    f"comment precheck BAT must enable V3 for the main and resume runs: {bat_path}"
+                    f"comment precheck BAT must enable V3 by default for the main and resume runs, "
+                    f"with an explicit Timeline SOP defer switch: {bat_path}"
                 )
             if any(
                 not re.search(r'--render-output-root\s+"E:\\clip\\a"', line, re.IGNORECASE)

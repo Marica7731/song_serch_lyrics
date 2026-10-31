@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -715,6 +716,52 @@ def test_asr_wrapper_retries_checkpoint_without_attempt_limit():
         0.0,
         0.0,
     ]
+
+
+def test_gpt_v3_context_retry_uses_capped_exponential_backoff():
+    assert [timeline_sop._gpt_v3_context_retry_delay(attempt) for attempt in range(1, 9)] == [
+        15.0,
+        30.0,
+        60.0,
+        120.0,
+        240.0,
+        300.0,
+        300.0,
+        300.0,
+    ]
+    assert timeline_sop._is_gpt_v3_context_mcp_error(
+        "V3 命名上下文批量 MCP 请求失败；修复 MCP 后可从此只读检查点重试"
+    )
+    assert not timeline_sop._is_gpt_v3_context_mcp_error("ChatGPT send was rejected before submission")
+
+
+def test_gpt_v3_context_retry_state_persists_across_process_restart(tmp_path: Path):
+    run_root = tmp_path / "run"
+    (run_root / "logs").mkdir(parents=True)
+    first_now = datetime(2026, 10, 31, tzinfo=timezone.utc).timestamp()
+    second_now = first_now + 1_000.0
+
+    first, first_delay = timeline_sop._schedule_gpt_v3_context_retry(
+        run_root,
+        failure_count=0,
+        error="V3 命名上下文批量 MCP 请求失败: timeout",
+        now_epoch=first_now,
+    )
+    persisted = json.loads((run_root / "gpt_v3_context_retry_state.json").read_text(encoding="utf-8"))
+    second, second_delay = timeline_sop._schedule_gpt_v3_context_retry(
+        run_root,
+        failure_count=persisted["consecutive_failures"],
+        error="V3 命名上下文批量 MCP 请求失败: timeout",
+        now_epoch=second_now,
+    )
+
+    assert first_delay == 15.0
+    assert first["next_retry_epoch"] == first_now + 15.0
+    assert second_delay == 30.0
+    assert second["consecutive_failures"] == 2
+    assert second["next_retry_epoch"] == second_now + 30.0
+    events = (run_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert events.count('"event": "gpt_v3_context_retry_scheduled"') == 2
 
 
 def test_biliup_terminal_time_uses_verified_source_readbacks(tmp_path: Path):
@@ -2057,6 +2104,40 @@ def test_resolve_worker_uses_bundled_python_and_sets_api_paths(tmp_path: Path, m
     environment = captured["kwargs"]["env"]
     assert environment["RESOLVE_SCRIPT_API"] == str(script_modules.resolve())
     assert environment["RESOLVE_SCRIPT_LIB"] == str(script_library.resolve())
+
+
+def test_timeline_asr_wrapper_defers_biliup_v3_context_to_gpt_lane(tmp_path: Path, monkeypatch):
+    wrapper = tmp_path / "run_comment_timestamp_precheck.bat"
+    wrapper.write_text("@echo off\n", encoding="utf-8")
+    monkeypatch.setattr(timeline_sop, "ASR_WRAPPER", wrapper)
+    captured: dict[str, object] = {}
+
+    class FakeProcess:
+        stdout = io.StringIO("")
+
+    process = FakeProcess()
+
+    def fake_popen(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        return process
+
+    monkeypatch.setattr(timeline_sop.subprocess, "Popen", fake_popen)
+    log_dir = tmp_path / "logs"
+    run_root = tmp_path / "run"
+    console_path = log_dir / "asr_wrapper_console.log"
+
+    actual_process, reader = timeline_sop._start_asr(run_root, log_dir, console_path)
+    reader.join(timeout=2)
+
+    assert actual_process is process
+    environment = captured["kwargs"]["env"]
+    assert environment["SONG_SERCH_SKIP_BILIUP_TITLE_V3"] == "1"
+    assert environment["SONG_SERCH_NO_PAUSE"] == "1"
+    command_line = captured["command"][4]
+    assert "--asr-mode all" in command_line
+    assert "--asr-work-root" in command_line
+    assert "--biliup-title-v3" not in command_line
 
 
 def test_resolve_worker_failure_receipt_reports_immediate_error_as_immediate(tmp_path: Path):

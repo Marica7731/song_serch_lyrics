@@ -1224,6 +1224,76 @@ def _asr_wrapper_retry_delay(current_attempt: int) -> float:
     return 0.0
 
 
+def _gpt_v3_context_retry_delay(failure_count: int) -> float:
+    """Back off repeated Biliup MCP context failures without blocking other lanes."""
+    attempt = max(1, int(failure_count))
+    return min(300.0, 15.0 * (2 ** min(attempt - 1, 5)))
+
+
+def _is_gpt_v3_context_mcp_error(error: object) -> bool:
+    return "V3 命名上下文批量 MCP 请求失败" in str(error)
+
+
+def _schedule_gpt_v3_context_retry(
+    run_root: Path,
+    *,
+    failure_count: int,
+    error: str,
+    now_epoch: float | None = None,
+) -> tuple[dict[str, Any], float]:
+    attempt = max(0, int(failure_count)) + 1
+    delay = _gpt_v3_context_retry_delay(attempt)
+    now = time.time() if now_epoch is None else float(now_epoch)
+    next_retry_epoch = now + delay
+    state = {
+        "state": "retry_wait",
+        "stage": "biliup_v3_context",
+        "consecutive_failures": attempt,
+        "last_failure_at": datetime.fromtimestamp(now).astimezone().isoformat(timespec="milliseconds"),
+        "next_retry_at": datetime.fromtimestamp(next_retry_epoch).astimezone().isoformat(timespec="milliseconds"),
+        "next_retry_epoch": next_retry_epoch,
+        "retry_delay_seconds": delay,
+        "error": str(error)[:1600],
+    }
+    _atomic_json(run_root / "gpt_v3_context_retry_state.json", state)
+    _append_log(
+        run_root / "logs" / "automatic_resume.jsonl",
+        json.dumps(
+            {
+                "timestamp": _stamp(),
+                "event": "gpt_v3_context_retry_scheduled",
+                "attempt": attempt,
+                "retry_in_seconds": delay,
+                "retry_policy": "persistent_exponential_backoff_capped_at_300_seconds",
+                "reason": str(error)[:1600],
+                "run_root": str(run_root),
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+    )
+    return state, delay
+
+
+def _mark_gpt_v3_context_completed(run_root: Path) -> None:
+    retry_path = run_root / "gpt_v3_context_retry_state.json"
+    if not retry_path.is_file():
+        return
+    state = _read_json(retry_path) or {}
+    state.update(
+        {
+            "state": "completed",
+            "stage": "biliup_v3_context",
+            "consecutive_failures": 0,
+            "completed_at": _stamp(),
+            "next_retry_at": None,
+            "next_retry_epoch": None,
+            "retry_delay_seconds": 0,
+        }
+    )
+    _atomic_json(retry_path, state)
+
+
 def _resolve_recovery_retry_delay(_attempt: int) -> float:
     """Recheck local Resolve recovery promptly; this is not a network request."""
     return 1.0
@@ -1402,6 +1472,10 @@ def _start_asr(run_root: Path, log_dir: Path, console_path: Path) -> tuple[subpr
     environment = os.environ.copy()
     environment["SONG_SERCH_LOG_DIR"] = str(log_dir)
     environment["SONG_SERCH_NO_PAUSE"] = "1"
+    # ASR and V3 naming context are separate lanes. Timeline SOP builds and
+    # validates the full V3 prompt in its GPT lane, so an MCP context timeout
+    # must not turn completed ASR into an ASR retry.
+    environment["SONG_SERCH_SKIP_BILIUP_TITLE_V3"] = "1"
     process = subprocess.Popen(
         ["cmd.exe", "/d", "/s", "/c", cmdline],
         cwd=REPO_ROOT,
@@ -1840,6 +1914,7 @@ def _ensure_timeline_v3_prompt(
     rebuilt_text = rebuilt_path.read_text(encoding="utf-8-sig")
     if not contains_complete_naming_context(rebuilt_text):
         raise RuntimeError("生成的 V3 提示词没有保留每个来源的原标题、APP 模板和完整标题骨架")
+    _mark_gpt_v3_context_completed(run_root)
     return rebuilt_path
 
 
@@ -3343,8 +3418,20 @@ def run_timeline_sop(
     saved_send_receipt = _select_gpt_send_receipt(
         run_root, _read_json(run_root / "chatgpt_send_receipt.json")
     ) or {}
-    gpt_retry_after = 0.0
+    gpt_v3_retry_path = run_root / "gpt_v3_context_retry_state.json"
+    gpt_v3_retry_state = _read_json(gpt_v3_retry_path) or {}
+    gpt_v3_failure_count = (
+        int(gpt_v3_retry_state.get("consecutive_failures") or 0)
+        if gpt_v3_retry_state.get("state") == "retry_wait"
+        else 0
+    )
+    try:
+        saved_gpt_retry_epoch = float(gpt_v3_retry_state.get("next_retry_epoch") or 0.0)
+    except (TypeError, ValueError):
+        saved_gpt_retry_epoch = 0.0
+    gpt_retry_after = time.monotonic() + max(0.0, saved_gpt_retry_epoch - time.time())
     if _gpt_send_recovery_disposition(saved_send_receipt, saved_handoff_receipt) == "submitted":
+        _mark_gpt_v3_context_completed(run_root)
         _atomic_json(run_root / "chatgpt_send_receipt.json", saved_send_receipt)
         gpt_result = {
             "status": "submitted",
@@ -3504,6 +3591,23 @@ def run_timeline_sop(
                 f"ASR wrapper attempt={asr_attempt} failed; immediately retrying the same checkpoint "
                 f"with no attempt limit: {reason}",
             )
+
+        def schedule_gpt_v3_context_retry(reason: str, now: float) -> float:
+            nonlocal gpt_v3_failure_count, gpt_retry_after
+            state, delay_seconds = _schedule_gpt_v3_context_retry(
+                run_root,
+                failure_count=gpt_v3_failure_count,
+                error=reason,
+            )
+            gpt_v3_failure_count = int(state["consecutive_failures"])
+            gpt_retry_after = now + delay_seconds
+            return delay_seconds
+
+        def mark_gpt_v3_context_recovered() -> None:
+            nonlocal gpt_v3_failure_count
+            _mark_gpt_v3_context_completed(run_root)
+            gpt_v3_failure_count = 0
+
         saved_asr_receipt = _read_json(run_root / "asr_log_receipt.json") or {}
         saved_asr_log = Path(str(saved_asr_receipt.get("path") or ""))
         if saved_asr_log.is_file():
@@ -3935,6 +4039,7 @@ def run_timeline_sop(
                             f"GPT handoff returned without a submitted receipt: {receipt.get('status') or 'missing'}"
                         )
                     gpt_result = receipt
+                    mark_gpt_v3_context_recovered()
                     ledger.record(
                         "private_publish_and_web_gpt",
                         "completed",
@@ -3945,6 +4050,9 @@ def run_timeline_sop(
                 except Exception as exc:  # noqa: BLE001
                     gpt_error = f"{type(exc).__name__}: {exc}"
                     _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
+                    latest_context_retry_state = _read_json(gpt_v3_retry_path) or {}
+                    if latest_context_retry_state.get("state") == "completed":
+                        gpt_v3_failure_count = 0
                     receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
                     disposition = _gpt_send_recovery_disposition(
                         receipt, _read_json(run_root / "gpt_handoff_state.json")
@@ -3954,6 +4062,7 @@ def run_timeline_sop(
                             run_root, receipt, _read_json(run_root / "gpt_handoff_state.json")
                         )
                     if disposition == "submitted":
+                        mark_gpt_v3_context_recovered()
                         notification_futures.append(
                             executor.submit(
                                 _notify_gpt_submission_once,
@@ -3972,18 +4081,33 @@ def run_timeline_sop(
                         ledger.record("private_publish_and_web_gpt", "completed", f"复核到本轮 submitted 回执 job={gpt_result['job_id']}")
                     elif disposition == "retry":
                         _archive_retryable_gpt_receipt(run_root, receipt if receipt else None)
-                        gpt_retry_after = now + 5.0
+                        if _is_gpt_v3_context_mcp_error(gpt_error):
+                            retry_delay = schedule_gpt_v3_context_retry(gpt_error, now)
+                            retry_detail = (
+                                f"Biliup V3 上下文 MCP 连续失败 {gpt_v3_failure_count} 次；"
+                                f"保留 ASR 检查点，{retry_delay:g} 秒后仅重试 GPT 命名阶段：{gpt_error}"
+                            )
+                        else:
+                            retry_delay = 5.0
+                            gpt_retry_after = now + retry_delay
+                            retry_detail = f"浏览器回执确认本次未提交；{retry_delay:g} 秒后安全重试同一完整提示词：{gpt_error}"
                         ledger.record(
                             "private_publish_and_web_gpt",
                             "running",
-                            f"浏览器回执确认本次未提交；5秒后安全重试同一完整提示词：{gpt_error}",
+                            retry_detail,
+                            next_action=(
+                                f"Retry the saved GPT naming checkpoint in {retry_delay:g} seconds; do not rerun ASR or Resolve"
+                                if _is_gpt_v3_context_mcp_error(gpt_error)
+                                else "Retry the same complete prompt only after the receipt proves it was not submitted"
+                            ),
                         )
                     else:
-                        gpt_retry_after = now + 5.0
+                        retry_delay = 5.0
+                        gpt_retry_after = now + retry_delay
                         ledger.record(
                             "private_publish_and_web_gpt",
                             "running",
-                            f"本轮结果仍不明确，保留现有回执并只轮询同一 browser job，不重发：{gpt_error}",
+                            f"本轮结果仍不明确，{retry_delay:g} 秒后保留现有回执并只轮询同一 browser job，不重发：{gpt_error}",
                             next_action="Poll the exact saved browser job until submitted or a confirmed pre-send rejection",
                         )
                 future_gpt = None
@@ -4621,6 +4745,8 @@ def _import_source_files_with_mcp_restart_retry_locked(
     run_root: Path,
 ) -> dict[str, Any]:
     """Resume after app restarts using live session/queue readbacks before replay."""
+    from app.biliup_mcp import BiliupMcpError
+
     deadline = time.monotonic() + MCP_STARTUP_RETRY_SECONDS
     attempt = 0
     while True:

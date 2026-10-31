@@ -610,7 +610,24 @@ class BatchMergedPromptTests(unittest.TestCase):
             {"items": [{"videoId": video_id, "clipDate": "2026-10-03"}], "uid": 12345},
         )
 
-    def test_build_biliup_v3_context_uses_exact_video_id_fallback_only_when_date_is_missing(self):
+    def test_build_biliup_v3_context_refuses_video_id_fallback_without_mapping_code_error(self):
+        video_id = "shtv2FbPF-w"
+        with tempfile.TemporaryDirectory() as tmp:
+            timeline_root = Path(tmp) / "timeline-work"
+            timeline_root.mkdir()
+            (timeline_root / "timeline_sources.json").write_text(
+                json.dumps({"sources": [{"video_id": video_id, "source_name": "source-without-date.mp4"}]}),
+                encoding="utf-8",
+            )
+            with mock.patch("app.cli._vtuber_source_dates", return_value={}), mock.patch(
+                "app.biliup_mcp.BiliupMcpClient.from_default_config"
+            ) as make_client:
+                with self.assertRaisesRegex(RuntimeError, "未捕获到映射代码错误.*不执行视频 ID 兜底"):
+                    _build_biliup_v3_context(timeline_root, [video_id], uid=12345)
+
+        make_client.assert_not_called()
+
+    def test_build_biliup_v3_context_uses_exact_id_recovery_after_mapping_code_error(self):
         video_id = "shtv2FbPF-w"
         with tempfile.TemporaryDirectory() as tmp:
             timeline_root = Path(tmp) / "timeline-work"
@@ -628,54 +645,24 @@ class BatchMergedPromptTests(unittest.TestCase):
                 }],
                 "naming_prompt": f"video_id: {video_id}\n来源标题：已恢复",
             }
-            with mock.patch("app.cli._vtuber_source_dates", return_value={}), mock.patch(
+            with mock.patch(
+                "app.cli._vtuber_source_dates",
+                side_effect=RuntimeError("source mapping code failed"),
+            ), mock.patch(
                 "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
             ):
                 result = _build_biliup_v3_context(timeline_root, [video_id], uid=12345)
+            recovery_log = (timeline_root / "logs" / "source_context_recovery.jsonl").read_text(encoding="utf-8")
 
         client.call_tool.assert_called_once_with(
             "get_batch_title_context",
             {"items": [{"videoId": video_id}], "uid": 12345},
         )
-        self.assertEqual(
-            result["source_date_recovery"],
-            [{
-                "video_id": video_id,
-                "clip_date": "2026-10-12",
-                "recovered_from": "vtuber_folder",
-                "source_name": "source-without-date.mp4",
-            }],
-        )
-
-    def test_build_biliup_v3_context_retries_exact_id_lookup_before_failing(self):
-        video_id = "shtv2FbPF-w"
-        with tempfile.TemporaryDirectory() as tmp:
-            timeline_root = Path(tmp) / "timeline-work"
-            timeline_root.mkdir()
-            (timeline_root / "timeline_sources.json").write_text(
-                json.dumps({"sources": [{"video_id": video_id, "source_name": "source-without-date.mp4"}]}),
-                encoding="utf-8",
-            )
-            client = mock.Mock()
-            client.call_tool.side_effect = [
-                RuntimeError("batch source lookup failed"),
-                RuntimeError("first ID lookup failed"),
-                RuntimeError("second ID lookup failed"),
-                {
-                    "items": [{"video_id": video_id, "source_date": "2026-10-12"}],
-                    "naming_prompt": f"video_id: {video_id}\n来源标题：已恢复",
-                },
-                RuntimeError("combined context unavailable"),
-            ]
-            with mock.patch("app.cli._vtuber_source_dates", return_value={}), mock.patch(
-                "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
-            ), mock.patch("app.cli.time.sleep"):
-                result = _build_biliup_v3_context(timeline_root, [video_id], uid=12345)
-
-        self.assertEqual(client.call_tool.call_count, 5)
         self.assertEqual([item["video_id"] for item in result["items"]], [video_id])
         self.assertEqual(result["naming_prompt"], f"video_id: {video_id}\n来源标题：已恢复")
         self.assertEqual(result["context_errors"], [])
+        self.assertIn("normal_vtuber_date_mapping_failed", recovery_log)
+        self.assertIn("normal_source_mapping_recovered_by_video_id", recovery_log)
 
     def test_v3_prompt_has_non_ambiguous_protocol_marker(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -692,36 +679,24 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("biliup-songlist-prompt-protocol: biliup-title-naming/v3", text)
         self.assertIn("不得复用、降级到或合并 V2 命名提示词", text)
 
-    def test_build_biliup_v3_context_recovers_every_source_after_batch_lookup_error(self):
+    def test_build_biliup_v3_context_does_not_multiply_batch_mcp_failure(self):
         selected_id = "aaa11111111"
         unmatched_id = "bbb22222222"
         with tempfile.TemporaryDirectory() as tmp:
             selected_folder = Path(tmp) / f"[2026-10-03][{selected_id}] selected"
             unmatched_folder = Path(tmp) / f"[2026-10-03][{unmatched_id}] unmatched"
             client = mock.Mock()
-            client.call_tool.side_effect = [
-                RuntimeError("batch response omitted one source"),
-                {"items": [{"video_id": selected_id}], "naming_prompt": "selected prompt"},
-                {"items": [{"video_id": unmatched_id}], "naming_prompt": "second prompt"},
-                {
-                    "items": [{"video_id": selected_id}, {"video_id": unmatched_id}],
-                    "naming_prompt": "selected prompt\nsecond prompt",
-                },
-            ]
+            client.call_tool.side_effect = RuntimeError("MCP timed out")
             with mock.patch(
                 "app.cli._folder_by_video_id",
                 return_value={selected_id: selected_folder, unmatched_id: unmatched_folder},
             ), mock.patch(
                 "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
             ):
-                result = _build_biliup_v3_context(
-                    Path(tmp), [selected_id, unmatched_id], uid=12345
-                )
+                with self.assertRaisesRegex(RuntimeError, "未逐来源重试.*MCP timed out"):
+                    _build_biliup_v3_context(Path(tmp), [selected_id, unmatched_id], uid=12345)
 
-        self.assertEqual([item["video_id"] for item in result["items"]], [selected_id, unmatched_id])
-        self.assertEqual(result["naming_prompt"], "selected prompt\nsecond prompt")
-        self.assertEqual(result["context_errors"], [])
-        self.assertEqual(client.call_tool.call_count, 4)
+        self.assertEqual(client.call_tool.call_count, 1)
 
     def test_build_biliup_v3_context_never_returns_a_partial_source_set(self):
         first_id = "aaa11111111"
@@ -732,19 +707,17 @@ class BatchMergedPromptTests(unittest.TestCase):
                 second_id: Path(tmp) / f"[2026-10-03][{second_id}] second",
             }
             client = mock.Mock()
-            client.call_tool.side_effect = [
-                RuntimeError("batch response omitted one source"),
-                {"items": [{"video_id": first_id}], "naming_prompt": "first prompt"},
-                RuntimeError("source context request failed"),
-                {"items": [{"video_id": first_id}], "naming_prompt": "first prompt"},
-            ]
+            client.call_tool.return_value = {
+                "items": [{"video_id": first_id}],
+                "naming_prompt": "first prompt",
+            }
             with mock.patch("app.cli._folder_by_video_id", return_value=folders), mock.patch(
                 "app.biliup_mcp.BiliupMcpClient.from_default_config", return_value=client
             ):
-                with self.assertRaisesRegex(RuntimeError, f"V3 命名上下文未覆盖全部来源.*{second_id}"):
+                with self.assertRaisesRegex(RuntimeError, f"V3 命名上下文批量回执无效.*{second_id}"):
                     _build_biliup_v3_context(Path(tmp), [first_id, second_id], uid=12345)
 
-        self.assertEqual(client.call_tool.call_count, 6)
+        self.assertEqual(client.call_tool.call_count, 1)
 
     def test_v3_prompt_refuses_to_emit_without_complete_source_context(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1079,6 +1052,9 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertIn("--models whisper_transformers:ja_760m", full_folder_wrapper)
         self.assertIn("--primary-model whisper_transformers.ja_760m", full_folder_wrapper)
         self.assertIn("--remote-asr-model whisper_transformers:ja_760m", full_folder_wrapper)
+        self.assertIn('set "BILIUP_TITLE_V3_ARG=--biliup-title-v3"', full_folder_wrapper)
+        self.assertIn('if /I "%SONG_SERCH_SKIP_BILIUP_TITLE_V3%"=="1"', full_folder_wrapper)
+        self.assertGreaterEqual(full_folder_wrapper.count("%BILIUP_TITLE_V3_ARG%"), 4)
         self.assertIn("--remote-asr-share 0.333", full_folder_wrapper)
         self.assertIn("--asr-work-root", (repo_root / "scripts" / "timeline_number_sop.py").read_text(encoding="utf-8"))
         self.assertIn('RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"', timeline_sop_source)
@@ -1120,6 +1096,15 @@ class BatchMergedPromptTests(unittest.TestCase):
         self.assertNotIn("%EXTRA_ARGS% --asr-mode needs_asr", bat)
         self.assertIn("full-folder-identify", bat)
         self.assertIn("%EXTRA_ARGS%", bat)
+
+    def test_full_folder_bat_keeps_v3_by_default_and_allows_timeline_sop_to_defer_context(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        bat = (repo_root / "run_comment_timestamp_precheck.bat").read_text(encoding="utf-8")
+
+        self.assertIn('set "BILIUP_TITLE_V3_ARG=--biliup-title-v3"', bat)
+        self.assertIn('if /I "%SONG_SERCH_SKIP_BILIUP_TITLE_V3%"=="1"', bat)
+        self.assertIn('set "BILIUP_TITLE_V3_ARG="', bat)
+        self.assertGreaterEqual(bat.count("%BILIUP_TITLE_V3_ARG%"), 4)
 
     def test_comment_timestamp_precheck_cli_uses_comment_json_dir(self):
         with tempfile.TemporaryDirectory() as tmp:

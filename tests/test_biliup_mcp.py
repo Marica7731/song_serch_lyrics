@@ -2,7 +2,11 @@ import json
 import unittest
 from unittest.mock import patch
 
-from app.biliup_mcp import BiliupMcpClient
+from app.biliup_mcp import (
+    BiliupMcpBusyError,
+    BiliupMcpClient,
+    BiliupMcpTimeoutError,
+)
 
 
 class _Response:
@@ -64,6 +68,36 @@ class BiliupMcpClientTests(unittest.TestCase):
             self.assertEqual(client._discover_port(), 8766)
 
         self.assertEqual(visited, ["http://127.0.0.1:8765/mcp", "http://127.0.0.1:8766/mcp"])
+
+    def test_tool_timeout_reports_the_stage_and_deadline(self):
+        client = BiliupMcpClient("test-token", port=8765, timeout=12)
+        with patch("app.biliup_mcp.urlopen", side_effect=TimeoutError()):
+            with self.assertRaisesRegex(
+                BiliupMcpTimeoutError,
+                r"method=tools/call tool=get_batch_title_context localhost_port=8765 timeout_seconds=12",
+            ):
+                client.call_tool("get_batch_title_context", {"items": []})
+
+    def test_not_dispatched_busy_response_has_a_retryable_type(self):
+        client = BiliupMcpClient("test-token", port=8765, timeout=12)
+        with patch(
+            "app.biliup_mcp.urlopen",
+            return_value=_Response(
+                {
+                    "jsonrpc": "2.0",
+                    "id": "dopus-title-v3",
+                    "result": {
+                        "isError": True,
+                        "content": [{
+                            "type": "text",
+                            "text": "当前有 MCP 工具正在执行；本次 get_batch_title_context 请求未派发（等待执行锁超过 10 秒），可安全稍后重试",
+                        }],
+                    },
+                }
+            ),
+        ):
+            with self.assertRaises(BiliupMcpBusyError):
+                client.call_tool("get_batch_title_context", {"items": []})
 
 
 if __name__ == "__main__":

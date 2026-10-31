@@ -245,7 +245,9 @@ class DopusWorkflowValidationTests(unittest.TestCase):
             bat_path = repo_root / "run_comment_timestamp_precheck.bat"
             bat_text = bat_path.read_text(encoding="utf-8")
             bat_path.write_text(
-                bat_text.replace("--biliup-title-v3 ", "", 1),
+                bat_text.replace('set "BILIUP_TITLE_V3_ARG=--biliup-title-v3"\n', "", 1).replace(
+                    "--biliup-title-v3 ", ""
+                ),
                 encoding="utf-8",
             )
 

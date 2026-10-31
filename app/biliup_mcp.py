@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -18,6 +19,18 @@ class BiliupMcpError(RuntimeError):
     pass
 
 
+class BiliupMcpBusyError(BiliupMcpError):
+    """The app rejected a tool before dispatch because another MCP call owns its lock."""
+
+
+class BiliupMcpTransportError(BiliupMcpError):
+    """The localhost MCP transport failed or exceeded its bounded deadline."""
+
+
+class BiliupMcpTimeoutError(BiliupMcpTransportError):
+    pass
+
+
 class BiliupMcpClient:
     """Small localhost-only client for the Biliup app's modern MCP transport."""
 
@@ -30,7 +43,7 @@ class BiliupMcpClient:
         self._timeout = timeout
 
     @classmethod
-    def from_default_config(cls) -> "BiliupMcpClient":
+    def from_default_config(cls, *, timeout: float = 150.0) -> "BiliupMcpClient":
         app_data = os.environ.get("APPDATA")
         if not app_data:
             raise BiliupMcpError("APPDATA is unavailable; cannot locate Biliup MCP configuration")
@@ -41,7 +54,7 @@ class BiliupMcpClient:
             raise BiliupMcpError("Cannot read the local Biliup MCP token file") from exc
         if not token:
             raise BiliupMcpError("The local Biliup MCP token file is empty")
-        return cls(token)
+        return cls(token, timeout=timeout)
 
     def _post(self, port: int, method: str, params: dict[str, Any], *, name: str = "", timeout: float | None = None) -> Any:
         url = f"http://127.0.0.1:{port}{MCP_PATH}"
@@ -65,15 +78,40 @@ class BiliupMcpClient:
         if name:
             headers["Mcp-Name"] = name
         request = Request(url, data=payload, headers=headers, method="POST")
+        request_timeout = timeout if timeout is not None else self._timeout
         try:
-            with urlopen(request, timeout=timeout if timeout is not None else self._timeout) as response:
+            with urlopen(request, timeout=request_timeout) as response:
                 raw = response.read(1_048_577)
         except HTTPError as exc:
             if exc.code == 401:
                 raise BiliupMcpError("Biliup MCP rejected its local authentication token") from exc
             raise BiliupMcpError(f"Biliup MCP returned HTTP {exc.code}") from exc
-        except (TimeoutError, URLError, OSError) as exc:
-            raise BiliupMcpError("Biliup MCP is unavailable on the selected localhost port") from exc
+        except (TimeoutError, socket.timeout) as exc:
+            raise BiliupMcpTimeoutError(
+                f"Biliup MCP request timed out: method={method} tool={name or '-'} "
+                f"localhost_port={port} timeout_seconds={request_timeout:g}"
+            ) from exc
+        except URLError as exc:
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                raise BiliupMcpTimeoutError(
+                    f"Biliup MCP request timed out: method={method} tool={name or '-'} "
+                    f"localhost_port={port} timeout_seconds={request_timeout:g}"
+                ) from exc
+            cause = type(exc.reason).__name__
+            raise BiliupMcpTransportError(
+                f"Biliup MCP transport failed: method={method} tool={name or '-'} "
+                f"localhost_port={port} cause={cause}"
+            ) from exc
+        except OSError as exc:
+            if isinstance(exc, (TimeoutError, socket.timeout)):
+                raise BiliupMcpTimeoutError(
+                    f"Biliup MCP request timed out: method={method} tool={name or '-'} "
+                    f"localhost_port={port} timeout_seconds={request_timeout:g}"
+                ) from exc
+            raise BiliupMcpTransportError(
+                f"Biliup MCP transport failed: method={method} tool={name or '-'} "
+                f"localhost_port={port} cause={type(exc).__name__}"
+            ) from exc
         if len(raw) > 1_048_576:
             raise BiliupMcpError("Biliup MCP response exceeded 1 MiB")
         try:
@@ -115,6 +153,8 @@ class BiliupMcpClient:
                 (str(item.get("text") or "") for item in content if isinstance(item, dict)),
                 "MCP tool failed",
             )
+            if "请求未派发" in detail and "执行锁" in detail:
+                raise BiliupMcpBusyError(detail)
             raise BiliupMcpError(detail or "MCP tool failed")
         if "structuredContent" in result:
             return result["structuredContent"]

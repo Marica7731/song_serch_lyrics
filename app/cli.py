@@ -2590,8 +2590,30 @@ def _build_biliup_v3_context(
             if date_match:
                 source_dates[video_id] = date_match.group(1)
 
+    pending_exact_id_recovery = [
+        item
+        for item in source_date_recovery
+        if item.get("recovered_from") == "biliup_exact_video_id_source_lookup_pending"
+    ]
+    if source_manifest_path.is_file() and pending_exact_id_recovery and not normal_mapping_error:
+        for recovery in pending_exact_id_recovery:
+            _append_source_context_recovery(
+                source_root,
+                {
+                    "stage": "normal_source_mapping_missing_without_code_error",
+                    "video_id": recovery["video_id"],
+                    "source_name": recovery.get("source_name") or "",
+                    "normal_mapping_error": "",
+                    "fallback": "not attempted; timeline manifest and G:\\VTUBER mapping returned no date",
+                },
+            )
+        missing_ids = [item["video_id"] for item in pending_exact_id_recovery]
+        raise RuntimeError(
+            "时间线来源清单与 G:\\VTUBER 正常映射没有给出来源日期，且未捕获到映射代码错误；"
+            f"按约定不执行视频 ID 兜底：{missing_ids}"
+        )
+
     items = []
-    context_errors: list[dict[str, str]] = []
     for video_id in video_ids:
         clip_date = source_dates.get(video_id)
         item = {"videoId": video_id}
@@ -2605,7 +2627,7 @@ def _build_biliup_v3_context(
     arguments: dict[str, Any] = {"items": items}
     if uid is not None:
         arguments["uid"] = uid
-    client = BiliupMcpClient.from_default_config()
+    client = BiliupMcpClient.from_default_config(timeout=60.0)
 
     def _validated_context(value: Any, expected_ids: list[str]) -> dict[str, Any]:
         if not isinstance(value, dict):
@@ -2630,77 +2652,20 @@ def _build_biliup_v3_context(
         return value
 
     try:
-        context = _validated_context(
-            client.call_tool("get_batch_title_context", arguments),
-            [item["videoId"] for item in items],
-        )
-    except Exception as batch_error:  # noqa: BLE001 - recover each source independently, then require full coverage.
-        single_items = []
-        single_contexts = []
-        for item in items:
-            item_error: Exception | None = None
-            for attempt in range(1, 4):
-                try:
-                    single_arguments = {**arguments, "items": [item]}
-                    single_context = _validated_context(
-                        client.call_tool("get_batch_title_context", single_arguments),
-                        [item["videoId"]],
-                    )
-                    if single_context.get("items"):
-                        single_items.append(item)
-                        single_contexts.append(single_context)
-                    item_error = None
-                    break
-                except Exception as exc:  # noqa: BLE001 - retry this exact ID before reporting it.
-                    item_error = exc
-                    if attempt < 3:
-                        time.sleep(attempt)
-            if item_error is not None:
-                context_errors.append({
-                    "video_id": item["videoId"],
-                    "reason": (
-                        f"按视频 ID 回查/重试 3 次仍失败：{str(item_error)[:240]}"
-                        or str(batch_error)[:300]
-                    ),
-                })
-
-        if single_items:
-            matched_arguments = {**arguments, "items": single_items}
-            try:
-                context = _validated_context(
-                    client.call_tool("get_batch_title_context", matched_arguments),
-                    [item["videoId"] for item in single_items],
-                )
-            except Exception:  # noqa: BLE001 - individual verified contexts remain usable.
-                context = {
-                    "items": [
-                        item
-                        for single_context in single_contexts
-                        for item in single_context.get("items", [])
-                        if isinstance(item, dict)
-                    ],
-                    "naming_prompt": "\n\n".join(
-                        str(single_context.get("naming_prompt") or "").strip()
-                        for single_context in single_contexts
-                        if str(single_context.get("naming_prompt") or "").strip()
-                    ),
-                }
-        else:
-            context = {"items": [], "naming_prompt": ""}
+        raw_context = client.call_tool("get_batch_title_context", arguments)
+    except Exception as batch_error:  # noqa: BLE001 - do not multiply a transport/tool failure into per-source waits.
+        raise RuntimeError(
+            "V3 命名上下文批量 MCP 请求失败；本轮未逐来源重试，以免把一次超时放大成数十分钟串行等待。"
+            f"修复 MCP 后可从此只读检查点重试：{type(batch_error).__name__}: {str(batch_error)[:500]}"
+        ) from batch_error
 
     expected_ids = [item["videoId"] for item in items]
     try:
-        context = _validated_context(context, expected_ids)
+        context = _validated_context(raw_context, expected_ids)
     except Exception as exc:  # noqa: BLE001 - never build a partial V3 prompt.
-        if context_errors:
-            details = "; ".join(
-                f"{item['video_id']}: {item['reason']}" for item in context_errors
-            )
-            raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{details}") from exc
-        raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{exc}") from exc
-    if context_errors:
-        details = "; ".join(f"{item['video_id']}: {item['reason']}" for item in context_errors)
-        raise RuntimeError(f"V3 命名上下文未覆盖全部来源：{details}")
+        raise RuntimeError(
+            f"V3 命名上下文批量回执无效或未覆盖全部来源；不生成部分提示词：{exc}"
+        ) from exc
     context_items_by_id = {
         str(item.get("video_id") or "").strip(): item
         for item in context.get("items", [])

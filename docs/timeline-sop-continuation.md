@@ -39,6 +39,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### ASR → 私库提示词 → GPT
 
+- Timeline SOP 的 ASR wrapper 不再请求 Biliup V3 命名上下文；完整 V3 上下文由独立 GPT lane 根据运行清单与 `G:\VTUBER` 构建并验证。若 MCP 上下文请求超时，只恢复命名/GPT 阶段；不要因 ASR 子进程最终非零就重跑已经有完整 SRT 和来源提示词回执的 ASR。连续失败的计数、错误和下次重试时间保存在 `gpt_v3_context_retry_state.json`，以 15、30、60、120、240、300 秒退避并封顶；重启协调器时沿用该检查点。独立全文件夹识别入口仍默认启用 V3。
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - 分布式状态清单由多主机进度回调并发更新；原子 JSON 写入需串行并使用每次唯一的临时文件名，对 Windows 短暂共享冲突做有界即时重试。若某主机状态写入失败，先以任务 ID、可用带时间戳正文和 ASR 完整性回执对账；只补缺少有效正文的任务，不重复识别。
 - ASR 回执不完整时，续跑复用已落盘的低质量弱证据 SRT，并仅补跑没有可用 SRT 的任务；弱证据标记继续进入提示词。
