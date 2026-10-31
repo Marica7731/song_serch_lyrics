@@ -1,0 +1,106 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "pakFzV9mJDs",
+      "source_url": "https://www.youtube.com/watch?v=pakFzV9mJDs&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "お疲れ様でした:_はーと:\n-- song list --\n0:02:13    バラライカ / 月島きらり starring 久住小春（モーニング娘。）\n0:07:01    Together / あきよしふみえ\n0:13:06    DANZEN！ふたりはプリキュア / Mayumi Gojo\n0:18:22    ウィーアー! / きただにひろし\n0:24:22    departure / 小野正利\n0:30:20    今宵はHalloween Night! / ホロライブ/夜空メル/紫咲シオン/癒月ちょこ/潤羽るしあ\n0:36:27    ハイタッチ / 松本梨香&豊口めぐみ\n0:43:39    おどるポンポコリン / さくらももこ\n0:50:23    sweets parade / 髏々宮カルタ(花澤香菜)\n0:57:38    葛飾ラプソディー  / 堂島孝平\n1:03:38    ひとりぼっちじゃない / 宮澤和史\n1:11:51    ルーム No.4 / 超学生\n1:18:39    螺旋 - RASEN - / 9Lana\n1:25:54    きのこの唄 / きのこオールスターズ\n1:34:13    鯨 / Buzy\n1:39:59    Venus Say・・・ / Buzy\n1:50:07    雪の華 / 中島美嘉"
+        },
+        {
+          "text": ":_おつかれ: 配信お疲れ様でした。:_なでなで:\n00:20:17  172400\n00:55:42  172500\nおめでとう！ 🎉🎉🎉\n今日もありがとう！ :_はーと:\nおやすみー :_おねむ:"
+        },
+        {
+          "text": "歌枠配信ありがとうございました〜:_おつかれ:\n色々な話しを聴けて楽しかったよ"
+        },
+        {
+          "text": "今日の楽しいカラオケ配信ありがとうぅ～\nそしてお疲れ様でしたと Gute Nacht~ :_おねむ:"
+        },
+        {
+          "text": "配信お疲れ様でした\nいい夢を！"
+        },
+        {
+          "text": ":_おつかれ::_おつかれ::_おつかれ:楽しかった！\nバイオ4DXで観れたのいいな～映画館で観ようと思ったらもう終わってたんだよね:_ちーん:"
+        },
+        {
+          "text": ":_おつかれ::_おつかれ::_おつかれ:\n配信　ありがとう:_はーと:"
+        },
+        {
+          "text": "配信お疲れ様でした！\n楽しかった！:_はーと::_はーと:\nパッピ―ハロウィン！🎃"
+        },
+        {
+          "text": "お疲れ様でした！:_おつかれ:\nHappy Halloween！🎃"
+        },
+        {
+          "text": "お疲れ様でした~:_おつかれ::_はーと:🎃"
+        },
+        {
+          "text": "ありがとう〜今夜もすごく楽しかったよ！\nお疲れ様でした〜\nハッピーハロウィン！！:_はーと:"
+        },
+        {
+          "text": "2:02:14 ショートきちゃ〜:_はーと:可愛いぃ:_おたごり:\n楽しかったです！ハッピーハロウィン:_によによ:"
+        },
+        {
+          "text": "ハッピ―ハロウィン❤\n楽しかったです〜"
+        },
+        {
+          "text": "カラオケの配信をありがとうございます。❤❤"
+        },
+        {
+          "text": "配信お疲れ様でした～:_おつかれ::_なでなで::_はーと:"
+        },
+        {
+          "text": "お疲れ様でした:_おつかれ:ゆっくり寝てくださいね"
+        },
+        {
+          "text": "配信お疲れ様でした。明るい熱唱とトークが仕事でいろいろあってヘタったメンタルに響いた〜^_^\nおかげで何とかメンタルリセットして週末を迎えられそう〜ありがとう〜( ˘ω˘)ｽﾔｧ〜( ˘ω˘)ｽﾔｧ〜💤"
+        },
+        {
+          "text": "お疲れ様でした。👋👍👍"
+        },
+        {
+          "text": "(⁠*⁠ﾉ⁠・⁠ω⁠・⁠)⁠ﾉ⁠♫"
+        },
+        {
+          "text": "お疲れ様でした～！\n今夜も素敵な歌声をありがとうございました！\nゆっくり寝てくださいね～！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "U8-6pkEn9Ww",
+      "source_url": "https://www.youtube.com/watch?v=U8-6pkEn9Ww&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 7,
+      "comments": [
+        {
+          "text": "【セットリスト】\r\n0:14:20 01 花の塔 / さユり\r\n0:23:25 02 ブルーアンビエンス(feat. asmi) / Mrs. GREEN APPLE\r\n0:31:05 03 名前のない怪物 / EGOIST\r\n0:39:49 04 ずうっといっしょ / キタニタツヤ\r\n0:45:05 05 聖者の行進 / キタニタツヤ\r\n0:53:06 06 プロポーズ / なとり\r\n0:58:10 07 ハッピーラッキーチャッピー / あの\r\n1:05:24 08 ちゅ、多様性。 / あの\r\n1:11:02 09 IRIS OUT / 米津玄師\r\n1:15:05 10 JANE DOE / 米津玄師＆宇多田ヒカル\r\n1:20:44 11 Mela! / 緑黄色社会\r\n1:29:05 12 心予報 / Eve\r\n1:33:40 13 Watch me! / YOASOBI\r\n1:40:08 14 勇者 / YOASOBI\r\n1:49:37 15 lulu. / Mrs. GREEN APPLE\r\n1:57:16 16 晴る / ヨルシカ\r\n2:03:57 17 Anytime Anywhere / milet\r\n2:09:20 18 Sincerely / TRUE\r\n2:20:15 19 Brave Shine / Aimer\r\n2:29:48 20 僕は… / あたらよ\r\n2:36:08 21 斜陽 / ヨルシカ\r\n2:42:05 22 あいつら全員同窓会 / ずっと真夜中でいいのに。\r\n2:53:45 23 ハゼ馳せる果てるまで / ずっと真夜中でいいのに。\r\n3:02:08 24 残機 / ずっと真夜中でいいのに。\r\n3:09:20 25 SAD SONG / ちゃんみな\r\n3:19:55 26 ヨワネハキ feat.和ぬか, asmi / MAISONdes\r\n3:24:27 27 トウキョウ・シャンディ・ランデヴ feat. 花譜, ツミキ / MAISONdes\r\n3:29:35 28 SOUVENIR / BUMP OF CHICKEN\r\n3:41:25 29 ヴァンパイア(feat. 初音ミク) / DECO*27\r\n3:48:40 30 モニタリング(feat. 初音ミク) / DECO*27\r\n3:52:55 31 乙女解剖(feat. 初音ミク) / DECO*27\r\n3:57:50 32 チェリーポップ(feat. 初音ミク) / DECO*27\r\n4:02:00 33 明日の私に幸あれ / ナナヲアカリ\r\n4:06:53 34 クスシキ / Mrs. GREEN APPLE\r\n4:10:34 35 ダンスホール / Mrs. GREEN APPLE"
+        },
+        {
+          "text": "FGOも一旦お休み中で、歌枠もしばらくぶりだったけど……\nやっぱハルちゃんの色んな声を聞くと圧倒されるな\n素晴らしい歌声を持ってるよ、ハルちゃんは"
+        },
+        {
+          "text": ":_byebye:【タイムスタンプ】\n\nセットリスト\n［01］0:14:20  花の塔 / さユり\n［02］0:23:26  ブルーアンビエンス / Mrs. GREEN APPLE\n［03］0:30:58  名前のない怪物 / EGOIST\n［04］0:40:12  ずうっといっしょ / キタニタツヤ\n［05］0:45:07  聖者の行進 / キタニタツヤ\n［06］0:53:10  プロポーズ / なとり\n［07］0:57:58  ハッピーラッキーチャッピー / あの\n［08］1:05:21  ちゅ、多様性。 / あの\n［09］1:11:03  IRIS OUT / 米津玄師\n［10］1:15:05  JANE DOE / 米津玄師,宇多田ヒカル\n［11］1:21:08  Mela! / 緑黄色社会\n［12］1:29:00  心予報 / Eve\n［13］1:33:41  Watch me! / YOASOBI \n［14］1:40:13  勇者 / YOASOBI\n［15］1:49:41  lulu. / Mrs. GREEN APPLE\n［16］1:57:18  晴る / ヨルシカ\n［17］2:03:57  Anytime Anywhere / milet\n［18］2:09:21  Sincerely / TRUE\n［19］2:20:17  Brave Shine / Aimer\n［20］2:29:48  僕は… / あたらよ\n［21］2:36:08  斜陽 / ヨルシカ\n［22］2:42:06  あいつら全員同窓会 / ずっと真夜中でいいのに。\n［23］2:53:48  ハゼ馳せる果てるまで / ずっと真夜中でいいのに。\n［24］3:02:08  残機 / ずっと真夜中でいいのに。\n［25］3:09:25  SAD SONG / ちゃんみな\n［26］3:19:56  ヨワネハキ / MAISONdes\n［27］3:24:28  トウキョウ・シャンディ・ランデヴ / MAISONdes\n［28］3:29:37  SOUVENIR / BUMP OF CHICKEN\n［29］3:41:25  ヴァンパイア / DECO*27\n［30］3:48:42  モニタリング / DECO*27\n［31］3:52:55  乙女解剖 / DECO*27\n［32］3:57:52  チェリーポップ / DECO*27\n［33］4:02:00  明日の私に幸あれ / ナナヲアカリ\n［34］4:06:58  クスシキ / Mrs. GREEN APPLE\n［35］4:10:35  ダンスホール / Mrs. GREEN APPLE\n\n4:14:47 スパチャメンギフ読み"
+        },
+        {
+          "text": "ハルちゃん遅くまでお疲れ様でした\n寝落ち民です\nハルちゃんの歌を久しぶりに聴いて\n癒されました\nまた歌ってね( ¨̮ )\n:_penraito::_penraito::_penraito:"
+        },
+        {
+          "text": "ハルちゃんおつかれさま！☺️✨\nずっとずっと待ってたハルちゃんの歌を聴けてほんと嬉しかったよ！🥲🧭🪽✨\nSOUVENIRめちゃ良かったし、ハルちゃんが歌いたかった曲もたくさん聴けて嬉しかった！☺️☺️☺️\nなにより、楽しく歌って幸せそうなハルちゃんは、ずっと待ってた姿だったからほんとに嬉しかったよ！🥲✨\n幸せな歌枠をありがとう！ゆっくり休んでね！:_yatta::_matanne:"
+        },
+        {
+          "text": "Thanks for tonight's singing stream!"
+        },
+        {
+          "text": "[Setlist](ENG)\r\n0:14:20 01 Tower of flower / Sayuri\r\n0:23:25 02 Blue Ambience (feat. asmi) / Mrs. GREEN APPLE\r\n0:31:05 03 Monster Without a Name / EGOIST\r\n0:39:49 04 ALWAYS BE WITH YOU XD / Tatsuya Kitani\r\n0:45:05 05 When the weak go marching in / Tatsuya Kitani\r\n0:53:06 06 Propose / Natori\r\n0:58:10 07 Happy Lucky Chappy / ano\r\n1:05:24 08 Chu, Tayousei. ano (Titlemean Diversity)\r\n1:11:02 09 IRIS OUT / Kenshi Yonezu\r\n1:15:05 10 JANE DOE / Kenshi Yonezu, Hikaru Utada\r\n1:20:44 11 Mela! / Ryokuousyoku Shakai\r\n1:29:05 12 Heart Forecast / Eve\r\n1:33:40 13 Watch me! / Yoasobi\r\n1:40:08 14 The Brave / Yoasobi\r\n1:49:37 15 lulu. / Mrs. GREEN APPLE\r\n1:57:16 16 Sunny / Yorushika\r\n2:03:57 17 Anytime Anywhere / milet\r\n2:09:20 18 Sincerely / TRUE\r\n2:20:15 19 Brave Shine / Aimer\r\n2:29:48 20 I am... / Atarayo\r\n2:36:08 21 Setting Sun / Yorushika\r\n2:42:05 22 Inside Joke / ZUTOMAYO\r\n2:53:45 23 Haze Haseru Haterumade / ZUTOMAYO (Titlemean Rushing Onward Until The End)\r\n3:02:08 24 Time Left / ZUTOMAYO\r\n3:09:20 25 SAD SONG / CHANMINA\r\n3:19:55 26 Yowanehaki / MAISONdes\r\n3:24:27 27 Tokyo Shandy Rendez-vous / MAISONdes feat. KAFU, Tsumiki\r\n3:29:35 28 SOUVENIR / BUMP OF CHICKEN\r\n3:41:25 29 The Vampire feat. Hatsune Miku / DECO*27\r\n3:48:40 30 Monitoring feat. Hatsune Miku / DECO*27\r\n3:52:55 31 Otome Dissection feat. Hatsune Miku / DECO*27\r\n3:57:50 32 Cherry Pop feat. Hatsune Miku / DECO*27\r\n4:02:00 33 Good luck to me tomorrow / NANAOAKARI\r\n4:06:53 34 KUSUSHIKI / Mrs. GREEN APPLE\r\n4:10:34 35 Dance Hall / Mrs. GREEN APPLE"
+        }
+      ]
+    }
+  ]
+}
