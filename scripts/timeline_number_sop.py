@@ -1230,6 +1230,57 @@ def _gpt_v3_context_retry_delay(failure_count: int) -> float:
     return min(300.0, 15.0 * (2 ** min(attempt - 1, 5)))
 
 
+def _biliup_import_retry_delay(failure_count: int) -> float:
+    """Slow repeated Biliup readback failures without replaying ambiguous imports."""
+    attempt = max(1, int(failure_count))
+    return min(300.0, 15.0 * (2 ** min(attempt - 1, 5)))
+
+
+def _schedule_biliup_import_retry(
+    run_root: Path,
+    *,
+    video_id: str,
+    failure_count: int,
+    error: str,
+    retry_action: str,
+    now_epoch: float | None = None,
+) -> tuple[dict[str, Any], float]:
+    attempt = max(0, int(failure_count)) + 1
+    delay = _biliup_import_retry_delay(attempt)
+    now = time.time() if now_epoch is None else float(now_epoch)
+    next_retry_epoch = now + delay
+    state = {
+        "state": "retry_wait",
+        "video_id": video_id,
+        "consecutive_failures": attempt,
+        "retry_action": retry_action,
+        "last_failure_at": datetime.fromtimestamp(now).astimezone().isoformat(timespec="milliseconds"),
+        "next_retry_at": datetime.fromtimestamp(next_retry_epoch).astimezone().isoformat(timespec="milliseconds"),
+        "next_retry_epoch": next_retry_epoch,
+        "retry_delay_seconds": delay,
+        "error": str(error)[:1600],
+    }
+    _append_log(
+        run_root / "logs" / "automatic_resume.jsonl",
+        json.dumps(
+            {
+                "timestamp": _stamp(),
+                "event": "biliup_import_retry_scheduled",
+                "video_id": video_id,
+                "attempt": attempt,
+                "retry_in_seconds": delay,
+                "retry_action": retry_action,
+                "retry_policy": "persistent_exponential_backoff_capped_at_300_seconds",
+                "reason": str(error)[:1600],
+                "run_root": str(run_root),
+            },
+            ensure_ascii=False,
+        )
+        + "\n",
+    )
+    return state, delay
+
+
 def _is_gpt_v3_context_mcp_error(error: object) -> bool:
     return "V3 命名上下文批量 MCP 请求失败" in str(error)
 
@@ -3486,6 +3537,14 @@ def run_timeline_sop(
                 import_receipts[video_id] = saved
             elif saved.get("status") == "completed_all_parts_excluded" and video_id:
                 import_receipts[video_id] = saved
+            elif video_id:
+                retry_state = saved.get("coordinator_retry")
+                if isinstance(retry_state, dict) and retry_state.get("state") == "retry_wait":
+                    try:
+                        retry_epoch = float(retry_state.get("next_retry_epoch") or 0.0)
+                    except (TypeError, ValueError):
+                        retry_epoch = 0.0
+                    import_retry_after[video_id] = time.monotonic() + max(0.0, retry_epoch - time.time())
     if resume_manifest:
         run_meta = {
             **resume_manifest,
@@ -3901,15 +3960,62 @@ def run_timeline_sop(
                         "updated_at": _stamp(),
                         "error": import_error,
                         "automatic_retry": True,
-                        "next_retry_after_seconds": 3,
                     }
-                    import_retry_after[source_id] = now + 3.0
+                    prior_retry_state = previous_receipt.get("coordinator_retry")
+                    try:
+                        prior_failures = int(prior_retry_state.get("consecutive_failures") or 0) if isinstance(
+                            prior_retry_state, dict
+                        ) else 0
+                    except (TypeError, ValueError):
+                        prior_failures = 0
+                    previous_active_attempt = previous_receipt.get("active_attempt")
+                    if not isinstance(previous_active_attempt, dict):
+                        previous_active_attempt = {}
+                    retry_action = (
+                        "reconcile_only_until_live_session_and_queue_readback_proves_completion_or_absence"
+                        if status == "reconciliation_pending"
+                        or str(previous_active_attempt.get("state") or "")
+                        in {"requesting", "response_received"}
+                        else "retry_failed_before_dispatch"
+                    )
+                    retry_state, retry_delay = _schedule_biliup_import_retry(
+                        run_root,
+                        video_id=source_id,
+                        failure_count=prior_failures,
+                        error=import_error,
+                        retry_action=retry_action,
+                    )
+                    failed_receipt["coordinator_retry"] = retry_state
+                    failed_receipt["next_retry_after_seconds"] = retry_delay
+                    import_retry_after[source_id] = now + retry_delay
                     _atomic_json(receipt_path, failed_receipt)
-                    ledger.record("biliup_import", "running", f"source={source_id} 导入未完成，按实时回读与现存回执自动重试：{import_error}")
+                    ledger.record(
+                        "biliup_import",
+                        "running",
+                        f"source={source_id} 导入未完成；{retry_delay:g} 秒后按回执恢复，"
+                        f"action={retry_action}：{import_error}",
+                        next_action=(
+                            f"Retry {retry_action} for {source_id} in {retry_delay:g} seconds; do not replay an ambiguous import"
+                        ),
+                    )
                 else:
                     # The import function returns only after session and queue
                     # readback. A later progress-log failure must never rewrite
                     # that successful external action as an import failure.
+                    retry_state = receipt.get("coordinator_retry")
+                    if isinstance(retry_state, dict):
+                        receipt["coordinator_retry"] = {
+                            **retry_state,
+                            "state": "completed",
+                            "consecutive_failures": 0,
+                            "completed_at": _stamp(),
+                            "next_retry_at": None,
+                            "next_retry_epoch": None,
+                            "retry_delay_seconds": 0,
+                        }
+                        receipt["automatic_retry"] = False
+                        receipt["next_retry_after_seconds"] = 0
+                        _atomic_json(run_root / "biliup_imports" / f"{source_id}.json", receipt)
                     import_receipts[source_id] = receipt
                     try:
                         ledger.record(
@@ -4746,6 +4852,51 @@ def _import_source_files_with_mcp_restart_retry_locked(
 ) -> dict[str, Any]:
     """Resume after app restarts using live session/queue readbacks before replay."""
     from app.biliup_mcp import BiliupMcpError
+
+    receipt_path = run_root / "biliup_imports" / f"{video_id}.json"
+    saved_receipt = _read_json(receipt_path) or {}
+    saved_attempt = saved_receipt.get("active_attempt")
+    if not isinstance(saved_attempt, dict):
+        saved_attempt = {}
+    saved_attempt_state = str(saved_attempt.get("state") or "")
+    saved_attempt_tool = str(saved_attempt.get("tool") or "")
+    must_reconcile_first = (
+        saved_attempt_tool == "run_universal_import"
+        and saved_attempt_state in {"requesting", "response_received", "interrupted"}
+    ) or str(saved_receipt.get("status") or "") in {
+        "import_request_in_flight",
+        "reconciling",
+        "reconciliation_pending",
+    }
+    if must_reconcile_first:
+        files = _source_output_files(output_root, video_id, source_name)
+        reconciliation = _reconcile_dispatched_import(
+            uid=uid,
+            video_id=video_id,
+            files=files,
+            run_root=run_root,
+        )
+        if reconciliation.get("status") == "completed":
+            return reconciliation
+        if reconciliation.get("status") != "confirmed_absent":
+            raise BiliupMcpError(
+                "Biliup import is waiting for a fresh session/queue readback; no duplicate import was sent"
+            )
+        saved_attempt.update(
+            {
+                "state": "confirmed_absent_by_live_readback",
+                "finished_at": _stamp(),
+                "readback_count": reconciliation.get("readback_count"),
+            }
+        )
+        saved_receipt.update(
+            {
+                "status": "retrying_after_confirmed_absence",
+                "updated_at": _stamp(),
+                "active_attempt": saved_attempt,
+            }
+        )
+        _atomic_json(receipt_path, saved_receipt)
 
     deadline = time.monotonic() + MCP_STARTUP_RETRY_SECONDS
     attempt = 0

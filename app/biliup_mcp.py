@@ -34,7 +34,7 @@ class BiliupMcpTimeoutError(BiliupMcpTransportError):
 class BiliupMcpClient:
     """Small localhost-only client for the Biliup app's modern MCP transport."""
 
-    def __init__(self, token: str, *, port: int | None = None, timeout: float = 150.0):
+    def __init__(self, token: str, *, port: int | None = None, timeout: float = 60.0):
         token = str(token or "").strip()
         if not token:
             raise BiliupMcpError("Biliup MCP token is empty")
@@ -43,7 +43,7 @@ class BiliupMcpClient:
         self._timeout = timeout
 
     @classmethod
-    def from_default_config(cls, *, timeout: float = 150.0) -> "BiliupMcpClient":
+    def from_default_config(cls, *, timeout: float = 60.0) -> "BiliupMcpClient":
         app_data = os.environ.get("APPDATA")
         if not app_data:
             raise BiliupMcpError("APPDATA is unavailable; cannot locate Biliup MCP configuration")

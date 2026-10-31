@@ -24,6 +24,12 @@ class _Response:
 
 
 class BiliupMcpClientTests(unittest.TestCase):
+    def test_default_tool_timeout_matches_bounded_app_mcp_deadline(self):
+        self.assertEqual(BiliupMcpClient("test-token")._timeout, 60.0)
+        with patch.dict("os.environ", {"APPDATA": r"C:\\biliup-test"}):
+            with patch("app.biliup_mcp.Path.read_text", return_value="test-token"):
+                self.assertEqual(BiliupMcpClient.from_default_config()._timeout, 60.0)
+
     def test_call_tool_uses_local_modern_mcp_contract_and_unwraps_content(self):
         captured = {}
 

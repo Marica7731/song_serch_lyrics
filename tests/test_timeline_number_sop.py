@@ -764,6 +764,122 @@ def test_gpt_v3_context_retry_state_persists_across_process_restart(tmp_path: Pa
     assert events.count('"event": "gpt_v3_context_retry_scheduled"') == 2
 
 
+def test_biliup_import_retry_state_persists_and_keeps_ambiguous_dispatch_readback_only(tmp_path: Path):
+    run_root = tmp_path / "run"
+    (run_root / "logs").mkdir(parents=True)
+    (run_root / "biliup_imports").mkdir()
+    now = datetime(2026, 10, 31, tzinfo=timezone.utc).timestamp()
+
+    first, first_delay = timeline_sop._schedule_biliup_import_retry(
+        run_root,
+        video_id="abcdefghijk",
+        failure_count=0,
+        error="Biliup MCP request timed out",
+        retry_action="reconcile_only_until_live_session_and_queue_readback_proves_completion_or_absence",
+        now_epoch=now,
+    )
+    receipt_path = run_root / "biliup_imports" / "abcdefghijk.json"
+    timeline_sop._atomic_json(receipt_path, {"video_id": "abcdefghijk", "coordinator_retry": first})
+    persisted = json.loads(receipt_path.read_text(encoding="utf-8"))["coordinator_retry"]
+    second, second_delay = timeline_sop._schedule_biliup_import_retry(
+        run_root,
+        video_id="abcdefghijk",
+        failure_count=persisted["consecutive_failures"],
+        error="Biliup MCP request timed out",
+        retry_action=first["retry_action"],
+        now_epoch=now + 1_000.0,
+    )
+
+    assert first_delay == 15.0
+    assert second_delay == 30.0
+    assert second["consecutive_failures"] == 2
+    assert second["retry_action"].startswith("reconcile_only")
+    events = (run_root / "logs" / "automatic_resume.jsonl").read_text(encoding="utf-8")
+    assert events.count('"event": "biliup_import_retry_scheduled"') == 2
+
+
+def test_biliup_resume_reconciles_ambiguous_dispatch_before_any_new_import(tmp_path: Path, monkeypatch):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    run_root = tmp_path / "run"
+    receipt_dir = run_root / "biliup_imports"
+    receipt_dir.mkdir(parents=True)
+    receipt_path = receipt_dir / f"{VIDEO_ID}.json"
+    timeline_sop._atomic_json(
+        receipt_path,
+        {
+            "video_id": VIDEO_ID,
+            "uid": 88,
+            "status": "reconciliation_pending",
+            "expected_template": "template",
+            "active_attempt": {"tool": "run_universal_import", "state": "requesting"},
+        },
+    )
+    reconciliations = []
+
+    def pending_readback(**kwargs):
+        reconciliations.append(kwargs["video_id"])
+        return {"status": "reconciliation_pending", "detail": "MCP readback timed out"}
+
+    monkeypatch.setattr(timeline_sop, "_reconcile_dispatched_import", pending_readback)
+    monkeypatch.setattr(
+        timeline_sop,
+        "_import_source_files",
+        lambda *_args, **_kwargs: pytest.fail("ambiguous import must never be replayed before readback"),
+    )
+
+    with pytest.raises(BiliupMcpError, match="no duplicate import was sent"):
+        timeline_sop._import_source_files_with_mcp_restart_retry(
+            88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
+        )
+
+    assert reconciliations == [VIDEO_ID]
+    assert json.loads(receipt_path.read_text(encoding="utf-8"))["active_attempt"]["state"] == "requesting"
+
+
+def test_biliup_resume_may_replay_only_after_live_readback_confirms_absence(tmp_path: Path, monkeypatch):
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir()
+    (source_folder / f"V1-0001_{Path(source_name).stem}.mp4").write_bytes(b"part one")
+    run_root = tmp_path / "run"
+    receipt_dir = run_root / "biliup_imports"
+    receipt_dir.mkdir(parents=True)
+    receipt_path = receipt_dir / f"{VIDEO_ID}.json"
+    timeline_sop._atomic_json(
+        receipt_path,
+        {
+            "video_id": VIDEO_ID,
+            "uid": 88,
+            "status": "reconciliation_pending",
+            "expected_template": "template",
+            "active_attempt": {"tool": "run_universal_import", "state": "requesting"},
+        },
+    )
+    monkeypatch.setattr(
+        timeline_sop,
+        "_reconcile_dispatched_import",
+        lambda **_kwargs: {"status": "confirmed_absent", "readback_count": 3},
+    )
+    seen_attempts = []
+
+    def import_after_absence(*_args, **_kwargs):
+        saved = json.loads(receipt_path.read_text(encoding="utf-8"))
+        seen_attempts.append(saved["active_attempt"]["state"])
+        return {"status": "completed", "session_id": "session"}
+
+    monkeypatch.setattr(timeline_sop, "_import_source_files", import_after_absence)
+
+    result = timeline_sop._import_source_files_with_mcp_restart_retry(
+        88, VIDEO_ID, tmp_path, source_name, 1, "2026-10-10", run_root
+    )
+
+    assert result["status"] == "completed"
+    assert seen_attempts == ["confirmed_absent_by_live_readback"]
+
+
 def test_biliup_terminal_time_uses_verified_source_readbacks(tmp_path: Path):
     run_root = tmp_path / "run"
     (run_root / "biliup_imports").mkdir(parents=True)
