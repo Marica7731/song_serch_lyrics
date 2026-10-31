@@ -1,0 +1,24 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "9OAKVmvW0f8",
+      "source_url": "https://www.youtube.com/watch?v=9OAKVmvW0f8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "0:00 待機\n5:41 わこチョま\n\n16:22 鬼の宴\n20:38 Happy Halloween\n27:58 ヴァンパイア\n33:30 ヴィラン\n38:53 Happy Halloween\n\n45:03 リードコントロール\n48:11 メズマライザー\n51:15 ブリキノダンス\n55:51 Happy Halloween\n1:03:56 残響散歌\n\n1:10:11 KING\n1:14:38 trick and treat\n1:20:09 ヤラララ\n1:27:35 Mrs.Pumpkinの滑稽な夢\n1:33:31 ビビデバ\n\n1:37:47 コネクト\n1:43:00 おジャ魔女カーニバル\n1:48:14 魔法少女とチョコレゐト\n1:52:51 怪物\n1:57:31 唱\n\n2:01:36 おっチョまでした！"
+        },
+        {
+          "text": "用事あって見れなかったから後でアーカイブ見る！めっちゃ楽しみ！"
+        },
+        {
+          "text": "配信お疲れ様です！ハッピーハロウィン！"
+        }
+      ]
+    }
+  ]
+}
