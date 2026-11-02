@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from contextlib import contextmanager
 import json
 import os
@@ -34,6 +35,10 @@ SOURCE_SETTLE_AFTER_RENDER_SECONDS = 45.0
 MAIN_POLL_SECONDS = 1.0
 
 BILIUP_IMPORT_LOCK = threading.Lock()
+BILIUP_APP_START_LOCK = threading.Lock()
+BILIUP_APP_DEFAULT_EXE = Path(r"E:\biliup-app\biliup-app.exe")
+BILIUP_APP_STARTUP_TIMEOUT_SECONDS = 20.0
+BILIUP_APP_STARTUP_POLL_SECONDS = 0.5
 MCP_STARTUP_RETRY_SECONDS = 10 * 60.0
 MCP_STARTUP_RETRY_INTERVAL_SECONDS = 2.0
 MCP_DISCOVERY_MISS = "No running Biliup MCP server found on localhost ports 8765-8780"
@@ -1653,6 +1658,180 @@ def _select_account(client: Any) -> int:
             f"Expected one non-expired Bilibili account for this automatic import; found {len(eligible)}"
         )
     return int(eligible[0]["uid"])
+
+
+def _biliup_app_process_running() -> bool | None:
+    """Return the Windows app process state, or None when it cannot be checked."""
+    if sys.platform != "win32":
+        return None
+    try:
+        result = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq biliup-app.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        try:
+            row = next(csv.reader([line]))
+        except (csv.Error, StopIteration):
+            continue
+        if row and row[0].strip().casefold() == "biliup-app.exe":
+            return True
+    return False
+
+
+def _record_biliup_app_recovery(run_root: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    receipt = {"timestamp": _stamp(), **payload}
+    _atomic_json(run_root / "biliup_mcp_app_recovery.json", receipt)
+    _append_log(
+        run_root / "logs" / "biliup_mcp_app_recovery.jsonl",
+        json.dumps(receipt, ensure_ascii=False) + "\n",
+    )
+    return receipt
+
+
+def _ensure_biliup_app_running(client: Any, run_root: Path) -> dict[str, Any]:
+    """Start the installed Biliup app only when MCP and the app process are both absent."""
+    from app.biliup_mcp import BiliupMcpError
+
+    def record(state: str, **fields: Any) -> dict[str, Any]:
+        return _record_biliup_app_recovery(
+            run_root, {"state": state, "app_started": False, **fields}
+        )
+
+    def discover_port() -> int | None:
+        try:
+            return int(client._discover_port())
+        except BiliupMcpError as exc:
+            if MCP_DISCOVERY_MISS not in str(exc):
+                raise
+            return None
+
+    port = discover_port()
+    if port is not None:
+        return record("mcp_ready", port=port)
+
+    with BILIUP_APP_START_LOCK:
+        # Another timeline worker may have started the app while this one waited.
+        port = discover_port()
+        if port is not None:
+            return record("mcp_ready", port=port)
+
+        process_state = _biliup_app_process_running()
+        if process_state is None:
+            return record(
+                "app_process_state_unavailable",
+                detail="Cannot safely determine whether biliup-app.exe is already running",
+            )
+        if process_state:
+            return record(
+                "app_running_mcp_not_ready",
+                detail="The app process exists; do not launch a duplicate, keep retrying MCP discovery",
+            )
+
+        executable = Path(os.environ.get("BILIUP_APP_EXE") or BILIUP_APP_DEFAULT_EXE).expanduser()
+        if not executable.is_file():
+            return record("app_executable_missing", executable=str(executable))
+        if sys.platform != "win32":
+            return record("unsupported_platform", executable=str(executable))
+
+        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+        try:
+            process = subprocess.Popen(
+                [str(executable)],
+                cwd=str(executable.parent),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=creationflags,
+            )
+        except OSError as exc:
+            return record(
+                "app_launch_failed",
+                executable=str(executable),
+                error=f"{type(exc).__name__}: {exc}",
+            )
+
+        deadline = time.monotonic() + BILIUP_APP_STARTUP_TIMEOUT_SECONDS
+        while True:
+            try:
+                port = discover_port()
+            except BiliupMcpError as exc:
+                return _record_biliup_app_recovery(
+                    run_root,
+                    {
+                        "state": "mcp_discovery_failed",
+                        "app_started": True,
+                        "executable": str(executable),
+                        "pid": process.pid,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    },
+                )
+            if port is not None:
+                return _record_biliup_app_recovery(
+                    run_root,
+                    {
+                        "state": "mcp_ready",
+                        "port": port,
+                        "app_started": True,
+                        "executable": str(executable),
+                        "pid": process.pid,
+                    },
+                )
+            return_code = process.poll()
+            if return_code is not None:
+                return _record_biliup_app_recovery(
+                    run_root,
+                    {
+                        "state": "app_exited_before_mcp_ready",
+                        "app_started": True,
+                        "executable": str(executable),
+                        "pid": process.pid,
+                        "return_code": return_code,
+                    },
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return _record_biliup_app_recovery(
+                    run_root,
+                    {
+                        "state": "mcp_startup_timeout",
+                        "app_started": True,
+                        "executable": str(executable),
+                        "pid": process.pid,
+                        "timeout_seconds": BILIUP_APP_STARTUP_TIMEOUT_SECONDS,
+                    },
+                )
+            time.sleep(min(BILIUP_APP_STARTUP_POLL_SECONDS, remaining))
+
+
+def _select_account_with_app_recovery(run_root: Path) -> int:
+    from app.biliup_mcp import BiliupMcpClient, BiliupMcpError
+
+    client = BiliupMcpClient.from_default_config()
+    try:
+        return _select_account(client)
+    except BiliupMcpError as exc:
+        if MCP_DISCOVERY_MISS not in str(exc):
+            raise
+        recovery = _ensure_biliup_app_running(client, run_root)
+        if recovery.get("state") != "mcp_ready":
+            raise BiliupMcpError(
+                f"{exc}; automatic Biliup app recovery state={recovery.get('state') or 'unknown'}"
+            ) from exc
+        return _select_account(client)
 
 
 def _source_output_folder(output_root: Path, source_name: str) -> Path:
@@ -3714,10 +3893,7 @@ def run_timeline_sop(
             )
 
         def select_account() -> int:
-            from app.biliup_mcp import BiliupMcpClient
-
-            client = BiliupMcpClient.from_default_config()
-            return _select_account(client)
+            return _select_account_with_app_recovery(run_root)
 
         future_account = None if imports_reusable_at_start else executor.submit(select_account)
 
@@ -4900,6 +5076,7 @@ def _import_source_files_with_mcp_restart_retry_locked(
 
     deadline = time.monotonic() + MCP_STARTUP_RETRY_SECONDS
     attempt = 0
+    app_recovery_checked = False
     while True:
         try:
             with BILIUP_IMPORT_LOCK:
@@ -5005,6 +5182,27 @@ def _import_source_files_with_mcp_restart_retry_locked(
                 }
             )
             _atomic_json(receipt_path, receipt)
+            if not app_recovery_checked:
+                app_recovery_checked = True
+                try:
+                    from app.biliup_mcp import BiliupMcpClient
+
+                    recovery = _ensure_biliup_app_running(
+                        BiliupMcpClient.from_default_config(), run_root
+                    )
+                    retry_history[-1]["app_recovery_state"] = recovery.get("state")
+                    receipt["retry_history"] = retry_history
+                    receipt["updated_at"] = _stamp()
+                    _atomic_json(receipt_path, receipt)
+                    if recovery.get("state") == "mcp_ready":
+                        continue
+                except BiliupMcpError as recovery_error:
+                    retry_history[-1]["app_recovery_error"] = (
+                        f"{type(recovery_error).__name__}: {recovery_error}"
+                    )
+                    receipt["retry_history"] = retry_history
+                    receipt["updated_at"] = _stamp()
+                    _atomic_json(receipt_path, receipt)
             time.sleep(min(MCP_STARTUP_RETRY_INTERVAL_SECONDS, remaining))
 
 

@@ -2878,6 +2878,13 @@ def run_distributed_audio_asr(
             event.setdefault("timestamp", time.time())
             host = str(event.get("host") or "coordinator")
             with manifest_lock:
+                if host in assignments:
+                    snapshot = run_manifest.setdefault("hosts", {}).setdefault(host, {})
+                    for counter in ("completed", "failed"):
+                        if event.get(counter) is not None:
+                            event[counter] = max(
+                                int(event[counter]), int(snapshot.get(counter) or 0)
+                            )
                 try:
                     with events_path.open("a", encoding="utf-8") as event_stream:
                         event_stream.write(json.dumps(event, ensure_ascii=False) + "\n")
@@ -3742,6 +3749,8 @@ def run_distributed_audio_asr(
                 completed_before = int(host_runtime[host]["completed"])
                 failed_before = int(host_runtime[host]["failed"])
                 batch_planned = len(batch)
+                batch_progress_floor = {"completed": 0, "failed": 0}
+                active_batch_task_ids: set[str] = set()
                 with queue_lock:
                     state = host_runtime[host]
                     state["batch_task_ids"] = [str(task["task_id"]) for task in batch]
@@ -3762,11 +3771,14 @@ def run_distributed_audio_asr(
                         with queue_lock:
                             state = host_runtime[host]
                             if event_name in {"task_started", "task_retry"}:
+                                active_batch_task_ids.add(event_task_id)
                                 state["current_task_id"] = event_task_id
                                 state["current_task_started_monotonic"] = time.monotonic()
                                 state["batch_inference_started"] = True
-                            elif event_task_id not in state["batch_completed_task_ids"]:
-                                state["batch_completed_task_ids"].append(event_task_id)
+                            else:
+                                active_batch_task_ids.discard(event_task_id)
+                                if event_task_id not in state["batch_completed_task_ids"]:
+                                    state["batch_completed_task_ids"].append(event_task_id)
                                 if state.get("current_task_id") == event_task_id:
                                     state["current_task_id"] = ""
                                     state["current_task_started_monotonic"] = None
@@ -3778,6 +3790,10 @@ def run_distributed_audio_asr(
                         local_failed = max(0, local_failed - failed_before)
                     local_completed = min(batch_planned, max(0, local_completed))
                     local_failed = min(batch_planned, max(0, local_failed))
+                    local_completed = max(batch_progress_floor["completed"], local_completed)
+                    local_failed = max(batch_progress_floor["failed"], local_failed)
+                    batch_progress_floor["completed"] = local_completed
+                    batch_progress_floor["failed"] = local_failed
                     queue_remaining, queue_audio_seconds = _queue_snapshot()
                     event.update(
                         {
@@ -3788,6 +3804,7 @@ def run_distributed_audio_asr(
                             "completed": completed_before + local_completed,
                             "failed": failed_before + local_failed,
                             "assigned_task_ids": list(assignments[host]),
+                            "current_task_ids": sorted(active_batch_task_ids),
                             "queue_remaining": queue_remaining,
                             "queue_audio_seconds": round(queue_audio_seconds, 3),
                             "estimated_audio_seconds_per_second": host_runtime[host]["rate"],
@@ -3960,6 +3977,7 @@ def run_distributed_audio_asr(
                         "estimated_audio_seconds_per_second": state["rate"],
                         "throughput_basis": state["rate_basis"],
                         "assigned_task_ids": list(assignments[host]),
+                        "current_task_ids": [],
                         "queue_remaining": queue_remaining,
                         "queue_audio_seconds": round(queue_audio_seconds, 3),
                         "chunk_work_target_seconds": round(

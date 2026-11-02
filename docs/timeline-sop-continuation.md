@@ -22,6 +22,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### Resolve → Biliup
 
+- 账号读取或导入预检报告 `No running Biliup MCP server found on localhost ports 8765-8780` 时，协调器只在确认 `biliup-app.exe` 进程不存在后才启动 `E:\biliup-app\biliup-app.exe`（或 `BILIUP_APP_EXE`），等待 MCP 最多 20 秒，再重试原来的只读账号读取/未派发预检。进程已存在但 MCP 未就绪时不启动副本，继续同一 lane 的有限重试。检查 `<run-root>\biliup_mcp_app_recovery.json` 与 `logs\biliup_mcp_app_recovery.jsonl`。自动启动不触发验证码、上传控制或投稿；若导入请求曾派发或状态不明，仍须先做实时稿件/队列回读，不能直接重发。
 - MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
 - 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
@@ -42,6 +43,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - Timeline SOP 的 ASR wrapper 不再请求 Biliup V3 命名上下文；完整 V3 上下文由独立 GPT lane 根据运行清单与 `G:\VTUBER` 构建并验证。若 MCP 上下文请求超时，只恢复命名/GPT 阶段；不要因 ASR 子进程最终非零就重跑已经有完整 SRT 和来源提示词回执的 ASR。连续失败的计数、错误和下次重试时间保存在 `gpt_v3_context_retry_state.json`，以 15、30、60、120、240、300 秒退避并封顶；重启协调器时沿用该检查点。独立全文件夹识别入口仍默认启用 V3。
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - 分布式状态清单由多主机进度回调并发更新；原子 JSON 写入需串行并使用每次唯一的临时文件名，对 Windows 短暂共享冲突做有界即时重试。若某主机状态写入失败，先以任务 ID、可用带时间戳正文和 ASR 完整性回执对账；只补缺少有效正文的任务，不重复识别。
+- 主机完成/失败计数在每批内单调递增，`current_task_ids` 依据 `task_started`、`task_retry`、`task_finished` 事件维护。旧运行若出现心跳计数低于此前逐曲完成事件，以同一 job 的有序事件日志核对，不把展示计数回退当作任务重新开始，也不据此重派。
 - ASR 回执不完整时，续跑复用已落盘的低质量弱证据 SRT，并仅补跑没有可用 SRT 的任务；弱证据标记继续进入提示词。
 - Mac worker 已返回批次结果但本地归档未完成时，只重试同一远端结果回读：常驻会话与单次 worker 的单次 SSH tar 读取均限 30 秒，失败立即无次数上限重试，不重复 ASR。远端批次目录须保留到非空归档及 `result.json`/revision 核验通过；回读未确认时不能清理远端结果或把该批任务重新派发。
 - MOSS 单曲时限按同一运行时此前首轮成功样本的加权 RTF 计算，预算为当前音频的预计推理秒数乘 2，冷启动默认最多 300 秒；只有实际超时才允许同一输入重试一次，第二次超时记终态。弱质量、已有 SRT 或单纯缺时间戳不触发重识别。ASR 包装进程与父级批次协调器不设自动尝试次数上限。进程失败、超时或无正文结果都从同一运行目录持续恢复，只补缺少可用 SRT 的输入并复用已完成结果；检查点失败、超时或无正文后立即从同一检查点续跑，不设尝试次数上限或退避。ASR lane 仅在完整性校验通过的终态回执到达后完成，未完成时不发布/提交 GPT；任何失败或跳过都不能作为完成。
@@ -68,6 +70,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 - `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\dopus_launcher_console.log`：DOpus 启动器完整标准输出、标准错误和退出码，适用于黑框快速关闭后的排查。
 - `<run-root>\timeline_sop_events.jsonl`：逐阶段、带时间的状态和下一步。
+- `<run-root>\biliup_mcp_app_recovery.json` 与 `logs\biliup_mcp_app_recovery.jsonl`：Biliup 应用是否已存在、是否启动及 MCP 就绪/超时回执；不含账号凭据。
 - `<run-root>\timeline_sop_failure.log`：未处理异常的完整堆栈。
 - `<run-root>\batch_manifest_sync_receipt.json`：续跑后父批次汇总同步结果。
 - `<run-root>\logs\resolve_render_worker.log`：Resolve 导出与渲染 worker 输出。

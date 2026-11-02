@@ -1180,6 +1180,110 @@ class DistributedAsrTests(unittest.TestCase):
         self.assertFalse(hasattr(distributed, "MAC_AUDIO_PER_WALL_SECOND"))
         self.assertFalse(hasattr(distributed, "WINDOWS_TARGET_FINISH_RATIO"))
 
+    def test_host_progress_does_not_regress_on_stale_heartbeat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work_root = root / "work"
+            files = []
+            for index in range(1, 4):
+                audio = work_root / "video" / f"V1-{index:04d}_aaa11111111.wav"
+                _write_wav(audio, index)
+                files.append(str(audio))
+
+            def complete_batch(tasks, **kwargs):
+                callback = kwargs["progress_callback"]
+                ids = [str(task["task_id"]) for task in tasks]
+                callback(
+                    {
+                        "event": "task_started",
+                        "host": "windows",
+                        "task_id": ids[0],
+                        "planned": len(tasks),
+                        "completed": 0,
+                        "failed": 0,
+                    }
+                )
+                callback(
+                    {
+                        "event": "task_started",
+                        "host": "windows",
+                        "task_id": ids[1],
+                        "planned": len(tasks),
+                        "completed": 0,
+                        "failed": 0,
+                    }
+                )
+                callback(
+                    {
+                        "event": "task_finished",
+                        "host": "windows",
+                        "task_id": ids[0],
+                        "planned": len(tasks),
+                        "completed": 1,
+                        "failed": 0,
+                    }
+                )
+                callback(
+                    {
+                        "event": "heartbeat",
+                        "host": "windows",
+                        "planned": len(tasks),
+                        "completed": 0,
+                        "failed": 0,
+                        "current_task_ids": [],
+                    }
+                )
+                for task in tasks:
+                    _write_usable_srt(Path(task["srt_path"]))
+                return {
+                    "planned": len(tasks),
+                    "completed": len(tasks),
+                    "failed": 0,
+                    "completed_task_ids": ids,
+                    "evidence_task_ids": ids,
+                    "attempted_task_ids": ids,
+                }
+
+            with mock.patch.object(distributed, "run_windows_tasks", side_effect=complete_batch), mock.patch.object(
+                distributed, "DYNAMIC_BATCH_MAX_TASKS", 3
+            ):
+                result = distributed.run_distributed_audio_asr(
+                    {"aaa11111111": files},
+                    work_root=work_root,
+                    repo_root=root,
+                    model_specs=[],
+                    device="cuda",
+                    config_path=None,
+                    config_overrides=None,
+                    primary_label="whisper_transformers.ja_760m",
+                    windows_workers=1,
+                    remote_mode="off",
+                )
+
+            events = [
+                json.loads(line)
+                for line in (work_root / "distributed_asr_events.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line.strip()
+            ]
+            completed_counts = [
+                int(event["completed"])
+                for event in events
+                if event.get("host") == "windows"
+                and event.get("batch") is not None
+                and event.get("completed") is not None
+            ]
+
+            self.assertEqual(result["status"], "complete")
+            self.assertGreaterEqual(len(completed_counts), 3, f"events={events!r}")
+            self.assertEqual(completed_counts, sorted(completed_counts))
+            heartbeat = next(event for event in events if event.get("event") == "heartbeat")
+            started = [event for event in events if event.get("event") == "task_started"]
+            self.assertEqual(heartbeat["current_task_ids"], [started[1]["task_id"]])
+            manifest = json.loads((work_root / distributed.RUN_MANIFEST_NAME).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["hosts"]["windows"]["completed"], 3)
+
     def test_throughput_history_is_ignored_when_it_belongs_to_another_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -6274,6 +6274,98 @@ def test_biliup_import_uses_preview_route_and_verifies_queue_without_submission(
     assert not any(name in {"submit_session", "set_session_auto_submit"} for name in names)
 
 
+def test_biliup_app_starts_when_mcp_and_app_process_are_absent(tmp_path: Path, monkeypatch):
+    class FakeProcess:
+        pid = 4321
+
+        def poll(self):
+            return None
+
+    class DiscoveringClient:
+        def __init__(self):
+            self.discoveries = 0
+
+        def _discover_port(self):
+            self.discoveries += 1
+            if self.discoveries < 3:
+                raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
+            return 8765
+
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    executable = tmp_path / "biliup-app.exe"
+    executable.write_bytes(b"test executable placeholder")
+    client = DiscoveringClient()
+    launches = []
+
+    monkeypatch.setattr(timeline_sop.sys, "platform", "win32")
+    monkeypatch.setattr(timeline_sop, "BILIUP_APP_DEFAULT_EXE", executable)
+    monkeypatch.setattr(timeline_sop, "_biliup_app_process_running", lambda: False)
+    monkeypatch.setattr(timeline_sop, "BILIUP_APP_STARTUP_TIMEOUT_SECONDS", 0.1)
+    monkeypatch.setattr(
+        timeline_sop.subprocess,
+        "Popen",
+        lambda *args, **kwargs: (launches.append((args, kwargs)) or FakeProcess()),
+    )
+
+    receipt = timeline_sop._ensure_biliup_app_running(client, run_root)
+
+    assert receipt["state"] == "mcp_ready"
+    assert receipt["app_started"] is True
+    assert receipt["port"] == 8765
+    assert len(launches) == 1
+    assert launches[0][0][0] == [str(executable)]
+    saved = json.loads((run_root / "biliup_mcp_app_recovery.json").read_text(encoding="utf-8"))
+    assert saved["state"] == "mcp_ready"
+    assert saved["pid"] == 4321
+
+
+def test_biliup_app_recovery_does_not_launch_duplicate_running_process(tmp_path: Path, monkeypatch):
+    class MissingMcpClient:
+        def _discover_port(self):
+            raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
+
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    monkeypatch.setattr(timeline_sop.sys, "platform", "win32")
+    monkeypatch.setattr(timeline_sop, "_biliup_app_process_running", lambda: True)
+    monkeypatch.setattr(
+        timeline_sop.subprocess,
+        "Popen",
+        lambda *_args, **_kwargs: pytest.fail("must not launch a second Biliup app"),
+    )
+
+    receipt = timeline_sop._ensure_biliup_app_running(MissingMcpClient(), run_root)
+
+    assert receipt["state"] == "app_running_mcp_not_ready"
+    assert receipt["app_started"] is False
+
+
+def test_account_selection_retries_after_automatic_biliup_app_start(tmp_path: Path, monkeypatch):
+    client = object()
+    calls = 0
+
+    def select(_client):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
+        return 88
+
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: client)
+    monkeypatch.setattr(timeline_sop, "_select_account", select)
+    monkeypatch.setattr(
+        timeline_sop,
+        "_ensure_biliup_app_running",
+        lambda _client, _run_root: {"state": "mcp_ready", "port": 8765, "app_started": True},
+    )
+
+    assert timeline_sop._select_account_with_app_recovery(run_root) == 88
+    assert calls == 2
+
+
 def test_biliup_import_retries_only_when_mcp_restart_prevents_discovery(tmp_path: Path, monkeypatch):
     source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
     source_folder = tmp_path / Path(source_name).stem
@@ -6294,6 +6386,11 @@ def test_biliup_import_retries_only_when_mcp_restart_prevents_discovery(tmp_path
             return client.call_tool(name, arguments)
 
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: RestartingClient())
+    monkeypatch.setattr(
+        timeline_sop,
+        "_ensure_biliup_app_running",
+        lambda *_args: {"state": "mcp_ready", "port": 8765, "app_started": False},
+    )
     monkeypatch.setattr(timeline_sop.time, "sleep", lambda _seconds: None)
 
     receipt = timeline_sop._import_source_files_with_mcp_restart_retry(
@@ -6342,6 +6439,12 @@ def test_biliup_discovery_wait_releases_shared_import_lock(tmp_path: Path, monke
         checked_waits += 1
 
     monkeypatch.setattr(BiliupMcpClient, "from_default_config", lambda: RestartingClient())
+    recovery_checks = []
+    monkeypatch.setattr(
+        timeline_sop,
+        "_ensure_biliup_app_running",
+        lambda *_args: (recovery_checks.append(True) or {"state": "app_running_mcp_not_ready"}),
+    )
     monkeypatch.setattr(timeline_sop.time, "sleep", check_lock_is_free)
 
     receipt = timeline_sop._import_source_files_with_mcp_restart_retry(
@@ -6350,6 +6453,7 @@ def test_biliup_discovery_wait_releases_shared_import_lock(tmp_path: Path, monke
 
     assert receipt["status"] == "completed"
     assert checked_waits == 2
+    assert len(recovery_checks) == 1
     saved = json.loads((run_root / "biliup_imports" / f"{VIDEO_ID}.json").read_text(encoding="utf-8"))
     assert len(saved["retry_history"]) == 2
     assert all(item["retry_safe"] for item in saved["retry_history"])
