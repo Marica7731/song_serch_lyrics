@@ -267,13 +267,26 @@ def _verify_render_output_files(
     output_root: str | Path,
     sources: list[dict[str, Any]],
     render_started_epoch: float,
+    *,
+    excluded_event_numbers: set[int] | None = None,
 ) -> dict[str, Any]:
     root = Path(output_root).expanduser().resolve()
+    excluded = {int(value) for value in (excluded_event_numbers or set()) if int(value) > 0}
     checks: list[dict[str, Any]] = []
     for source in sources:
         video_id = str(source.get("video_id") or "")
         source_name = Path(str(source.get("source_name") or "")).stem
-        expected_count = int(source.get("expected_count") or 0)
+        render_expected_count = int(source.get("expected_count") or 0)
+        try:
+            event_numbers = {
+                int(value)
+                for value in source.get("event_numbers") or []
+                if int(value) > 0
+            }
+        except (TypeError, ValueError):
+            event_numbers = set()
+        excluded_for_source = sorted(event_numbers & excluded)
+        expected_count = render_expected_count - len(excluded_for_source)
         source_folder = (root / source_name).resolve()
         if source_folder.parent != root:
             raise RuntimeError(f"Source output folder escapes the configured render root: {source_folder}")
@@ -294,7 +307,8 @@ def _verify_render_output_files(
         passed = (
             bool(video_id)
             and bool(source_name)
-            and expected_count > 0
+            and render_expected_count > 0
+            and expected_count >= 0
             and len(files) == expected_count
             and not unexpected_names
             and not empty_files
@@ -304,8 +318,10 @@ def _verify_render_output_files(
                 "video_id": video_id,
                 "source_name": source_name,
                 "output_folder": str(source_folder),
+                "render_expected_count": render_expected_count,
                 "expected_count": expected_count,
                 "actual_count": len(files),
+                "excluded_event_numbers": excluded_for_source,
                 "files": [str(path.resolve()) for path in files],
                 "unexpected_names": unexpected_names,
                 "empty_files": empty_files,

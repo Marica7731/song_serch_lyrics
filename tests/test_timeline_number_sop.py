@@ -549,6 +549,9 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
     assert console.count("========== Timeline SOP 监督目标卡 =========") == 1
+    assert "short_clip_cleanup" in console
+    assert "Complete/100%" in console and "不得直接重渲" in console
+    assert "保留档案速度" in console and "不能用启动批次墙钟覆盖" in console
     assert console.count("可直接转发：") == 1
     card = (batch_root / "codex_supervision_prompt.txt").read_text(encoding="utf-8")
     assert "时间线：22–23" in card
@@ -1455,7 +1458,7 @@ def test_resolve_batch_worker_adds_every_timeline_before_starting_one_queue(tmp_
     monkeypatch.setattr(
         resolve_worker,
         "_verify_render_output_files",
-        lambda _root, _sources, _started: {"status": "passed", "sources": []},
+        lambda _root, _sources, _started, **_kwargs: {"status": "passed", "sources": []},
     )
 
     run_roots = [tmp_path / "run25", tmp_path / "run26"]
@@ -2077,6 +2080,84 @@ def test_resolve_output_audit_rejects_fresh_root_level_files(tmp_path: Path):
 
     assert audit["status"] == "failed"
     assert audit["unexpected_root_files"] == [f"V1-0002_{Path(source_name).stem}.mp4"]
+
+
+def test_resolve_batch_output_audit_accepts_only_receipted_short_clip_cleanup(tmp_path: Path):
+    run_root = tmp_path / "run"
+    source_name = f"[2026-10-10][{VIDEO_ID}] source.mp4"
+    source_folder = tmp_path / Path(source_name).stem
+    source_folder.mkdir(parents=True)
+    (source_folder / f"V1-0002_{Path(source_name).stem}.mp4").write_bytes(b"mp4")
+    (run_root / "short_clip_cleanup").mkdir(parents=True)
+    (run_root / "source_import_plan.json").write_text(
+        json.dumps(
+            {
+                "sources": [
+                    {
+                        "video_id": VIDEO_ID,
+                        "short_slice_threshold_seconds": 15,
+                        "short_slice_events": [{"event_number": 1, "edl_duration_seconds": 0.816667}],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    cleanup_path = run_root / "short_clip_cleanup" / f"{VIDEO_ID}.json"
+    cleanup_path.write_text(
+        json.dumps(
+            {
+                "status": "completed",
+                "threshold_seconds": 15,
+                "clips": [
+                    {
+                        "event_number": 1,
+                        "file_name": f"V1-0001_{Path(source_name).stem}.mp4",
+                        "edl_duration_seconds": 0.816667,
+                        "state": "deleted",
+                        "deleted_at": "2026-10-10T00:00:00+08:00",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sources = [
+        {
+            "video_id": VIDEO_ID,
+            "source_name": source_name,
+            "expected_count": 2,
+            "event_numbers": [1, 2],
+        }
+    ]
+
+    excluded = batch_resolve_worker._verified_short_clip_event_numbers(run_root)
+    audit = resolve_worker._verify_render_output_files(
+        tmp_path,
+        sources,
+        time.time() - 1,
+        excluded_event_numbers=excluded,
+    )
+
+    assert excluded == {1}
+    assert audit["status"] == "passed"
+    assert audit["sources"][0]["render_expected_count"] == 2
+    assert audit["sources"][0]["expected_count"] == 1
+    assert audit["sources"][0]["actual_count"] == 1
+    assert audit["sources"][0]["excluded_event_numbers"] == [1]
+
+    cleanup = json.loads(cleanup_path.read_text(encoding="utf-8"))
+    cleanup["status"] = "cleaning"
+    cleanup_path.write_text(json.dumps(cleanup), encoding="utf-8")
+    excluded = batch_resolve_worker._verified_short_clip_event_numbers(run_root)
+    audit = resolve_worker._verify_render_output_files(
+        tmp_path,
+        sources,
+        time.time() - 1,
+        excluded_event_numbers=excluded,
+    )
+    assert excluded == set()
+    assert audit["status"] == "failed"
 
 
 def test_timeline_console_tee_shows_and_persists_timestamped_progress_and_exit(monkeypatch, tmp_path: Path, capsys):

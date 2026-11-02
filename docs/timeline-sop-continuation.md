@@ -25,7 +25,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 账号读取或导入预检报告 `No running Biliup MCP server found on localhost ports 8765-8780` 时，协调器只在确认 `biliup-app.exe` 进程不存在后才启动 `E:\biliup-app\biliup-app.exe`（或 `BILIUP_APP_EXE`），等待 MCP 最多 20 秒，再重试原来的只读账号读取/未派发预检。进程已存在但 MCP 未就绪时不启动副本，继续同一 lane 的有限重试。检查 `<run-root>\biliup_mcp_app_recovery.json` 与 `logs\biliup_mcp_app_recovery.jsonl`。自动启动不触发验证码、上传控制或投稿；若导入请求曾派发或状态不明，仍须先做实时稿件/队列回读，不能直接重发。
 - MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
-- 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部预期成片并逐个通过 ffprobe；通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
+- 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部有效成片并逐个通过 ffprobe；由 `short_clip_cleanup` 回执明确确认已删除的短片不计入剩余文件数。复核通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
 - 多时间线共享 Resolve worker 恢复其中一条时间线时，worker 存活期间不并发启动第二个 Resolve 作业；该 worker 结束后，协调器必须继续检查所有失败/超时 lane，不能把活动 lane 的恢复当作整批恢复，也不能漏掉另一条横屏/竖屏时间线。
 - 批次监督器重启时，从 `render_recovery/Timeline*_attempt*/resolve_batch_queue_state.json` 与基础队列回执中选择最新有效队列；校验其 worker PID 和启动时间，仍存活就接回同一个 worker 与 job IDs，不能退回旧队列或创建重复渲染。最新恢复回执没有提交任何 job 且 worker 已退出时，按已验证的输出重新规划缺口，不启动基础整时间线计划。恢复计划中的 `valid_outputs` 兼容文件路径列表和数量字段，台账读取失败不能中断 ASR/Biliup 已就绪的续跑。
 - 部分渲染恢复必须逐事件 ffprobe，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
@@ -122,3 +122,9 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - Timeline41/42 提示词分别保留为 2/2 与 3/3 来源；父批次 `[41,42]` 合并提示词按原序覆盖五个来源 `TRoDBACLeBw, GJ7OxAZHT8M, 4aAOcJP1ogo, Vs-3c5aOhTk, Rie6VQ8RGa8`，已有本轮 `submitted` 回执，HTTP 200，job `P9UCI7LSnCk0gNcVzEq0v_pr`，时间 `2026-10-20T06:48:04.859+08:00`。这修正了“只提交 42、41 未发”的历史误解；本轮不要重复提交。
 - 批次报告现在分别校验子提示词覆盖 `video_id`、`original_title`、`app_template`、`resolved_title_skeleton`，并校验父级上下文顺序；模板值按生成时相同规则去除首尾空白。当前报告实测 Timeline41 `2/2`、Timeline42 `3/3`、父级 `5/5`，全部通过；此前发现的两处模板字符串差异仅是尾随空白，不是提示词缺字段。
 - 本轮报告分别落在批次目录与 41/42 子运行目录的 `timeline_batch_timing_report.md`、`timeline_sop_timing_report.md`。代码回归入口为 `tests/test_timeline_number_sop.py` 与 `tests/test_distributed_asr.py`；本次队列补丁不得因为检查点重试而加入固定次数、退避或动态等待。
+
+### 2026-11-03 Timeline65/66 ASR 冷启动速度纠正
+
+- Timeline65/66 批次 `20261103T040226_042995_TimelineBatch_69776` 的 Resolve、ASR、Biliup 与 GPT lane 均已有终态回执；禁止因本次调度代码修复而重渲染、重识别、重导入或重提交。
+- 两条时间线的 ASR 分配分别为：Timeline65 Windows/CUDA 135 项、Mac/MPS 25 项，墙钟 881.970/912.779 秒，完成尾差 30.874 秒；Timeline66 Windows/CUDA 11 项、Mac/MPS 4 项，墙钟 93.547/157.531 秒，完成尾差 64.118 秒。Timeline66 结束时共享未开始队列已空，Mac 的剩余批次已领取并运行，不能抢占或重新派发。
+- Timeline66 的失衡由 Windows 首批样本引起：有效推理计时为 0，启动受影响的批次墙钟被当作稳态吞吐，覆盖了同模型/同主机档案速度，导致 Mac 对对端 ETA 的估计偏长并预留 3 项。修复入口为 `app/transcribe/distributed.py` 的 `_host_rate_after_batch`：只有有效推理耗时可更新已有同模型速度档案；setup-only 批次保留档案速度，无档案时才使用批次墙钟临时估算。后续监督卡和正式 SOP 已写明这条测速边界。

@@ -140,6 +140,56 @@ def _render_output_progress(timeline_state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _verified_short_clip_event_numbers(run_root: Path) -> set[int]:
+    """Exclude only short events whose receipts prove their rendered files were deleted."""
+    plan = _read_json(run_root / "source_import_plan.json") or {}
+    excluded: set[int] = set()
+    for source in plan.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        video_id = str(source.get("video_id") or "")
+        try:
+            threshold = float(source.get("short_slice_threshold_seconds") or 15)
+        except (TypeError, ValueError):
+            continue
+        planned: dict[int, float] = {}
+        for item in source.get("short_slice_events") or []:
+            if not isinstance(item, dict):
+                continue
+            try:
+                number = int(item.get("event_number") or 0)
+                duration = float(item.get("edl_duration_seconds"))
+            except (TypeError, ValueError):
+                continue
+            if number > 0 and 0 <= duration < threshold:
+                planned[number] = duration
+        if not video_id or not planned:
+            continue
+        cleanup = _read_json(run_root / "short_clip_cleanup" / f"{video_id}.json") or {}
+        if cleanup.get("status") != "completed":
+            continue
+        deleted: set[int] = set()
+        for clip in cleanup.get("clips") or []:
+            if not isinstance(clip, dict) or clip.get("state") != "deleted" or not clip.get("deleted_at"):
+                continue
+            try:
+                number = int(clip.get("event_number") or 0)
+                duration = float(clip.get("edl_duration_seconds"))
+            except (TypeError, ValueError):
+                continue
+            filename = str(clip.get("file_name") or "")
+            if (
+                number in planned
+                and duration == planned[number]
+                and filename.startswith(f"V1-{number:04d}_")
+                and f"[{video_id}]" in filename
+            ):
+                deleted.add(number)
+        if planned.keys() <= deleted:
+            excluded.update(planned)
+    return excluded
+
+
 def _ffprobe_rendered_mp4(path: Path) -> bool | None:
     """Return media validity; None means probing was unavailable, so do not replace."""
     executable = os.environ.get("FFPROBE_PATH") or shutil.which("ffprobe")
@@ -1399,12 +1449,16 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                                 **final_plan,
                             }
                         else:
-                            source_receipt = _read_json(Path(item["run_root"]) / "timeline_sources.json") or {}
+                            run_root = Path(item["run_root"])
+                            source_receipt = _read_json(run_root / "timeline_sources.json") or {}
+                            excluded_short_events = _verified_short_clip_event_numbers(run_root)
                             output_audit = _verify_render_output_files(
                                 render_output_root,
                                 source_receipt.get("sources") or [],
                                 started_epoch,
+                                excluded_event_numbers=excluded_short_events,
                             )
+                            output_audit["excluded_short_clip_events"] = sorted(excluded_short_events)
                         timeline_state["render_output_audit"] = output_audit
                         timeline_state["render_finished_at"] = _stamp()
                         if output_audit["status"] == "passed":

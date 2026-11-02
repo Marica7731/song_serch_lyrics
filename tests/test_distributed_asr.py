@@ -954,6 +954,63 @@ class DistributedAsrTests(unittest.TestCase):
             21.0,
         )
 
+    def test_setup_only_batch_keeps_same_model_profile_until_live_inference_measurement(self):
+        profiled_rate = 54.505
+
+        rate, basis = distributed._host_rate_after_batch(
+            profiled_rate,
+            "same_model_same_host_profile",
+            3203.133,
+            199.7,
+            0.0,
+        )
+
+        self.assertEqual(rate, profiled_rate)
+        self.assertEqual(basis, "same_model_same_host_profile")
+
+        rate, basis = distributed._host_rate_after_batch(
+            rate,
+            basis,
+            1000.0,
+            40.0,
+            20.0,
+        )
+        self.assertAlmostEqual(
+            rate,
+            distributed._updated_throughput_rate(profiled_rate, 1000.0, 20.0),
+        )
+        self.assertEqual(basis, "attempted_inference_seconds")
+
+        cold_rate, cold_basis = distributed._host_rate_after_batch(
+            None,
+            "cold_start_audio_budget",
+            1000.0,
+            100.0,
+            0.0,
+        )
+        self.assertEqual(cold_rate, 10.0)
+        self.assertEqual(cold_basis, "batch_wall_seconds")
+
+        cold_rate, cold_basis = distributed._host_rate_after_batch(
+            cold_rate,
+            cold_basis,
+            1000.0,
+            100.0,
+            20.0,
+        )
+        self.assertEqual(cold_rate, 50.0)
+        self.assertEqual(cold_basis, "attempted_inference_seconds")
+
+        retained_rate, retained_basis = distributed._host_rate_after_batch(
+            cold_rate,
+            cold_basis,
+            200.0,
+            20.0,
+            0.0,
+        )
+        self.assertEqual(retained_rate, cold_rate)
+        self.assertEqual(retained_basis, cold_basis)
+
     def test_startup_batches_have_multiple_tasks_and_keep_longest_in_shared_pool(self):
         tasks = [
             {

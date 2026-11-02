@@ -794,6 +794,45 @@ def _updated_throughput_rate(
     return weight * measured_rate + (1.0 - weight) * previous_rate
 
 
+def _host_rate_after_batch(
+    previous_rate: float | None,
+    previous_basis: str | None,
+    attempted_audio_seconds: float,
+    elapsed_wall_seconds: float,
+    attempted_inference_seconds: float,
+) -> tuple[float | None, str]:
+    """Keep valid steady-state rates through setup-only batches; learn live rate from inference."""
+    if attempted_inference_seconds > 0:
+        # A wall-only sample includes setup or transfer time, so it is not a useful
+        # EWMA seed for an inference-only measurement.
+        inference_rate_seed = (
+            None if previous_basis == "batch_wall_seconds" else previous_rate
+        )
+        rate = _updated_throughput_rate(
+            inference_rate_seed,
+            attempted_audio_seconds,
+            attempted_inference_seconds,
+        )
+        return rate, "attempted_inference_seconds"
+
+    if (
+        previous_basis in {"same_model_same_host_profile", "attempted_inference_seconds"}
+        and previous_rate
+        and previous_rate > 0
+    ):
+        # A setup-only batch measures startup/wait time, not steady-state ASR speed.
+        return previous_rate, str(previous_basis)
+
+    return (
+        _updated_throughput_rate(
+            previous_rate,
+            attempted_audio_seconds,
+            elapsed_wall_seconds,
+        ),
+        "batch_wall_seconds",
+    )
+
+
 def partition_tasks_by_duration(
     tasks: list[dict[str, Any]],
     remote_share: float,
@@ -3915,11 +3954,8 @@ def run_distributed_audio_asr(
                     state["batch_inference_started"] = False
                     state["current_task_id"] = ""
                     state["current_task_started_monotonic"] = None
-                    previous_rate = (
-                        None
-                        if state["rate_basis"] == "same_model_same_host_profile"
-                        else state["rate"]
-                    )
+                    previous_rate = state["rate"]
+                    previous_rate_basis = state.get("rate_basis")
                     if attempted_inference > 0 and elapsed > 0:
                         remote_batch_timing = result.get("remote_batch_timing")
                         prefetch_wait_seconds = (
@@ -3936,15 +3972,12 @@ def run_distributed_audio_asr(
                             else DYNAMIC_RATE_EWMA_ALPHA * measured_setup
                             + (1.0 - DYNAMIC_RATE_EWMA_ALPHA) * previous_setup
                         )
-                        useful_wall_seconds = attempted_inference
-                        state["rate_basis"] = "attempted_inference_seconds"
-                    else:
-                        useful_wall_seconds = elapsed
-                        state["rate_basis"] = "batch_wall_seconds"
-                    state["rate"] = _updated_throughput_rate(
+                    state["rate"], state["rate_basis"] = _host_rate_after_batch(
                         previous_rate,
+                        previous_rate_basis,
                         attempted_audio,
-                        useful_wall_seconds,
+                        elapsed,
+                        attempted_inference,
                     )
                     state["has_live_batch_measurement"] = True
                 queue_remaining, queue_audio_seconds = _queue_snapshot()
