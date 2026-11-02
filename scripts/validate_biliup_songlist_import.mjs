@@ -66,7 +66,14 @@ try {
         readFileSync(songlistPath, 'utf8'),
         songlistPath
     )
-    const sections = parsed.sections || []
+    const parsedSections = parsed.sections || []
+    // The import parser exposes a standalone one-video Markdown file through
+    // `featureCode` + `lines`; `sections` is reserved for multi-section files.
+    const sections = parsedSections.length
+        ? parsedSections
+        : parsed.featureCode && parsed.lines?.length
+            ? [{ featureCode: parsed.featureCode, lines: parsed.lines }]
+            : []
     const totalSongs = sections.reduce((sum, section) => sum + section.lines.length, 0)
     if (sections.length !== expectedSections || totalSongs !== expectedSongs) {
         throw new Error(
