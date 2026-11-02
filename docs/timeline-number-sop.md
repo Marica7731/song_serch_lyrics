@@ -2,7 +2,7 @@
 
 ## 入口和交付边界
 
-渲染最终验收逐来源、逐事件核对成片。只有运行目录的 `short_clip_cleanup/<video_id>.json` 明确回执某个短片已删除后，才能从渲染后文件数中排除该事件；回执未完成或事件/文件身份不匹配时仍按缺失处理。Resolve 作业为 `Complete/100%` 但验收计数不符时，先核对清理回执和剩余有效成片，不得仅凭计数差重渲已完成时间线。
+渲染最终验收逐来源、逐事件核对成片。只有运行目录的 `short_clip_cleanup/<video_id>.json` 明确回执某个短片已删除后，才能从渲染后文件数中排除该事件；回执未完成或事件/文件身份不匹配时仍按缺失处理。Resolve 作业为 `Complete/100%` 但验收计数不符时，先核对清理回执和剩余有效成片，不得仅凭计数差重渲已完成时间线。Biliup `dispatching source=` 事件中的 `files` 必须记录短片清理后的实际导入数，并同时列出渲染总数与排除的短片数；检查点数量使用相同的实际导入数。
 
 DOpus 工具栏按钮“时间线编号SOP”接受单个 1–999 编号、闭区间或编号列表，例如 `23`、`18-21`、`22,23`。编号按输入顺序逐条执行；Resolve 资源按顺序使用，单条运行失败会留存失败回执并继续后面的编号。每个编号有独立运行台账、日志、来源清单和提示词；批次汇总写入 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\_batches\<batch-id>\batch_manifest.json`，单条运行产物写入 `G:\codex-work\song_serch_lyrics\run_artifacts\timeline_sop_runs\<run-id>`。本轮 ASR 外部 WAV、SRT、比较文件和分布式清单也写入同一 run 目录的 `asr_work` 子目录。
 

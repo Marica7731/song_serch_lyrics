@@ -1859,6 +1859,22 @@ def _source_output_files(output_root: Path, video_id: str, source_name: str) -> 
     return sorted(files, key=lambda item: item.name.casefold())
 
 
+def _biliup_dispatch_event_details(
+    video_id: str,
+    output_folder: str,
+    import_count: int,
+    render_expected_count: int,
+    excluded_short_clip_count: int,
+) -> tuple[str, str]:
+    detail = (
+        f"dispatching source={video_id}; files={import_count} in {output_folder}; "
+        f"rendered={render_expected_count}, excluded_short={excluded_short_clip_count}; "
+        "route uses existing Universal Import"
+    )
+    checkpoint = f"readback template, route, source ID, and {import_count} parts"
+    return detail, checkpoint
+
+
 def _source_output_snapshot(
     output_root: Path,
     video_id: str,
@@ -4093,11 +4109,18 @@ def run_timeline_sop(
                             "uid": account_uid,
                         },
                     )
+                    dispatch_detail, dispatch_checkpoint = _biliup_dispatch_event_details(
+                        video_id,
+                        path,
+                        len(output_files),
+                        raw_expected_count,
+                        len(source.get("short_slice_events") or []),
+                    )
                     ledger.record(
                         "biliup_import",
                         "running",
-                        f"dispatching source={video_id}; files={len(snapshot)} in {path}; route uses existing Universal Import",
-                        expected_checkpoint=f"readback template, route, source ID, and {len(snapshot)} parts",
+                        dispatch_detail,
+                        expected_checkpoint=dispatch_checkpoint,
                     )
                     future_import = executor.submit(
                         _import_source_files_with_mcp_restart_retry,

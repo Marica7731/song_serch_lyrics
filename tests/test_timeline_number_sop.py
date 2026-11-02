@@ -2160,6 +2160,21 @@ def test_resolve_batch_output_audit_accepts_only_receipted_short_clip_cleanup(tm
     assert audit["status"] == "failed"
 
 
+def test_biliup_dispatch_event_reports_post_cleanup_import_count():
+    detail, checkpoint = timeline_sop._biliup_dispatch_event_details(
+        VIDEO_ID,
+        r"E:\clip\a\source",
+        import_count=17,
+        render_expected_count=18,
+        excluded_short_clip_count=1,
+    )
+
+    assert f"dispatching source={VIDEO_ID}; files=17 in E:\\clip\\a\\source" in detail
+    assert "rendered=18, excluded_short=1" in detail
+    assert "files=18" not in detail
+    assert checkpoint.endswith("and 17 parts")
+
+
 def test_timeline_console_tee_shows_and_persists_timestamped_progress_and_exit(monkeypatch, tmp_path: Path, capsys):
     class FakeProcess:
         stdout = iter(("[2026-10-11T22:10:00+08:00] +0.1s [resolve] running | start\n", "plain detail\n"))
