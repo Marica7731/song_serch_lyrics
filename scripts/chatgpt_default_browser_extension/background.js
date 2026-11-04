@@ -478,12 +478,41 @@ async function createPreparedTab(request) {
 async function markPreparedTabPageReady(diagnostic, sender) {
     const tabId = sender?.tab?.id;
     if (!Number.isInteger(tabId) || diagnostic?.event !== "page_probe" ||
-        diagnostic.outcome !== "ready" || diagnostic.has_composer !== true ||
-        diagnostic.composer_empty !== true) return;
+        diagnostic.has_composer !== true) return;
     const prepared = await readPreparedTabMap();
     const entry = Object.entries(prepared).find(([, value]) => value?.tab_id === tabId);
     if (!entry) return;
     const [requestId, value] = entry;
+    if (diagnostic.composer_empty !== true) {
+        const failure = await requestBridge("/extension/tab-progress", {
+            method: "POST",
+            payload: {
+                request_id: requestId,
+                event: "failed_before_send",
+                error_code: "composer_has_draft",
+                has_composer: true,
+                composer_empty: false,
+                extension_version: chrome.runtime.getManifest().version,
+            },
+        });
+        if (failure.accepted) {
+            delete prepared[requestId];
+            await writePreparedTabMap(prepared);
+            await reportDiagnostic({
+                event: "handoff_failed",
+                stage: "prepare_tab",
+                outcome: "failed_before_send",
+                error_code: "composer_has_draft",
+                tab_request_id: requestId,
+                timeline_number: value.timeline_number,
+                has_composer: true,
+                composer_empty: false,
+                extension_version: chrome.runtime.getManifest().version,
+            });
+        }
+        return;
+    }
+    if (diagnostic.outcome !== "ready") return;
     const result = await requestBridge("/extension/tab-progress", {
         method: "POST",
         payload: {

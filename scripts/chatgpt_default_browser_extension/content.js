@@ -180,7 +180,7 @@
         lastProbeSignature = signature;
         lastProbeAt = now;
         sendDiagnostic("page_probe", "page", {
-            outcome: state.has_composer ? "ready" : "not_ready",
+            outcome: state.has_composer && state.composer_empty ? "ready" : "not_ready",
         });
     }
 

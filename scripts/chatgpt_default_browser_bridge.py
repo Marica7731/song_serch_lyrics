@@ -572,7 +572,11 @@ class JobBroker:
                     {
                         "status": "failed_before_send",
                         "error_code": error_code or "runtime_unavailable",
-                        "error": "The explicitly requested background ChatGPT tab could not be prepared; no prompt was sent",
+                        "error": (
+                            "The prepared ChatGPT composer contains an unsent draft; it was preserved and no prompt was sent"
+                            if error_code == "composer_has_draft"
+                            else "The explicitly requested background ChatGPT tab could not be prepared; no prompt was sent"
+                        ),
                         "finished_at": time.time(),
                         "status_at": time.monotonic(),
                     }
@@ -783,7 +787,7 @@ class JobBroker:
                 origin = f"{parsed_url.scheme}://{parsed_url.hostname or ''}"
             is_chatgpt = origin == "https://chatgpt.com"
             self._page_status = {
-                "ready": bool(is_chatgpt and page_status.get("has_composer")),
+                "ready": bool(is_chatgpt and page_status.get("has_composer") and page_status.get("composer_empty")),
                 "composer_empty": bool(page_status.get("composer_empty")),
                 "page_host": "chatgpt.com" if is_chatgpt else "other",
             }

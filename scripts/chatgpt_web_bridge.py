@@ -22,11 +22,13 @@ class ChatGPTWebBridgeError(RuntimeError):
         job_id: str = "",
         status: str = "",
         tab_request_id: str = "",
+        error_code: str = "",
     ) -> None:
         super().__init__(message)
         self.job_id = job_id
         self.status = status
         self.tab_request_id = tab_request_id
+        self.error_code = error_code
 
 
 DEFAULT_BROWSER_BRIDGE_BASE_URL = "http://127.0.0.1:18765"
@@ -336,6 +338,7 @@ def prepare_background_chatgpt_tab(
                 str(status_data.get("error") or "The background ChatGPT tab did not become ready"),
                 tab_request_id=request_id,
                 status=status,
+                error_code=str(status_data.get("error_code") or ""),
             )
         time.sleep(min(0.25, max(0.01, deadline - time.monotonic())))
 
@@ -358,6 +361,7 @@ def prepare_background_chatgpt_tab(
         str(timeout_data.get("error") or "The background ChatGPT tab was not page-ready before the deadline"),
         tab_request_id=request_id,
         status="failed_before_send",
+        error_code=str(timeout_data.get("error_code") or "") if isinstance(timeout_data, dict) else "",
     )
 
 

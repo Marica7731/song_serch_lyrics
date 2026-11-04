@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 import re
@@ -2331,12 +2332,14 @@ def _prepare_publish_and_send_locked(
     except Exception as exc:  # noqa: BLE001 - reject before publishing or queueing when the handoff worker is stale.
         detail = f"{type(exc).__name__}: {exc}"
         tab_request_id = str(getattr(exc, "tab_request_id", "") or tab_prepare_receipt.get("request_id") or "")
+        error_code = str(getattr(exc, "error_code", "") or "")
         tab_prepare_receipt.update(
             {
                 "status": "failed_before_send",
                 "finished_at": _stamp(),
                 "error": detail,
                 "tab_request_id": tab_request_id,
+                "error_code": error_code or None,
             }
         )
         _atomic_json(tab_prepare_receipt_path, tab_prepare_receipt)
@@ -2351,6 +2354,7 @@ def _prepare_publish_and_send_locked(
             "prompt_archive_path": str(handoff_state.get("prompt_archive_path") or ""),
             "github_target": str(handoff_state.get("github_target") or ""),
             "tab_request_id": tab_request_id,
+            "error_code": error_code or None,
         }
         _atomic_json(run_root / "chatgpt_send_receipt.json", send_receipt)
         handoff_state.update(
@@ -2358,6 +2362,8 @@ def _prepare_publish_and_send_locked(
                 "github_state": handoff_state.get("github_state") if existing_handoff_state is not None else "not_attempted",
                 "chatgpt_state": "failed_before_send",
                 "chatgpt_detail": detail,
+                "tab_request_id": tab_request_id or None,
+                "chatgpt_error_code": error_code or None,
                 "updated_at": _stamp(),
             }
         )
@@ -3151,17 +3157,43 @@ def _gpt_send_recovery_disposition(
     safe_to_retry = {"not_sent", "failed_before_send", "rejected_by_server", "not_attempted", "waiting"}
     receipt_status = str(receipt.get("status") or "").strip().lower()
     if receipt_status in safe_to_retry:
+        if receipt_status in {"not_sent", "failed_before_send"} and (
+            receipt.get("tab_request_id") or handoff.get("tab_request_id")
+        ):
+            return "wait_for_fresh_empty_composer"
         return "retry"
     if receipt_status:
         return "reconcile"
     handoff_status = str(handoff.get("chatgpt_state") or "").strip().lower()
     if handoff_status in safe_to_retry:
+        if handoff.get("tab_request_id") or receipt.get("tab_request_id"):
+            return "wait_for_fresh_empty_composer"
         return "retry"
     if handoff_status:
         return "reconcile"
     if receipt or handoff:
         return "reconcile"
     return "new"
+
+
+def _fresh_empty_chatgpt_composer_ready() -> tuple[bool, str]:
+    """Read bridge health only; do not create tabs or inspect composer content."""
+    try:
+        from scripts.chatgpt_web_bridge import _bridge_health, load_bridge_settings
+
+        bridge = load_bridge_settings(REPO_ROOT)
+        health = _bridge_health(bridge["base_url"], timeout_seconds=2.0)
+    except Exception as exc:  # noqa: BLE001 - an unavailable probe must not trigger a new tab.
+        return False, f"bridge health unavailable: {type(exc).__name__}"
+    if not health:
+        return False, "bridge health unavailable"
+    if health.get("extension_connected") is not True:
+        return False, "browser extension is not freshly connected"
+    if health.get("pending_jobs"):
+        return False, "a browser job is still pending"
+    if health.get("default_chatgpt_tab_ready") is not True or health.get("composer_empty") is not True:
+        return False, "no fresh ChatGPT page with an empty composer is ready"
+    return True, "fresh empty ChatGPT composer confirmed by bridge health"
 
 
 def _latest_gpt_send_attempt(run_root: Path) -> dict[str, Any] | None:
@@ -3292,11 +3324,10 @@ def _gpt_receipt_submitted_at(receipt: dict[str, Any] | None) -> str | None:
     for key in ("finished_at", "submitted_at"):
         value = str(receipt.get(key) or "").strip()
         if value:
-            try:
-                return datetime.fromisoformat(value).isoformat(timespec="milliseconds")
-            except ValueError:
-                continue
-    for key in ("browser_submitted_at", "submitted_at_epoch"):
+            normalized = _timing_local_iso(value)
+            if normalized:
+                return normalized
+    for key in ("browser_submitted_at", "submitted_at_epoch", "submitted_at"):
         try:
             epoch = float(receipt.get(key))
         except (TypeError, ValueError):
@@ -4272,6 +4303,20 @@ def run_timeline_sop(
                     saved_send_receipt, disposition = _reconcile_gpt_send_receipt(
                         run_root, saved_send_receipt, saved_handoff_state
                     )
+                page_ready_reason = ""
+                if disposition == "wait_for_fresh_empty_composer":
+                    page_ready, page_ready_reason = _fresh_empty_chatgpt_composer_ready()
+                    try:
+                        prepare_retries = int((saved_handoff_state or {}).get("tab_prepare_recovery_attempts") or 0)
+                    except (TypeError, ValueError):
+                        prepare_retries = 0
+                    if page_ready and prepare_retries < 1:
+                        saved_handoff_state = dict(saved_handoff_state or {})
+                        saved_handoff_state["tab_prepare_recovery_attempts"] = prepare_retries + 1
+                        saved_handoff_state["chatgpt_state"] = "retrying_after_fresh_empty_composer"
+                        saved_handoff_state["updated_at"] = _stamp()
+                        _atomic_json(run_root / "gpt_handoff_state.json", saved_handoff_state)
+                        disposition = "retry"
                 if disposition == "submitted":
                     saved_send_receipt = saved_send_receipt or {}
                     gpt_result = {
@@ -4304,6 +4349,26 @@ def run_timeline_sop(
                             "running",
                             f"existing browser job={job_id} is not yet confirmed; poll this exact job and do not resend",
                             next_action="Poll the saved job ID; create no replacement job unless the bridge confirms failed_before_send or rejected_by_server",
+                        )
+                elif disposition == "wait_for_fresh_empty_composer":
+                    gpt_retry_after = now + 15.0
+                    lane = ledger.state.get("lanes", {}).get("private_publish_and_web_gpt", {})
+                    if lane.get("state") != "running" or "fresh empty composer" not in str(lane.get("detail") or ""):
+                        try:
+                            prepare_retries = int((saved_handoff_state or {}).get("tab_prepare_recovery_attempts") or 0)
+                        except (TypeError, ValueError):
+                            prepare_retries = 0
+                        retry_detail = (
+                            "GPT tab preparation failed before any prompt was queued; one bounded recovery attempt was already used. "
+                            "Preserving existing drafts and creating no more tabs until a fresh empty composer is available."
+                            if prepare_retries >= 1
+                            else "GPT tab preparation failed before any prompt was queued; waiting for fresh bridge confirmation of an empty composer before one recovery attempt."
+                        )
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "running",
+                            f"{retry_detail} Probe: {page_ready_reason or 'no fresh empty composer'}",
+                            next_action="Wait for /health to report a freshly ready empty composer; do not create another tab while a draft or stale page is present",
                         )
                 else:
                     _archive_retryable_gpt_receipt(run_root, saved_send_receipt)
@@ -4386,6 +4451,30 @@ def run_timeline_sop(
                             "prompt_archive_path": str(receipt.get("prompt_archive_path") or ""),
                         }
                         ledger.record("private_publish_and_web_gpt", "completed", f"复核到本轮 submitted 回执 job={gpt_result['job_id']}")
+                    elif disposition == "wait_for_fresh_empty_composer":
+                        gpt_retry_after = now + 15.0
+                        try:
+                            prepare_retries = int(
+                                (_read_json(run_root / "gpt_handoff_state.json") or {}).get(
+                                    "tab_prepare_recovery_attempts"
+                                )
+                                or 0
+                            )
+                        except (TypeError, ValueError):
+                            prepare_retries = 0
+                        wait_detail = (
+                            "GPT tab preparation failed before any prompt was queued; preserving existing drafts and waiting for a fresh empty composer."
+                        )
+                        if prepare_retries >= 1:
+                            wait_detail = (
+                                "The single bounded GPT tab-preparation recovery also failed before send; preserving existing drafts and creating no more tabs."
+                            )
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "running",
+                            f"{wait_detail} {gpt_error}",
+                            next_action="Read fresh bridge health; retry only once after an empty composer is confirmed, and never retry an ambiguous send",
+                        )
                     elif disposition == "retry":
                         _archive_retryable_gpt_receipt(run_root, receipt if receipt else None)
                         if _is_gpt_v3_context_mcp_error(gpt_error):
@@ -6243,6 +6332,16 @@ def _timing_epoch(value: Any) -> float | None:
     return parsed.timestamp()
 
 
+def _timing_local_iso(value: Any) -> str | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.astimezone().isoformat(timespec="milliseconds")
+
+
 def _timing_delta(start: Any, finish: Any) -> float | None:
     start_epoch = _timing_epoch(start)
     finish_epoch = _timing_epoch(finish)
@@ -7033,14 +7132,14 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         )
         asr_attempt_logs = [asr_log_path, *run_root.glob("logs/song_serch_lyrics_comment_timestamp_*.log")]
         adaptive_timeout_count = _count_asr_adaptive_timeout_events(asr_attempt_logs)
-        asr_lane_started = str(asr_lane.get("started_at") or asr_summary.get("workflow_started_at") or "") or None
-        asr_lane_finished = str(asr_lane.get("finished_at") or asr_summary.get("workflow_finished_at") or "") or None
-        asr_workflow_started = str(
+        asr_workflow_started_raw = str(
             asr_reconciliation.get("workflow_started_at") or asr_summary.get("workflow_started_at") or ""
         ) or None
-        asr_workflow_finished = str(
+        asr_workflow_finished_raw = str(
             asr_reconciliation.get("workflow_finished_at") or asr_summary.get("workflow_finished_at") or ""
         ) or None
+        asr_workflow_started = _timing_local_iso(asr_workflow_started_raw) or asr_workflow_started_raw
+        asr_workflow_finished = _timing_local_iso(asr_workflow_finished_raw) or asr_workflow_finished_raw
         asr_verified_count = (
             asr_reconciliation.get("verified_task_count")
             if asr_reconciliation
@@ -7051,6 +7150,25 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             if asr_reconciliation
             else asr_distributed.get("required")
         )
+        asr_status = str(asr_distributed.get("status") or "").strip().lower()
+        try:
+            asr_completion_counts_match = (
+                asr_verified_count is not None
+                and asr_required_count is not None
+                and int(asr_verified_count) >= int(asr_required_count)
+            )
+        except (TypeError, ValueError):
+            asr_completion_counts_match = False
+        asr_completion_receipt_valid = bool(
+            asr_workflow_finished
+            and asr_completion_counts_match
+            and asr_status.startswith("complete")
+        )
+        asr_lane_started = str(asr_lane.get("started_at") or asr_workflow_started or "") or None
+        asr_lane_finished = str(
+            asr_workflow_finished if asr_completion_receipt_valid
+            else asr_lane.get("finished_at") or asr_workflow_finished or ""
+        ) or None
         asr_last_command_seconds = None
         asr_detail_match = re.search(r"\belapsed=([0-9]+(?:\.[0-9]+)?)s\b", str(asr_lane.get("detail") or ""))
         if asr_detail_match:
@@ -7094,6 +7212,8 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             "timeline_number": item.get("timeline_number"),
             "lane_started_at": asr_lane_started,
             "lane_finished_at": asr_lane_finished,
+            "ledger_lane_finished_at": str(asr_lane.get("finished_at") or "") or None,
+            "completion_receipt_valid": asr_completion_receipt_valid,
             "lane_wall_seconds": _timing_delta(asr_lane_started, asr_lane_finished),
             "workflow_started_at": asr_workflow_started,
             "workflow_finished_at": asr_workflow_finished,
@@ -7229,6 +7349,38 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         and aggregate_field_coverage["complete"]
         and aggregate_submission_receipt
     )
+    combined_receipt = _read_json(batch_root / "gpt_combined_submission_receipt.json") or {}
+    combined_prompt_path = Path(str(combined_receipt.get("prompt_path") or ""))
+    combined_prompt_text = combined_prompt_path.read_text(encoding="utf-8") if combined_prompt_path.is_file() else ""
+    combined_raw_links = [str(value) for value in combined_receipt.get("raw_links", []) if value]
+    expected_published_links: list[str] = []
+    published_prompts_verified = True
+    for row in run_rows:
+        publication = _read_json(Path(row["run_root"]) / "github_publish_receipt.json") or {}
+        publication_links = [str(value) for value in publication.get("raw_links", []) if value]
+        if publication.get("pushed") is not True or publication.get("remote_verified") is not True or not publication_links:
+            published_prompts_verified = False
+        expected_published_links.extend(publication_links)
+    combined_prompt_hash_matches = bool(
+        combined_prompt_text
+        and combined_receipt.get("prompt_sha256")
+        and hashlib.sha256(combined_prompt_text.encode("utf-8")).hexdigest()
+        == str(combined_receipt.get("prompt_sha256"))
+    )
+    combined_receipt_identity_matches = bool(
+        combined_receipt.get("status") == "submitted"
+        and combined_receipt.get("sent") is True
+        and combined_receipt.get("job_id")
+        and str(combined_receipt.get("http_status") or "").strip() == "200"
+        and [int(value) for value in combined_receipt.get("timeline_numbers", []) if str(value).isdigit()]
+        == timeline_numbers
+        and [str(value) for value in combined_receipt.get("source_video_ids", [])]
+        == all_source_ids
+        and combined_raw_links == expected_published_links
+        and all(link in combined_prompt_text for link in expected_published_links)
+        and published_prompts_verified
+        and combined_prompt_hash_matches
+    )
     for row in run_rows:
         child_path = row.get("child_prompt_path")
         child_text = child_path.read_text(encoding="utf-8") if isinstance(child_path, Path) and child_path.is_file() else ""
@@ -7248,6 +7400,15 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         row["child_gpt_submitted"] = child_submitted or aggregate_submission_covers_batch
         row["child_gpt_receipt_origin"] = "child" if child_submitted else "parent" if aggregate_submission_covers_batch else "none"
         row["child_gpt_effective_receipt"] = child_receipt if child_submitted else gpt_receipt if aggregate_submission_covers_batch else {}
+    combined_submission_covers_batch = bool(
+        combined_receipt_identity_matches
+        and all(row["child_prompt_covers_sources"] for row in run_rows)
+    )
+    if combined_submission_covers_batch:
+        for row in run_rows:
+            row["child_gpt_submitted"] = True
+            row["child_gpt_receipt_origin"] = "batch_combined"
+            row["child_gpt_effective_receipt"] = combined_receipt
     child_submitted_count = sum(bool(row["child_gpt_submitted"]) for row in run_rows)
     timeline_label = ",".join(str(value) for value in timeline_numbers)
     child_prompt_coverage = "; ".join(
@@ -7267,7 +7428,7 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         "- Resolve 渲染耗时取每个 `resolve_render_state.json` 的 `render_started_at` 到 `render_finished_at`；批次总和只相加各时间线实际渲染区间。",
         "- Resolve→Biliup 批次墙钟从批次 T0 算到所有来源通过导入回执与 Source Name 分组确认的最后时间；它包含队列等待。",
         "- Biliup 导入窗口从第一条 `dispatching source=` 事件算到最后一组已验证回执；它不包含 T0 前的等待。GPT 提交单独列出，不并入 Resolve→Biliup 用时。",
-        "- ASR lane 墙钟按运行台账首次开始到真实 ASR 完成回执计算，跨恢复间隔；最后一次命令耗时、ASR 工作流回执耗时与主机批次耗时分列，不互相替代。",
+        "- ASR lane 墙钟按首次开始到完整性核验通过的 ASR 工作流完成回执计算，跨恢复间隔；不使用其他 lane 等待结束时延迟写入的台账时间冒充 ASR 完成时间。最后一次命令耗时、ASR 工作流回执耗时与主机批次耗时分列，不互相替代。",
         "",
         "## 批次汇总",
         "",
@@ -7333,7 +7494,7 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
         lines.append(
             f"- Timeline {row['timeline_number']}：GPT submitted：{'是' if row['child_gpt_submitted'] else '否'}；"
             f"job=`{child_receipt.get('job_id') or '未找到'}`；HTTP={child_receipt.get('http_status') or '未记录'}；"
-            f"时间=`{child_receipt.get('finished_at') or '未记录'}`；回执来源={row['child_gpt_receipt_origin']}。"
+            f"时间=`{_gpt_receipt_submitted_at(child_receipt) or '未记录'}`；回执来源={row['child_gpt_receipt_origin']}。"
         )
     if aggregate_manifest:
         lines.extend([
@@ -7347,6 +7508,13 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             f"job=`{(gpt_receipt or {}).get('job_id') or '未找到'}`；HTTP={((gpt_receipt or {}).get('http_status') or '未记录')}；"
             f"时间=`{(gpt_receipt or {}).get('finished_at') or '未记录'}`。",
             f"- 父批次合并提示词：`{gpt_prompt_path or '未找到'}`。",
+        ])
+    elif combined_submission_covers_batch:
+        lines.extend([
+            f"- 本轮批次合并提交回执 submitted：是；覆盖全部时间线与来源：是；job=`{combined_receipt.get('job_id')}`；"
+            f"HTTP=`{combined_receipt.get('http_status')}`；提交时间=`{_gpt_receipt_submitted_at(combined_receipt) or combined_receipt.get('finished_at') or '未记录'}`。",
+            f"- 合并提交提示词及哈希回读：`{combined_prompt_path}`；校验：{'通过' if combined_prompt_hash_matches else '失败'}；"
+            f"已包含 {len(combined_raw_links)} 个逐时间线 GitHub 原始链接，且每份子 V3 提示词远端已验证。",
         ])
     else:
         lines.extend([
@@ -7417,6 +7585,14 @@ def _write_batch_timing_report(batch_root: Path, manifest: dict[str, Any]) -> Pa
             f"| {row['timeline_number']} | {lane_interval} | {_timing_duration(row['lane_wall_seconds'])} | "
             f"{workflow_duration} | {last_command_duration} | {integrity} | {windows_summary} | {mac_summary} | {tail_summary} |"
         )
+        if row.get("completion_receipt_valid") and row.get("ledger_lane_finished_at"):
+            ledger_delay = _timing_delta(row["lane_finished_at"], row["ledger_lane_finished_at"])
+            if ledger_delay is not None and ledger_delay > 1.0:
+                lines.append(
+                    f"- Timeline {row['timeline_number']} ASR 完整性回执已于 `{row['lane_finished_at']}` 完成；"
+                    f"协调器台账到 `{row['ledger_lane_finished_at']}` 才补记，晚 {_timing_duration(ledger_delay)}。"
+                    "这段是协调器等待其他 lane 的时间，不计入 ASR 执行。"
+                )
         primary_dual = row.get("primary_dual_dispatch") or {}
         if primary_dual:
             host_summaries = primary_dual.get("hosts") or {}

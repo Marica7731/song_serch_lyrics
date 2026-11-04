@@ -35,6 +35,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
 - 核对合集路由时，以该回执 `import_result.sessions[]` 中与 `session_id` 一致的活动会话 `fields.season_id` / `section_id`（兼容 camelCase）为实际值；不能把顶层汇总的空值直接解释为无合集，也不能只凭 `route_preview` 宣称实际路由完成。
 - 多时间线批次保留每条时间线独立可复制的 V3 小提示词。若实际使用父批次合并提交，按原输入顺序聚合全部子时间线来源 ID，并核对父级清单、完整上下文和新的 `submitted` 回执；若按子时间线分别提交，则逐条核对子提示词、上下文和各自新的 `submitted` 回执，不要求不存在的父级合并文件或回执。无论采用哪条路径，缺少一个子时间线的有效回执都不能算整批 GPT 完成。批次完成报告使用 `timeline_batch_timing_report.md`，分别列出 Resolve 实际渲染、排队等待、Biliup 最终队列回读和 GPT 提交时刻。
+- 若 `not_sent` / `failed_before_send` 保存了 `tab_request_id`，先读取该请求和 bridge `/health`。发送前标签准备失败只允许等待新鲜的空 composer 后进行一次恢复；不得按短间隔反复创建标签。`composer_has_draft` 是输入框有未发送草稿，保留原内容并等待，不清空或关闭该页面。只有有 job ID 的不确定发送才轮询原 job；不得为其创建替代 job。
 - 收据停在 `dispatching`、`import_request_in_flight` 或 `reconciling` 时，先从实时 `list_sessions`、`get_session` 和 `list_upload_queue` 读取稿件来源、模板、分P文件名/数量与队列文件名。完整匹配后补齐回执；稿件已存在但只缺少部分文件时，仅向该会话追加实时读回确认缺少的文件；稿件完整而队列缺项时，使用应用的幂等入队操作并重新读取队列。只有连续至少 3 次成功实时读取且累计至少 20 秒确认本次稿件和队列都不存在，才允许一次受限重试。服务暂时离线时保留 `reconciling` 并在服务恢复后继续读取；不得只凭历史回执宣称结果不明，也不得因读回失败盲目重放。客户端 MCP 截止为 60 秒，应用端单工具上限为 45 秒；每来源回读失败按持久化的 15、30、60、120、240、300 秒退避，协调器重启后仍沿用下次重试时刻。导入请求已派发但状态不明时只做回读，不能因退避到期而重放。不要用历史同源投稿核验替代这项单次任务结果追踪。
 - 该工作线在所有成片已出现在 Biliup 上传队列时已经完成；不需要等待文件传输或投稿。
 
