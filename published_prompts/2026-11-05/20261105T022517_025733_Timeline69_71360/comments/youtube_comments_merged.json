@@ -1,0 +1,18 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "h9GyScAFOGY",
+      "source_url": "https://www.youtube.com/watch?v=h9GyScAFOGY",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-04T18:25:28.810466+00:00",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "お疲れ様！"
+        }
+      ]
+    }
+  ]
+}
