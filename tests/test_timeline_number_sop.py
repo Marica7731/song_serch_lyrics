@@ -3250,7 +3250,7 @@ def test_default_browser_extension_uses_background_tabs_and_submission_receipts(
     }
     assert manifest["content_scripts"][0]["matches"] == ["https://chatgpt.com/*"]
     assert manifest["content_scripts"][0]["js"] == ["answer_capture.js", "content.js"]
-    assert manifest["version"] == "1.5.2"
+    assert manifest["version"] == "1.5.3"
     assert set(manifest["permissions"]) == {"alarms", "storage", "tabs", "webRequest"}
     assert "cookies" not in background.lower()
     assert "composerText(composer)" in content
@@ -5338,11 +5338,16 @@ def test_prepare_publish_and_send_returns_existing_submission_without_opening_ta
     assert not (run_root / "chatgpt_tab_prepare_receipt.json").exists()
 
 
-def test_gpt_submission_lock_rejects_a_second_owner(tmp_path: Path):
-    with timeline_sop._gpt_submission_file_lock(tmp_path):
+def test_gpt_submission_lock_is_shared_across_run_roots(tmp_path: Path, monkeypatch):
+    lock_path = tmp_path / "bridge" / "timeline_sop_submission.lock"
+    monkeypatch.setattr(timeline_sop, "GPT_SUBMISSION_GLOBAL_LOCK_PATH", lock_path)
+    first_run = tmp_path / "timeline-70"
+    second_run = tmp_path / "timeline-71"
+
+    with timeline_sop._gpt_submission_file_lock(first_run):
         with pytest.raises(timeline_sop.GPTSubmissionInProgress):
-            with timeline_sop._gpt_submission_file_lock(tmp_path):
-                pytest.fail("second GPT owner acquired the lock")
+            with timeline_sop._gpt_submission_file_lock(second_run):
+                pytest.fail("a second timeline acquired the shared browser lock")
 
 
 def test_resume_gpt_lane_does_not_depend_on_biliup_import_or_wait_for_gpt_answer(tmp_path: Path, monkeypatch):

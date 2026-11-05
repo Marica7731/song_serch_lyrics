@@ -22,9 +22,11 @@ from typing import Any, Callable
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+from scripts.chatgpt_web_bridge import DEFAULT_BROWSER_BRIDGE_DATA_ROOT
 from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
 RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"
+GPT_SUBMISSION_GLOBAL_LOCK_PATH = DEFAULT_BROWSER_BRIDGE_DATA_ROOT / "timeline_sop_submission.lock"
 RENDER_OUTPUT_ROOT = Path(r"E:\clip\a")
 ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
@@ -232,19 +234,22 @@ _GPT_SEND_LOCKS_GUARD = threading.Lock()
 
 
 class GPTSubmissionInProgress(RuntimeError):
-    """Another process owns this run's GPT handoff lock; do not open another tab."""
+    """Another process owns the shared default-browser GPT handoff lock."""
 
 
 @contextmanager
 def _gpt_submission_file_lock(run_root: Path):
-    """Serialize the whole prompt handoff across threads and processes."""
-    lock_path = run_root / "logs" / "gpt_submission.lock"
+    """Serialize every Timeline GPT handoff sharing the default browser profile."""
+    lock_path = GPT_SUBMISSION_GLOBAL_LOCK_PATH
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_key = os.path.normcase(str(lock_path.resolve()))
     with _GPT_SEND_LOCKS_GUARD:
         thread_lock = _GPT_SEND_LOCKS.setdefault(lock_key, threading.Lock())
     if not thread_lock.acquire(blocking=False):
-        raise GPTSubmissionInProgress(f"GPT handoff is already active for this run: {run_root.name}")
+        raise GPTSubmissionInProgress(
+            f"Another Timeline GPT handoff is already active in the shared browser; "
+            f"{run_root.name} must retry without opening a tab"
+        )
 
     handle = None
     file_locked = False
@@ -266,7 +271,8 @@ def _gpt_submission_file_lock(run_root: Path):
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             raise GPTSubmissionInProgress(
-                f"Another process owns the GPT handoff lock for run {run_root.name}; no tab was opened"
+                f"Another process owns the shared default-browser GPT handoff lock; "
+                f"{run_root.name} must retry without opening a tab"
             ) from exc
         file_locked = True
         yield
@@ -2179,7 +2185,7 @@ def _prepare_publish_and_send(
     existing_handoff_state: dict[str, Any] | None = None,
     existing_publish_result: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Send one prompt at a time per run and stop immediately after any submitted receipt."""
+    """Send one prompt at a time through the shared default browser across all runs."""
     with _gpt_submission_file_lock(run_root):
         current_handoff = _read_json(state_path) or existing_handoff_state or {}
         current_receipt = _select_gpt_send_receipt(
