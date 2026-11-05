@@ -1,0 +1,123 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "MUiaOqXafk4",
+      "source_url": "https://www.youtube.com/watch?v=MUiaOqXafk4",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-05T23:19:09.590973+00:00",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "かなえの歌を聴いて、心がじんわり温かくなりました。\nまるでお布団にくるまれているような安心感に包まれました。"
+        },
+        {
+          "text": "Thanks for another chill singing stream, boss 🌙 Rest well and have a good night!"
+        },
+        {
+          "text": "おやすみ～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "kiuY6RElZfg",
+      "source_url": "https://www.youtube.com/watch?v=kiuY6RElZfg&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 12,
+      "comments": [
+        {
+          "text": "0:01:00 START\n\n🕊🌸SET LIST🕊🌸\n\n0:03:46 かえるの唄 - クリープハイプ\n0:07:57 憂、燦々(ゆう、さんさん) - クリープハイプ\n0:15:57 二十九、三十 - クリープハイプ\n0:25:32 大丈夫 - クリープハイプ\n0:29:24 ラブホテル - クリープハイプ\n0:33:54 鬼 - クリープハイプ\n1:03:06 おやすみ泣き声、さよなら歌姫 - クリープハイプ\n\n\n\n\n0:42:18 今月の目標\n1:29:05 30 music challenge"
+        },
+        {
+          "text": "お疲れ様でした〜\n久々の歌枠感謝！めっちゃ良かったです！\n咳お大事に…:_onegai:"
+        },
+        {
+          "text": "突発配信ありがとうございました、良きでした🕊️🌸\nリベンジ回も楽しみにしてます:_uooo:"
+        },
+        {
+          "text": "早く咳が出なくなりますように\nお大事に:_bawl:"
+        },
+        {
+          "text": "突発歌枠ありがとうございました！\n体調が万全でない中配信してくれて感謝と同時にお大事に...の気持ちもある。\n咳ってなかなか治らんのよね、今日の歌も最高に可愛かったけど元気になったさひろさんのリベンジも楽しみにしています！"
+        },
+        {
+          "text": "歌枠ありがとうございました:_love:"
+        },
+        {
+          "text": "❤"
+        },
+        {
+          "text": "雨傘もそうだけど渦中の男も良いとされている"
+        },
+        {
+          "text": "咳って出はじめると止まらないですよね\n早く鎮まりますように:_onegai:"
+        },
+        {
+          "text": "アーカイブ見るね:_bawl:"
+        },
+        {
+          "text": "おやすみなさい～"
+        },
+        {
+          "text": ":_smile:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "MhjMi-5TNtQ",
+      "source_url": "https://www.youtube.com/watch?v=MhjMi-5TNtQ",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-05T23:19:15.682938+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "11:31 トリノコシティ / 40㍍\n21:40 センチメンタルな愛慕心 / なつめ千秋\n32:23 あぶく / ヨルシカ\n47:03 君という神話 / 麻枝准×やなぎなぎ\n54:09 ミッドナイト・リフレクション / NOMELON NOLEMON\n1:00:21 ラストラス / *Luna"
+        },
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_はーと::_はーと::_はーと:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "bnaD56IECCc",
+      "source_url": "https://www.youtube.com/watch?v=bnaD56IECCc&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 9,
+      "comments": [
+        {
+          "text": "‐‐✦✧ SETLIST ✧✦ ‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐\n0:03:02  怪獣の花唄 / Vaundy\n         ↳ Kaijuu no Hanauta / Vaundy\n0:14:20  旅の途中 / 清浦夏実\n         ↳ Tabi no Tochuu / Natsumi Kiyoura\n0:18:58  深い森 / Do As Infinity\n         ↳ Fukai Mori / Do As Infinity\n0:31:17  プロポーズ / なとり\n         ↳ Propose / Natori\n0:34:12  Overdose / なとり\n         ↳ Overdose / Natori\n0:37:21  HELP!! / Kobo Kanaeru\n0:49:48  ロミオとシンデレラ / doriko\n         ↳ Romeo to Cinderella / doriko\n0:54:23  ビビデバ / 星街すいせい\n         ↳ BIBBIDIBA / Hoshimachi Suisei\n0:59:35  唱 / Ado\n         ↳ Show / Ado\n1:02:44  踊 / Ado\n         ↳ Odo / Ado\n\n1:08:46  SnekQueen / 凛々咲\n         ↳ SnekQueen / Ririsya"
+        },
+        {
+          "text": "🎉❤ yay"
+        },
+        {
+          "text": "久しぶりの歌枠にとっても癒されたよ～\n朝晩が寒くなってきたしお大事にね🙏"
+        },
+        {
+          "text": "Wow, I love very amazing that's so crazy incredible @RirisyaMusic that's so was a great work excellent very good job and the good work very nice awesome cool sweet 🎉🎉🎉❤❤❤!!!"
+        },
+        {
+          "text": "Your Tabi no Tochuu is very good ririsya! Incredible singing!!!"
+        },
+        {
+          "text": "Thanks for the stream, your singing is always amazing! :_Ririlight1::_snekwoke::_Ririlight1:"
+        },
+        {
+          "text": "美しい ありがとう 愛しています 凛々咲 <3 <3 <3"
+        },
+        {
+          "text": "Otskaresamades ririsya 🐍🐍🐍🐍"
+        },
+        {
+          "text": "観られなかったところも観てきて、アーカイブよりおつりりしゃでしたー！\n心と体が弱っていて疲弊していたので、リリさんの歌声に癒されました🙂‍↕️\nありがとうございました♪\nリリさんも体調お大事に〜！"
+        }
+      ]
+    }
+  ]
+}
