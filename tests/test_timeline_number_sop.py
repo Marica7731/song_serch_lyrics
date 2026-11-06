@@ -2989,7 +2989,7 @@ def test_extension_observes_exact_chatgpt_request_id_without_intercepting_or_rea
     assert "request_ids: []" in background
 
 
-def test_inspect_run_is_read_only_safe_and_reports_unconfirmed_gpt_as_reconcile_only(tmp_path: Path, monkeypatch):
+def test_inspect_run_stops_polling_terminally_ambiguous_gpt_without_resending(tmp_path: Path, monkeypatch):
     runs_root = tmp_path / "runs"
     run_root = runs_root / "run-23"
     (run_root / "biliup_imports").mkdir(parents=True)
@@ -3015,6 +3015,7 @@ def test_inspect_run_is_read_only_safe_and_reports_unconfirmed_gpt_as_reconcile_
             {
                 "status": "unknown_or_failed",
                 "job_id": "job-23",
+                "finished_at": "2026-10-11T18:01:00+08:00",
                 "automatic_retry": False,
                 "raw_links": [RAW_LINK],
                 "prompt_path": "private prompt body must not appear",
@@ -3041,10 +3042,66 @@ def test_inspect_run_is_read_only_safe_and_reports_unconfirmed_gpt_as_reconcile_
     assert summary["lanes"]["resolve_to_biliup"]["state"] == "completed"
     assert summary["gpt_send_receipt"]["status"] == "unknown_or_failed"
     assert summary["gpt_resume_allowed"] is False
-    assert "poll its exact job ID" in summary["next_action"]["gpt"]
+    assert "terminally ambiguous" in summary["next_action"]["gpt"]
+    assert "stop polling" in summary["next_action"]["gpt"]
+    assert "do not resend" in summary["next_action"]["gpt"]
     serialized = json.dumps(summary)
     assert RAW_LINK not in serialized
     assert "private prompt body" not in serialized
+
+
+def test_inspect_run_polls_exact_job_only_while_confirmation_window_is_open(tmp_path: Path, monkeypatch):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "run-live-job"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"run_id": "run-live-job", "timeline_number": 23}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps({"run_id": "run-live-job", "terminal": "partial"}), encoding="utf-8"
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "unknown_or_failed", "job_id": "job-live"}), encoding="utf-8"
+    )
+
+    summary = timeline_sop.inspect_timeline_run(run_root)
+
+    assert summary["gpt_resume_allowed"] is False
+    assert "poll only its exact job ID" in summary["next_action"]["gpt"]
+    assert "do not create a replacement job" in summary["next_action"]["gpt"]
+
+
+@pytest.mark.parametrize(
+    ("receipt", "expected_action"),
+    [
+        (
+            {"status": "sending", "job_id": "job-expired", "started_at": "2020-01-01T00:00:00+00:00"},
+            "confirmation window has expired",
+        ),
+        ({"status": "unknown_or_failed"}, "has no exact job ID"),
+    ],
+)
+def test_inspect_run_does_not_recommend_polling_without_a_live_job_window_or_exact_id(
+    tmp_path: Path, monkeypatch, receipt: dict[str, str], expected_action: str
+):
+    runs_root = tmp_path / "runs"
+    run_root = runs_root / "run-no-safe-poll"
+    run_root.mkdir(parents=True)
+    monkeypatch.setattr(timeline_sop, "RUNS_ROOT", runs_root)
+    (run_root / "run_manifest.json").write_text(
+        json.dumps({"run_id": "run-no-safe-poll", "timeline_number": 23}), encoding="utf-8"
+    )
+    (run_root / "timeline_sop_state.json").write_text(
+        json.dumps({"run_id": "run-no-safe-poll", "terminal": "partial"}), encoding="utf-8"
+    )
+    (run_root / "chatgpt_send_receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+    summary = timeline_sop.inspect_timeline_run(run_root)
+
+    assert summary["gpt_resume_allowed"] is False
+    assert expected_action in summary["next_action"]["gpt"]
+    assert "do not resend" in summary["next_action"]["gpt"] or "do not retry" in summary["next_action"]["gpt"]
 
 
 def test_inspect_run_allows_gpt_resume_after_publish_failure_before_any_send(tmp_path: Path, monkeypatch):

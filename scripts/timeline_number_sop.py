@@ -3048,7 +3048,7 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
     if selected_send is not None:
         send = {
             key: selected_send[key]
-            for key in ("status", "job_id", "error_code", "submission_proof", "http_status", "extension_version", "automatic_retry")
+            for key in ("status", "job_id", "started_at", "finished_at", "error_code", "submission_proof", "http_status", "extension_version", "automatic_retry")
             if selected_send.get(key) is not None
         }
         root_send = _read_json(run_root / "chatgpt_send_receipt.json")
@@ -3109,7 +3109,16 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
     if gpt_send_disposition == "submitted":
         gpt_action = "This run has a submitted receipt; do not send again."
     elif gpt_send_disposition == "reconcile":
-        gpt_action = "An earlier browser job is unresolved; poll its exact job ID and do not create a replacement job."
+        gpt_status = str((send or {}).get("status") or handoff.get("chatgpt_state") or "").strip().lower()
+        job_id = str((send or {}).get("job_id") or handoff.get("job_id") or handoff.get("chatgpt_job_id") or "").strip()
+        if gpt_status == "unknown_or_failed" and (send or {}).get("finished_at"):
+            gpt_action = "This browser job is terminally ambiguous; stop polling and do not resend or create another job. Resume only if a fresh receipt proves submission or explicitly proves failure before send."
+        elif _gpt_send_confirmation_expired(send, handoff):
+            gpt_action = "The browser confirmation window has expired; stop polling, keep this lane unknown, and do not resend or create another job. Resume only if a fresh receipt proves submission or explicitly proves failure before send."
+        elif not job_id:
+            gpt_action = "The earlier GPT send is ambiguous but has no exact job ID; do not retry or create a replacement job. Resume only from a fresh authoritative receipt."
+        else:
+            gpt_action = "An earlier browser job is unresolved; poll only its exact job ID within the confirmation window and do not create a replacement job."
     elif gpt_resume_allowed:
         gpt_action = "No submission occurred in the prior attempt; it is safe to send the same complete prompt again."
     else:
