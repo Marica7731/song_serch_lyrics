@@ -399,7 +399,7 @@ def _same_model_host_throughput_rates(model: str) -> dict[str, float]:
         if not isinstance(metric, dict) or str(metric.get("model") or "") != model:
             continue
         try:
-            rate = float(metric.get("audio_seconds_per_wall_second") or 0.0)
+            rate = _audio_rate_from_metric(metric)
             recorded_at = float(metric.get("recorded_at") or 0.0)
         except (TypeError, ValueError):
             continue
@@ -410,6 +410,16 @@ def _same_model_host_throughput_rates(model: str) -> dict[str, float]:
         ):
             rates[host] = rate
     return rates
+
+
+def _audio_rate_from_metric(metric: dict[str, Any]) -> float:
+    if str(metric.get("metric_basis") or "") == "attempted_inference_seconds":
+        return float(
+            metric.get("profiled_audio_seconds_per_second")
+            or metric.get("audio_seconds_per_inference_second")
+            or 0.0
+        )
+    return float(metric.get("audio_seconds_per_wall_second") or 0.0)
 
 
 def _same_model_host_setup_overheads(model: str) -> dict[str, float]:
@@ -860,6 +870,8 @@ def _record_host_throughput(
     model: str = "",
     completed_duration_seconds: float | None = None,
     setup_overhead_seconds: float | None = None,
+    attempted_inference_seconds: float | None = None,
+    profiled_audio_seconds_per_second: float | None = None,
 ) -> None:
     """Persist one host's measured throughput for the next allocation.
 
@@ -872,6 +884,7 @@ def _record_host_throughput(
     elapsed = max(0.0, float(elapsed_seconds))
     attempted_duration = max(0.0, float(attempted_duration_seconds))
     completed_duration = max(0.0, float(completed_duration_seconds or 0.0))
+    attempted_inference = max(0.0, float(attempted_inference_seconds or 0.0))
     if elapsed <= 0 or attempted_duration <= 0:
         # No task reached this host's decoder, so there is no measured rate.
         return
@@ -885,13 +898,30 @@ def _record_host_throughput(
             "model": str(model),
             "run_id": work_root.name,
             "elapsed_seconds": round(elapsed, 3),
-            "metric_basis": "attempted_audio",
+            "metric_basis": "attempted_inference_seconds"
+            if attempted_inference > 0
+            else "batch_wall_seconds",
             "attempted_duration_seconds": round(attempted_duration, 3),
             "completed_duration_seconds": round(completed_duration, 3),
             "audio_seconds_per_wall_second": round(attempted_duration / elapsed, 4),
             "usable_audio_seconds_per_wall_second": round(completed_duration / elapsed, 4),
             "recorded_at": time.time(),
         }
+        if attempted_inference > 0:
+            metric["attempted_inference_seconds"] = round(attempted_inference, 4)
+            metric["audio_seconds_per_inference_second"] = round(
+                attempted_duration / attempted_inference, 4
+            )
+            metric["profiled_audio_seconds_per_second"] = round(
+                max(
+                    0.0,
+                    float(
+                        profiled_audio_seconds_per_second
+                        or metric["audio_seconds_per_inference_second"]
+                    ),
+                ),
+                4,
+            )
         if setup_overhead_seconds is not None:
             metric["setup_overhead_seconds"] = round(
                 max(0.0, float(setup_overhead_seconds)), 3
@@ -912,9 +942,26 @@ def _record_host_throughput(
             model_profile = models.get(str(model))
             if not isinstance(model_profile, dict):
                 model_profile = {}
-            model_profile[host] = metric
-            models[str(model)] = model_profile
-            _atomic_write_json(profile_path, {"schema_version": 1, "models": models})
+            previous = model_profile.get(host)
+            preserve_previous = False
+            if attempted_inference <= 0 and isinstance(previous, dict):
+                try:
+                    previous_rate = _audio_rate_from_metric(previous)
+                    previous_recorded_at = float(previous.get("recorded_at") or 0.0)
+                except (TypeError, ValueError):
+                    previous_rate = 0.0
+                    previous_recorded_at = 0.0
+                preserve_previous = (
+                    str(previous.get("model") or "") == model
+                    and previous_rate > 0
+                    and previous_recorded_at > 0
+                    and 0 <= time.time() - previous_recorded_at
+                    <= DYNAMIC_THROUGHPUT_PROFILE_MAX_AGE_SECONDS
+                )
+            if not preserve_previous:
+                model_profile[host] = metric
+                models[str(model)] = model_profile
+                _atomic_write_json(profile_path, {"schema_version": 1, "models": models})
 
 
 def _remote_share_from_metrics(
@@ -947,8 +994,8 @@ def _remote_share_from_metrics(
     )
     if win_elapsed <= 0 or mac_elapsed <= 0:
         return None
-    win_rate = win_duration / win_elapsed
-    mac_rate = mac_duration / mac_elapsed
+    win_rate = _audio_rate_from_metric(win) or win_duration / win_elapsed
+    mac_rate = _audio_rate_from_metric(mac) or mac_duration / mac_elapsed
     if win_rate <= 0 or mac_rate <= 0:
         return None
     return min(0.95, max(0.05, mac_rate / (mac_rate + win_rate)))
@@ -1015,7 +1062,15 @@ def _merge_batch_results(merged: dict[str, Any] | None, batch: dict[str, Any]) -
         "prompts",
     ):
         merged[key] = list(merged.get(key) or []) + list(batch.get(key) or [])
-    for key in ("elapsed_seconds", "completed_duration_seconds", "attempted_inference_seconds"):
+    for key in (
+        "elapsed_seconds",
+        "completed_duration_seconds",
+        "attempted_inference_seconds",
+        "inference_seconds",
+        "model_load_seconds",
+        "startup_seconds",
+        "task_wall_seconds",
+    ):
         merged[key] = round(
             float(merged.get(key) or 0.0) + float(batch.get(key) or 0.0),
             3,
@@ -2601,10 +2656,20 @@ def run_windows_tasks(
     attempted_ids: list[str] = []
     quality_failed_ids: list[str] = []
     quality_passed_count = 0
+    attempted_inference_seconds = 0.0
+    model_load_seconds = 0.0
+    startup_seconds = 0.0
+    task_wall_seconds = 0.0
     active_ids: set[str] = set()
     state_lock = threading.Lock()
 
-    def emit(event: str, task: dict[str, Any] | None = None, *, success: bool | None = None) -> None:
+    def emit(
+        event: str,
+        task: dict[str, Any] | None = None,
+        *,
+        success: bool | None = None,
+        task_metrics: dict[str, float] | None = None,
+    ) -> None:
         if not progress_callback:
             return
         with state_lock:
@@ -2631,9 +2696,12 @@ def run_windows_tasks(
                 )
             if success is not None:
                 payload["success"] = success
+            if task_metrics:
+                payload.update(task_metrics)
         progress_callback(payload)
 
-    def process(task: dict[str, Any]) -> tuple[str, str, bool]:
+    def process(task: dict[str, Any]) -> tuple[str, str, bool, dict[str, float]]:
+        task_started_monotonic = time.monotonic()
         with state_lock:
             active_ids.add(task["task_id"])
             attempted_ids.append(task["task_id"])
@@ -2641,7 +2709,7 @@ def run_windows_tasks(
         artifact_root = Path(task["artifact_root"])
         srt_root = artifact_root / "srt"
         srt_root.mkdir(parents=True, exist_ok=True)
-        _process_video_for_compare(
+        output = _process_video_for_compare(
             task["file_path"],
             specs,
             config,
@@ -2655,7 +2723,32 @@ def run_windows_tasks(
         srt_path = Path(task["srt_path"])
         if not _is_srt_evidence_available(srt_path):
             raise DistributedAsrError("Windows ASR 未产生带时间戳的转写证据")
-        return task["task_id"], task["source_name"], _is_resume_srt_usable(srt_path)
+        summary_rows = output.get("summary_rows") if isinstance(output, dict) else None
+        summary_rows = summary_rows if isinstance(summary_rows, list) else []
+        metrics = {
+            "inference_seconds": round(
+                sum(float(row.get("inference_seconds") or 0.0) for row in summary_rows if isinstance(row, dict)),
+                4,
+            ),
+            "attempted_inference_seconds": round(
+                sum(
+                    float(row.get("attempted_inference_seconds") or row.get("inference_seconds") or 0.0)
+                    for row in summary_rows
+                    if isinstance(row, dict)
+                ),
+                4,
+            ),
+            "model_load_seconds": round(
+                sum(float(row.get("model_load_seconds") or 0.0) for row in summary_rows if isinstance(row, dict)),
+                4,
+            ),
+            "startup_seconds": round(
+                sum(float(row.get("startup_seconds") or 0.0) for row in summary_rows if isinstance(row, dict)),
+                4,
+            ),
+            "task_elapsed_seconds": round(time.monotonic() - task_started_monotonic, 4),
+        }
+        return task["task_id"], task["source_name"], _is_resume_srt_usable(srt_path), metrics
 
     emit("host_started")
     with ThreadPoolExecutor(max_workers=max(1, int(num_workers))) as executor:
@@ -2664,9 +2757,13 @@ def run_windows_tasks(
             task = future_map[future]
             success = False
             try:
-                task_id, _source_name, quality_passed = future.result()
+                task_id, _source_name, quality_passed, task_metrics = future.result()
                 with state_lock:
                     completed_ids.append(task_id)
+                    attempted_inference_seconds += task_metrics["attempted_inference_seconds"]
+                    model_load_seconds += task_metrics["model_load_seconds"]
+                    startup_seconds += task_metrics["startup_seconds"]
+                    task_wall_seconds += task_metrics["task_elapsed_seconds"]
                     if quality_passed:
                         quality_passed_count += 1
                     else:
@@ -2678,8 +2775,21 @@ def run_windows_tasks(
             finally:
                 with state_lock:
                     active_ids.discard(task["task_id"])
-            emit("task_finished", task, success=success)
-    emit("host_finished")
+            emit(
+                "task_finished",
+                task,
+                success=success,
+                task_metrics=task_metrics if success else None,
+            )
+    emit(
+        "host_finished",
+        task_metrics={
+            "attempted_inference_seconds": round(attempted_inference_seconds, 4),
+            "model_load_seconds": round(model_load_seconds, 4),
+            "startup_seconds": round(startup_seconds, 4),
+            "task_wall_seconds": round(task_wall_seconds, 4),
+        },
+    )
     return {
         "planned": len(tasks),
         "completed": len(completed_ids),
@@ -2690,6 +2800,11 @@ def run_windows_tasks(
         "quality_passed": quality_passed_count,
         "quality_failed": len(quality_failed_ids),
         "quality_failed_task_ids": quality_failed_ids,
+        "inference_seconds": round(attempted_inference_seconds, 4),
+        "attempted_inference_seconds": round(attempted_inference_seconds, 4),
+        "model_load_seconds": round(model_load_seconds, 4),
+        "startup_seconds": round(startup_seconds, 4),
+        "task_wall_seconds": round(task_wall_seconds, 4),
         "failures": failures,
     }
 
@@ -2955,6 +3070,10 @@ def run_distributed_audio_asr(
                                 "retry_count",
                                 "retry_count_total",
                                 "attempted_inference_seconds",
+                                "inference_seconds",
+                                "model_load_seconds",
+                                "startup_seconds",
+                                "task_wall_seconds",
                                 "audio_seconds",
                                 "expected_seconds",
                                 "timeout_seconds",
@@ -3063,6 +3182,8 @@ def run_distributed_audio_asr(
             setup_overhead = (
                 sum(setup_samples) / len(setup_samples)
                 if host == "mac" and setup_samples
+                else float(result["estimated_batch_setup_overhead_seconds"])
+                if result.get("estimated_batch_setup_overhead_seconds") is not None
                 else None
             )
             _record_host_throughput(
@@ -3077,6 +3198,14 @@ def run_distributed_audio_asr(
                 completed_duration_seconds=done_duration,
                 model=throughput_model,
                 setup_overhead_seconds=setup_overhead,
+                attempted_inference_seconds=float(
+                    result.get("attempted_inference_seconds") or 0.0
+                ),
+                profiled_audio_seconds_per_second=(
+                    float(result["estimated_audio_seconds_per_second"])
+                    if result.get("estimated_audio_seconds_per_second") is not None
+                    else None
+                ),
             )
 
         # Both hosts draw from one queue. A host's next batch size is based on
@@ -3994,6 +4123,17 @@ def run_distributed_audio_asr(
                         "failed": state["failed"],
                         "elapsed_seconds": elapsed,
                         "attempted_audio_seconds": round(attempted_audio, 3),
+                        "attempted_inference_seconds": round(attempted_inference, 4),
+                        "inference_seconds": round(attempted_inference, 4),
+                        "model_load_seconds": round(
+                            float(result.get("model_load_seconds") or 0.0), 4
+                        ),
+                        "startup_seconds": round(
+                            float(result.get("startup_seconds") or 0.0), 4
+                        ),
+                        "task_wall_seconds": round(
+                            float(result.get("task_wall_seconds") or 0.0), 4
+                        ),
                         "audio_seconds_per_wall_second": round(attempted_audio / elapsed, 4)
                         if elapsed > 0
                         else None,
@@ -4053,6 +4193,21 @@ def run_distributed_audio_asr(
             merged["batch_count"] = host_runtime[host]["batch_count"]
             merged["estimated_audio_seconds_per_second"] = host_runtime[host]["rate"]
             merged["throughput_basis"] = host_runtime[host]["rate_basis"]
+            merged["estimated_batch_setup_overhead_seconds"] = host_runtime[host][
+                "setup_overhead_seconds"
+            ]
+            merged["attempted_inference_seconds"] = round(
+                float(merged.get("attempted_inference_seconds") or 0.0), 4
+            )
+            merged["model_load_seconds"] = round(
+                float(merged.get("model_load_seconds") or 0.0), 4
+            )
+            merged["startup_seconds"] = round(
+                float(merged.get("startup_seconds") or 0.0), 4
+            )
+            merged["task_wall_seconds"] = round(
+                float(merged.get("task_wall_seconds") or 0.0), 4
+            )
             emit_progress(
                 {
                     "event": "host_dispatch_finished",
@@ -4064,6 +4219,10 @@ def run_distributed_audio_asr(
                     "batch_count": merged["batch_count"],
                     "elapsed_seconds": dispatch_elapsed,
                     "runner_elapsed_seconds": merged["elapsed_seconds"],
+                    "attempted_inference_seconds": merged["attempted_inference_seconds"],
+                    "model_load_seconds": merged["model_load_seconds"],
+                    "startup_seconds": merged["startup_seconds"],
+                    "task_wall_seconds": merged["task_wall_seconds"],
                     "estimated_audio_seconds_per_second": merged[
                         "estimated_audio_seconds_per_second"
                     ],

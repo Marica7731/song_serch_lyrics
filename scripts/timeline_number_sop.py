@@ -36,6 +36,7 @@ ASR_TIMEOUT_SECONDS = 12 * 60 * 60
 SOURCE_STABLE_SECONDS = 8.0
 SOURCE_SETTLE_AFTER_RENDER_SECONDS = 45.0
 MAIN_POLL_SECONDS = 1.0
+GPT_SEND_CONFIRMATION_TIMEOUT_SECONDS = 90.0
 
 BILIUP_IMPORT_LOCK = threading.Lock()
 BILIUP_APP_START_LOCK = threading.Lock()
@@ -3182,6 +3183,39 @@ def _gpt_send_recovery_disposition(
     return "new"
 
 
+def _gpt_send_confirmation_expired(
+    send_receipt: dict[str, Any] | None,
+    handoff_state: dict[str, Any] | None,
+    *,
+    now_epoch: float | None = None,
+) -> bool:
+    """Bound reconciliation of an ambiguous browser send without authorizing a resend."""
+    receipt = send_receipt if isinstance(send_receipt, dict) else {}
+    handoff = handoff_state if isinstance(handoff_state, dict) else {}
+    status = str(receipt.get("status") or handoff.get("chatgpt_state") or "").strip().lower()
+    if status in {"submitted", "failed_before_send", "rejected_by_server", "not_sent"}:
+        return False
+    if status == "unknown_or_failed" and receipt.get("finished_at"):
+        return True
+
+    started_at = (
+        receipt.get("started_at")
+        or handoff.get("submission_started_at")
+        or handoff.get("chatgpt_started_at")
+    )
+    started_epoch = _timing_epoch(started_at)
+    if started_epoch is None:
+        return False
+    current_epoch = time.time() if now_epoch is None else float(now_epoch)
+    elapsed = current_epoch - started_epoch
+    return 0 <= elapsed >= GPT_SEND_CONFIRMATION_TIMEOUT_SECONDS
+
+
+def _gpt_result_is_terminal(result: dict[str, Any] | None) -> bool:
+    status = str((result or {}).get("status") or "").strip().lower()
+    return status in {"submitted", "failed", "unknown_or_failed"}
+
+
 def _fresh_empty_chatgpt_composer_ready() -> tuple[bool, str]:
     """Read bridge health only; do not create tabs or inspect composer content."""
     try:
@@ -4309,6 +4343,21 @@ def run_timeline_sop(
                     saved_send_receipt, disposition = _reconcile_gpt_send_receipt(
                         run_root, saved_send_receipt, saved_handoff_state
                     )
+                    if disposition == "reconcile" and _gpt_send_confirmation_expired(
+                        saved_send_receipt, saved_handoff_state
+                    ):
+                        gpt_result = {
+                            **(saved_send_receipt or {}),
+                            "status": "unknown_or_failed",
+                        }
+                        last_status = str((saved_send_receipt or {}).get("status") or "unavailable")
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "unknown",
+                            f"The exact browser job produced no submitted receipt within the bounded confirmation window; last status={last_status}; do not resend.",
+                            next_action="Stop polling this terminally ambiguous job. Resume only if a fresh receipt proves submission or explicitly proves failure before send.",
+                        )
+                        disposition = "unconfirmed_terminal"
                 page_ready_reason = ""
                 if disposition == "wait_for_fresh_empty_composer":
                     page_ready, page_ready_reason = _fresh_empty_chatgpt_composer_ready()
@@ -4376,6 +4425,8 @@ def run_timeline_sop(
                             f"{retry_detail} Probe: {page_ready_reason or 'no fresh empty composer'}",
                             next_action="Wait for /health to report a freshly ready empty composer; do not create another tab while a draft or stale page is present",
                         )
+                elif disposition == "unconfirmed_terminal":
+                    pass
                 else:
                     _archive_retryable_gpt_receipt(run_root, saved_send_receipt)
                     if not saved_send_receipt:
@@ -4439,6 +4490,21 @@ def run_timeline_sop(
                         receipt, disposition = _reconcile_gpt_send_receipt(
                             run_root, receipt, _read_json(run_root / "gpt_handoff_state.json")
                         )
+                        if disposition == "reconcile" and _gpt_send_confirmation_expired(
+                            receipt, _read_json(run_root / "gpt_handoff_state.json")
+                        ):
+                            gpt_result = {
+                                **(receipt or {}),
+                                "status": "unknown_or_failed",
+                            }
+                            last_status = str((receipt or {}).get("status") or "unavailable")
+                            ledger.record(
+                                "private_publish_and_web_gpt",
+                                "unknown",
+                                f"The exact browser job produced no submitted receipt within the bounded confirmation window; last status={last_status}; do not resend.",
+                                next_action="Stop polling this terminally ambiguous job. Resume only if a fresh receipt proves submission or explicitly proves failure before send.",
+                            )
+                            disposition = "unconfirmed_terminal"
                     if disposition == "submitted":
                         mark_gpt_v3_context_recovered()
                         notification_futures.append(
@@ -4503,6 +4569,8 @@ def run_timeline_sop(
                                 else "Retry the same complete prompt only after the receipt proves it was not submitted"
                             ),
                         )
+                    elif disposition == "unconfirmed_terminal":
+                        pass
                     else:
                         retry_delay = 5.0
                         gpt_retry_after = now + retry_delay
@@ -4540,7 +4608,7 @@ def run_timeline_sop(
             asr_terminal = asr_done
             resolve_terminal = resolve_process.poll() is not None
             gpt_state = (ledger.state["lanes"].get("private_publish_and_web_gpt") or {}).get("state")
-            gpt_terminal = gpt_result is not None and gpt_result.get("status") in {"submitted", "failed"}
+            gpt_terminal = _gpt_result_is_terminal(gpt_result)
             if (
                 resolve_terminal
                 and asr_terminal
@@ -5438,6 +5506,8 @@ def run_timeline_batch(
         if len(run_roots) != len(timeline_numbers) or any(not path.is_dir() for path in run_roots):
             raise RuntimeError(f"Timeline batch run checkpoints are incomplete: {manifest_path}")
         for item in run_items:
+            if _batch_run_item_is_completed(item):
+                continue
             item.update(
                 {
                     "state": "running",
@@ -5795,6 +5865,8 @@ def run_timeline_batch(
                     )
 
         for number, run_root, item in zip(timeline_numbers, run_roots, manifest["runs"], strict=True):
+            if _batch_run_item_is_completed(item):
+                continue
             future = submit_run(number, run_root, item)
             futures[future] = (number, run_root, item)
 
@@ -6017,6 +6089,48 @@ def run_timeline_batch(
                         flush=True,
                     )
                     save_manifest()
+                elif terminal != "completed" and _has_terminal_unconfirmed_gpt_checkpoint(
+                    child_state, run_root
+                ):
+                    reason = str(
+                        (child_state.get("lanes") or {})
+                        .get("private_publish_and_web_gpt", {})
+                        .get("detail")
+                        or "The browser job ended without a submitted receipt; its send status remains ambiguous."
+                    )
+                    item.update(
+                        {
+                            "exit_code": exit_code,
+                            "terminal": terminal,
+                            "state": "partial_unconfirmed_gpt",
+                            "required_lane_states": child_state.get("required_lane_states", {}),
+                            "last_failure": reason[:1600],
+                            "auto_resume_allowed": False,
+                            "finished_at": _stamp(),
+                        }
+                    )
+                    record = {
+                        "timestamp": _stamp(),
+                        "timeline_number": number,
+                        "event": "terminal_unconfirmed_gpt_no_auto_resume",
+                        "action": "preserve the exact job receipt; do not resubmit or restart completed lanes",
+                        "reason": reason[:1600],
+                        "run_root": str(run_root),
+                    }
+                    _append_log(
+                        run_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(record, ensure_ascii=False),
+                    )
+                    _append_log(
+                        batch_root / "logs" / "automatic_resume.jsonl",
+                        json.dumps(record, ensure_ascii=False),
+                    )
+                    print(
+                        f"[{record['timestamp']}] [automatic_resume] Timeline {number} has a terminal ambiguous GPT receipt; "
+                        "stopping automatic retry to avoid duplicate submission.",
+                        flush=True,
+                    )
+                    save_manifest()
                 else:
                     attempt = int(item.get("resume_attempts") or 0) + 1
                     reason = failure_detail or str(
@@ -6174,7 +6288,13 @@ def run_timeline_batch(
     print(f"TIMELINE_SOP_BATCH_TERMINAL={'COMPLETED' if complete else 'PARTIAL'}")
     print(f"TIMELINE_SOP_BATCH_ROOT={batch_root}")
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
-    return 0 if complete else 2
+    if complete:
+        return 0
+    has_terminal_unconfirmed_gpt = any(
+        item.get("state") == "partial_unconfirmed_gpt" for item in manifest.get("runs", [])
+    )
+    all_children_terminal = all(item.get("exit_code") is not None for item in manifest.get("runs", []))
+    return 76 if has_terminal_unconfirmed_gpt and all_children_terminal else 2
 
 
 def _batch_child_is_resumable(run_root: Path) -> bool:
@@ -6204,6 +6324,15 @@ def _batch_child_is_resumable(run_root: Path) -> bool:
     return False
 
 
+def _batch_run_item_is_completed(item: dict[str, Any]) -> bool:
+    return (
+        isinstance(item, dict)
+        and item.get("exit_code") == 0
+        and str(item.get("terminal") or "").lower() == "completed"
+        and str(item.get("state") or "").lower() == "completed"
+    )
+
+
 def _has_unresolved_asr_checkpoint(state: dict[str, Any]) -> bool:
     """Keep resuming whenever the ASR lane lacks its validated completed state."""
     lane = ((state.get("lanes") or {}).get("asr") or {})
@@ -6226,6 +6355,8 @@ def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
     previous = _read_json(receipt_path) or {}
     if previous.get("status") == "sent" and previous.get("terminal") == terminal and previous.get("run_id") == run_id:
         return False
+
+
     if terminal != "completed" and _batch_child_is_resumable(run_root):
         _append_log(
             run_root / "logs" / "automatic_resume.jsonl",
@@ -6315,6 +6446,21 @@ def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
     except OSError:
         pass
     return sent
+
+
+def _has_terminal_unconfirmed_gpt_checkpoint(state: dict[str, Any], run_root: Path) -> bool:
+    lanes = state.get("lanes") if isinstance(state.get("lanes"), dict) else {}
+    lane = lanes.get("private_publish_and_web_gpt")
+    if not isinstance(lane, dict) or str(lane.get("state") or "").lower() != "unknown":
+        return False
+    receipt = _read_json(run_root / "chatgpt_send_receipt.json") or {}
+    receipt_is_terminal_unknown = (
+        str(receipt.get("status") or "").lower() == "unknown_or_failed"
+        and bool(receipt.get("job_id"))
+        and bool(receipt.get("finished_at"))
+    )
+    deadline_was_reached = "bounded confirmation window" in str(lane.get("detail") or "").lower()
+    return receipt_is_terminal_unknown or deadline_was_reached
 
 
 def _timing_epoch(value: Any) -> float | None:

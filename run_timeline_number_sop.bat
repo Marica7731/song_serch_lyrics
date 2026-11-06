@@ -39,6 +39,7 @@ if "%RESUME_LATEST%"=="1" (
 set "ERR=%ERRORLEVEL%"
 if "%ERR%"=="0" goto timeline_sop_complete
 if "%ERR%"=="75" goto timeline_sop_no_checkpoint
+if "%ERR%"=="76" goto timeline_sop_manual_review
 if "%ERR%"=="9009" goto timeline_sop_terminal
 set /a AUTO_RESUME_ATTEMPTS+=1
 set "RESUME_LATEST=1"
@@ -54,6 +55,12 @@ exit /b %ERR%
 :timeline_sop_no_checkpoint
 >>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_terminal_no_checkpoint exit_code=%ERR% reason=no_matching_saved_batch timeline_spec="%~1"
 echo [%DATE% %TIME%] 没有可续跑的检查点；为避免重复创建生产批次而停止。日志：%CONSOLE_LOG%
+popd
+exit /b %ERR%
+
+:timeline_sop_manual_review
+>>"%CONSOLE_LOG%" echo [%DATE% %TIME%] status=launcher_terminal_manual_review exit_code=%ERR% reason=terminal_ambiguous_external_action timeline_spec="%~1"
+echo [%DATE% %TIME%] 存在状态不明且不可安全重试的外部动作；批次保留为未完成并停止自动重发。请核对原回执后再决定下一步。日志：%CONSOLE_LOG%
 popd
 exit /b %ERR%
 

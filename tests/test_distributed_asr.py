@@ -801,7 +801,16 @@ class DistributedAsrTests(unittest.TestCase):
 
             def fake_process(*_args, **_kwargs):
                 _write_usable_srt(Path(task["srt_path"]))
-                return {}
+                return {
+                    "summary_rows": [
+                        {
+                            "inference_seconds": 2.5,
+                            "attempted_inference_seconds": 2.5,
+                            "model_load_seconds": 1.25,
+                            "startup_seconds": 1.5,
+                        }
+                    ]
+                }
 
             config = {"paths": {"output_root": str(root)}}
             with mock.patch.object(distributed, "load_config", return_value=config), mock.patch.object(
@@ -826,6 +835,9 @@ class DistributedAsrTests(unittest.TestCase):
                 )
 
             self.assertEqual(result["completed"], 1)
+            self.assertEqual(result["attempted_inference_seconds"], 2.5)
+            self.assertEqual(result["model_load_seconds"], 1.25)
+            self.assertEqual(result["startup_seconds"], 1.5)
             self.assertEqual([event["event"] for event in events], [
                 "host_started",
                 "task_started",
@@ -835,7 +847,10 @@ class DistributedAsrTests(unittest.TestCase):
             self.assertEqual(events[1]["current_task_ids"], [task["task_id"]])
             self.assertEqual(events[2]["current_task_ids"], [])
             self.assertTrue(events[2]["success"])
+            self.assertEqual(events[2]["attempted_inference_seconds"], 2.5)
+            self.assertEqual(events[2]["model_load_seconds"], 1.25)
             self.assertEqual(events[-1]["completed"], 1)
+            self.assertEqual(events[-1]["attempted_inference_seconds"], 2.5)
             self.assertEqual(events[-1]["phase"], "fallback")
 
     def test_windows_counts_low_quality_timestamped_srt_as_evidence(self):
@@ -1089,6 +1104,21 @@ class DistributedAsrTests(unittest.TestCase):
             {"windows": 2.5},
         )
 
+        payload["models"][model]["windows"].update(
+            {
+                "metric_basis": "attempted_inference_seconds",
+                "audio_seconds_per_inference_second": 4.0,
+                "profiled_audio_seconds_per_second": 3.5,
+            }
+        )
+        distributed.PROJECT_THROUGHPUT_PROFILE_PATH.write_text(
+            json.dumps(payload), encoding="utf-8"
+        )
+        self.assertEqual(
+            distributed._same_model_host_throughput_rates(model),
+            {"windows": 3.5},
+        )
+
         payload["models"][model]["mac"] = {
             "model": model,
             "audio_seconds_per_wall_second": 0.5,
@@ -1099,7 +1129,7 @@ class DistributedAsrTests(unittest.TestCase):
         )
         self.assertEqual(
             distributed._same_model_host_throughput_rates(model),
-            {"windows": 2.5},
+            {"windows": 3.5},
         )
 
     def test_batch_size_amortizes_measured_setup_but_keeps_rebalance_bound(self):
@@ -1423,11 +1453,54 @@ class DistributedAsrTests(unittest.TestCase):
             )
 
             metrics = json.loads((root / distributed.THROUGHPUT_METRICS_NAME).read_text(encoding="utf-8"))
-            self.assertEqual(metrics["windows"]["metric_basis"], "attempted_audio")
+            self.assertEqual(metrics["windows"]["metric_basis"], "batch_wall_seconds")
             self.assertEqual(metrics["windows"]["attempted_duration_seconds"], 100)
             self.assertEqual(metrics["windows"]["completed_duration_seconds"], 80)
             self.assertAlmostEqual(metrics["windows"]["audio_seconds_per_wall_second"], 10)
             self.assertAlmostEqual(metrics["windows"]["usable_audio_seconds_per_wall_second"], 8)
+
+    def test_inference_profile_is_saved_and_setup_only_run_does_not_replace_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = Path(tmp) / "run-inference"
+            second = Path(tmp) / "run-setup-only"
+            first.mkdir()
+            second.mkdir()
+            model = "whisper_transformers.ja_760m@rev|windows-cuda|mac-mps"
+
+            distributed._record_host_throughput(
+                first,
+                "windows",
+                20,
+                100,
+                model=model,
+                attempted_inference_seconds=10,
+                profiled_audio_seconds_per_second=8,
+                setup_overhead_seconds=10,
+            )
+            distributed._record_host_throughput(
+                second,
+                "windows",
+                40,
+                100,
+                model=model,
+                setup_overhead_seconds=40,
+            )
+
+            profile = json.loads(
+                distributed.PROJECT_THROUGHPUT_PROFILE_PATH.read_text(encoding="utf-8")
+            )
+            metric = profile["models"][model]["windows"]
+            self.assertEqual(metric["run_id"], "run-inference")
+            self.assertEqual(metric["metric_basis"], "attempted_inference_seconds")
+            self.assertEqual(metric["audio_seconds_per_inference_second"], 10)
+            self.assertEqual(metric["profiled_audio_seconds_per_second"], 8)
+            self.assertEqual(
+                distributed._same_model_host_throughput_rates(model)["windows"], 8
+            )
+            run_metrics = json.loads(
+                (second / distributed.THROUGHPUT_METRICS_NAME).read_text(encoding="utf-8")
+            )
+            self.assertEqual(run_metrics["windows"]["metric_basis"], "batch_wall_seconds")
 
     def test_host_profile_remains_diagnostic_not_a_runtime_partition(self):
         with tempfile.TemporaryDirectory() as tmp:

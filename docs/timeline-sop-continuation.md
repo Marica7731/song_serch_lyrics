@@ -51,7 +51,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；自动恢复器继续使用完整 V3 提示词，从已完成的识别检查点恢复，不重跑 Resolve 或 Biliup 导入。
 - `chatgpt_send_receipt.json` 为本轮新的 `submitted` 且带浏览器任务编号时，该次发送已有终态，不重发。
-- 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。桥暂不可读时保持未完成并继续对同一任务做状态核对。
+- 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。若该 job 已返回带 `finished_at` 的 `unknown_or_failed`，立即将 GPT lane 记为 `unknown` 并停止轮询；其他未决状态从发送开始最多核对 90 秒，超时后记 `unknown`、整条 GPT/workflow 保持 `partial`。只有新鲜 `submitted` 或明确的发送前失败回执可恢复；未知状态不能靠循环轮询或再次提交解决。父批次续跑会保留已完成子时间线；若只剩终态不明的 GPT 外部动作，标记为不可自动恢复并以专用退出码停止启动器循环。
 - 每次尝试保留独立回执与状态核对日志；只有新鲜 `submitted` 回执才能完成 GPT 工作线，失败、跳过和不确定状态都不能标为完成。
 - 每条时间线达到真实完成终态时发送一次中文完成汇总，记录到 `timeline_sop_terminal_notice.json`。父批次仍持有自动续跑时，子进程的暂时失败不得发送“流程未完成”终态消息；只记恢复日志。只有父批次自身真正结束且不能继续恢复时，才发送带实际 lane 状态和后续动作的未完成通知。
 - 子进程退出码非零时，`run_timeline_number_sop.bat` 保留本次 `launcher_id`，批次协调器按同一运行目录重连已完成 Resolve 作业，读取已完成识别、清理、导入和 GPT 回执，只恢复未完成部分。自动恢复不设尝试次数上限；检查点失败后立即从同一检查点续跑，不设尝试次数上限或退避。失败或跳过不能作为成功回执。
@@ -90,7 +90,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 从 README 的“时间线编号SOP.ouc”入口进入 [时间线编号 SOP](timeline-number-sop.md)，本指南只负责中断后的读回与续跑。最终报告应由 `scripts/timeline_number_sop.py` 在 `_finish_run` 确认所有必需工作线终态后生成；改报告内容先检查 `_write_timing_report`、`RunLedger.record` 和 `inspect_timeline_run`。双机 ASR 的任务/批次事件来自 `app/transcribe/distributed.py` 的 `emit_progress` 和 `distributed_asr_events.jsonl`；上传、预传、模型加载和推理拆分应按原始字段分别报告。
 
-- Windows/CUDA 结构化主机回执缺少阶段秒数时，从同一 run 的 `logs/asr_wrapper_console.log` 解析 `ASR_MODEL_READY` 和 `ASR_ADAPTIVE_RESULT`；仅累计 Whisper-JA 760M 的 CUDA 模型加载、启动和 `inference_seconds`，不得将其他设备/模型或旧聊天记录补入。新增/修正这一计时口径后，同步维护 `docs/timeline-number-sop.md` 与本续跑指南。
+- Windows/CUDA worker 应将逐任务有效推理、模型加载、启动和单曲墙钟回传共享调度器；批次回执和主机摘要累计这些值。结构化主机回执缺少阶段秒数时，才从同一 run 的 `logs/asr_wrapper_console.log` 解析 `ASR_MODEL_READY` 和 `ASR_ADAPTIVE_RESULT`；仅累计 Whisper-JA 760M 的 CUDA 模型加载、启动和 `inference_seconds`，不得将其他设备/模型或旧聊天记录补入。项目级同模型档案优先保留推理速率；没有本轮推理样本时不得用启动批次墙钟覆盖有效档案，取得实测后再平滑更新。新增/修正这一计时口径后，同步维护 `docs/timeline-number-sop.md` 与本续跑指南。
 
 - 若外层状态落后，但 `distributed_asr_run.json` 显示完整且每个必需 SRT 与 V3 提示词仍在，可用 `asr_completion_reconciliation_receipt.json` 记录逐项校验、来源哈希和异常；不要伪造或覆盖原始 worker 日志。基于重建摘要续跑时，只有通过 `_parse_asr_terminal_json` 的完整性校验才能完成 ASR lane。
 - 双机汇总必须从 `host_dispatch_finished` 和逐任务事件重建，不能把 manifest 中最后一批的 `completed/failed` 当成整端计数。主批次失败只在同 job 的任务 ID 后续出现成功回执时计为已恢复；报告仍分别列出主批次失败与回退成功，不得把失败数折叠为零。若恢复回执提供 `final_successful_dispatch_job_id`，分配、速度和墙钟只统计该派发；失败/重试/超时仍按完整事件累计，端间尾差仍标作待核。

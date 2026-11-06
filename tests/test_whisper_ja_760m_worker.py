@@ -67,11 +67,13 @@ class WhisperJa760mRouteTests(unittest.TestCase):
                 mock.patch.object(asr_runner.subprocess, "Popen", return_value=process),
                 mock.patch.object(worker.sys, "stdout", output),
             ):
-                server._start_locked(runtime_python, model_dir, "cuda:0")
+                timings = server._start_locked(runtime_python, model_dir, "cuda:0")
             server._stop_locked()
 
         self.assertIn("model_load_seconds=2.500", output.getvalue())
         self.assertIn("startup_seconds=", output.getvalue())
+        self.assertEqual(timings["model_load_seconds"], 2.5)
+        self.assertGreaterEqual(timings["startup_seconds"], 0)
 
     def test_server_ready_reports_model_load_seconds(self):
         stdout = io.StringIO()

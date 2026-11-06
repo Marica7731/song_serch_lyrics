@@ -593,11 +593,13 @@ class _WhisperJa760mServer:
             process.kill()
             process.wait(timeout=5)
 
-    def _start_locked(self, runtime_python: Path, model_path: Path, device: str) -> None:
+    def _start_locked(
+        self, runtime_python: Path, model_path: Path, device: str
+    ) -> dict[str, float | None]:
         runtime_key = (str(runtime_python.resolve()), str(model_path.resolve()), device)
         if self._process is not None and self._runtime_key == runtime_key:
             if self._process.poll() is None:
-                return
+                return {"model_load_seconds": 0.0, "startup_seconds": 0.0}
             self._stop_locked()
         else:
             self._stop_locked()
@@ -681,6 +683,14 @@ class _WhisperJa760mServer:
             f"device={ready.get('device')} {load_detail} startup_seconds={startup_seconds:.3f}",
             flush=True,
         )
+        try:
+            measured_model_load = float(load_seconds) if load_seconds is not None else None
+        except (TypeError, ValueError):
+            measured_model_load = None
+        return {
+            "model_load_seconds": measured_model_load,
+            "startup_seconds": startup_seconds,
+        }
 
     def _read_response_locked(self, timeout_seconds: float) -> dict[str, Any]:
         if self._responses is None or self._process is None:
@@ -740,10 +750,21 @@ class _WhisperJa760mServer:
                 f"timeout_seconds={timeout_seconds:.3f} timeout_factor={WHISPER_JA_760M_CUDA_TIMEOUT_FACTOR:.1f} retry_limit=1",
                 flush=True,
             )
-            self._start_locked(runtime_python, model_path, device)
+            startup_timings = {"model_load_seconds": 0.0, "startup_seconds": 0.0}
+
+            def add_startup_timing(timing: dict[str, float | None]) -> None:
+                load_value = timing.get("model_load_seconds")
+                if load_value is not None:
+                    previous_load = startup_timings["model_load_seconds"]
+                    startup_timings["model_load_seconds"] = float(previous_load or 0.0) + float(load_value)
+                startup_timings["startup_seconds"] = float(startup_timings["startup_seconds"] or 0.0) + float(
+                    timing.get("startup_seconds") or 0.0
+                )
+
+            add_startup_timing(self._start_locked(runtime_python, model_path, device))
             for attempt in range(2):
                 if attempt:
-                    self._start_locked(runtime_python, model_path, device)
+                    add_startup_timing(self._start_locked(runtime_python, model_path, device))
                 self._request_id += 1
                 request_id = self._request_id
                 assert self._process is not None and self._process.stdin is not None
@@ -801,6 +822,13 @@ class _WhisperJa760mServer:
                     "baseline_samples": baseline_samples,
                     "rtf": round(rtf, 6),
                 }
+                result["attempted_inference_seconds"] = round(inference_seconds, 4)
+                result["model_load_seconds"] = (
+                    round(float(startup_timings["model_load_seconds"]), 4)
+                    if startup_timings["model_load_seconds"] is not None
+                    else None
+                )
+                result["startup_seconds"] = round(float(startup_timings["startup_seconds"] or 0.0), 4)
                 print(
                     f"ASR_ADAPTIVE_RESULT model=whisper_transformers:ja_760m revision={WHISPER_JA_760M_REVISION} "
                     f"device={device} source={audio_path.name} inference_seconds={inference_seconds:.3f} retry_count={attempt}",

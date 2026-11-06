@@ -744,6 +744,14 @@ def _transcription_has_any_output(transcription: dict) -> bool:
     return isinstance(segments, (list, tuple)) and bool(segments)
 
 
+def _nonnegative_timing_seconds(value: object) -> float:
+    try:
+        seconds = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return seconds if math.isfinite(seconds) and seconds >= 0 else 0.0
+
+
 def _config_with_language(config: dict, language: str) -> dict:
     updated = deepcopy(config)
     updated.setdefault("asr", {})["language"] = language
@@ -760,6 +768,11 @@ def _transcribe_with_quality_retry(
 ) -> tuple[dict, str, dict]:
     retry_started_at = time.monotonic()
     transcription = _transcribe_with_spec(input_path, spec, config=config, device=device)
+    attempted_inference_seconds = _nonnegative_timing_seconds(
+        transcription.get("attempted_inference_seconds", transcription.get("inference_seconds"))
+    )
+    model_load_seconds = _nonnegative_timing_seconds(transcription.get("model_load_seconds"))
+    startup_seconds = _nonnegative_timing_seconds(transcription.get("startup_seconds"))
     initial_elapsed_sec = time.monotonic() - retry_started_at
     reason = _low_quality_transcription_reason(transcription)
     retry_info = {
@@ -877,6 +890,11 @@ def _transcribe_with_quality_retry(
             config=retry_config,
             device=device,
         )
+        attempted_inference_seconds += _nonnegative_timing_seconds(
+            retry.get("attempted_inference_seconds", retry.get("inference_seconds"))
+        )
+        model_load_seconds += _nonnegative_timing_seconds(retry.get("model_load_seconds"))
+        startup_seconds += _nonnegative_timing_seconds(retry.get("startup_seconds"))
         retry_score = _transcription_quality_score(retry)
         if retry_score > best_score:
             best = retry
@@ -884,6 +902,9 @@ def _transcribe_with_quality_retry(
             best_score = retry_score
             best_spec = retry_spec
 
+    best["attempted_inference_seconds"] = round(attempted_inference_seconds, 4)
+    best["model_load_seconds"] = round(model_load_seconds, 4)
+    best["startup_seconds"] = round(startup_seconds, 4)
     if best is not transcription:
         retry_info.update(
             {
@@ -1070,6 +1091,12 @@ def _process_video_for_compare(
                 ),
                 "device": transcription.get("device", device),
                 "confidence": transcription.get("confidence", 0.0),
+                "inference_seconds": _nonnegative_timing_seconds(transcription.get("inference_seconds")),
+                "attempted_inference_seconds": _nonnegative_timing_seconds(
+                    transcription.get("attempted_inference_seconds", transcription.get("inference_seconds"))
+                ),
+                "model_load_seconds": _nonnegative_timing_seconds(transcription.get("model_load_seconds")),
+                "startup_seconds": _nonnegative_timing_seconds(transcription.get("startup_seconds")),
                 "segments": len(transcription.get("segments", [])),
                 "srt_path": srt_path,
                 "input_path": actual_input_path,
@@ -1132,6 +1159,12 @@ def _process_video_for_compare(
                 ),
                 "device": transcription.get("device", device),
                 "confidence": transcription.get("confidence", 0.0),
+                "inference_seconds": _nonnegative_timing_seconds(transcription.get("inference_seconds")),
+                "attempted_inference_seconds": _nonnegative_timing_seconds(
+                    transcription.get("attempted_inference_seconds", transcription.get("inference_seconds"))
+                ),
+                "model_load_seconds": _nonnegative_timing_seconds(transcription.get("model_load_seconds")),
+                "startup_seconds": _nonnegative_timing_seconds(transcription.get("startup_seconds")),
                 "segments": len(retained_segments),
                 "srt_path": retained_srt_path,
                 "input_path": actual_input_path,
@@ -1161,6 +1194,10 @@ def _process_video_for_compare(
                 "timestamp_method": model.get("timestamp_method", ""),
                 "device": model["device"],
                 "confidence": model["confidence"],
+                "inference_seconds": model.get("inference_seconds", 0.0),
+                "attempted_inference_seconds": model.get("attempted_inference_seconds", 0.0),
+                "model_load_seconds": model.get("model_load_seconds", 0.0),
+                "startup_seconds": model.get("startup_seconds", 0.0),
                 "segments": model["segments"],
                 "srt_path": model["srt_path"],
                 "input_path": model["input_path"],

@@ -986,11 +986,12 @@ def test_timeline_launcher_restarts_checkpoints_without_attempt_limit():
     text = launcher.read_text(encoding="utf-8")
     assert "MAX_AUTO_RESUME_ATTEMPTS" not in text
     assert "timeline_sop_retry_limit" not in text
-    assert 'if "%ERR%"=="76"' not in text
+    assert 'if "%ERR%"=="76" goto timeline_sop_manual_review' in text
     assert "retry_policy=immediate_unbounded_checkpoint_recovery" in text
     assert "retry_after_seconds=0" in text
     assert "timeout /t" not in text
     assert "status=launcher_terminal_no_checkpoint" in text
+    assert "status=launcher_terminal_manual_review" in text
 
 
 def test_asr_checkpoint_is_unresolved_until_validated_complete_state():
@@ -1007,6 +1008,42 @@ def test_asr_checkpoint_is_unresolved_until_validated_complete_state():
         {"required_lane_states": {"asr": "completed"}, "lanes": {"asr": {"state": "completed"}}}
     )
     assert not timeline_sop._has_unresolved_asr_checkpoint({"required_lane_states": {}, "lanes": {}})
+
+
+def test_completed_batch_children_are_preserved_during_checkpoint_resume():
+    completed = {"state": "completed", "terminal": "completed", "exit_code": 0}
+    partial = {"state": "partial", "terminal": "partial", "exit_code": 2}
+
+    assert timeline_sop._batch_run_item_is_completed(completed)
+    assert not timeline_sop._batch_run_item_is_completed(partial)
+
+
+def test_terminal_ambiguous_gpt_checkpoint_does_not_schedule_automatic_batch_resume(tmp_path: Path):
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps(
+            {
+                "status": "unknown_or_failed",
+                "job_id": "job-123",
+                "finished_at": "2026-11-06T07:26:26+08:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {
+        "lanes": {
+            "private_publish_and_web_gpt": {
+                "state": "unknown",
+                "detail": "The exact browser job produced no submitted receipt.",
+            }
+        }
+    }
+
+    assert timeline_sop._has_terminal_unconfirmed_gpt_checkpoint(state, run_root)
+    assert not timeline_sop._has_terminal_unconfirmed_gpt_checkpoint(
+        {"lanes": {"private_publish_and_web_gpt": {"state": "running"}}}, run_root
+    )
 
 
 def test_asr_terminal_summary_rejects_partial_distributed_receipt(tmp_path: Path):
@@ -5514,6 +5551,30 @@ def test_ambiguous_gpt_send_status_requires_exact_job_reconciliation(status: str
     receipt = {"status": status, "job_id": "job-123"} if status else {"job_id": "job-123"}
     assert timeline_sop._gpt_send_recovery_disposition(receipt, {}) == "reconcile"
     assert timeline_sop._gpt_send_recovery_disposition(None, {"chatgpt_state": "unknown_or_failed"}) == "reconcile"
+
+
+def test_finished_ambiguous_gpt_receipt_expires_without_authorizing_retry():
+    receipt = {
+        "status": "unknown_or_failed",
+        "job_id": "job-123",
+        "started_at": 990.0,
+        "finished_at": 999.0,
+    }
+
+    assert timeline_sop._gpt_send_confirmation_expired(receipt, {}, now_epoch=1000.0)
+    assert timeline_sop._gpt_send_recovery_disposition(receipt, {}) == "reconcile"
+    assert timeline_sop._gpt_result_is_terminal({"status": "unknown_or_failed"})
+
+
+def test_gpt_reconciliation_deadline_is_bounded_and_never_retries_ambiguous_send():
+    fresh = {"status": "sending", "job_id": "job-123", "started_at": 950.0}
+    expired = {"status": "sending", "job_id": "job-123", "started_at": 900.0}
+    confirmed_unsent = {"status": "failed_before_send", "job_id": "job-456", "started_at": 800.0}
+
+    assert not timeline_sop._gpt_send_confirmation_expired(fresh, {}, now_epoch=1000.0)
+    assert timeline_sop._gpt_send_confirmation_expired(expired, {}, now_epoch=1000.0)
+    assert not timeline_sop._gpt_send_confirmation_expired(confirmed_unsent, {}, now_epoch=1000.0)
+    assert not timeline_sop._gpt_result_is_terminal({"status": "sending"})
 
 
 def test_gpt_send_without_any_prior_attempt_is_new():
