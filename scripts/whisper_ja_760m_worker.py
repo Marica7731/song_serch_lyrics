@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import wave
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,16 @@ MODEL_REVISION = "00daeaf3b79a85c5c52474147cc80b4370deae7f"
 MODEL_REPO = "efwkjn/whisper-ja-760M"
 WINDOW_SECONDS = 30
 WINDOWS_REFERENCE_RTF = 108.509 / 4069.15
+
+
+def _exception_traceback(exc: BaseException, *, limit: int = 20) -> str:
+    """Return bounded worker-side diagnostics, preferring a traceback received remotely."""
+    remote_traceback = str(getattr(exc, "remote_traceback", "") or "").strip()
+    if remote_traceback:
+        return remote_traceback[-16_000:]
+    return "".join(
+        traceback.format_exception(type(exc), exc, exc.__traceback__, limit=limit)
+    )[-16_000:]
 # Same pinned model on Mac MPS under active Resolve rendering (Timeline 37/38,
 # 2026-10-18): successful inference 969.888 s / successful audio 4094.949 s.
 # Failed timeout attempts are excluded. The old 0.0534 RTF came from an unrelated
@@ -139,7 +150,7 @@ def _server(model_dir: Path, device: str) -> int:
         load_seconds = time.perf_counter() - load_started
         print(json.dumps({"event": "READY", "ok": True, "revision": MODEL_REVISION, "device": str(runtime[0].device), "load_seconds": round(load_seconds, 4)}, ensure_ascii=True, separators=(",", ":")), flush=True)
     except Exception as exc:  # noqa: BLE001
-        print(json.dumps({"event": "READY", "ok": False, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=True, separators=(",", ":")), flush=True)
+        print(json.dumps({"event": "READY", "ok": False, "error": f"{type(exc).__name__}: {exc}", "traceback": _exception_traceback(exc)}, ensure_ascii=True, separators=(",", ":")), flush=True)
         return 2
     for line in sys.stdin:
         request: dict[str, Any] = {}
@@ -152,7 +163,7 @@ def _server(model_dir: Path, device: str) -> int:
             result = _transcribe(runtime, Path(str(request["audio_path"])), str(request.get("language") or "ja"))
             print(json.dumps({"id": request_id, "ok": True, "result": result}, ensure_ascii=True, separators=(",", ":")), flush=True)
         except Exception as exc:  # noqa: BLE001
-            print(json.dumps({"id": request_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=True, separators=(",", ":")), flush=True)
+            print(json.dumps({"id": request_id, "ok": False, "error": f"{type(exc).__name__}: {exc}", "traceback": _exception_traceback(exc)}, ensure_ascii=True, separators=(",", ":")), flush=True)
     return 0
 
 
@@ -254,7 +265,9 @@ class _BatchServer:
         ready = json.loads(line)
         if not ready.get("ok") or ready.get("event") != "READY":
             self.stop()
-            raise RuntimeError(f"Whisper-JA 760M worker failed to load: {ready.get('error') or ready}")
+            error = RuntimeError(f"Whisper-JA 760M worker failed to load: {ready.get('error') or ready}")
+            error.remote_traceback = str(ready.get("traceback") or "")
+            raise error
         elapsed = time.perf_counter() - start
         self.total_load_seconds += elapsed
         return elapsed
@@ -279,7 +292,9 @@ class _BatchServer:
             self.stop()
             raise RuntimeError("Whisper-JA 760M worker response ID mismatch")
         if not response.get("ok"):
-            raise RuntimeError(str(response.get("error") or "Whisper-JA 760M inference failed"))
+            error = RuntimeError(str(response.get("error") or "Whisper-JA 760M inference failed"))
+            error.remote_traceback = str(response.get("traceback") or "")
+            raise error
         return response["result"]
 
 
@@ -351,7 +366,14 @@ def _batch(
                     _emit("task_retry", task_id=task_id, source_name=source_name, reason="adaptive_timeout", attempt=2, timeout_seconds=round(attempt_timeout_seconds, 3))
             except Exception as exc:  # noqa: BLE001
                 error = f"{type(exc).__name__}: {exc}"
-                attempts.append({"attempt": attempt + 1, "status": "failed", "error": error})
+                attempts.append(
+                    {
+                        "attempt": attempt + 1,
+                        "status": "failed",
+                        "error": error,
+                        "traceback": _exception_traceback(exc),
+                    }
+                )
                 server.stop()
                 break
         retry_total += retry_count
@@ -438,7 +460,12 @@ def _session_server(model_dir: Path, device: str) -> int:
             except Exception as exc:  # noqa: BLE001 - keep the session alive for later batches.
                 print(
                     json.dumps(
-                        {"id": request_id, "ok": False, "error": f"{type(exc).__name__}: {exc}"},
+                        {
+                            "id": request_id,
+                            "ok": False,
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "traceback": _exception_traceback(exc),
+                        },
                         ensure_ascii=True,
                         separators=(",", ":"),
                     ),

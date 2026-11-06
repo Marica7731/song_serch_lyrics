@@ -5,6 +5,7 @@
 ## 不可变约定
 
 - 当前生产 ASR 按 `config.yaml` 使用 `whisper_transformers:ja_760m` revision `00daeaf3b79a85c5c52474147cc80b4370deae7f`；Windows 使用 CUDA Transformers，Mac 使用 MPS Transformers 与同 revision 本地权重。两端从同一共享队列动态领取任务，按本轮同模型实测速率和当前批次 ETA 估算最短总墙钟，不均分任务数、不固定比例。Windows 侧复用当前 Python 进程中的 Whisper worker；Mac 每次分布式运行只启动一个常驻 MPS worker，首批模型加载与首批音频上传并行，当前批推理时异步打包并上传一个已从共享队列保留的后续批次。下一批执行前核对批次号和任务 ID；预传失败则保留任务并退回正常上传。自动模式下，若 Mac 首批预检在 `task_started` 前失败，先把 seed 退回共享队列；队列还有未开始任务时，每 2 秒重探，最多 30 秒，恢复后 Mac 立即重新参与共享调度。队列耗尽或恢复窗口结束后，Windows 才对仍缺失项兜底一次。运行账本分别记录打包/上传、模型加载、推理、回传、预传等待与清理时间；原始 WAV 不删除，只清理本轮精确临时目录。单首超时为 `max(15 秒, 2 × 同模型/同设备成功样本的预计推理秒数)`，仅真实超时重试一次；质量标签或普通错误不触发重试。MOSS Q4Mix-v2 与 Cohere-ASR-JA 的旧双机数据只作历史候选对照。
+- Whisper worker 的推理或模型加载异常须将有界 traceback 写入对应尝试结果，并随 `result.json` / 分布式失败回执保留；异常摘要单独保留，不能用它替代堆栈。失败后的检查点续跑仍只补缺失转写，不为了补日志重跑已有有效 SRT。traceback 不应包含音频内容、账号凭据或其他秘密。
 - Biliup 上传与 Bilibili 投稿是两个独立动作。`autoUpload` / `autoStart` 控制文件上传；自动投稿是另一项设置。不要把“暂不投稿”解释成“暂不上传”，也不要为等待标题而关闭上传开关。
 - DaVinci Resolve 继续使用已配置的 `4500` 预设和多片段独立渲染；每条时间线只建立一个完整时间线渲染任务。`TargetDir` 使用 `E:\clip\a\%{Source Name}`，Resolve 按每个片段的 Source Name 展开到对应来源名称文件夹。保留预设的 Source Name 文件名及 `V1-` 编号规则，不创建 `_delivery_*` 或别名目录，也不重命名视频文件。Biliup 从对应来源文件夹导入。
 - 若全部来源目录已有 V1 成片，只在逐项核对 ALE/EDL 事件数、文件名、非空状态和 ffprobe 后回用；部分来源已存在或核验失败时保留现场并停止该渲染线。回用时注明本轮没有新的达芬奇渲染耗时。

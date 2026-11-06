@@ -132,6 +132,26 @@ class WhisperJa760mRouteTests(unittest.TestCase):
         self.assertTrue(all(line.isascii() for line in lines))
         self.assertEqual(json.loads(lines[1]), {"id": 7, "ok": True, "result": {"text": "夜に駆ける"}})
 
+    def test_server_protocol_preserves_worker_traceback_on_inference_failure(self):
+        stdout = io.StringIO()
+        stdin = io.StringIO('{"id": 8, "audio_path": "vocals.wav", "language": "ja"}\n')
+        with (
+            mock.patch.object(worker, "_load_runtime", return_value=(SimpleNamespace(device="mps"),)),
+            mock.patch.object(
+                worker,
+                "_transcribe",
+                side_effect=OverflowError("number too large to fit in target type"),
+            ),
+            mock.patch.object(worker.sys, "stdin", stdin),
+            mock.patch.object(worker.sys, "stdout", stdout),
+        ):
+            self.assertEqual(worker._server(Path("unused"), "mps"), 0)
+
+        response = json.loads(stdout.getvalue().splitlines()[1])
+        self.assertFalse(response["ok"])
+        self.assertIn("OverflowError", response["traceback"])
+        self.assertIn("_transcribe", response["traceback"])
+
     def test_default_model_spec_is_explicit_and_does_not_fall_back_to_small(self):
         self.assertEqual(
             parse_model_specs(None),
@@ -280,6 +300,58 @@ class WhisperJa760mRouteTests(unittest.TestCase):
             self.assertEqual(server.starts, 2)
             self.assertEqual(server.stops, 0)
             self.assertEqual(history["audio_seconds"], 2.0)
+
+    def test_batch_result_keeps_remote_worker_traceback_for_failed_item(self):
+        class FakeServer:
+            def start(self):
+                return 0.0
+
+            def transcribe(self, audio_path, language, timeout_seconds):
+                error = RuntimeError("OverflowError: number too large to fit in target type")
+                error.remote_traceback = (
+                    "Traceback (most recent call last):\n"
+                    "  File \"worker.py\", line 77, in _transcribe\n"
+                    "OverflowError: number too large to fit in target type"
+                )
+                raise error
+
+            def stop(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            audio_dir = root / "audio"
+            audio_dir.mkdir()
+            audio_path = audio_dir / "sample.wav"
+            with wave.open(str(audio_path), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(16_000)
+                audio.writeframes(b"\0\0" * 16_000)
+
+            manifest = root / "batch.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "language": "ja",
+                        "items": [
+                            {"task_id": "0000000000000001", "source_name": "sample.wav", "input": "audio/sample.wav"}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            output = root / "out"
+
+            self.assertEqual(
+                worker._batch(manifest, output, root / "model", "mps", server=FakeServer()),
+                1,
+            )
+
+            payload = json.loads((output / "result.json").read_text(encoding="utf-8"))
+            attempt = payload["items"][0]["attempts"][0]
+            self.assertIn("OverflowError", attempt["traceback"])
+            self.assertIn("line 77", attempt["traceback"])
 
     def test_timeout_retry_gets_larger_budget_and_success_updates_throughput_history(self):
         class FakeServer:
