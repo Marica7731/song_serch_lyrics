@@ -51,7 +51,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - `github_publish_receipt.json` 已确认推送时，不重新发布提示词。
 - 缺少或不可读的评论 JSON 是候选证据缺失，不是主提示词发布条件；自动恢复器继续使用完整 V3 提示词，从已完成的识别检查点恢复，不重跑 Resolve 或 Biliup 导入。
 - `chatgpt_send_receipt.json` 为本轮新的 `submitted` 且带浏览器任务编号时，该次发送已有终态，不重发。
-- 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。若该 job 已返回带 `finished_at` 的 `unknown_or_failed`，立即将 GPT lane 记为 `unknown` 并停止轮询；其他未决状态从发送开始最多核对 90 秒，超时后记 `unknown`、整条 GPT/workflow 保持 `partial`。只有新鲜 `submitted` 或明确的发送前失败回执可恢复；未知状态不能靠循环轮询或再次提交解决。父批次续跑会保留已完成子时间线；若只剩终态不明的 GPT 外部动作，标记为不可自动恢复并以专用退出码停止启动器循环。
+- 只有 `not_sent`、`failed_before_send`、`rejected_by_server` 等明确证明没有提交的状态，才允许自动重发同一完整提示词。`queued`、`sending`、`submitting`、`unknown_or_failed`、缺失任务编号或其他状态不明情况，必须保存原回执并只轮询同一个浏览器任务编号；不得创建替代任务。若该 job 已返回带 `finished_at` 的 `unknown_or_failed`，立即将 GPT lane 记为 `unknown` 并停止轮询；其他未决状态从发送开始最多核对 90 秒，超时后记 `unknown`、整条 GPT/workflow 保持 `partial`。只有新鲜 `submitted` 或明确的发送前失败回执可恢复；未知状态不能靠循环轮询或再次提交解决。父批次续跑先按子目录真实终态与 submitted 回执补齐滞后的批次清单，再跳过已完成子时间线；若只剩终态不明的 GPT 外部动作，标记为不可自动恢复并以专用退出码停止启动器循环。
 - 每次尝试保留独立回执与状态核对日志；只有新鲜 `submitted` 回执才能完成 GPT 工作线，失败、跳过和不确定状态都不能标为完成。
 - 每条时间线达到真实完成终态时发送一次中文完成汇总，记录到 `timeline_sop_terminal_notice.json`。父批次仍持有自动续跑时，子进程的暂时失败不得发送“流程未完成”终态消息；只记恢复日志。只有父批次自身真正结束且不能继续恢复时，才发送带实际 lane 状态和后续动作的未完成通知。
 - 子进程退出码非零时，`run_timeline_number_sop.bat` 保留本次 `launcher_id`，批次协调器按同一运行目录重连已完成 Resolve 作业，读取已完成识别、清理、导入和 GPT 回执，只恢复未完成部分。自动恢复不设尝试次数上限；检查点失败后立即从同一检查点续跑，不设尝试次数上限或退避。失败或跳过不能作为成功回执。

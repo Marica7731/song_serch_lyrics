@@ -1010,12 +1010,31 @@ def test_asr_checkpoint_is_unresolved_until_validated_complete_state():
     assert not timeline_sop._has_unresolved_asr_checkpoint({"required_lane_states": {}, "lanes": {}})
 
 
-def test_completed_batch_children_are_preserved_during_checkpoint_resume():
+def test_completed_batch_children_are_preserved_during_checkpoint_resume(tmp_path: Path):
     completed = {"state": "completed", "terminal": "completed", "exit_code": 0}
     partial = {"state": "partial", "terminal": "partial", "exit_code": 2}
 
     assert timeline_sop._batch_run_item_is_completed(completed)
     assert not timeline_sop._batch_run_item_is_completed(partial)
+
+    run_root = tmp_path / "run"
+    run_root.mkdir()
+    (run_root / "chatgpt_send_receipt.json").write_text(
+        json.dumps({"status": "submitted", "job_id": "job-confirmed"}),
+        encoding="utf-8",
+    )
+    completed_child = {
+        "terminal": "completed",
+        "required_lane_states": {
+            "resolve_export_render": "completed",
+            "asr": "completed",
+            "biliup_import": "completed",
+            "private_publish_and_web_gpt": "completed",
+        },
+    }
+    assert timeline_sop._batch_child_state_is_completed(completed_child, run_root)
+    completed_child["required_lane_states"]["biliup_import"] = "partial"
+    assert not timeline_sop._batch_child_state_is_completed(completed_child, run_root)
 
 
 def test_terminal_ambiguous_gpt_checkpoint_does_not_schedule_automatic_batch_resume(tmp_path: Path):

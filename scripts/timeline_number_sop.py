@@ -5505,8 +5505,23 @@ def run_timeline_batch(
         run_roots = [Path(str(item.get("run_root") or "")).resolve() for item in run_items]
         if len(run_roots) != len(timeline_numbers) or any(not path.is_dir() for path in run_roots):
             raise RuntimeError(f"Timeline batch run checkpoints are incomplete: {manifest_path}")
-        for item in run_items:
+        for item, run_root in zip(run_items, run_roots, strict=True):
             if _batch_run_item_is_completed(item):
+                continue
+            child_state = _read_json(run_root / "timeline_sop_state.json") or {}
+            if _batch_child_state_is_completed(child_state, run_root):
+                item.update(
+                    {
+                        "exit_code": 0,
+                        "terminal": "completed",
+                        "state": "completed",
+                        "required_lane_states": child_state.get("required_lane_states", {}),
+                        "finished_at": child_state.get("finished_at") or item.get("finished_at") or _stamp(),
+                        "recovered_from_child_terminal_receipt": True,
+                    }
+                )
+                for key in ("last_failure", "next_retry_at", "auto_resume_allowed"):
+                    item.pop(key, None)
                 continue
             item.update(
                 {
@@ -6331,6 +6346,21 @@ def _batch_run_item_is_completed(item: dict[str, Any]) -> bool:
         and str(item.get("terminal") or "").lower() == "completed"
         and str(item.get("state") or "").lower() == "completed"
     )
+
+
+def _batch_child_state_is_completed(state: dict[str, Any], run_root: Path) -> bool:
+    if not isinstance(state, dict) or str(state.get("terminal") or "").lower() != "completed":
+        return False
+    lane_names = ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
+    lanes = state.get("required_lane_states")
+    if not isinstance(lanes, dict):
+        lanes = {
+            name: (state.get("lanes") or {}).get(name, {}).get("state")
+            for name in lane_names
+        }
+    if any(str(lanes.get(name) or "").lower() != "completed" for name in lane_names):
+        return False
+    return _has_submitted_gpt_receipt(run_root)
 
 
 def _has_unresolved_asr_checkpoint(state: dict[str, Any]) -> bool:
