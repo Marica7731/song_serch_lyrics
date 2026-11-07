@@ -51,6 +51,8 @@
 3. 轮询日志间隔**不得超过 120 秒**（不要长 sleep 卡住节奏）；异常就诊断修复后 `run_comment_timestamp_precheck.bat` 重启续跑。
 3.1 **每轮跑完（成功或失败）都发飞书**：成功 `✅ 完成汇总（视频数/切片数/质量/大提示词路径）`，失败 `🔴 原因 + 已采取动作`。全文件夹识别会将带 Asia/Taipei 事件时间（含日期、时分秒和 UTC 偏移）及 T+ 耗时的阶段通知异步交给 `scripts/send_feishu_notice.py`；不得只用年月日代替事件时间。通知失败不得阻塞 ASR、提示词生成或另一条生产线。提示词发布到当前活动仓库 `published_prompts/`，使用 Windows PowerShell 下的原生 Git 和仓库现有凭据；禁止 WSL、旧 C 盘克隆和跨工作区发布。
 4. 用户授权：识别进程异常终止、达芬奇崩溃 → 自行修复 + 续跑 + 发飞书。**允许改代码**。
+5. 编号 SOP 的网页 GPT handoff 不得因扩展需要刷新/更新或 assistant 自己留下的 composer 草稿而阻塞目标。先读取本机 bridge 的新鲜 health/diagnostics；扩展在线时由 runner 自动恢复，不要求用户点插件。编号 SOP 自己生成且未提交的草稿可直接由本轮完整提示词覆盖并发送；每次 tab/job 请求使用可追溯的 run/attempt ID，只有本轮新 `submitted` 回执才算完成。未知来源的用户草稿不得被覆盖，但不能因此停住 Resolve、ASR、Biliup 或其他独立 lane。
+6. 网页 GPT 共享锁只保护浏览器 tab/job 的短临界区；来源映射、V3 提示词生成和私库发布不得占用共享浏览器锁。上下文请求超时只恢复 GPT lane，不得串行阻塞其他 lane；重试复用已完成的 ASR/Resolve/导入回执。
 
 ## 已知的反复出现的问题与处理
 

@@ -86,7 +86,7 @@ Biliup 导入回执中的实际合集/分区 ID 优先从 `run_universal_import`
 
 默认浏览器配置由多条时间线共享，因此提交锁必须是跨运行目录的进程间锁，存放在 `DEFAULT_BROWSER_BRIDGE_DATA_ROOT` 指定的数据目录中；锁覆盖标签准备、提示词发布/入队及提交回执核对，避免两个运行同时操作同一默认浏览器。不能使用每个 run 私有的锁代替全局锁。
 
-如果 `not_sent` / `failed_before_send` 带有 `tab_request_id`，表示发送前的页面准备失败，不应每几秒重新创建 ChatGPT 标签。恢复器先只读检查新鲜 bridge 健康状态，必须确认扩展在线且 ChatGPT 页面输入框为空，才允许一次有界恢复；仍有草稿、状态过期或桥不可用时保持等待并保留当前草稿，不关闭、不清空、不改写它，也不继续造标签。页面探测只有在输入框存在且为空时才报告 `ready`；存在未发送草稿单独报告 `composer_has_draft`。
+如果 `not_sent` / `failed_before_send` 带有 `tab_request_id`，只说明本次失败发生在发送前，不应每几秒重新创建 ChatGPT 标签。`composer_has_draft` 且无 job ID 时，自动恢复器立即从同一 GPT 检查点再试一次，并用本轮完整提示词替换助手自己留下的未发送草稿；不得因这个草稿等待用户清理。扩展不可用等其他发送前故障最多恢复一次，之后将 GPT lane 明确记为 failed 并停止轮询，不得让循环阻塞整批；Resolve、ASR 与 Biliup 继续独立完成。已有 job ID 或发送状态不明时只核对原 job，不重发。页面上用户自己的未发送内容仍须保留。
 
 首次配置时，在系统默认浏览器的扩展管理页启用开发者模式，并加载本仓库目录 `scripts/chatgpt_default_browser_extension`；这一步只需做一次。扩展代码更新后，重新加载扩展，再从 `http://127.0.0.1:18765/health` 或当次回执确认实际报告的版本；不需要用桌面自动化读取扩展管理页面。默认浏览器需支持 Manifest V3 解包扩展，并登录 ChatGPT。扩展只在自己创建的后台标签页中操作；现有标签页里的草稿不会被触碰。提交可由实际用户消息出现且输入框清空确认，也可由发送尝试后对应的 ChatGPT 对话请求真实 2xx 响应确认；两者均需桥回执 `submitted`。每次尝试单独留痕，只有新的 `submitted` 回执才结束发送工作线；状态不明时只轮询同一个任务、不重发；已结束的 `unknown_or_failed` 立即记为未确认终态，其他不明状态最多核对 90 秒后将 lane 标为 `unknown` 并结束协调，保持 workflow `partial`。
 

@@ -2301,11 +2301,51 @@ def _prepare_publish_and_send_locked(
     bridge = load_bridge_settings(local_config_root)
     bridge_log = run_root / "logs" / "default_browser_bridge.log"
     tab_prepare_receipt_path = run_root / "chatgpt_tab_prepare_receipt.json"
+    previous_send_receipt = _select_gpt_send_receipt(
+        run_root, _read_json(run_root / "chatgpt_send_receipt.json")
+    ) or {}
+    previous_browser_state = str(
+        handoff_state.get("chatgpt_state") or previous_send_receipt.get("status") or ""
+    ).strip().lower()
+    previous_browser_error = str(
+        handoff_state.get("chatgpt_error_code") or previous_send_receipt.get("error_code") or ""
+    ).strip().lower()
+    try:
+        composer_draft_replace_attempts = int(handoff_state.get("composer_draft_replace_attempts") or 0)
+    except (TypeError, ValueError):
+        composer_draft_replace_attempts = 0
+    replace_assistant_generated_draft = (
+        previous_browser_state in {"failed_before_send", "not_sent"}
+        and previous_browser_error == "composer_has_draft"
+        and composer_draft_replace_attempts < 1
+    )
+    browser_client_request_id = str(handoff_state.get("chatgpt_client_request_id") or "").strip()
+    if not browser_client_request_id or previous_browser_state in {"failed_before_send", "not_sent", "rejected_by_server"}:
+        browser_client_request_id = f"timeline-{timeline_number}-{uuid.uuid4().hex}"
+    handoff_state["chatgpt_client_request_id"] = browser_client_request_id
+    handoff_state["composer_policy"] = (
+        "replace_assistant_generated_draft" if replace_assistant_generated_draft else "preserve_existing_draft"
+    )
+    if replace_assistant_generated_draft:
+        composer_draft_replace_attempts += 1
+        handoff_state["composer_draft_replace_attempts"] = composer_draft_replace_attempts
+    elif (
+        previous_browser_state in {"failed_before_send", "not_sent"}
+        and (handoff_state.get("tab_request_id") or previous_send_receipt.get("tab_request_id"))
+    ):
+        try:
+            handoff_state["tab_prepare_recovery_attempts"] = int(
+                handoff_state.get("tab_prepare_recovery_attempts") or 0
+            ) + 1
+        except (TypeError, ValueError):
+            handoff_state["tab_prepare_recovery_attempts"] = 1
+    _atomic_json(state_path, handoff_state)
     tab_prepare_receipt: dict[str, Any] = {
         "timeline_number": timeline_number,
         "started_at": _stamp(),
         "status": "requesting",
         "automatic_retry": False,
+        "composer_policy": handoff_state["composer_policy"],
     }
 
     def record_tab_prepare_status(snapshot: dict[str, Any]) -> None:
@@ -2328,6 +2368,8 @@ def _prepare_publish_and_send_locked(
         tab_prepare_result = prepare_background_chatgpt_tab(
             base_url=bridge["base_url"],
             timeline_number=timeline_number,
+            client_request_id=browser_client_request_id,
+            allow_composer_draft_replace=replace_assistant_generated_draft,
             timeout_seconds=60.0,
             status_observer=record_tab_prepare_status,
         )
@@ -2530,6 +2572,9 @@ def _prepare_publish_and_send_locked(
             handoff_state["chatgpt_submission_proof"] = str(snapshot["submission_proof"])
         if snapshot.get("http_status") is not None:
             handoff_state["chatgpt_http_status"] = int(snapshot["http_status"])
+        if observed_status == "submitted":
+            handoff_state.pop("chatgpt_detail", None)
+            handoff_state.pop("chatgpt_error_code", None)
         _atomic_json(state_path, handoff_state)
 
     try:
@@ -2539,6 +2584,8 @@ def _prepare_publish_and_send_locked(
             raw_links=raw_links,
             project_id=bridge.get("project_id", ""),
             prepared_tab_request_id=str(tab_prepare_receipt.get("request_id") or ""),
+            client_request_id=browser_client_request_id,
+            allow_composer_draft_replace=replace_assistant_generated_draft,
             timeout_seconds=90.0,
             status_observer=record_browser_status,
         )
@@ -3173,17 +3220,39 @@ def _gpt_send_recovery_disposition(
     safe_to_retry = {"not_sent", "failed_before_send", "rejected_by_server", "not_attempted", "waiting"}
     receipt_status = str(receipt.get("status") or "").strip().lower()
     if receipt_status in safe_to_retry:
+        error_code = str(receipt.get("error_code") or handoff.get("chatgpt_error_code") or "").strip().lower()
+        if receipt_status in {"not_sent", "failed_before_send"} and error_code == "composer_has_draft":
+            try:
+                replacement_attempts = int(handoff.get("composer_draft_replace_attempts") or 0)
+            except (TypeError, ValueError):
+                replacement_attempts = 0
+            return "retry" if replacement_attempts < 1 else "composer_replace_exhausted"
         if receipt_status in {"not_sent", "failed_before_send"} and (
             receipt.get("tab_request_id") or handoff.get("tab_request_id")
         ):
-            return "wait_for_fresh_empty_composer"
+            try:
+                recovery_attempts = int(handoff.get("tab_prepare_recovery_attempts") or 0)
+            except (TypeError, ValueError):
+                recovery_attempts = 0
+            return "retry" if recovery_attempts < 1 else "pre_send_recovery_exhausted"
         return "retry"
     if receipt_status:
         return "reconcile"
     handoff_status = str(handoff.get("chatgpt_state") or "").strip().lower()
     if handoff_status in safe_to_retry:
         if handoff.get("tab_request_id") or receipt.get("tab_request_id"):
-            return "wait_for_fresh_empty_composer"
+            error_code = str(handoff.get("chatgpt_error_code") or receipt.get("error_code") or "").strip().lower()
+            if error_code == "composer_has_draft":
+                try:
+                    replacement_attempts = int(handoff.get("composer_draft_replace_attempts") or 0)
+                except (TypeError, ValueError):
+                    replacement_attempts = 0
+                return "retry" if replacement_attempts < 1 else "composer_replace_exhausted"
+            try:
+                recovery_attempts = int(handoff.get("tab_prepare_recovery_attempts") or 0)
+            except (TypeError, ValueError):
+                recovery_attempts = 0
+            return "retry" if recovery_attempts < 1 else "pre_send_recovery_exhausted"
         return "retry"
     if handoff_status:
         return "reconcile"
@@ -3223,26 +3292,6 @@ def _gpt_send_confirmation_expired(
 def _gpt_result_is_terminal(result: dict[str, Any] | None) -> bool:
     status = str((result or {}).get("status") or "").strip().lower()
     return status in {"submitted", "failed", "unknown_or_failed"}
-
-
-def _fresh_empty_chatgpt_composer_ready() -> tuple[bool, str]:
-    """Read bridge health only; do not create tabs or inspect composer content."""
-    try:
-        from scripts.chatgpt_web_bridge import _bridge_health, load_bridge_settings
-
-        bridge = load_bridge_settings(REPO_ROOT)
-        health = _bridge_health(bridge["base_url"], timeout_seconds=2.0)
-    except Exception as exc:  # noqa: BLE001 - an unavailable probe must not trigger a new tab.
-        return False, f"bridge health unavailable: {type(exc).__name__}"
-    if not health:
-        return False, "bridge health unavailable"
-    if health.get("extension_connected") is not True:
-        return False, "browser extension is not freshly connected"
-    if health.get("pending_jobs"):
-        return False, "a browser job is still pending"
-    if health.get("default_chatgpt_tab_ready") is not True or health.get("composer_empty") is not True:
-        return False, "no fresh ChatGPT page with an empty composer is ready"
-    return True, "fresh empty ChatGPT composer confirmed by bridge health"
 
 
 def _latest_gpt_send_attempt(run_root: Path) -> dict[str, Any] | None:
@@ -4367,20 +4416,6 @@ def run_timeline_sop(
                             next_action="Stop polling this terminally ambiguous job. Resume only if a fresh receipt proves submission or explicitly proves failure before send.",
                         )
                         disposition = "unconfirmed_terminal"
-                page_ready_reason = ""
-                if disposition == "wait_for_fresh_empty_composer":
-                    page_ready, page_ready_reason = _fresh_empty_chatgpt_composer_ready()
-                    try:
-                        prepare_retries = int((saved_handoff_state or {}).get("tab_prepare_recovery_attempts") or 0)
-                    except (TypeError, ValueError):
-                        prepare_retries = 0
-                    if page_ready and prepare_retries < 1:
-                        saved_handoff_state = dict(saved_handoff_state or {})
-                        saved_handoff_state["tab_prepare_recovery_attempts"] = prepare_retries + 1
-                        saved_handoff_state["chatgpt_state"] = "retrying_after_fresh_empty_composer"
-                        saved_handoff_state["updated_at"] = _stamp()
-                        _atomic_json(run_root / "gpt_handoff_state.json", saved_handoff_state)
-                        disposition = "retry"
                 if disposition == "submitted":
                     saved_send_receipt = saved_send_receipt or {}
                     gpt_result = {
@@ -4403,6 +4438,22 @@ def run_timeline_sop(
                         "completed",
                         f"existing browser job reconciled as submitted; job={gpt_result['job_id']}; no resend",
                     )
+                elif disposition == "composer_replace_exhausted":
+                    gpt_result = {**(saved_send_receipt or {}), "status": "failed"}
+                    ledger.record(
+                        "private_publish_and_web_gpt",
+                        "failed",
+                        "The one authorized retry to replace an assistant-generated unsent composer draft also failed before send; no browser job was created.",
+                        next_action="Inspect the fresh bridge failure and recover only this GPT lane; Resolve, ASR, and Biliup checkpoints remain complete.",
+                    )
+                elif disposition == "pre_send_recovery_exhausted":
+                    gpt_result = {**(saved_send_receipt or {}), "status": "failed"}
+                    ledger.record(
+                        "private_publish_and_web_gpt",
+                        "failed",
+                        "One bounded recovery of the confirmed pre-send browser failure was exhausted; no ambiguous send was replayed and no polling loop remains.",
+                        next_action="Keep Resolve, ASR, and Biliup checkpoints complete; resume only this GPT lane when the fresh bridge failure has a concrete recovery path.",
+                    )
                 elif disposition == "reconcile":
                     gpt_retry_after = now + 5.0
                     lane = ledger.state.get("lanes", {}).get("private_publish_and_web_gpt", {})
@@ -4413,26 +4464,6 @@ def run_timeline_sop(
                             "running",
                             f"existing browser job={job_id} is not yet confirmed; poll this exact job and do not resend",
                             next_action="Poll the saved job ID; create no replacement job unless the bridge confirms failed_before_send or rejected_by_server",
-                        )
-                elif disposition == "wait_for_fresh_empty_composer":
-                    gpt_retry_after = now + 15.0
-                    lane = ledger.state.get("lanes", {}).get("private_publish_and_web_gpt", {})
-                    if lane.get("state") != "running" or "fresh empty composer" not in str(lane.get("detail") or ""):
-                        try:
-                            prepare_retries = int((saved_handoff_state or {}).get("tab_prepare_recovery_attempts") or 0)
-                        except (TypeError, ValueError):
-                            prepare_retries = 0
-                        retry_detail = (
-                            "GPT tab preparation failed before any prompt was queued; one bounded recovery attempt was already used. "
-                            "Preserving existing drafts and creating no more tabs until a fresh empty composer is available."
-                            if prepare_retries >= 1
-                            else "GPT tab preparation failed before any prompt was queued; waiting for fresh bridge confirmation of an empty composer before one recovery attempt."
-                        )
-                        ledger.record(
-                            "private_publish_and_web_gpt",
-                            "running",
-                            f"{retry_detail} Probe: {page_ready_reason or 'no fresh empty composer'}",
-                            next_action="Wait for /health to report a freshly ready empty composer; do not create another tab while a draft or stale page is present",
                         )
                 elif disposition == "unconfirmed_terminal":
                     pass
@@ -4532,29 +4563,21 @@ def run_timeline_sop(
                             "prompt_archive_path": str(receipt.get("prompt_archive_path") or ""),
                         }
                         ledger.record("private_publish_and_web_gpt", "completed", f"复核到本轮 submitted 回执 job={gpt_result['job_id']}")
-                    elif disposition == "wait_for_fresh_empty_composer":
-                        gpt_retry_after = now + 15.0
-                        try:
-                            prepare_retries = int(
-                                (_read_json(run_root / "gpt_handoff_state.json") or {}).get(
-                                    "tab_prepare_recovery_attempts"
-                                )
-                                or 0
-                            )
-                        except (TypeError, ValueError):
-                            prepare_retries = 0
-                        wait_detail = (
-                            "GPT tab preparation failed before any prompt was queued; preserving existing drafts and waiting for a fresh empty composer."
-                        )
-                        if prepare_retries >= 1:
-                            wait_detail = (
-                                "The single bounded GPT tab-preparation recovery also failed before send; preserving existing drafts and creating no more tabs."
-                            )
+                    elif disposition == "composer_replace_exhausted":
+                        gpt_result = {**receipt, "status": "failed"}
                         ledger.record(
                             "private_publish_and_web_gpt",
-                            "running",
-                            f"{wait_detail} {gpt_error}",
-                            next_action="Read fresh bridge health; retry only once after an empty composer is confirmed, and never retry an ambiguous send",
+                            "failed",
+                            "The one authorized retry to replace an assistant-generated unsent composer draft also failed before send; no browser job was created.",
+                            next_action="Inspect the fresh bridge failure and recover only this GPT lane; Resolve, ASR, and Biliup checkpoints remain complete.",
+                        )
+                    elif disposition == "pre_send_recovery_exhausted":
+                        gpt_result = {**receipt, "status": "failed"}
+                        ledger.record(
+                            "private_publish_and_web_gpt",
+                            "failed",
+                            "One bounded recovery of the confirmed pre-send browser failure was exhausted; no ambiguous send was replayed and no polling loop remains.",
+                            next_action="Keep Resolve, ASR, and Biliup checkpoints complete; resume only this GPT lane when the fresh bridge failure has a concrete recovery path.",
                         )
                     elif disposition == "retry":
                         _archive_retryable_gpt_receipt(run_root, receipt if receipt else None)
