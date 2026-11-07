@@ -12,7 +12,13 @@
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    chrome.runtime.onMessage.addListener((message) => {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (message?.type === "asr-start-independent-chat") {
+            startIndependentChatFromDraft()
+                .then(sendResponse)
+                .catch(() => sendResponse({ ok: false, error_code: "new_conversation_failed" }));
+            return true;
+        }
         if (message?.type !== "timeline-sop-api-submission-proof" ||
             typeof message.job_id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(message.job_id)) {
             return false;
@@ -252,6 +258,31 @@
             throw new Error("The new ChatGPT composer is not empty; nothing was sent");
         }
         return freshComposer;
+    }
+
+    async function startIndependentChatFromDraft() {
+        const composer = await waitUntil(findComposer, 15_000);
+        if (!composer) return { ok: false, error_code: "composer_missing" };
+        if (!composerText(composer)) {
+            sendDiagnostic("page_probe", "page", { outcome: "ready" });
+            return { ok: true };
+        }
+        const newChat = document.querySelector("button[data-testid='new-chat-button']") ||
+            Array.from(document.querySelectorAll("button")).find((button) =>
+                /^(new chat|新聊天)$/i.test(String(button.getAttribute("aria-label") || button.innerText || "").trim())
+            );
+        if (!newChat) return { ok: false, error_code: "new_conversation_failed" };
+        newChat.click();
+        const freshComposer = await waitUntil(() => {
+            const candidate = findComposer();
+            const messagesRemain = document.querySelectorAll("[data-message-author-role]").length > 0;
+            return candidate && !messagesRemain && !/\/c\//.test(location.pathname) && !composerText(candidate)
+                ? candidate
+                : null;
+        }, 15_000);
+        if (!freshComposer) return { ok: false, error_code: "new_conversation_failed" };
+        sendDiagnostic("page_probe", "page", { outcome: "ready" });
+        return { ok: true };
     }
 
     function setComposerText(composer, text) {

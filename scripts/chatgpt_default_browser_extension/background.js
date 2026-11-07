@@ -433,6 +433,7 @@ async function createPreparedTab(request) {
         prepared[request.request_id] = {
             tab_id: tab.id,
             timeline_number: request.timeline_number,
+            create_new_chat_on_draft: request.create_new_chat_on_draft === true,
             created_at: new Date().toISOString(),
         };
         await writePreparedTabMap(prepared);
@@ -484,6 +485,108 @@ async function markPreparedTabPageReady(diagnostic, sender) {
     if (!entry) return;
     const [requestId, value] = entry;
     if (diagnostic.composer_empty !== true) {
+        if (value.create_new_chat_on_draft === true && !Number.isInteger(value.draft_hold_tab_id) &&
+            value.draft_recovery_tab_creating !== true) {
+            value.draft_recovery_tab_creating = true;
+            await writePreparedTabMap(prepared);
+            let recoveryTab = null;
+            try {
+                recoveryTab = await chrome.tabs.create({ url: "about:blank", active: false });
+                value.draft_hold_tab_id = tabId;
+                value.draft_recovery_tab_created = true;
+                delete value.draft_recovery_tab_creating;
+                value.tab_id = recoveryTab.id;
+                await writePreparedTabMap(prepared);
+                await chrome.tabs.update(recoveryTab.id, { url: CHATGPT_URL, active: false });
+                await reportDiagnostic({
+                    event: "background_draft_recovery_tab_created",
+                    stage: "prepare_tab",
+                    outcome: "created",
+                    tab_request_id: requestId,
+                    timeline_number: value.timeline_number,
+                    extension_version: chrome.runtime.getManifest().version,
+                });
+            } catch {
+                if (Number.isInteger(recoveryTab?.id)) {
+                    try { await chrome.tabs.remove(recoveryTab.id); } catch { /* already closed */ }
+                }
+                const current = await readPreparedTabMap();
+                delete current[requestId];
+                await writePreparedTabMap(current);
+                const failure = await requestBridge("/extension/tab-progress", {
+                    method: "POST",
+                    payload: {
+                        request_id: requestId,
+                        event: "failed_before_send",
+                        error_code: "new_conversation_failed",
+                        has_composer: true,
+                        composer_empty: false,
+                        extension_version: chrome.runtime.getManifest().version,
+                    },
+                });
+                if (failure.accepted) {
+                    await reportDiagnostic({
+                        event: "background_draft_recovery_tab_failed",
+                        stage: "prepare_tab",
+                        outcome: "failed_before_send",
+                        error_code: "new_conversation_failed",
+                        tab_request_id: requestId,
+                        timeline_number: value.timeline_number,
+                        extension_version: chrome.runtime.getManifest().version,
+                    });
+                }
+            }
+            return;
+        }
+        if (value.create_new_chat_on_draft === true && Number.isInteger(value.draft_hold_tab_id)) {
+            if (value.draft_recovery_chat_started === true) return;
+            value.draft_recovery_chat_started = true;
+            await writePreparedTabMap(prepared);
+            let recovery = null;
+            try {
+                recovery = await chrome.tabs.sendMessage(tabId, { type: "asr-start-independent-chat" });
+            } catch {
+                recovery = null;
+            }
+            if (recovery?.ok === true) return;
+            if (!recovery?.error_code) {
+                const current = await readPreparedTabMap();
+                const currentEntry = current[requestId];
+                if (currentEntry?.tab_id === tabId) {
+                    currentEntry.draft_recovery_chat_started = false;
+                    await writePreparedTabMap(current);
+                }
+                return;
+            }
+            const failure = await requestBridge("/extension/tab-progress", {
+                method: "POST",
+                payload: {
+                    request_id: requestId,
+                    event: "failed_before_send",
+                    error_code: recovery.error_code,
+                    has_composer: true,
+                    composer_empty: false,
+                    extension_version: chrome.runtime.getManifest().version,
+                },
+            });
+            if (failure.accepted) {
+                const current = await readPreparedTabMap();
+                delete current[requestId];
+                await writePreparedTabMap(current);
+                await reportDiagnostic({
+                    event: "handoff_failed",
+                    stage: "prepare_tab",
+                    outcome: "failed_before_send",
+                    error_code: recovery.error_code,
+                    tab_request_id: requestId,
+                    timeline_number: value.timeline_number,
+                    has_composer: true,
+                    composer_empty: false,
+                    extension_version: chrome.runtime.getManifest().version,
+                });
+            }
+            return;
+        }
         const failure = await requestBridge("/extension/tab-progress", {
             method: "POST",
             payload: {

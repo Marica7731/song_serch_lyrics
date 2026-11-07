@@ -475,7 +475,13 @@ class JobBroker:
                 "pending_jobs": sum(job["status"] in ACTIVE_JOB_STATUSES for job in self._jobs.values()),
             }
 
-    def request_tab(self, *, timeline_number: int, client_request_id: str = "") -> dict[str, str]:
+    def request_tab(
+        self,
+        *,
+        timeline_number: int,
+        client_request_id: str = "",
+        create_new_chat_on_draft: bool = False,
+    ) -> dict[str, str]:
         if not isinstance(timeline_number, int) or not 1 <= timeline_number <= 999:
             raise BridgeError("Timeline number is outside 1–999")
         client_key = str(client_request_id or "").strip()
@@ -504,6 +510,7 @@ class JobBroker:
                 "created_at": time.time(),
                 "created_monotonic": now,
                 "status_at": now,
+                "create_new_chat_on_draft": bool(create_new_chat_on_draft),
             }
             if client_key:
                 self._client_tab_requests[client_key] = {
@@ -529,6 +536,8 @@ class JobBroker:
                     }
                 )
                 item = {"request_id": request["request_id"], "timeline_number": request["timeline_number"]}
+                if request.get("create_new_chat_on_draft") is True:
+                    item["create_new_chat_on_draft"] = True
                 if extension_version:
                     item["extension_version"] = extension_version
                 requests.append(item)
@@ -1276,6 +1285,7 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 result = BROKER.request_tab(
                     timeline_number=timeline_number,
                     client_request_id=str(payload.get("client_request_id") or ""),
+                    create_new_chat_on_draft=payload.get("create_new_chat_on_draft") is True,
                 )
                 DIAGNOSTICS.record(
                     {

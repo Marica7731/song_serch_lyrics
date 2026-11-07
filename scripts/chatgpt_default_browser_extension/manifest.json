@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Timeline SOP ChatGPT Handoff",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "Relays timeline SOP prompts and optionally captures replies for explicitly opted-in ASR-only jobs.",
   "permissions": [
     "alarms",

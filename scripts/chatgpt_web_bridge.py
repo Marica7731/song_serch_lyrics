@@ -262,6 +262,7 @@ def prepare_background_chatgpt_tab(
     base_url: str,
     timeline_number: int,
     client_request_id: str = "",
+    create_new_chat_on_draft: bool = False,
     timeout_seconds: float = 60.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
@@ -273,6 +274,7 @@ def prepare_background_chatgpt_tab(
             {
                 "timeline_number": int(timeline_number),
                 **({"client_request_id": str(client_request_id)} if client_request_id else {}),
+                **({"create_new_chat_on_draft": True} if create_new_chat_on_draft else {}),
             }
         ).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},

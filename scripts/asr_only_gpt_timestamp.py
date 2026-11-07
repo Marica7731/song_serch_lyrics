@@ -1156,8 +1156,8 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
     health = bridge_info.get("health") or bridge_health(base_url)
     extension_version = str(health.get("extension_version") or "")
     version_parts = tuple(int(part) for part in re.findall(r"\d+", extension_version)[:3])
-    if (version_parts + (0,) * (3 - len(version_parts))) < (1, 5, 2):
-        raise RunError(f"答案自动回读需要浏览器扩展更新至 1.5.2 并重载；目前回报 {extension_version or 'unknown'}。尚未建立新标签或提交 GPT。")
+    if (version_parts + (0,) * (3 - len(version_parts))) < (1, 5, 4):
+        raise RunError(f"ASR-only 独立会话恢复需要浏览器扩展更新至 1.5.4 并重载；目前回报 {extension_version or 'unknown'}。尚未建立新标签或提交 GPT。")
 
     client_id = str(manifest.get("client_request_id") or "")
     if not client_id:
@@ -1185,20 +1185,21 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                 last_error="GPT 标签准备恢复次数已用完；提示词尚未提交",
             )
             raise RunError("GPT 标签准备恢复次数已用完；提示词尚未提交，保留现场")
-        try:
-            wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
-        except RunError as exc:
-            update_stage(
-                run_root,
-                manifest,
-                "gpt_tab",
-                "failed_before_send",
-                request_id=request_id or None,
-                error_code=tab_receipt.get("error_code"),
-                recovery_attempt=recovery_attempt,
-                last_error=str(exc),
-            )
-            raise
+        if tab_receipt.get("error_code") not in {"composer_has_draft", "new_conversation_failed"}:
+            try:
+                wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+            except RunError as exc:
+                update_stage(
+                    run_root,
+                    manifest,
+                    "gpt_tab",
+                    "failed_before_send",
+                    request_id=request_id or None,
+                    error_code=tab_receipt.get("error_code"),
+                    recovery_attempt=recovery_attempt,
+                    last_error=str(exc),
+                )
+                raise
         recovery_attempt += 1
     if tab_status != "ready" or not request_id:
         prepare_client_id = (
@@ -1220,6 +1221,7 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                     base_url=base_url,
                     timeline_number=int(manifest["diagnostic_number"]),
                     client_request_id=prepare_client_id,
+                    create_new_chat_on_draft=True,
                     timeout_seconds=60,
                 )
             except ChatGPTWebBridgeError as exc:
@@ -1250,21 +1252,22 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                     raise RunError(
                         "后台 GPT 标签准备未确认；保留同一任务编号，未提交提示词"
                     ) from exc
-                try:
-                    wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
-                except RunError as wait_exc:
-                    update_stage(
-                        run_root,
-                        manifest,
-                        "gpt_tab",
-                        "failed_before_send",
-                        client_request_id=prepare_client_id,
-                        request_id=failure_receipt["request_id"] or None,
-                        error_code=failure_receipt["error_code"] or None,
-                        recovery_attempt=recovery_attempt,
-                        last_error=str(wait_exc),
-                    )
-                    raise
+                if failure_receipt["error_code"] not in {"composer_has_draft", "new_conversation_failed"}:
+                    try:
+                        wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+                    except RunError as wait_exc:
+                        update_stage(
+                            run_root,
+                            manifest,
+                            "gpt_tab",
+                            "failed_before_send",
+                            client_request_id=prepare_client_id,
+                            request_id=failure_receipt["request_id"] or None,
+                            error_code=failure_receipt["error_code"] or None,
+                            recovery_attempt=recovery_attempt,
+                            last_error=str(wait_exc),
+                        )
+                        raise
                 recovery_attempt += 1
                 prepare_client_id = f"{tab_client_id}_retry{recovery_attempt}"
                 continue
