@@ -480,7 +480,7 @@ class JobBroker:
         *,
         timeline_number: int,
         client_request_id: str = "",
-        create_new_chat_on_draft: bool = False,
+        allow_composer_draft_replace: bool = False,
     ) -> dict[str, str]:
         if not isinstance(timeline_number, int) or not 1 <= timeline_number <= 999:
             raise BridgeError("Timeline number is outside 1–999")
@@ -496,6 +496,8 @@ class JobBroker:
                     existing = self._tab_requests.get(previous["request_id"])
                     if not existing:
                         raise BridgeError("The prior tab request is no longer available; do not create a replacement")
+                    if bool(existing.get("allow_composer_draft_replace")) != bool(allow_composer_draft_replace):
+                        raise BridgeError("Client tab request identifier was reused with a different composer policy")
                     return {
                         "request_id": previous["request_id"],
                         "status": str(existing["status"]),
@@ -510,7 +512,7 @@ class JobBroker:
                 "created_at": time.time(),
                 "created_monotonic": now,
                 "status_at": now,
-                "create_new_chat_on_draft": bool(create_new_chat_on_draft),
+                "allow_composer_draft_replace": bool(allow_composer_draft_replace),
             }
             if client_key:
                 self._client_tab_requests[client_key] = {
@@ -536,8 +538,8 @@ class JobBroker:
                     }
                 )
                 item = {"request_id": request["request_id"], "timeline_number": request["timeline_number"]}
-                if request.get("create_new_chat_on_draft") is True:
-                    item["create_new_chat_on_draft"] = True
+                if request.get("allow_composer_draft_replace") is True:
+                    item["allow_composer_draft_replace"] = True
                 if extension_version:
                     item["extension_version"] = extension_version
                 requests.append(item)
@@ -571,7 +573,10 @@ class JobBroker:
             elif event == "page_ready":
                 if status != "tab_created":
                     return {"request_id": request_id, "accepted": False, "status": status}
-                if payload.get("has_composer") is not True or payload.get("composer_empty") is not True:
+                if payload.get("has_composer") is not True or (
+                    payload.get("composer_empty") is not True
+                    and request.get("allow_composer_draft_replace") is not True
+                ):
                     return {"request_id": request_id, "accepted": False, "status": status}
                 request.update({"status": "ready", "page_ready_at": time.time(), "status_at": time.monotonic()})
             else:
@@ -634,6 +639,7 @@ class JobBroker:
         prepared_tab_request_id: str = "",
         client_request_id: str = "",
         capture_answer: bool = False,
+        allow_composer_draft_replace: bool = False,
         answer_output_path: str = "",
     ) -> dict[str, str]:
         text = str(message or "")
@@ -669,6 +675,7 @@ class JobBroker:
                     "project_id": project,
                     "prepared_tab_request_id": prepared_tab_request_id,
                     "capture_answer": capture_answer,
+                    "allow_composer_draft_replace": bool(allow_composer_draft_replace),
                     "answer_output_path": str(resolved_answer_path or ""),
                 },
                 ensure_ascii=False,
@@ -706,6 +713,8 @@ class JobBroker:
                     or tab_request.get("timeline_number") != timeline_number
                 ):
                     raise BridgeError("Prompt job requires a page-ready background tab request for the same timeline")
+                if bool(allow_composer_draft_replace) != bool(tab_request.get("allow_composer_draft_replace")):
+                    raise BridgeError("Prompt job composer policy must match its prepared tab")
             job_id = secrets.token_urlsafe(18)
             now = time.monotonic()
             self._jobs[job_id] = {
@@ -726,6 +735,7 @@ class JobBroker:
                 "answer_bytes": None,
                 "conversation_url": "",
                 "error": "",
+                "allow_composer_draft_replace": bool(allow_composer_draft_replace),
                 "prepared_tab_request_id": prepared_tab_request_id,
                 "extension_version": (
                     str(self._tab_requests[prepared_tab_request_id].get("extension_version") or "")
@@ -771,6 +781,8 @@ class JobBroker:
                 item = {"job_id": job["job_id"], "timeline_number": job["timeline_number"]}
                 if job.get("capture_answer"):
                     item["capture_answer"] = True
+                if job.get("allow_composer_draft_replace") is True:
+                    item["allow_composer_draft_replace"] = True
                 if job.get("prepared_tab_request_id"):
                     item["prepared_tab_request_id"] = job["prepared_tab_request_id"]
                 jobs.append(item)
@@ -801,10 +813,15 @@ class JobBroker:
                 "page_host": "chatgpt.com" if is_chatgpt else "other",
             }
             requested_job_id = str(page_status.get("job_id") or "")
-            if not is_chatgpt or not page_status.get("has_composer") or not page_status.get("composer_empty"):
+            if not is_chatgpt or not page_status.get("has_composer"):
                 return {"job": None}
             job = self._jobs.get(requested_job_id)
             if not job or job["status"] != "offered":
+                return {"job": None}
+            if (
+                not page_status.get("composer_empty")
+                and job.get("allow_composer_draft_replace") is not True
+            ):
                 return {"job": None}
             job["content_seen_at"] = time.time()
             extension_job = {
@@ -815,6 +832,8 @@ class JobBroker:
             }
             if job.get("capture_answer") is True:
                 extension_job["capture_answer"] = True
+            if job.get("allow_composer_draft_replace") is True:
+                extension_job["allow_composer_draft_replace"] = True
             return {"job": extension_job}
 
     def progress(self, payload: Any) -> dict[str, Any]:
@@ -1260,6 +1279,7 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     prepared_tab_request_id=prepared_tab_request_id,
                     client_request_id=str(payload.get("client_request_id") or ""),
                     capture_answer=payload.get("capture_answer") is True,
+                    allow_composer_draft_replace=payload.get("allow_composer_draft_replace") is True,
                     answer_output_path=str(payload.get("answer_output_path") or ""),
                 )
                 if result.get("idempotent_replay") != "true":
@@ -1285,7 +1305,7 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                 result = BROKER.request_tab(
                     timeline_number=timeline_number,
                     client_request_id=str(payload.get("client_request_id") or ""),
-                    create_new_chat_on_draft=payload.get("create_new_chat_on_draft") is True,
+                    allow_composer_draft_replace=payload.get("allow_composer_draft_replace") is True,
                 )
                 DIAGNOSTICS.record(
                     {

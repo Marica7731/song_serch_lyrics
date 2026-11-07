@@ -12,13 +12,7 @@
 
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (message?.type === "asr-start-independent-chat") {
-            startIndependentChatFromDraft()
-                .then(sendResponse)
-                .catch(() => sendResponse({ ok: false, error_code: "new_conversation_failed" }));
-            return true;
-        }
+    chrome.runtime.onMessage.addListener((message) => {
         if (message?.type !== "timeline-sop-api-submission-proof" ||
             typeof message.job_id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(message.job_id)) {
             return false;
@@ -215,10 +209,10 @@
         return null;
     }
 
-    async function ensureNewConversation(projectId) {
+    async function ensureNewConversation(projectId, allowComposerDraftReplace = false) {
         let composer = await waitUntil(findComposer, 60_000);
         if (!composer) throw new Error("ChatGPT composer is not available; nothing was sent");
-        if (composerText(composer)) {
+        if (composerText(composer) && !allowComposerDraftReplace) {
             throw new Error("The new ChatGPT composer contains an unsent draft; nothing was changed or sent");
         }
 
@@ -234,7 +228,7 @@
             if (!selected) throw new Error("ChatGPT did not open the configured project; nothing was sent");
             composer = await waitUntil(findComposer, 10_000);
             if (!composer) throw new Error("The configured ChatGPT project has no available composer; nothing was sent");
-            if (composerText(composer)) {
+            if (composerText(composer) && !allowComposerDraftReplace) {
                 throw new Error("The configured ChatGPT project composer contains an unsent draft; nothing was changed or sent");
             }
         }
@@ -254,35 +248,10 @@
             return candidate && !messagesRemain && !/\/c\//.test(location.pathname) ? candidate : null;
         }, 10_000);
         if (!freshComposer) throw new Error("ChatGPT did not open a new conversation; nothing was sent");
-        if (composerText(freshComposer)) {
+        if (composerText(freshComposer) && !allowComposerDraftReplace) {
             throw new Error("The new ChatGPT composer is not empty; nothing was sent");
         }
         return freshComposer;
-    }
-
-    async function startIndependentChatFromDraft() {
-        const composer = await waitUntil(findComposer, 15_000);
-        if (!composer) return { ok: false, error_code: "composer_missing" };
-        if (!composerText(composer)) {
-            sendDiagnostic("page_probe", "page", { outcome: "ready" });
-            return { ok: true };
-        }
-        const newChat = document.querySelector("button[data-testid='new-chat-button']") ||
-            Array.from(document.querySelectorAll("button")).find((button) =>
-                /^(new chat|新聊天)$/i.test(String(button.getAttribute("aria-label") || button.innerText || "").trim())
-            );
-        if (!newChat) return { ok: false, error_code: "new_conversation_failed" };
-        newChat.click();
-        const freshComposer = await waitUntil(() => {
-            const candidate = findComposer();
-            const messagesRemain = document.querySelectorAll("[data-message-author-role]").length > 0;
-            return candidate && !messagesRemain && !/\/c\//.test(location.pathname) && !composerText(candidate)
-                ? candidate
-                : null;
-        }, 15_000);
-        if (!freshComposer) return { ok: false, error_code: "new_conversation_failed" };
-        sendDiagnostic("page_probe", "page", { outcome: "ready" });
-        return { ok: true };
     }
 
     function setComposerText(composer, text) {
@@ -445,7 +414,10 @@
             if (!accepted?.ok || accepted.accepted !== true) {
                 throw new Error("The local bridge did not acknowledge the browser handoff");
             }
-            const composer = await ensureNewConversation(String(job.project_id || ""));
+            const composer = await ensureNewConversation(
+                String(job.project_id || ""),
+                job.allow_composer_draft_replace === true
+            );
             const baseline = submissionSnapshot();
             const expectedMessage = String(job.message || "");
             const expectedText = normalizeVisibleText(expectedMessage);

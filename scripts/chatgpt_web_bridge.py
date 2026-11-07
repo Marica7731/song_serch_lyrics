@@ -262,7 +262,7 @@ def prepare_background_chatgpt_tab(
     base_url: str,
     timeline_number: int,
     client_request_id: str = "",
-    create_new_chat_on_draft: bool = False,
+    allow_composer_draft_replace: bool = False,
     timeout_seconds: float = 60.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
@@ -274,7 +274,7 @@ def prepare_background_chatgpt_tab(
             {
                 "timeline_number": int(timeline_number),
                 **({"client_request_id": str(client_request_id)} if client_request_id else {}),
-                **({"create_new_chat_on_draft": True} if create_new_chat_on_draft else {}),
+                **({"allow_composer_draft_replace": True} if allow_composer_draft_replace else {}),
             }
         ).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
@@ -377,6 +377,7 @@ def send_to_default_browser_chatgpt(
     prepared_tab_request_id: str = "",
     client_request_id: str = "",
     capture_answer: bool = False,
+    allow_composer_draft_replace: bool = False,
     answer_output_path: str = "",
     timeout_seconds: float = 90.0,
     status_observer: Callable[[dict[str, Any]], None] | None = None,
@@ -387,6 +388,7 @@ def send_to_default_browser_chatgpt(
             base_url=base,
             timeline_number=timeline_number,
             client_request_id=client_request_id,
+            allow_composer_draft_replace=allow_composer_draft_replace,
             timeout_seconds=min(max(float(timeout_seconds), 1.0), 60.0),
             status_observer=status_observer,
         )
@@ -397,6 +399,8 @@ def send_to_default_browser_chatgpt(
         "project_id": str(project_id or "").strip(),
         "prepared_tab_request_id": str(prepared_tab_request_id),
     }
+    if allow_composer_draft_replace:
+        payload["allow_composer_draft_replace"] = True
     if client_request_id:
         payload["client_request_id"] = str(client_request_id)
     if capture_answer:

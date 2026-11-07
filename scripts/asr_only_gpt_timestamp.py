@@ -1053,7 +1053,7 @@ def bridge_health(base_url: str) -> dict[str, Any]:
 
 
 def wait_for_safe_gpt_tab_recovery(base_url: str, timeout_seconds: float) -> dict[str, Any]:
-    """Wait only for fresh extension/page health and an empty composer; never edit a draft."""
+    """Wait for the extension to reconnect before retrying a confirmed pre-send failure."""
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))
     last_health: dict[str, Any] = {}
     next_report = 30.0
@@ -1062,11 +1062,7 @@ def wait_for_safe_gpt_tab_recovery(base_url: str, timeout_seconds: float) -> dic
             last_health = bridge_health(base_url)
         except Exception:  # noqa: BLE001 - transient bridge health is polled within a fixed deadline.
             last_health = {}
-        if (
-            last_health.get("extension_connected") is True
-            and last_health.get("default_chatgpt_tab_ready") is True
-            and last_health.get("composer_empty") is True
-        ):
+        if last_health.get("extension_connected") is True:
             return last_health
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -1074,17 +1070,15 @@ def wait_for_safe_gpt_tab_recovery(base_url: str, timeout_seconds: float) -> dic
         elapsed = max(0.0, float(timeout_seconds) - remaining)
         if elapsed >= next_report:
             print(
-                "GPT_TAB_RECOVERY waiting_for_fresh_empty_composer "
+                "GPT_TAB_RECOVERY waiting_for_extension_reconnect "
                 f"elapsed_seconds={elapsed:.0f} extension_connected={int(last_health.get('extension_connected') is True)} "
-                f"page_ready={int(last_health.get('default_chatgpt_tab_ready') is True)} "
-                f"composer_empty={int(last_health.get('composer_empty') is True)}",
+                "composer_state_ignored=1",
                 flush=True,
             )
             next_report += 30.0
         time.sleep(min(2.0, remaining))
     raise RunError(
-        "GPT 标签准备失败后，桥未在限定时间内确认扩展在线且 ChatGPT 输入框为空；"
-        "已保留未发送草稿，没有提交提示词"
+        "GPT 标签准备失败后，桥未在限定时间内确认浏览器扩展重新连接；提示词尚未提交"
     )
 
 
@@ -1156,8 +1150,8 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
     health = bridge_info.get("health") or bridge_health(base_url)
     extension_version = str(health.get("extension_version") or "")
     version_parts = tuple(int(part) for part in re.findall(r"\d+", extension_version)[:3])
-    if (version_parts + (0,) * (3 - len(version_parts))) < (1, 5, 4):
-        raise RunError(f"ASR-only 独立会话恢复需要浏览器扩展更新至 1.5.4 并重载；目前回报 {extension_version or 'unknown'}。尚未建立新标签或提交 GPT。")
+    if (version_parts + (0,) * (3 - len(version_parts))) < (1, 5, 2):
+        raise RunError(f"ASR-only 答案回读需要扩展更新至 1.5.2；目前回报 {extension_version or 'unknown'}。尚未建立新标签或提交 GPT。")
 
     client_id = str(manifest.get("client_request_id") or "")
     if not client_id:
@@ -1221,7 +1215,7 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                     base_url=base_url,
                     timeline_number=int(manifest["diagnostic_number"]),
                     client_request_id=prepare_client_id,
-                    create_new_chat_on_draft=True,
+                    allow_composer_draft_replace=True,
                     timeout_seconds=60,
                 )
             except ChatGPTWebBridgeError as exc:
@@ -1329,6 +1323,7 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                 prepared_tab_request_id=request_id,
                 client_request_id=client_id,
                 capture_answer=True,
+                allow_composer_draft_replace=True,
                 answer_output_path=str(answer_path),
                 timeout_seconds=timeout_seconds,
             )

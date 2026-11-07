@@ -62,9 +62,9 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 答案回读是 ASR-only 流程的专用可选能力。默认 Timeline SOP 请求不带 `capture_answer`，仍以新的 `submitted` 回执作为终态，不等待 GPT 回答。
 
-首次使用时，在默认浏览器启用开发者模式并加载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。扩展代码更新后，先在扩展管理页重新加载扩展，再打开新的 ChatGPT 标签页或重开浏览器，让新版本内容脚本进入页面；ASR-only 一键入口会在建标签前检查桥回报的扩展版本至少为 1.5.4，未达到时明确停止，不提交任务。重新打开浏览器只会刷新扩展页面连接，不会重载单独运行的 Python 桥接进程；桥接脚本更新后，需要单独重启监听 `127.0.0.1:18765` 的桥接进程。
+首次使用时，在默认浏览器启用开发者模式并加载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。扩展代码更新后，需要在扩展管理页重新加载，才能让浏览器使用更新后的脚本；ASR-only 答案回读最低兼容版本为 1.5.2，现有 1.5.3 可用，不以版本号阻止提交。重新打开浏览器只会刷新扩展页面连接，不会重载单独运行的 Python 桥接进程；桥接脚本更新后，需要单独重启监听 `127.0.0.1:18765` 的桥接进程。
 
-发送阶段只有桥返回 `status=submitted` 且带 `job_id` 才记发送成功；重试尝试本身不算成功。批次完成还要求同一 job 的答案回读和 GitHub 结果远端校验。ASR-only 标签准备明确失败且尚未提交时，会保留 tab request ID 与错误码；该流程可显式请求草稿隔离恢复：原标签保持不动，扩展另开一个标签，在新标签内启动“新聊天”，并确认输入框为空后才派发提示词。Timeline SOP 不启用这个选项。恢复标签仍失败时，不提交提示词，并保留现场供同一 run 续跑。答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。批量验收还会核对该标签号与清单的 `client_request_id`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
+发送阶段只有桥返回 `status=submitted` 且带 `job_id` 才记发送成功；重试尝试本身不算成功。批次完成还要求同一 job 的答案回读和 GitHub 结果远端校验。ASR-only 显式启用草稿替换：输入框已有文字不作为失败条件；如果当前标签仍处于旧对话，扩展先启动新聊天，再将输入框全文替换为本轮提示词后发送。Timeline SOP 不启用此选项，仍保留原有空输入框检查。答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。批量验收还会核对该标签号与清单的 `client_request_id`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
 
 ## 结果对照
 

@@ -262,10 +262,99 @@ def test_ensure_asr_does_not_reuse_q4mix_cpu_result(tmp_path: Path, monkeypatch)
     assert json.loads((output / "result.json").read_text(encoding="utf-8")) == cpu_result
 
 
-def _prepare_tab(broker: JobBroker, client_request_id: str, timeline_number: int = 997) -> str:
-    tab = broker.request_tab(timeline_number=timeline_number, client_request_id=client_request_id)
+def _prepare_tab(
+    broker: JobBroker,
+    client_request_id: str,
+    timeline_number: int = 997,
+    allow_composer_draft_replace: bool = False,
+) -> str:
+    tab = broker.request_tab(
+        timeline_number=timeline_number,
+        client_request_id=client_request_id,
+        allow_composer_draft_replace=allow_composer_draft_replace,
+    )
     broker._tab_requests[tab["request_id"]]["status"] = "ready"
     return tab["request_id"]
+
+
+def test_asr_handoff_allows_and_replaces_nonempty_composer(tmp_path: Path):
+    broker = JobBroker(allowed_answer_root=tmp_path)
+    tab = broker.request_tab(timeline_number=997, allow_composer_draft_replace=True)
+    pending_tab = broker.pending_tab_requests(extension_version="1.5.3")[0]
+    assert pending_tab["allow_composer_draft_replace"] is True
+
+    created = broker.tab_progress({
+        "request_id": tab["request_id"],
+        "event": "tab_created",
+        "extension_version": "1.5.3",
+    })
+    assert created["accepted"] is True
+    ready = broker.tab_progress({
+        "request_id": tab["request_id"],
+        "event": "page_ready",
+        "has_composer": True,
+        "composer_empty": False,
+        "extension_version": "1.5.3",
+    })
+    assert ready["accepted"] is True
+
+    job = broker.submit(
+        timeline_number=997,
+        message="ASR result request",
+        prepared_tab_request_id=tab["request_id"],
+        allow_composer_draft_replace=True,
+    )
+    offered = broker.pending_for_extension(extension_version="1.5.3")["jobs"][0]
+    assert offered["allow_composer_draft_replace"] is True
+    broker.progress({"job_id": job["job_id"], "event": "tab_created"})
+    claimed = broker.poll({
+        "job_id": job["job_id"],
+        "origin": "https://chatgpt.com",
+        "has_composer": True,
+        "composer_empty": False,
+    })
+    assert claimed["job"]["allow_composer_draft_replace"] is True
+
+
+def test_timeline_handoff_still_rejects_nonempty_composer(tmp_path: Path):
+    broker = JobBroker(allowed_answer_root=tmp_path)
+    tab = broker.request_tab(timeline_number=997)
+    broker.pending_tab_requests(extension_version="1.5.3")
+    broker.tab_progress({
+        "request_id": tab["request_id"],
+        "event": "tab_created",
+        "extension_version": "1.5.3",
+    })
+
+    rejected = broker.tab_progress({
+        "request_id": tab["request_id"],
+        "event": "page_ready",
+        "has_composer": True,
+        "composer_empty": False,
+        "extension_version": "1.5.3",
+    })
+    assert rejected == {"request_id": tab["request_id"], "accepted": False, "status": "tab_created"}
+
+    ready_tab = _prepare_tab(broker, "timeline-poll-nonempty")
+    job = broker.submit(timeline_number=997, message="timeline prompt", prepared_tab_request_id=ready_tab)
+    broker.pending_for_extension(extension_version="1.5.3")
+    broker.progress({"job_id": job["job_id"], "event": "tab_created"})
+    assert broker.poll({
+        "job_id": job["job_id"],
+        "origin": "https://chatgpt.com",
+        "has_composer": True,
+        "composer_empty": False,
+    }) == {"job": None}
+
+def test_asr_tab_retry_wait_does_not_require_an_empty_composer(monkeypatch):
+    health = {
+        "extension_connected": True,
+        "default_chatgpt_tab_ready": False,
+        "composer_empty": False,
+    }
+    monkeypatch.setattr(workflow, "bridge_health", lambda _base_url: health)
+
+    assert workflow.wait_for_safe_gpt_tab_recovery("http://127.0.0.1:18765", 0) == health
 
 
 def test_validate_bvid_and_build_anonymous_prompt():
