@@ -34,11 +34,13 @@ ASR_MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a1177
 ASR_ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
 ASR_MODEL_FILENAME = "moss-transcribe-base-q4mix-v2.gguf"
 ASR_MODEL_ROOT_DEFAULT = Path(r"D:\music_id_models")
-ASR_LONG_WINDOW_CORE_SECONDS = 1800
+ASR_LONG_WINDOW_CORE_SECONDS = 300
 ASR_LONG_WINDOW_CONTEXT_SECONDS = 5
 ASR_LEGACY_CHUNK_CORE_SECONDS = 180
 ASR_WINDOW_CHECKPOINT_NAME = "moss_long_window_checkpoint.json"
 ASR_LEGACY_CHECKPOINT_NAME = "moss_chunk_checkpoint.json"
+GPT_TAB_PREPARE_MAX_RECOVERIES = 1
+GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS = 120
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
 PROMPT_PREAMBLE = (
     "请仅根据下面 ASR 转写和时间码，按演唱顺序列出能可靠识别的歌曲。"
@@ -598,6 +600,13 @@ def transcribe_long_wav_in_windows(
         window_count = (total_frames + core_frames - 1) // core_frames
         saved_chunks = saved.get("chunks")
         chunks = dict(saved_chunks) if isinstance(saved_chunks, dict) else {}
+        saved_token_cap = saved.get("effective_max_new_tokens")
+        try:
+            effective_max_new_tokens = int(saved_token_cap)
+        except (TypeError, ValueError):
+            effective_max_new_tokens = 0
+        if not 4096 <= effective_max_new_tokens <= 16_384:
+            effective_max_new_tokens = 0
         completed = sum(
             1
             for index in range(window_count)
@@ -647,7 +656,12 @@ def transcribe_long_wav_in_windows(
             chunk_path = wav.parent / f".{wav.stem}.moss-window-{index + 1:04d}-{uuid.uuid4().hex}.wav"
             frame_count = window_end - window_start
             chunk_audio_seconds = frame_count / frame_rate
-            max_new_tokens = min(16_384, max(5_120, int(math.ceil(chunk_audio_seconds * 48))))
+            requested_max_new_tokens = min(16_384, max(5_120, int(math.ceil(chunk_audio_seconds * 48))))
+            max_new_tokens = (
+                min(requested_max_new_tokens, effective_max_new_tokens)
+                if effective_max_new_tokens
+                else requested_max_new_tokens
+            )
             try:
                 source.setpos(window_start)
                 frames = source.readframes(frame_count)
@@ -677,6 +691,16 @@ def transcribe_long_wav_in_windows(
 
             if transcription.get("device") != "wsl2-cuda":
                 raise RunError(f"MOSS 窗口返回设备不是 WSL/CUDA：{transcription.get('device')!r}")
+            successful_token_budget = int(transcription.get("max_new_tokens") or max_new_tokens)
+            if not 1 <= successful_token_budget <= max_new_tokens:
+                raise RunError(
+                    f"MOSS 窗口返回无效 token 预算：requested={max_new_tokens} actual={successful_token_budget}"
+                )
+            effective_max_new_tokens = (
+                successful_token_budget
+                if not effective_max_new_tokens
+                else min(effective_max_new_tokens, successful_token_budget)
+            )
             raw_segments = transcription.get("segments")
             if not isinstance(raw_segments, list):
                 raise RunError(f"MOSS 窗口缺少时间戳分段：index={index + 1}/{window_count}")
@@ -725,12 +749,19 @@ def transcribe_long_wav_in_windows(
                 "acoustic_event_marker_count": int(transcription.get("acoustic_event_marker_count") or 0),
                 "empty_transcription_marker_count": int(transcription.get("empty_transcription_marker_count") or 0),
                 "empty_transcription_fallback": None,
-                "max_new_tokens": max_new_tokens,
+                "max_new_tokens": successful_token_budget,
                 "diagnostic_sha256": transcription.get("diagnostic_sha256"),
             }
             record["record_sha256"] = _asr_window_record_sha256(record)
             chunks[key] = record
-            write_json(checkpoint_path, {**identity, "chunks": chunks})
+            write_json(
+                checkpoint_path,
+                {
+                    **identity,
+                    "effective_max_new_tokens": effective_max_new_tokens,
+                    "chunks": chunks,
+                },
+            )
             completed = sum(
                 1
                 for saved_index in range(window_count)
@@ -845,6 +876,7 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
                     model_root=model_root,
                 )
             else:
+                max_new_tokens = min(16_384, max(5_120, int(math.ceil(audio_seconds * 48))))
                 transcription = transcribe_ja(
                     str(wav),
                     engine="moss",
@@ -852,6 +884,8 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
                     language="ja",
                     device="cuda",
                     model_root=str(model_root),
+                    max_new_tokens=max_new_tokens,
+                    timeout_multiplier=4.0,
                 )
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
@@ -1018,6 +1052,42 @@ def bridge_health(base_url: str) -> dict[str, Any]:
     return result
 
 
+def wait_for_safe_gpt_tab_recovery(base_url: str, timeout_seconds: float) -> dict[str, Any]:
+    """Wait only for fresh extension/page health and an empty composer; never edit a draft."""
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    last_health: dict[str, Any] = {}
+    next_report = 30.0
+    while True:
+        try:
+            last_health = bridge_health(base_url)
+        except Exception:  # noqa: BLE001 - transient bridge health is polled within a fixed deadline.
+            last_health = {}
+        if (
+            last_health.get("extension_connected") is True
+            and last_health.get("default_chatgpt_tab_ready") is True
+            and last_health.get("composer_empty") is True
+        ):
+            return last_health
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        elapsed = max(0.0, float(timeout_seconds) - remaining)
+        if elapsed >= next_report:
+            print(
+                "GPT_TAB_RECOVERY waiting_for_fresh_empty_composer "
+                f"elapsed_seconds={elapsed:.0f} extension_connected={int(last_health.get('extension_connected') is True)} "
+                f"page_ready={int(last_health.get('default_chatgpt_tab_ready') is True)} "
+                f"composer_empty={int(last_health.get('composer_empty') is True)}",
+                flush=True,
+            )
+            next_report += 30.0
+        time.sleep(min(2.0, remaining))
+    raise RunError(
+        "GPT 标签准备失败后，桥未在限定时间内确认扩展在线且 ChatGPT 输入框为空；"
+        "已保留未发送草稿，没有提交提示词"
+    )
+
+
 def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: str, timeout_seconds: float) -> Path:
     answer_path = run_root / "gpt_asr_only_timestamp_result.md"
     answer_receipt_path = run_root / "gpt_answer_receipt.json"
@@ -1095,24 +1165,83 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
     tab_client_id = client_id + "_tab"
     tab_receipt = read_json(tab_receipt_path) or {}
     request_id = str(tab_receipt.get("request_id") or "")
-    if not request_id:
-        if tab_receipt.get("status") == "request_started":
-            raise RunError("GPT 标签准备请求已经开始但 request_id 未落盘；状态不明，不再创建新标签")
-        update_stage(run_root, manifest, "gpt_tab", "request_started", client_request_id=tab_client_id)
-        try:
-            prepared = prepare_background_chatgpt_tab(
-                base_url=base_url,
-                timeline_number=int(manifest["diagnostic_number"]),
-                client_request_id=tab_client_id,
-                timeout_seconds=60,
+    tab_status = str(tab_receipt.get("status") or "")
+    try:
+        recovery_attempt = int(tab_receipt.get("recovery_attempt") or 0)
+    except (TypeError, ValueError):
+        recovery_attempt = 0
+    if tab_status == "request_started" and not request_id:
+        raise RunError("GPT 标签准备请求已经开始但 request_id 未落盘；状态不明，不再创建新标签")
+    if tab_status == "failed_before_send":
+        if recovery_attempt >= GPT_TAB_PREPARE_MAX_RECOVERIES:
+            raise RunError("GPT 标签准备恢复次数已用完；提示词尚未提交，保留现场")
+        wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+        recovery_attempt += 1
+    if tab_status != "ready" or not request_id:
+        prepare_client_id = (
+            f"{tab_client_id}_retry{recovery_attempt}"
+            if recovery_attempt
+            else tab_client_id
+        )
+        while True:
+            update_stage(
+                run_root,
+                manifest,
+                "gpt_tab",
+                "request_started",
+                client_request_id=prepare_client_id,
+                recovery_attempt=recovery_attempt,
             )
-        except ChatGPTWebBridgeError as exc:
-            write_json(tab_receipt_path, {"status": exc.status or "unknown_or_failed", "client_request_id": tab_client_id, "observed_at": now_iso()})
-            raise RunError("后台 GPT 标签准备未确认；保留同一幂等请求编号，未提交提示词") from exc
-        request_id = str(prepared["request_id"])
-        tab_receipt = {**prepared, "client_request_id": tab_client_id}
-        write_json(tab_receipt_path, tab_receipt)
-        update_stage(run_root, manifest, "gpt_tab", "ready", request_id=request_id, extension_version=extension_version)
+            try:
+                prepared = prepare_background_chatgpt_tab(
+                    base_url=base_url,
+                    timeline_number=int(manifest["diagnostic_number"]),
+                    client_request_id=prepare_client_id,
+                    timeout_seconds=60,
+                )
+            except ChatGPTWebBridgeError as exc:
+                failure_status = exc.status or "unknown_or_failed"
+                failure_receipt = {
+                    "status": failure_status,
+                    "client_request_id": prepare_client_id,
+                    "base_client_request_id": tab_client_id,
+                    "request_id": str(getattr(exc, "tab_request_id", "") or ""),
+                    "error_code": str(getattr(exc, "error_code", "") or ""),
+                    "recovery_attempt": recovery_attempt,
+                    "extension_version": extension_version or None,
+                    "observed_at": now_iso(),
+                }
+                write_json(tab_receipt_path, failure_receipt)
+                if failure_status != "failed_before_send" or recovery_attempt >= GPT_TAB_PREPARE_MAX_RECOVERIES:
+                    raise RunError(
+                        "后台 GPT 标签准备未确认；保留同一任务编号，未提交提示词"
+                    ) from exc
+                wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+                recovery_attempt += 1
+                prepare_client_id = f"{tab_client_id}_retry{recovery_attempt}"
+                continue
+            request_id = str(prepared.get("request_id") or "")
+            if prepared.get("status") != "ready" or not request_id:
+                raise RunError("桥未确认 GPT 标签和空输入框 ready；提示词未提交")
+            tab_receipt = {
+                **prepared,
+                "status": "ready",
+                "request_id": request_id,
+                "client_request_id": prepare_client_id,
+                "base_client_request_id": tab_client_id,
+                "recovery_attempt": recovery_attempt,
+            }
+            write_json(tab_receipt_path, tab_receipt)
+            update_stage(
+                run_root,
+                manifest,
+                "gpt_tab",
+                "ready",
+                request_id=request_id,
+                extension_version=extension_version,
+                recovery_attempt=recovery_attempt,
+            )
+            break
 
     job_id = str(job_receipt.get("job_id") or "")
 
@@ -1158,11 +1287,13 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
             if exc.job_id:
                 raise RunError(f"GPT 提交状态需用同一 job_id 核对：{exc.job_id}；不会另建提交") from exc
             raise RunError("GPT 提交状态不明；保留同一 client_request_id，恢复时查询原请求，不建立第二条") from exc
-        job_id = str(submitted["job_id"])
+        submitted_status = str(submitted.get("status") or "")
+        job_id = str(submitted.get("job_id") or "")
         job_receipt.update(
             {
                 **submitted,
-                "job_id": job_id,
+                "status": submitted_status or "unknown_or_failed",
+                "job_id": job_id or None,
                 "capture_answer": True,
                 "tab_request_id": request_id,
                 "client_request_id": client_id,
@@ -1171,7 +1302,11 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
             }
         )
         write_json(job_receipt_path, job_receipt)
-        update_stage(run_root, manifest, "gpt_submit", "complete", job_id=job_id, submission_status="submitted", http_status=submitted.get("http_status"))
+        if submitted_status != "submitted" or not job_id:
+            if job_id:
+                raise RunError(f"GPT 返回状态为 {submitted_status or 'unknown'}；保留同一 job_id={job_id}，尚未记为发送成功")
+            raise RunError("GPT 没有返回 submitted 状态和 job_id；保留原请求，不重发")
+        update_stage(run_root, manifest, "gpt_submit", "complete", job_id=job_id, submission_status=submitted_status, http_status=submitted.get("http_status"))
 
     if not job_id:
         raise RunError("GPT 提交回执缺少 job_id；不能继续或重发")

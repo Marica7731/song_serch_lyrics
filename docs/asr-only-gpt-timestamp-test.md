@@ -33,9 +33,9 @@ py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyy
 
 不发布评论时省略 `--publish-comment`；可加 `--no-feishu` 关闭独立结果文件发送。先用 `--dry-run` 查看逐项计划；启用评论时，有效的已完成运行会只补评论交付，不重跑 ASR/GPT。dry-run 不启动 BBDown、ASR、GPT、GitHub、Bilibili 评论或飞书动作。
 
-正式批次按顺序续跑；MOSS CUDA 推理遇到超时或运行时错误时，会重启原生 worker 并在同一 WAV 上重试一次。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。ASR 失败会明确记为 `failed`。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
+正式批次按顺序续跑；MOSS CUDA 超时会重启 worker 并最多重试两次，每次将期限加倍；一般运行时错误会重试一次。检测到 CUDA OOM 时会实际执行最多两次降 token 重试，每次减半且最低为 4,096；成功预算写入检查点并供后续窗口复用。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。只有单 BV 流程、完整 ASR/SRT、同一 GPT 答案回读及远端结果校验均有成功回执，批次才记为成功；重试未成功不得记成成功。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
 
-ASR-only 对不超过 30 分钟的音频把完整 WAV 一次交给 MOSS C API；更长音频使用 30 分钟核心窗口和 5 秒边界上下文，按原始时间轴去重合并，并逐窗写入 `moss_long_window_checkpoint.json`。若同一运行已有匹配检查点，先校验模型、源 WAV、窗口边界和每条记录的 SHA-256，再复用已完成窗口；旧 `moss_chunk_checkpoint.json` 仅为兼容续跑而读取，新任务不会再使用 180 秒固定窗口。约 3.5 小时的新音频通常为 7 个窗口。30 分钟给 MOSS 输出留出余量；官方仓库的[长音频截断报告](https://github.com/OpenMOSS/MOSS-Transcribe-Diarize/issues/26)记录了约 39–41 分钟后停止的复现。每个临时窗口 WAV 在推理后清理，完整源 WAV 保留。每窗 `max_new_tokens` 上限为 16,384，并按同模型实测 RTF 设 4 倍超时；MOSS 只走校验过的 WSL2 CUDA 后端，不回退 CPU。没有完整有效 SRT 时，不会提交 GPT 或交付部分转写。
+ASR-only 对不超过 5 分钟的音频把完整 WAV 一次交给 MOSS C API；更长音频使用 5 分钟核心窗口和每侧 5 秒上下文，按原始时间轴去重合并，并逐窗写入 `moss_long_window_checkpoint.json`。为适配 16GB CUDA 显卡的实测显存余量，约 2.5 小时音频通常为 30 个窗口，约 3.5 小时为 42 个窗口。若同一运行已有匹配检查点，先校验模型、源 WAV、窗口边界和每条记录的 SHA-256，再复用已完成窗口；旧 `moss_chunk_checkpoint.json` 仅为兼容续跑而读取。每个临时窗口 WAV 在推理后清理，完整源 WAV 保留。每窗 `max_new_tokens` 初始上限为 16,384，并按同模型实测 RTF 设 4 倍超时；MOSS 只走校验过的 WSL2 CUDA 后端，不回退 CPU。CUDA worker 运行失败时，错误回执保留 worker stderr 尾部；检测到 CUDA OOM 后会实际执行最多两次降 token 重试（每次减半，最低 4,096），而不是只打印下一档预算。任一重试必须返回有效时间戳转写才算该窗成功；成功使用的预算写入检查点并供后续窗口复用。没有完整有效 SRT 时，不会提交 GPT 或交付部分转写。
 
 安装按钮到当前已有工具栏（不创建或重排工具栏）：
 
@@ -64,7 +64,7 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 首次使用时，在默认浏览器启用开发者模式并加载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。扩展代码更新后，先在扩展管理页重新加载扩展，再打开新的 ChatGPT 标签页或重开浏览器，让新版本内容脚本进入页面；ASR-only 一键入口会在建标签前检查桥回报的扩展版本至少为 1.5.2，未达到时明确停止，不提交任务。重新打开浏览器只会刷新扩展页面连接，不会重载单独运行的 Python 桥接进程；桥接脚本更新后，需要单独重启监听 `127.0.0.1:18765` 的桥接进程。
 
-答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
+发送阶段只有桥返回 `status=submitted` 且带 `job_id` 才记发送成功；批次完成还要求同一 job 的答案回读和 GitHub 结果远端校验。标签准备若明确返回 `failed_before_send`，会保留 tab request ID 与错误码；只在新鲜桥状态确认扩展在线、页面 ready 且输入框为空后，最多创建一次恢复标签。`composer_has_draft` 时不清空或覆盖草稿，自动等待最多 120 秒；输入框仍未清空就停为未完成，提示词不会提交。答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
 
 ## 结果对照
 

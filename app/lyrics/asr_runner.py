@@ -80,6 +80,7 @@ class _MossWslServer:
         self._stdout_lines: queue.Queue[str | None] = queue.Queue()
         self._stderr_tail: list[str] = []
         self._stderr_lock = threading.Lock()
+        self._stderr_finished = threading.Event()
         self._backend_event = threading.Event()
         self._selected_backend: str | None = None
         self._worker_path: str | None = None
@@ -132,21 +133,34 @@ class _MossWslServer:
         with self._lock:
             self._stop()
 
+    def _stderr_diagnostic_tail(self, max_chars: int = 10000) -> str:
+        with self._stderr_lock:
+            lines = list(self._stderr_tail[-120:])
+        return "\n".join(lines)[-max_chars:]
+
     def _read_stdout(self, process: subprocess.Popen, target_queue: queue.Queue[str | None]) -> None:
         assert process.stdout is not None
         for line in process.stdout:
             target_queue.put(line)
         target_queue.put(None)
 
-    def _read_stderr(self, process: subprocess.Popen, target_tail: list[str]) -> None:
+    def _read_stderr(
+        self,
+        process: subprocess.Popen,
+        target_tail: list[str],
+        finished_event: threading.Event,
+    ) -> None:
         assert process.stderr is not None
-        for line in process.stderr:
-            with self._stderr_lock:
-                target_tail.append(line.rstrip())
-                del target_tail[:-40]
-                if "backend:" in line.casefold():
-                    self._selected_backend = line.rstrip()
-                    self._backend_event.set()
+        try:
+            for line in process.stderr:
+                with self._stderr_lock:
+                    target_tail.append(line.rstrip())
+                    del target_tail[:-120]
+                    if "backend:" in line.casefold():
+                        self._selected_backend = line.rstrip()
+                        self._backend_event.set()
+        finally:
+            finished_event.set()
 
     def _next_json(self, timeout: float) -> dict:
         try:
@@ -156,11 +170,22 @@ class _MossWslServer:
             raise TimeoutError(f"MOSS WSL worker produced no response within {timeout:.0f}s") from exc
         if line is None:
             process = self._process
+            if process is not None and process.poll() is None:
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self._stop()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
             code = process.poll() if process is not None else None
-            self._stop()
+            if self._process is process:
+                self._process = None
+            self._stderr_finished.wait(timeout=1)
             with self._stderr_lock:
-                detail = "\n".join(self._stderr_tail[-12:])
-            raise RuntimeError(f"MOSS WSL worker exited unexpectedly ({code}): {detail[-1200:]}")
+                detail = "\n".join(self._stderr_tail[-120:])
+            raise RuntimeError(f"MOSS WSL worker exited unexpectedly ({code}): {detail[-10000:]}")
         try:
             return json.loads(line)
         except json.JSONDecodeError as exc:
@@ -173,6 +198,7 @@ class _MossWslServer:
         stderr_tail: list[str] = []
         self._stdout_lines = stdout_lines
         self._stderr_tail = stderr_tail
+        self._stderr_finished = threading.Event()
         self._backend_event.clear()
         self._selected_backend = None
         self._model_path = str(model_path.resolve())
@@ -203,7 +229,11 @@ class _MossWslServer:
             creationflags=creationflags,
         )
         threading.Thread(target=self._read_stdout, args=(self._process, stdout_lines), daemon=True).start()
-        threading.Thread(target=self._read_stderr, args=(self._process, stderr_tail), daemon=True).start()
+        threading.Thread(
+            target=self._read_stderr,
+            args=(self._process, stderr_tail, self._stderr_finished),
+            daemon=True,
+        ).start()
         ready = self._next_json(timeout=300)
         if (
             not ready.get("ready")
@@ -259,7 +289,11 @@ class _MossWslServer:
                 self._stop()
                 raise RuntimeError("MOSS WSL worker response id did not match request")
             if not result.get("ok"):
-                raise RuntimeError(str(result.get("error") or "MOSS WSL transcription failed"))
+                error = str(result.get("error") or "MOSS WSL transcription failed")
+                stderr_tail = self._stderr_diagnostic_tail()
+                if stderr_tail:
+                    error = f"{error}\nMOSS WSL worker stderr tail:\n{stderr_tail}"
+                raise RuntimeError(error)
             completed = result["result"]
             completed["_request_inference_seconds"] = round(time.monotonic() - request_started, 4)
             return completed
@@ -848,6 +882,9 @@ atexit.register(_WHISPER_JA_760M_SERVER.close)
 
 MOSS_TRANSCRIPTION_RETRY_LIMIT = 1
 MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS = 2.0
+MOSS_TIMEOUT_RETRY_LIMIT = 2
+MOSS_CUDA_OOM_RETRY_LIMIT = 2
+MOSS_CUDA_OOM_MIN_MAX_NEW_TOKENS = 4096
 
 
 def _transcribe_moss_wsl_unlocked(
@@ -883,7 +920,10 @@ def _transcribe_moss_wsl_unlocked(
         f"ASR_ADAPTIVE_BUDGET model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
         f"audio_seconds={audio_seconds:.3f} baseline_samples={budget['baseline_samples']} "
         f"rtf={float(budget['rtf']):.6f} expected_seconds={float(budget['expected_seconds']):.3f} "
-        f"timeout_seconds={timeout:.3f} retry_limit={MOSS_TRANSCRIPTION_RETRY_LIMIT}",
+        f"timeout_seconds={timeout:.3f} timeout_retry_limit={MOSS_TIMEOUT_RETRY_LIMIT} "
+        f"runtime_retry_limit={MOSS_TRANSCRIPTION_RETRY_LIMIT} "
+        f"cuda_oom_retry_limit={MOSS_CUDA_OOM_RETRY_LIMIT} "
+        f"cuda_oom_min_max_new_tokens={MOSS_CUDA_OOM_MIN_MAX_NEW_TOKENS}",
         flush=True,
     )
     timeout_retry_count = 0
@@ -892,10 +932,16 @@ def _transcribe_moss_wsl_unlocked(
     timed_out_seconds = 0.0
     result: dict[str, Any] | None = None
     diagnostic_attempts: list[dict[str, Any]] = []
-    for timeout_attempt in range(MOSS_TRANSCRIPTION_RETRY_LIMIT + 1):
+    active_max_new_tokens = int(max_new_tokens)
+    active_timeout = timeout
+    attempt_number = 0
+    generic_runtime_retry_count = 0
+    cuda_oom_retry_count = 0
+    while True:
+        attempt_number += 1
         attempt_elapsed = 0.0
         attempt_started = time.monotonic()
-        remaining = timeout
+        remaining = active_timeout
         try:
             result = _MOSS_WSL_SERVER.request(
                 audio_path,
@@ -904,7 +950,7 @@ def _transcribe_moss_wsl_unlocked(
                 library_path=library_path,
                 worker_path=worker_path,
                 timeout=remaining,
-                max_new_tokens=max_new_tokens,
+                max_new_tokens=active_max_new_tokens,
             )
             request_elapsed = float(result.pop("_request_inference_seconds", 0.0))
             attempt_elapsed += request_elapsed
@@ -960,7 +1006,7 @@ def _transcribe_moss_wsl_unlocked(
                     library_path=library_path,
                     worker_path=worker_path,
                     timeout=remaining,
-                    max_new_tokens=max_new_tokens,
+                    max_new_tokens=active_max_new_tokens,
                 )
                 attempt_elapsed += float(result.pop("_request_inference_seconds", 0.0))
                 diagnostic_attempts.append({"language": "auto", **result})
@@ -969,18 +1015,20 @@ def _transcribe_moss_wsl_unlocked(
         except TimeoutError as exc:
             attempt_elapsed = max(attempt_elapsed, time.monotonic() - attempt_started)
             timed_out_seconds += attempt_elapsed
-            will_retry = timeout_attempt < MOSS_TRANSCRIPTION_RETRY_LIMIT
+            will_retry = timeout_retry_count < MOSS_TIMEOUT_RETRY_LIMIT
+            retry_timeout = active_timeout * 2 if will_retry else active_timeout
             print(
                 f"ASR_ADAPTIVE_TIMEOUT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
-                f"attempt={timeout_attempt + 1} elapsed_seconds={attempt_elapsed:.3f} "
-                f"expected_seconds={budget['expected_seconds']:.3f} timeout_seconds={timeout:.3f} "
-                f"retry={int(will_retry)} reason={type(exc).__name__}",
+                f"attempt={attempt_number} elapsed_seconds={attempt_elapsed:.3f} "
+                f"expected_seconds={budget['expected_seconds']:.3f} timeout_seconds={active_timeout:.3f} "
+                f"retry={int(will_retry)} retry_timeout_seconds={retry_timeout:.3f} reason={type(exc).__name__}",
                 flush=True,
             )
             _MOSS_WSL_SERVER.reset_after_failure()
             if will_retry:
-                timeout_retry_count = 1
-                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * (timeout_attempt + 1))
+                timeout_retry_count += 1
+                active_timeout = retry_timeout
+                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * timeout_retry_count)
                 continue
             print(
                 f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
@@ -989,48 +1037,78 @@ def _transcribe_moss_wsl_unlocked(
                 flush=True,
             )
             raise TimeoutError(
-                f"MOSS sample exceeded adaptive timeout; attempts={timeout_attempt + 1} audio_seconds={audio_seconds:.3f} "
-                f"timeout_seconds={timeout:.3f} attempted_seconds={timed_out_seconds:.3f} "
+                f"MOSS sample exceeded adaptive timeout; attempts={attempt_number} audio_seconds={audio_seconds:.3f} "
+                f"last_timeout_seconds={active_timeout:.3f} base_timeout_seconds={timeout:.3f} "
+                f"attempted_seconds={timed_out_seconds:.3f} "
                 f"baseline_samples={budget['baseline_samples']}"
             ) from exc
         except Exception as exc:  # noqa: BLE001 - native CUDA failures can be transient.
             attempt_elapsed = max(attempt_elapsed, time.monotonic() - attempt_started)
-            will_retry = timeout_attempt < MOSS_TRANSCRIPTION_RETRY_LIMIT
-            detail = " ".join(str(exc).split())[:500]
+            detail = " ".join(str(exc).split())
+            if len(detail) > 10000:
+                detail = f"{detail[:200]} ... {detail[-9700:]}"
+            is_cuda_oom = "out of memory" in str(exc).casefold() and any(
+                marker in str(exc).casefold() for marker in ("cuda", "ggml", "cublas")
+            )
+            retry_max_new_tokens = active_max_new_tokens
+            if is_cuda_oom:
+                retry_max_new_tokens = max(
+                    MOSS_CUDA_OOM_MIN_MAX_NEW_TOKENS,
+                    active_max_new_tokens // 2,
+                )
+                will_retry = (
+                    cuda_oom_retry_count < MOSS_CUDA_OOM_RETRY_LIMIT
+                    and active_max_new_tokens > MOSS_CUDA_OOM_MIN_MAX_NEW_TOKENS
+                    and retry_max_new_tokens < active_max_new_tokens
+                )
+            else:
+                will_retry = generic_runtime_retry_count < MOSS_TRANSCRIPTION_RETRY_LIMIT
             print(
                 f"ASR_ADAPTIVE_RETRY model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
-                f"attempt={timeout_attempt + 1} elapsed_seconds={attempt_elapsed:.3f} "
-                f"retry={int(will_retry)} reason={type(exc).__name__} error={detail}",
+                f"attempt={attempt_number} elapsed_seconds={attempt_elapsed:.3f} "
+                f"retry={int(will_retry)} reason={'CUDAOutOfMemory' if is_cuda_oom else type(exc).__name__} "
+                f"retry_max_new_tokens={retry_max_new_tokens} error={detail}",
                 flush=True,
             )
             _MOSS_WSL_SERVER.reset_after_failure()
             if will_retry:
                 runtime_retry_count += 1
-                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * (timeout_attempt + 1))
+                if is_cuda_oom:
+                    cuda_oom_retry_count += 1
+                    active_max_new_tokens = retry_max_new_tokens
+                else:
+                    generic_runtime_retry_count += 1
+                time.sleep(MOSS_TRANSCRIPTION_RETRY_DELAY_SECONDS * runtime_retry_count)
                 continue
             print(
                 f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
-                f"status=terminal_error retry_count={timeout_retry_count + runtime_retry_count}",
+                f"status=terminal_error retry_count={timeout_retry_count + runtime_retry_count} "
+                f"cuda_oom_retry_count={cuda_oom_retry_count} max_new_tokens={active_max_new_tokens}",
                 flush=True,
             )
             raise RuntimeError(
-                f"MOSS inference failed after {timeout_attempt + 1} attempts: {type(exc).__name__}: {exc}"
+                f"MOSS inference failed after {attempt_number} attempts: {type(exc).__name__}: {exc}"
             ) from exc
     if result is None:
         raise RuntimeError("MOSS adaptive-timeout loop ended without a result")
+    result["max_new_tokens"] = active_max_new_tokens
     if timeout_retry_count == 0:
         _MOSS_WSL_SERVER.record_completed_sample(audio_seconds, completed_inference_seconds)
     result["inference_seconds"] = round(completed_inference_seconds, 4)
     result["adaptive_timeout"] = {
         **budget,
         "timeout_retry_count": timeout_retry_count,
+        "effective_timeout_seconds": active_timeout,
         "runtime_retry_count": runtime_retry_count,
+        "cuda_oom_retry_count": cuda_oom_retry_count,
+        "effective_max_new_tokens": active_max_new_tokens,
         "inference_seconds": round(completed_inference_seconds, 4),
     }
     print(
         f"ASR_ADAPTIVE_RESULT model=moss:q4mix-v2 device=wsl2-cuda source={audio_path.name} "
         f"status={'acoustic_event_only' if result.get('acoustic_event_only') else 'empty_transcription_only' if result.get('empty_transcription_only') else 'timestamped_transcript' if result.get('text') and result.get('segments') else 'no_timestamped_transcript'} "
-        f"inference_seconds={completed_inference_seconds:.3f} retry_count={timeout_retry_count + runtime_retry_count}",
+        f"inference_seconds={completed_inference_seconds:.3f} retry_count={timeout_retry_count + runtime_retry_count} "
+        f"max_new_tokens={active_max_new_tokens}",
         flush=True,
     )
     if not result.get("text") or not result.get("segments"):
