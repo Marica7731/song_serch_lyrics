@@ -213,6 +213,7 @@ def validate_complete_receipts(
 ) -> tuple[bool, str]:
     manifest = read_json(run_root / "run_manifest.json") or {}
     send_receipt = read_json(run_root / "chatgpt_send_receipt.json") or {}
+    tab_receipt = read_json(run_root / "chatgpt_tab_prepare_receipt.json") or {}
     answer_receipt = read_json(run_root / "gpt_answer_receipt.json") or {}
     songlist_receipt = read_json(run_root / "songlist_receipt.json") or {}
     github_receipt = read_json(run_root / "github_result_receipt.json") or {}
@@ -235,6 +236,22 @@ def validate_complete_receipts(
         return False, "gpt_job_id_missing"
     if submitted_job_id != answer_job_id:
         return False, "gpt_job_id_mismatch"
+    if answer_receipt.get("status") == "captured" and (
+        manifest.get("client_request_id") or send_receipt.get("capture_answer") is True
+    ):
+        if send_receipt.get("capture_answer") is not True:
+            return False, "gpt_answer_capture_not_requested"
+        if send_receipt.get("client_request_id") != manifest.get("client_request_id"):
+            return False, "gpt_client_request_id_mismatch"
+        prepared_request_id = str(tab_receipt.get("request_id") or "")
+        submitted_request_id = str(send_receipt.get("tab_request_id") or "")
+        if tab_receipt.get("status") != "ready" or not prepared_request_id:
+            return False, "gpt_prepared_tab_not_receipted"
+        if submitted_request_id != prepared_request_id:
+            return False, "gpt_tab_request_id_mismatch"
+    elif send_receipt.get("client_request_id") and manifest.get("client_request_id"):
+        if send_receipt.get("client_request_id") != manifest.get("client_request_id"):
+            return False, "gpt_client_request_id_mismatch"
     answer_path = run_root / "gpt_asr_only_timestamp_result.md"
     answer_sha = str(answer_receipt.get("sha256") or answer_receipt.get("answer_sha256") or "")
     answer_bytes = answer_receipt.get("bytes", answer_receipt.get("answer_bytes"))
@@ -327,7 +344,7 @@ def execute_batch(
     *,
     batch_root: Path,
     runs_root: Path = RUNS_ROOT,
-    send_feishu: bool = True,
+    send_feishu: bool = False,
     publish_comment: bool = False,
     submit_timeout: float = 180.0,
     dry_run: bool = False,
@@ -535,10 +552,10 @@ def execute_batch(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("targets", nargs="+", help="单个或多个 BV 号，可用空格、逗号、分号分隔")
-    parser.add_argument("--send-feishu", dest="send_feishu", action="store_true", help="额外通过 WDC 文件机器人发送结果文件")
+    parser.add_argument("--send-feishu", dest="send_feishu", action="store_true", help="显式通过 WDC 文件机器人发送结果文件")
     parser.add_argument("--no-feishu", dest="send_feishu", action="store_false", help="不单独发送结果文件")
     parser.add_argument("--publish-comment", action="store_true", help="逐项发布确定曲目的 Bilibili 时间戳评论并由 WDC 发送成功通知")
-    parser.set_defaults(send_feishu=True, publish_comment=False)
+    parser.set_defaults(send_feishu=False, publish_comment=False)
     parser.add_argument("--submit-timeout", type=float, default=180.0, help="每项 GPT submitted 回执等待秒数")
     parser.add_argument("--dry-run", action="store_true", help="只显示逐项计划，不创建批次或启动任何外部动作")
     args = parser.parse_args(argv)

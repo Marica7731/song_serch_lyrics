@@ -1174,8 +1174,31 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
         raise RunError("GPT 标签准备请求已经开始但 request_id 未落盘；状态不明，不再创建新标签")
     if tab_status == "failed_before_send":
         if recovery_attempt >= GPT_TAB_PREPARE_MAX_RECOVERIES:
+            update_stage(
+                run_root,
+                manifest,
+                "gpt_tab",
+                "failed_before_send",
+                request_id=request_id or None,
+                error_code=tab_receipt.get("error_code"),
+                recovery_attempt=recovery_attempt,
+                last_error="GPT 标签准备恢复次数已用完；提示词尚未提交",
+            )
             raise RunError("GPT 标签准备恢复次数已用完；提示词尚未提交，保留现场")
-        wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+        try:
+            wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+        except RunError as exc:
+            update_stage(
+                run_root,
+                manifest,
+                "gpt_tab",
+                "failed_before_send",
+                request_id=request_id or None,
+                error_code=tab_receipt.get("error_code"),
+                recovery_attempt=recovery_attempt,
+                last_error=str(exc),
+            )
+            raise
         recovery_attempt += 1
     if tab_status != "ready" or not request_id:
         prepare_client_id = (
@@ -1212,11 +1235,36 @@ def send_and_capture_answer(run_root: Path, manifest: dict[str, Any], raw_link: 
                     "observed_at": now_iso(),
                 }
                 write_json(tab_receipt_path, failure_receipt)
+                update_stage(
+                    run_root,
+                    manifest,
+                    "gpt_tab",
+                    failure_status,
+                    client_request_id=prepare_client_id,
+                    request_id=failure_receipt["request_id"] or None,
+                    error_code=failure_receipt["error_code"] or None,
+                    recovery_attempt=recovery_attempt,
+                    last_error=str(exc),
+                )
                 if failure_status != "failed_before_send" or recovery_attempt >= GPT_TAB_PREPARE_MAX_RECOVERIES:
                     raise RunError(
                         "后台 GPT 标签准备未确认；保留同一任务编号，未提交提示词"
                     ) from exc
-                wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+                try:
+                    wait_for_safe_gpt_tab_recovery(base_url, GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS)
+                except RunError as wait_exc:
+                    update_stage(
+                        run_root,
+                        manifest,
+                        "gpt_tab",
+                        "failed_before_send",
+                        client_request_id=prepare_client_id,
+                        request_id=failure_receipt["request_id"] or None,
+                        error_code=failure_receipt["error_code"] or None,
+                        recovery_attempt=recovery_attempt,
+                        last_error=str(wait_exc),
+                    )
+                    raise
                 recovery_attempt += 1
                 prepare_client_id = f"{tab_client_id}_retry{recovery_attempt}"
                 continue

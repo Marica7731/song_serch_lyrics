@@ -19,11 +19,11 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 4. 将歌单作为单独文件提交并推送到 `asr_timestamp_results/<BV号>/<运行号>.md`。GPT 不直接持有 GitHub 写权限；本地编排器根据已提交的回答完成归档，并保存提交、SHA 和路径回执。
 5. 如显式启用 `--publish-comment`，把本轮确定曲目整理成一条可点击的 Bilibili 时间戳评论，通过 WDC `yt_comment_automation.review_cli approve → apply` 发布并回读；评论成功后由同一发布流程向飞书发送成功通知。审核内容来自本轮过滤后的 `songlist.md`，不会直接批准 WDC 中旧的草稿歌单。
 
-默认只归档 GitHub，不发飞书文件，也不发布 Bilibili 评论。单视频或批量任务如获授权要发布评论，可加 `--publish-comment`；评论成功后 WDC 会发送成功通知。结果文件飞书发送是独立动作；单视频可加 `--send-feishu`，批量入口保持原有结果文件发送设置。两种飞书消息分别记录，不能相互代替。
+默认只归档 GitHub，不发飞书文件，也不发布 Bilibili 评论。单视频或批量任务如获授权要发布评论，可加 `--publish-comment`；评论成功后 WDC 会发送成功通知。结果文件飞书发送是独立动作；单视频或批量入口都必须显式加 `--send-feishu`，默认不发送附件。两种飞书消息分别记录，不能相互代替。
 
 ## 多视频批次与 DOpus 按钮
 
-从 WDC 的 `data/codex_review` / 当前轮运行记录中确认哪些 BV 没有评论区时间戳歌单后，把完整 BV 号一次性填入 DOpus 的 **ASR时间戳批量识别** 按钮，使用空格、逗号、分号或顿号分隔。按钮会询问是否发布评论；选择“是”后，逐条运行 ASR-only 流程并经 WDC 审核发布、回读评论及发送飞书成功通知。所选 BV 需已有 WDC Codex 审核队列记录；缺记录、内容不一致或状态不明时保留失败回执，不自动创建或重发。批量入口仍按原设置发送结果文件；文件发送和评论成功通知是独立回执。
+从 WDC 的 `data/codex_review` / 当前轮运行记录中确认哪些 BV 没有评论区时间戳歌单后，把完整 BV 号一次性填入 DOpus 的 **ASR时间戳批量识别** 按钮，使用空格、逗号、分号或顿号分隔。按钮会询问是否发布评论；选择“是”后，逐条运行 ASR-only 流程并经 WDC 审核发布、回读评论及发送飞书成功通知。所选 BV 需已有 WDC Codex 审核队列记录；缺记录、内容不一致或状态不明时保留失败回执，不自动创建或重发。批量默认不发送结果文件；只有显式传入 `--send-feishu` 才发送独立结果文件，文件发送和评论成功通知是独立回执。
 
 批次入口：
 
@@ -31,7 +31,7 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyyyy --publish-comment
 ```
 
-不发布评论时省略 `--publish-comment`；可加 `--no-feishu` 关闭独立结果文件发送。先用 `--dry-run` 查看逐项计划；启用评论时，有效的已完成运行会只补评论交付，不重跑 ASR/GPT。dry-run 不启动 BBDown、ASR、GPT、GitHub、Bilibili 评论或飞书动作。
+不发布评论时省略 `--publish-comment`；默认不发送结果文件。确实需要单独发送文件时显式加 `--send-feishu`。先用 `--dry-run` 查看逐项计划；启用评论时，有效的已完成运行会只补评论交付，不重跑 ASR/GPT。dry-run 不启动 BBDown、ASR、GPT、GitHub、Bilibili 评论或飞书动作。
 
 正式批次按顺序续跑；MOSS CUDA 超时会重启 worker 并最多重试两次，每次将期限加倍；一般运行时错误会重试一次。检测到 CUDA OOM 时会实际执行最多两次降 token 重试，每次减半且最低为 4,096；成功预算写入检查点并供后续窗口复用。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。只有单 BV 流程、完整 ASR/SRT、同一 GPT 答案回读及远端结果校验均有成功回执，批次才记为成功；重试未成功不得记成成功。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
 
@@ -64,7 +64,7 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 首次使用时，在默认浏览器启用开发者模式并加载本仓库解包扩展 `scripts\chatgpt_default_browser_extension`。扩展代码更新后，先在扩展管理页重新加载扩展，再打开新的 ChatGPT 标签页或重开浏览器，让新版本内容脚本进入页面；ASR-only 一键入口会在建标签前检查桥回报的扩展版本至少为 1.5.2，未达到时明确停止，不提交任务。重新打开浏览器只会刷新扩展页面连接，不会重载单独运行的 Python 桥接进程；桥接脚本更新后，需要单独重启监听 `127.0.0.1:18765` 的桥接进程。
 
-发送阶段只有桥返回 `status=submitted` 且带 `job_id` 才记发送成功；批次完成还要求同一 job 的答案回读和 GitHub 结果远端校验。标签准备若明确返回 `failed_before_send`，会保留 tab request ID 与错误码；只在新鲜桥状态确认扩展在线、页面 ready 且输入框为空后，最多创建一次恢复标签。`composer_has_draft` 时不清空或覆盖草稿，自动等待最多 120 秒；输入框仍未清空就停为未完成，提示词不会提交。答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
+发送阶段只有桥返回 `status=submitted` 且带 `job_id` 才记发送成功；重试尝试本身不算成功。批次完成还要求同一 job 的答案回读和 GitHub 结果远端校验。标签准备若明确返回 `failed_before_send`，会保留 tab request ID 与错误码；只在新鲜桥状态确认扩展在线、页面 ready 且输入框为空后，最多创建一次恢复标签。`composer_has_draft` 时不清空或覆盖草稿，自动等待最多 120 秒；输入框仍未清空就停为未完成，提示词不会提交。答案回读验收按同一 job 核对：`chatgpt_tab_prepare_receipt.json` 的 `request_id` 必须与 `chatgpt_send_receipt.json` 的 `tab_request_id` 一致；发送回执必须是本轮 `submitted`，并有 `job_id`、`capture_answer=true`。批量验收还会核对该标签号与清单的 `client_request_id`。`gpt_answer_receipt.json` 必须是 `captured`，其 `job_id` 与提交回执一致，且记录的 SHA-256、字节数与 `gpt_asr_only_timestamp_result.md` 实际文件匹配。早期人工试跑允许 `manual_readback`，但要保留同一提交的任务号和文件哈希。回读失败或状态不明时续跑同一 run/job；不能再发一份提示词来代替回执。
 
 ## 结果对照
 
