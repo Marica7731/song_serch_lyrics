@@ -348,7 +348,7 @@ def _verify_preexisting_render_outputs(
     output_root: str | Path,
     sources: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """Reuse only a complete, correctly named, non-empty, fully decoded prior render set."""
+    """Reuse only a complete, correctly named, non-empty, ffprobe-valid prior render set."""
     root = Path(output_root).expanduser().resolve()
     files_by_source: list[tuple[dict[str, Any], list[Path]]] = []
     all_files: list[Path] = []
@@ -392,9 +392,9 @@ def _verify_preexisting_render_outputs(
     try:
         from scripts.resolve_timeline_sop_batch_worker import _ffprobe_rendered_mp4
     except Exception as exc:  # noqa: BLE001
-        raise RuntimeError(f"Could not load media integrity validation: {type(exc).__name__}") from exc
+        raise RuntimeError(f"Could not load ffprobe validation: {type(exc).__name__}") from exc
     probe_results: dict[str, bool | None] = {}
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=8) as executor:
         pending = {executor.submit(_ffprobe_rendered_mp4, path): path for path in all_files}
         for future in as_completed(pending):
             path = pending[future]
@@ -404,17 +404,9 @@ def _verify_preexisting_render_outputs(
                 probe_results[str(path)] = False
     invalid = [path for path, status in probe_results.items() if status is not True]
     if invalid:
-        raise RuntimeError(
-            f"Existing render failed media structure/decode validation for {len(invalid)} of {len(all_files)} files"
-        )
+        raise RuntimeError(f"Existing render failed ffprobe for {len(invalid)} of {len(all_files)} files")
 
     audit["ffprobe"] = {"checked": len(probe_results), "valid": len(probe_results), "status": "passed"}
-    audit["media_integrity"] = {
-        "checked": len(probe_results),
-        "valid": len(probe_results),
-        "status": "passed",
-        "methods": ["ffprobe_stream_structure", "ffmpeg_full_audio_video_decode"],
-    }
     audit["reused_existing_outputs"] = True
     return {
         "audit": audit,

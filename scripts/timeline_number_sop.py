@@ -1076,10 +1076,10 @@ def _reuse_or_start_resolve_observer(
 
 def _ffprobe_resolve_output(path: Path) -> bool | None:
     try:
-        from scripts.resolve_timeline_sop_batch_worker import _ffprobe_rendered_mp4
+        from scripts.resolve_timeline_sop_batch_worker import _decode_validate_rendered_mp4
     except Exception:
         return None
-    return _ffprobe_rendered_mp4(path)
+    return _decode_validate_rendered_mp4(path)
 
 
 def _reconcile_completed_resolve_outputs(

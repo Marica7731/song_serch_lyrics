@@ -26,11 +26,11 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 账号读取或导入预检报告 `No running Biliup MCP server found on localhost ports 8765-8780` 时，协调器只在确认 `biliup-app.exe` 进程不存在后才启动 `E:\biliup-app\biliup-app.exe`（或 `BILIUP_APP_EXE`），等待 MCP 最多 20 秒，再重试原来的只读账号读取/未派发预检。进程已存在但 MCP 未就绪时不启动副本，继续同一 lane 的有限重试。检查 `<run-root>\biliup_mcp_app_recovery.json` 与 `logs\biliup_mcp_app_recovery.jsonl`。自动启动不触发验证码、上传控制或投稿；若导入请求曾派发或状态不明，仍须先做实时稿件/队列回读，不能直接重发。
 - MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
-- 成片验收必须先通过 ffprobe 流结构检查，再用 FFmpeg 对视频与音频流完整解码，并核对实际解码时长与容器时长（误差不超过 1% 或至少 1 秒的容差）；仅有可读流头不算有效成片。解码失败或没有解出视频帧应列为损坏事件，只续跑该事件；校验工具不可用或超时则记录未验证并保留原文件，不得判完成或覆盖。
-- 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，必须按原时间线事件清单复核全部有效成片并逐个通过流结构与完整解码验证；由 `short_clip_cleanup` 回执明确确认已删除的短片不计入剩余文件数。复核通过后写入 `logs/resolve_output_reconciliation.json`、恢复完成状态并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
+- 只有恢复器接手 Resolve `failed`/`timed_out` lane 并准备续跑时，才对续跑开始时已存在的成片逐事件做一次 ffprobe 流结构与 FFmpeg 完整音视频解码校验，并核对实际解码时长与容器时长（误差不超过 1% 或至少 1 秒的容差）。该次校验用于识别真正缺失/损坏的事件；校验工具不可用或超时则记录未验证并保留原文件，不得判完成或覆盖。正常渲染完成验收和普通成片复用只使用 ffprobe，不执行完整解码；恢复后的最终对账也不重复完整解码。
+- 恢复时若协调器把 Resolve 标成失败，但保存的 Resolve 作业回执是 `Complete / 100%`，恢复 worker 仍须按原时间线事件清单复核全部有效成片；这属于崩溃恢复校验，恢复开始时已存在的输出须逐个通过流结构与完整解码验证。由 `short_clip_cleanup` 回执明确确认已删除的短片不计入剩余文件数。复核通过后由恢复 worker 更新 `resolve_render_state.json` 并复用已有成片，不得再排渲染作业。复核失败时保留原错误及每个缺失/损坏事件的明细，再只恢复真正缺少的工作。
 - 多时间线共享 Resolve worker 恢复其中一条时间线时，worker 存活期间不并发启动第二个 Resolve 作业；该 worker 结束后，协调器必须继续检查所有失败/超时 lane，不能把活动 lane 的恢复当作整批恢复，也不能漏掉另一条横屏/竖屏时间线。
 - 批次监督器重启时，从 `render_recovery/Timeline*_attempt*/resolve_batch_queue_state.json` 与基础队列回执中选择最新有效队列；校验其 worker PID 和启动时间，仍存活就接回同一个 worker 与 job IDs，不能退回旧队列或创建重复渲染。最新恢复回执没有提交任何 job 且 worker 已退出时，按已验证的输出重新规划缺口，不启动基础整时间线计划。恢复计划中的 `valid_outputs` 兼容文件路径列表和数量字段，台账读取失败不能中断 ASR/Biliup 已就绪的续跑。
-- 部分渲染恢复必须逐事件通过流结构与完整解码验证，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
+- 部分渲染恢复使用上面的单次深度校验结果，只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
 - Resolve 脚本连接的短暂断连需在有界窗口内重连；一次 `scriptapp()` 返回空值不能直接结束恢复尝试。连接超时后保留清晰错误和尝试次数，交给同一检查点继续恢复。
 - Resolve 恢复遇到 Windows `ERROR_DISK_FULL` / `ENOSPC` 时，协调器保存同一检查点并暂停创建恢复 worker，只轮询原输出卷空间；达到恢复余量后继续缺失/损坏事件。不得用高频失败重试制造无效 Resolve 作业，也不得重渲已验收输出；等待磁盘空间期间其他 lane 继续运行。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。

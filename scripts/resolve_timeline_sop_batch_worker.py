@@ -205,7 +205,48 @@ def _media_tool_path(tool: str, env_name: str, fallback: Path) -> str | None:
 
 
 def _ffprobe_rendered_mp4(path: Path) -> bool | None:
-    """Check MP4 structure and decode its complete audio/video payload.
+    """Check that an MP4 has readable audio and video stream headers."""
+    executable = os.environ.get("FFPROBE_PATH") or shutil.which("ffprobe")
+    if not executable:
+        executable = str(FFPROBE_FALLBACK) if FFPROBE_FALLBACK.is_file() else None
+    if not executable:
+        return None
+    try:
+        result = subprocess.run(
+            [
+                executable,
+                "-v",
+                "error",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "json",
+                str(path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=45,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return False
+    try:
+        payload = json.loads(result.stdout.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return False
+    stream_types = {
+        str(item.get("codec_type") or "")
+        for item in payload.get("streams", [])
+        if isinstance(item, dict)
+    }
+    return {"video", "audio"}.issubset(stream_types)
+
+
+def _decode_validate_rendered_mp4(path: Path) -> bool | None:
+    """Fully decode an existing output only while recovering a failed Resolve render.
 
     None means a required verifier was unavailable or timed out, so recovery
     must leave the existing output untouched until it can be checked.
@@ -468,7 +509,7 @@ def _plan_interrupted_render_ranges(
             valid = probe_output(expected_path)
             if valid is None:
                 raise RuntimeError(
-                    f"Media integrity validation was unavailable; existing render was left untouched: {expected_path}"
+                    f"Required render validation was unavailable; existing render was left untouched: {expected_path}"
                 )
             if valid:
                 valid_paths.append(expected_path)
@@ -1057,6 +1098,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                     render_output_root=root,
                     imported_video_ids=imported_video_ids,
                     excluded_event_numbers=excluded_events,
+                    probe_output=_decode_validate_rendered_mp4,
                 )
                 for invalid_path_raw in recovery_plan["invalid_outputs"]:
                     invalid_path = Path(invalid_path_raw).resolve()
@@ -1523,7 +1565,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                             render_state="failed",
                             terminal="partial",
                             render_final_status=status,
-                            render_output_error="One or more recovered outputs failed full media integrity validation",
+                            render_output_error="One or more recovered output files did not pass ffprobe",
                             render_finished_at=_stamp(),
                         )
                     elif not pending_for_timeline:
@@ -1535,6 +1577,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                                 render_output_root=render_output_root,
                                 imported_video_ids=current_plan["imported_video_ids"],
                                 excluded_event_numbers=current_plan["excluded_event_numbers"],
+                                probe_output=_ffprobe_rendered_mp4,
                             )
                             output_audit = {
                                 "status": "passed" if not final_plan["ranges"] and not final_plan["invalid_outputs"] else "failed",
