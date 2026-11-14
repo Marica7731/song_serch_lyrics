@@ -1780,6 +1780,51 @@ def test_failed_resolve_checkpoint_and_batch_recovery_timing():
     assert timeline_sop._resolve_recovery_is_due("completed", None, now_epoch=101.0) is False
 
 
+def test_resolve_recovery_disk_full_waits_for_output_volume_space(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        timeline_sop.shutil,
+        "disk_usage",
+        lambda _path: types.SimpleNamespace(free=4096),
+    )
+    disk_full = OSError(112, "No space left on device")
+    disk_full.winerror = 112
+
+    gate = timeline_sop._resolve_recovery_disk_space_gate(
+        {"render_output_root": str(tmp_path)},
+        disk_full,
+    )
+
+    assert gate is not None
+    assert gate["output_root"] == str(tmp_path)
+    assert gate["free_bytes_at_failure"] == 4096
+    assert gate["minimum_free_bytes"] == 4096 + timeline_sop.RESOLVE_RECOVERY_SPACE_RESERVE_BYTES
+    assert gate["recheck_seconds"] == 30.0
+    assert timeline_sop._resolve_recovery_disk_space_gate(
+        {"render_output_root": str(tmp_path)},
+        RuntimeError("Resolve API disconnected"),
+    ) is None
+
+    monkeypatch.setattr(
+        timeline_sop.shutil,
+        "disk_usage",
+        lambda _path: types.SimpleNamespace(free=gate["minimum_free_bytes"] - 1),
+    )
+    assert timeline_sop._resolve_recovery_disk_space_sufficient(gate) == (
+        False,
+        gate["minimum_free_bytes"] - 1,
+    )
+
+    monkeypatch.setattr(
+        timeline_sop.shutil,
+        "disk_usage",
+        lambda _path: types.SimpleNamespace(free=gate["minimum_free_bytes"]),
+    )
+    assert timeline_sop._resolve_recovery_disk_space_sufficient(gate) == (
+        True,
+        gate["minimum_free_bytes"],
+    )
+
+
 def test_resolve_supervisor_recovers_worker_exit_with_stale_running_state():
     assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 55492}, False)
     assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "failed", "worker_pid": 55492}, False)

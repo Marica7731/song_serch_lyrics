@@ -3,10 +3,12 @@ from __future__ import annotations
 import argparse
 import csv
 from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -32,6 +34,9 @@ ASR_WRAPPER = REPO_ROOT / "run_comment_timestamp_precheck.bat"
 RESOLVE_WORKER = REPO_ROOT / "scripts" / "resolve_timeline_sop_worker.py"
 DEFAULT_RESOLVE_INSTALL_ROOT = Path(r"G:\DaVinci Resolve")
 EXPORT_WAIT_SECONDS = 120
+RESOLVE_RECOVERY_SPACE_RESERVE_BYTES = 1024 * 1024 * 1024
+RESOLVE_RECOVERY_SPACE_RECHECK_SECONDS = 30.0
+RESOLVE_RECOVERY_SPACE_LOG_INTERVAL_SECONDS = 300.0
 ASR_TIMEOUT_SECONDS = 12 * 60 * 60
 SOURCE_STABLE_SECONDS = 8.0
 SOURCE_SETTLE_AFTER_RENDER_SECONDS = 45.0
@@ -1363,6 +1368,50 @@ def _mark_gpt_v3_context_completed(run_root: Path) -> None:
 def _resolve_recovery_retry_delay(_attempt: int) -> float:
     """Recheck local Resolve recovery promptly; this is not a network request."""
     return 1.0
+
+
+def _resolve_recovery_disk_space_gate(
+    render_state: dict[str, Any], error: BaseException
+) -> dict[str, Any] | None:
+    """Pause failed recovery launches until the output volume has room to resume."""
+    message = str(error)
+    if not (
+        getattr(error, "winerror", None) == 112
+        or getattr(error, "errno", None) in {errno.ENOSPC, 112}
+        or "磁盘空间不足" in message
+        or "no space left on device" in message.lower()
+    ):
+        return None
+
+    output_root = Path(str(render_state.get("render_output_root") or RENDER_OUTPUT_ROOT))
+    try:
+        free_bytes = int(shutil.disk_usage(output_root).free)
+    except OSError:
+        free_bytes = 0
+    return {
+        "output_root": str(output_root),
+        "free_bytes_at_failure": free_bytes,
+        "minimum_free_bytes": free_bytes + RESOLVE_RECOVERY_SPACE_RESERVE_BYTES,
+        "recheck_seconds": RESOLVE_RECOVERY_SPACE_RECHECK_SECONDS,
+        "last_wait_notice_epoch": 0.0,
+        "observed_at": _stamp(),
+        "reason": message[:500],
+    }
+
+
+def _resolve_recovery_disk_space_sufficient(
+    gate: dict[str, Any],
+) -> tuple[bool, int]:
+    """Return whether the same output volume has recovered enough free space."""
+    try:
+        free_bytes = int(shutil.disk_usage(Path(str(gate["output_root"]))).free)
+    except (KeyError, OSError, TypeError, ValueError):
+        return False, 0
+    try:
+        minimum_free_bytes = int(gate.get("minimum_free_bytes") or 0)
+    except (TypeError, ValueError):
+        minimum_free_bytes = RESOLVE_RECOVERY_SPACE_RESERVE_BYTES
+    return free_bytes >= minimum_free_bytes, free_bytes
 
 
 def _resolve_recovery_is_due(
@@ -5979,6 +6028,66 @@ def run_timeline_batch(
                         retry_after_epoch = float(retry_after) if retry_after is not None else None
                     except (TypeError, ValueError):
                         retry_after_epoch = None
+                    space_gate = item.get("resolve_recovery_space_gate") or render_state.get(
+                        "resolve_recovery_space_gate"
+                    )
+                    if isinstance(space_gate, dict):
+                        item["resolve_recovery_space_gate"] = space_gate
+                        has_space, free_bytes = _resolve_recovery_disk_space_sufficient(space_gate)
+                        now_epoch = datetime.now().astimezone().timestamp()
+                        if not has_space:
+                            if retry_after_epoch is None or now_epoch >= retry_after_epoch:
+                                retry_delay = float(
+                                    space_gate.get("recheck_seconds")
+                                    or RESOLVE_RECOVERY_SPACE_RECHECK_SECONDS
+                                )
+                                item["next_resolve_recovery_at"] = now_epoch + retry_delay
+                                space_gate["last_observed_free_bytes"] = free_bytes
+                                space_gate["next_check_at"] = item["next_resolve_recovery_at"]
+                                last_notice = float(space_gate.get("last_wait_notice_epoch") or 0.0)
+                                if now_epoch - last_notice >= RESOLVE_RECOVERY_SPACE_LOG_INTERVAL_SECONDS:
+                                    space_gate["last_wait_notice_epoch"] = now_epoch
+                                    _append_log(
+                                        run_root / "logs" / "automatic_resume.jsonl",
+                                        json.dumps(
+                                            {
+                                                "timestamp": _stamp(),
+                                                "event": "resolve_recovery_waiting_for_output_disk_space",
+                                                "output_root": space_gate.get("output_root"),
+                                                "free_bytes": free_bytes,
+                                                "minimum_free_bytes": space_gate.get("minimum_free_bytes"),
+                                                "next_check_at": item["next_resolve_recovery_at"],
+                                                "action": "preserve the saved render checkpoint; do not launch another recovery worker until space is available",
+                                            },
+                                            ensure_ascii=False,
+                                        ),
+                                    )
+                                render_state["resolve_recovery_space_gate"] = space_gate
+                                render_state["updated_at"] = _stamp()
+                                _atomic_json(render_path, render_state)
+                                save_manifest()
+                            continue
+
+                        item.pop("resolve_recovery_space_gate", None)
+                        item.pop("next_resolve_recovery_at", None)
+                        render_state.pop("resolve_recovery_space_gate", None)
+                        render_state["updated_at"] = _stamp()
+                        _atomic_json(render_path, render_state)
+                        _append_log(
+                            run_root / "logs" / "automatic_resume.jsonl",
+                            json.dumps(
+                                {
+                                    "timestamp": _stamp(),
+                                    "event": "resolve_recovery_output_disk_space_restored",
+                                    "output_root": space_gate.get("output_root"),
+                                    "free_bytes": free_bytes,
+                                    "minimum_free_bytes": space_gate.get("minimum_free_bytes"),
+                                    "action": "resume the saved render checkpoint",
+                                },
+                                ensure_ascii=False,
+                            ),
+                        )
+                        retry_after_epoch = None
                     if not _resolve_recovery_is_due(
                         render_status,
                         retry_after_epoch,
@@ -6048,10 +6157,21 @@ def run_timeline_batch(
                             recovery_worker_started = True
                     except Exception as recovery_exc:  # noqa: BLE001 - keep the live lane and schedule another checkpoint retry.
                         recovery_detail = f"Resolve自动恢复失败：{type(recovery_exc).__name__}: {recovery_exc}"
-                        retry_delay = _resolve_recovery_retry_delay(attempt)
+                        space_gate = _resolve_recovery_disk_space_gate(render_state, recovery_exc)
+                        retry_delay = (
+                            float(space_gate["recheck_seconds"])
+                            if space_gate
+                            else _resolve_recovery_retry_delay(attempt)
+                        )
                         item["next_resolve_recovery_at"] = (
                             datetime.now().astimezone().timestamp() + retry_delay
                         )
+                        if space_gate:
+                            item["resolve_recovery_space_gate"] = space_gate
+                            latest_render_state = _read_json(render_path) or render_state
+                            latest_render_state["resolve_recovery_space_gate"] = space_gate
+                            latest_render_state["updated_at"] = _stamp()
+                            _atomic_json(render_path, latest_render_state)
                         _append_log(
                             run_root / "logs" / "automatic_resume.jsonl",
                             json.dumps(
@@ -6062,6 +6182,8 @@ def run_timeline_batch(
                                     "error": recovery_detail[:1600],
                                     "retry_in_seconds": retry_delay,
                                     "next_retry_at": item["next_resolve_recovery_at"],
+                                    "retry_mode": "wait_for_output_volume_space" if space_gate else "checkpoint_retry",
+                                    "output_space_gate": space_gate,
                                 },
                                 ensure_ascii=False,
                             ),

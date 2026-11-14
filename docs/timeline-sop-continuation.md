@@ -31,6 +31,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 - 批次监督器重启时，从 `render_recovery/Timeline*_attempt*/resolve_batch_queue_state.json` 与基础队列回执中选择最新有效队列；校验其 worker PID 和启动时间，仍存活就接回同一个 worker 与 job IDs，不能退回旧队列或创建重复渲染。最新恢复回执没有提交任何 job 且 worker 已退出时，按已验证的输出重新规划缺口，不启动基础整时间线计划。恢复计划中的 `valid_outputs` 兼容文件路径列表和数量字段，台账读取失败不能中断 ASR/Biliup 已就绪的续跑。
 - 部分渲染恢复必须逐事件 ffprobe，并只渲染缺少或损坏的事件；只要存在任何有效成片，就禁止改用整条时间线重渲染，即使该时间线尚无 Biliup 导入回执。有效输出保持原位，确保从断点附近续跑而不覆盖整条稿件。
 - Resolve 脚本连接的短暂断连需在有界窗口内重连；一次 `scriptapp()` 返回空值不能直接结束恢复尝试。连接超时后保留清晰错误和尝试次数，交给同一检查点继续恢复。
+- Resolve 恢复遇到 Windows `ERROR_DISK_FULL` / `ENOSPC` 时，协调器保存同一检查点并暂停创建恢复 worker，只轮询原输出卷空间；达到恢复余量后继续缺失/损坏事件。不得用高频失败重试制造无效 Resolve 作业，也不得重渲已验收输出；等待磁盘空间期间其他 lane 继续运行。
 - 运行中的批次遇到 Resolve 进程退出，立即发送一次“达芬奇异常退出，自动恢复中”事件通知并记录 `logs/resolve_exit_notice.json`；该通知说明正在恢复，不代表工作流已完成或停止。
 - `short_clip_cleanup/<video_id>.json` 显示 `completed` 时，按回执确认短片段成片已删除；不超过 15 秒的事件不得进入识别结果、提示词或导入队列。同来源其他有效片段必须继续导入。
 - `biliup_imports/<video_id>.json` 显示 `completed` 且会话和队列实时回读数量完整时，不再重复导入。
