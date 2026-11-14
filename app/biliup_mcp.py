@@ -13,6 +13,8 @@ MCP_PROTOCOL_VERSION = "2026-07-28"
 MCP_BASE_PORT = 8765
 MCP_PORT_TRIES = 16
 MCP_PATH = "/mcp"
+MCP_APP_HEALTH_TOOL = "get_app_status"
+MCP_APP_HEALTH_TIMEOUT = 5.0
 
 
 class BiliupMcpError(RuntimeError):
@@ -125,6 +127,8 @@ class BiliupMcpClient:
         return envelope.get("result")
 
     def _discover_port(self) -> int:
+        discovered_ports: list[int] = []
+        unresponsive_ports: list[int] = []
         for port in range(MCP_BASE_PORT, MCP_BASE_PORT + MCP_PORT_TRIES):
             try:
                 result = self._post(port, "server/discover", {}, timeout=1.0)
@@ -133,18 +137,73 @@ class BiliupMcpClient:
                     raise
                 continue
             if isinstance(result, dict):
-                self._port = port
-                return port
+                discovered_ports.append(port)
+                try:
+                    health = self._post(
+                        port,
+                        "tools/call",
+                        {"name": MCP_APP_HEALTH_TOOL, "arguments": {}},
+                        name=MCP_APP_HEALTH_TOOL,
+                        timeout=MCP_APP_HEALTH_TIMEOUT,
+                    )
+                except BiliupMcpError as exc:
+                    if "rejected its local authentication token" in str(exc):
+                        raise
+                    unresponsive_ports.append(port)
+                    continue
+                if self._is_app_health_response(health):
+                    self._port = port
+                    return port
+                unresponsive_ports.append(port)
+        if discovered_ports:
+            ports = ",".join(str(port) for port in unresponsive_ports or discovered_ports)
+            failed_port = (unresponsive_ports or discovered_ports)[0]
+            raise BiliupMcpTimeoutError(
+                "Biliup MCP discovery found a local server but its main-window health tool "
+                f"did not respond: tool={MCP_APP_HEALTH_TOOL} localhost_port={failed_port} "
+                f"timeout_seconds={MCP_APP_HEALTH_TIMEOUT:g}; checked_ports={ports}"
+            )
         raise BiliupMcpError("No running Biliup MCP server found on localhost ports 8765-8780")
+
+    @staticmethod
+    def _is_app_health_response(result: Any) -> bool:
+        if not isinstance(result, dict) or result.get("isError"):
+            return False
+        status = result.get("structuredContent")
+        if isinstance(status, dict):
+            return bool(str(status.get("version") or "").strip())
+        content = result.get("content")
+        if not isinstance(content, list):
+            return False
+        for item in content:
+            if not isinstance(item, dict) or item.get("type") != "text":
+                continue
+            text = item.get("text")
+            if not isinstance(text, str):
+                continue
+            try:
+                status = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(status, dict) and str(status.get("version") or "").strip():
+                return True
+        return False
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         port = self._port or self._discover_port()
-        result = self._post(
-            port,
-            "tools/call",
-            {"name": name, "arguments": arguments},
-            name=name,
-        )
+        try:
+            result = self._post(
+                port,
+                "tools/call",
+                {"name": name, "arguments": arguments},
+                name=name,
+            )
+        except BiliupMcpTransportError:
+            if self._port == port:
+                self._port = None
+            # Do not replay a timed-out tool call: its mutation state may be
+            # unknown. The next call rediscovers a responsive app instance.
+            raise
         if not isinstance(result, dict):
             raise BiliupMcpError("Biliup MCP returned an invalid tool result")
         if result.get("isError"):

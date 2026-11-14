@@ -22,6 +22,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### Resolve → Biliup
 
+- Biliup MCP 发现需验证只读 `get_app_status` 的前端回执；只响应 `server/discover` 的端口不算可用。前端健康调用超时就继续扫描下一个端口。缓存端口的调用发生传输超时后清除缓存；后续调用重新发现。超时的写调用绝不自动重放，先核对原稿件与队列回执。
 - 账号读取或导入预检报告 `No running Biliup MCP server found on localhost ports 8765-8780` 时，协调器只在确认 `biliup-app.exe` 进程不存在后才启动 `E:\biliup-app\biliup-app.exe`（或 `BILIUP_APP_EXE`），等待 MCP 最多 20 秒，再重试原来的只读账号读取/未派发预检。进程已存在但 MCP 未就绪时不启动副本，继续同一 lane 的有限重试。检查 `<run-root>\biliup_mcp_app_recovery.json` 与 `logs\biliup_mcp_app_recovery.jsonl`。自动启动不触发验证码、上传控制或投稿；若导入请求曾派发或状态不明，仍须先做实时稿件/队列回读，不能直接重发。
 - MCP `LoadProject` 返回空值时，先检查 Resolve 是否在线、当前数据库和 `GetProjectListInCurrentFolder()` 返回的项目名。若列表中有目标项目但加载失败，比较传给 `run_script` 的 Python 字符串码点；中文项目名使用 Unicode 转义后再加载，并回读当前项目名。不要把 MCP 脚本参数中的字符损坏误判为 PowerShell、项目库或 Resolve 服务故障，也不要原样重复错误参数。
 - `resolve_render_state.json` 显示渲染完成时，不再启动渲染。
