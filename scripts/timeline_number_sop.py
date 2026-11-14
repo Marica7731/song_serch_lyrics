@@ -1145,7 +1145,11 @@ def _reconcile_completed_resolve_outputs(
                     {
                         "video_id": video_id,
                         "event": str(event_number),
-                        "reason": "ffprobe failed" if valid is False else "ffprobe unavailable",
+                        "reason": (
+                            "media structure/decode validation failed"
+                            if valid is False
+                            else "media verifier unavailable or timed out"
+                        ),
                     }
                 )
                 continue

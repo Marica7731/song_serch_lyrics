@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -17,6 +18,9 @@ from typing import Any
 RENDER_TIMEOUT_SECONDS = 12 * 60 * 60
 POLL_SECONDS = 3
 RESOLVE_ACTIVE_RENDER_WAIT_SECONDS = 30 * 60
+RENDERED_MP4_DECODE_TIMEOUT_SECONDS = 15 * 60
+FFMPEG_FALLBACK = Path(r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffmpeg.exe")
+FFPROBE_FALLBACK = Path(r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffprobe.exe")
 
 
 def _stamp() -> str:
@@ -190,22 +194,34 @@ def _verified_short_clip_event_numbers(run_root: Path) -> set[int]:
     return excluded
 
 
+def _media_tool_path(tool: str, env_name: str, fallback: Path) -> str | None:
+    configured = os.environ.get(env_name)
+    if configured:
+        return configured
+    discovered = shutil.which(tool)
+    if discovered:
+        return discovered
+    return str(fallback) if fallback.is_file() else None
+
+
 def _ffprobe_rendered_mp4(path: Path) -> bool | None:
-    """Return media validity; None means probing was unavailable, so do not replace."""
-    executable = os.environ.get("FFPROBE_PATH") or shutil.which("ffprobe")
-    if not executable:
-        fallback = Path(r"G:\ffmpeg-2025-09-08-git-45db6945e9-essentials_build\bin\ffprobe.exe")
-        executable = str(fallback) if fallback.is_file() else None
-    if not executable:
+    """Check MP4 structure and decode its complete audio/video payload.
+
+    None means a required verifier was unavailable or timed out, so recovery
+    must leave the existing output untouched until it can be checked.
+    """
+    ffprobe = _media_tool_path("ffprobe", "FFPROBE_PATH", FFPROBE_FALLBACK)
+    ffmpeg = _media_tool_path("ffmpeg", "FFMPEG_PATH", FFMPEG_FALLBACK)
+    if not ffprobe or not ffmpeg:
         return None
     try:
-        result = subprocess.run(
+        probe = subprocess.run(
             [
-                executable,
+                ffprobe,
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=codec_type",
+                "stream=codec_type,codec_name,width,height:format=duration,size",
                 "-of",
                 "json",
                 str(path),
@@ -218,18 +234,92 @@ def _ffprobe_rendered_mp4(path: Path) -> bool | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if result.returncode != 0:
+    if probe.returncode != 0:
         return False
     try:
-        payload = json.loads(result.stdout.decode("utf-8", errors="replace"))
-    except json.JSONDecodeError:
+        payload = json.loads(probe.stdout.decode("utf-8", errors="replace"))
+    except (AttributeError, UnicodeDecodeError, json.JSONDecodeError):
         return False
-    stream_types = {
-        str(item.get("codec_type") or "")
-        for item in payload.get("streams", [])
-        if isinstance(item, dict)
-    }
-    return {"video", "audio"}.issubset(stream_types)
+    if not isinstance(payload, dict):
+        return False
+    raw_streams = payload.get("streams")
+    format_info = payload.get("format")
+    if not isinstance(raw_streams, list) or not isinstance(format_info, dict):
+        return False
+    streams = [item for item in raw_streams if isinstance(item, dict)]
+    video_streams = [item for item in streams if item.get("codec_type") == "video"]
+    audio_streams = [item for item in streams if item.get("codec_type") == "audio"]
+    try:
+        format_duration = float(format_info.get("duration"))
+        video_width = int(video_streams[0].get("width") or 0)
+        video_height = int(video_streams[0].get("height") or 0)
+    except (IndexError, TypeError, ValueError):
+        return False
+    if (
+        not audio_streams
+        or not video_streams
+        or not math.isfinite(format_duration)
+        or format_duration <= 0
+        or not video_streams[0].get("codec_name")
+        or not audio_streams[0].get("codec_name")
+        or video_width <= 0
+        or video_height <= 0
+    ):
+        return False
+
+    try:
+        decoded = subprocess.run(
+            [
+                ffmpeg,
+                "-hide_banner",
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-err_detect",
+                "explode",
+                "-i",
+                str(path),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a",
+                "-progress",
+                "pipe:1",
+                "-stats_period",
+                "0.1",
+                "-f",
+                "null",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=RENDERED_MP4_DECODE_TIMEOUT_SECONDS,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if decoded.returncode != 0:
+        return False
+    progress: dict[str, str] = {}
+    for line in decoded.stdout.decode("utf-8", errors="replace").splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            progress[key.strip()] = value.strip()
+    try:
+        decoded_frames = int(progress.get("frame") or 0)
+        decoded_duration = int(progress.get("out_time_us") or 0) / 1_000_000
+    except ValueError:
+        decoded_frames = 0
+        decoded_duration = 0.0
+    duration_tolerance = max(1.0, format_duration * 0.01)
+    return (
+        decoded_frames > 0
+        and progress.get("progress") == "end"
+        and decoded_duration > 0
+        and abs(decoded_duration - format_duration) <= duration_tolerance
+    )
 
 
 def _resolve_application_alive() -> bool | None:
@@ -377,7 +467,9 @@ def _plan_interrupted_render_ranges(
         if expected_path.exists():
             valid = probe_output(expected_path)
             if valid is None:
-                raise RuntimeError(f"ffprobe could not verify the existing render; it was left untouched: {expected_path}")
+                raise RuntimeError(
+                    f"Media integrity validation was unavailable; existing render was left untouched: {expected_path}"
+                )
             if valid:
                 valid_paths.append(expected_path)
                 continue
@@ -1431,7 +1523,7 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                             render_state="failed",
                             terminal="partial",
                             render_final_status=status,
-                            render_output_error="One or more recovered output files did not pass ffprobe",
+                            render_output_error="One or more recovered outputs failed full media integrity validation",
                             render_finished_at=_stamp(),
                         )
                     elif not pending_for_timeline:
