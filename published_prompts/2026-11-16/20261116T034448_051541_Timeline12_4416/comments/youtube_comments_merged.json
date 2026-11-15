@@ -1,0 +1,18 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "fZW8UA3AZ7s",
+      "source_url": "https://www.youtube.com/watch?v=fZW8UA3AZ7s&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "00:13:06 SAKURAドロップス／宇多田ヒカル\r\n00:23:18 ヨドバシカメラの歌／CM NETWORK\r\n00:23:51 星になれたら／Mr.Children\r\n00:34:14 くせのうた／星野源\r\n00:39:17 未来／星野源\r\n00:44:00 ある車掌／星野源\r\n00:50:15 たばこ／コレサワ\r\n00:56:49 バカでしょ／コレサワ\r\n01:03:37 如月アテンション／じん feat. IA\r\n01:10:07 プロポーズ／なとり\r\n01:16:36 オセロ／TOMOO\r\n01:23:02 春雷／米津玄師\r\n01:29:32 LOSER／米津玄師\r\n01:35:25 告白予行練習／HoneyWorks feat. GUMI\r\n01:42:35 明日の私に幸あれ／ナナヲアカリ\r\n01:50:46 Bling-Bang-Bang-Born／Creepy Nuts\r\n01:56:29 traveling／宇多田ヒカル\r\n02:10:20 Can You Keep A Secret?／宇多田ヒカル"
+        }
+      ]
+    }
+  ]
+}
