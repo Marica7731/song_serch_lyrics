@@ -1,0 +1,234 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "zLN3XqmlA2c",
+      "source_url": "https://www.youtube.com/watch?v=zLN3XqmlA2c&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "🪴セトリ＆シーン🪞\r\n0:10:54 歌うたいのバラッド / 斉藤和義\r\n0:21:51 1991 / 米津玄師\r\n0:33:09 チェックのワンピース / back number\r\n0:40:24 napori / Vaundy\r\n0:48:10 Namidairo / YUI\r\n0:56:38 冬眠 / ヨルシカ \r\n＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝\r\n※11/21(土)\"LightUpNotes音楽フェス\"に出演させていただきます！！(13時~22時予定)翠雨の枠：16時半～\r\n※次回の配信は11/18(水)以降予定です"
+        },
+        {
+          "text": "おつしの！\n日曜日の素敵な歌枠ありがとうございます\nお陰で今日耳と心が幸せな時間でした\nありがとうございます！"
+        },
+        {
+          "text": ":_suiu15::_suiu13:\nThank you for today's singing stream!\nIt was fun!"
+        },
+        {
+          "text": "お腹痛いのに配信してくれてありがとー\n寒い日は体調を崩すと余計につらいからお大事にね:_suiu2:"
+        },
+        {
+          "text": "無理なく安静に過ごしてね。今夜もありがとう\n:_suiu15::_suiu13:"
+        },
+        {
+          "text": "otsushino"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "SkJHM-eAayQ",
+      "source_url": "https://www.youtube.com/watch?v=SkJHM-eAayQ",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-15T19:45:15.562629+00:00",
+      "comment_count": 15,
+      "comments": [
+        {
+          "text": "おつみな🎉"
+        },
+        {
+          "text": "ゲリラ歌枠配信お疲れ様でした🙇\n出先から帰ってきて、ぼぉ～としてたら始まっていたのでビックリしましたが、日曜の午後感が出てる選曲で、ゆったりした気持ちで聴けました😺"
+        },
+        {
+          "text": "配信お疲れ様でした\nみなとん。さんのいのちの名前は何回聞いてもとても気分が良くなりますね…\n\n次回の配信も楽しみです"
+        },
+        {
+          "text": "ドライフラワーありがとうございます！！！！\n本当に感動しました！！！！\nいつも感動がある歌枠ありがとうございます！"
+        },
+        {
+          "text": "ゲリラ歌枠おつみな〜"
+        },
+        {
+          "text": "おつみな～\nニチヒルにエモいのもいいね\n\nゲリとｎ…　おっと\n\nスケジュールお待ちしてます"
+        },
+        {
+          "text": "ゲリラお歌枠、おつみなでした🎤\n「ゲリラのみなとん。略してゲリとん。」は確かに語感がまずいですね🤣\nみなとん。さんの麗しい歌声や楽しいお話に癒されました🥰"
+        },
+        {
+          "text": "ゲリラ歌枠おつみなでした🍵\n素敵な日曜日になりました！\n\nみなとん。ちゃんの歌ういのちの名前が聴けて良かったです:_ナイス:"
+        },
+        {
+          "text": "おつみな〜\n出先だったからリアタイ出来なかっだけどアーカイブ感謝です！！ \n最近寒くなったので体調には気をつけてください！"
+        },
+        {
+          "text": "おつみなでした！\n配信ありがとうございました！ \n今日もおかげさまで楽しかったです！\n:_おつみな::_おつみな:"
+        },
+        {
+          "text": "おつみな〜\nゲリラみなとん。略してゲリとん。これはこれでいいと思います\nそれでは、次の枠までおやすみな〜"
+        },
+        {
+          "text": "ノーチラス素敵でした"
+        },
+        {
+          "text": ":_ペンライト左:おつ:_ペンライトまんなか::_みな文字::_Love::_かんぱい::_ペンライト右:"
+        },
+        {
+          "text": "歌枠おつみなでした\r\nまったり優しい歌声きけてよかったです\r\nゲリラありがとう:_Love::_ハート:"
+        },
+        {
+          "text": "歌枠お疲れ様でした"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "lrRT9XrWwH0",
+      "source_url": "https://www.youtube.com/watch?v=lrRT9XrWwH0",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-15T19:45:22.643265+00:00",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "ドリィ歌枠配信お疲れ様でした:_CHAO:\n他責と言いつつ他責にしないドリィだからこそ言葉の重みを感じたよ。今日の歌声も素敵だったよ"
+        },
+        {
+          "text": "１回奈落に落とされたけどちゃんと夢と希望に溢れてたね\n最後律儀に3回とも戻ってくるの面白すぎるww"
+        },
+        {
+          "text": "配信お疲れ様でした！\n夢とは何か考えされられた後に希望を見出だせた気がします！\n最後は雰囲気関係なく弄ばれちゃってましたが…(笑)"
+        },
+        {
+          "text": "乙どりぃでした〜！\n歳を取るとね、夢想歌が沁みるのよ……。\n懐かし曲多めでしたし、振り返ると凄い夢と希望を諦らめんな！曲が多くて良かったですねぇ:_PENLIGHT:"
+        },
+        {
+          "text": "2:49 開演\n昔思い描いていた夢はもう思い出せないけど、夢を追いかけてる人は応援してあげたいよね"
+        },
+        {
+          "text": "setlist was like a story of a person who had a dream, was crushed and stood back again! amazing stuff ✨"
+        },
+        {
+          "text": "こんばんは、ドリィさん\n\n前科のせいであまりにもコメント欄が疑心暗鬼に囚われていましたが、予想外にもしっかり夢と希望の歌枠でしたね。堕とす時もなんだかんだ夢を見てる歌でしたからちゃんとテーマどおりの配信でした。\nそれはそれとしてPON多かったですね？2度目のPONもありましたし､､､まぁその分ドリ虐も多かったような気はしますがね。\n\nお疲れ様でした、ドリィさん\nドリィ禁なんてできないですよ。\n､､､摂取を自制できないドリィさんはつまり依存性のある薬物､､､？"
+        },
+        {
+          "text": "楽しかったなぁ。\n乙ドリィです"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Jnu1dlL84YU",
+      "source_url": "https://www.youtube.com/watch?v=Jnu1dlL84YU",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-15T19:45:28.296619+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": ":_おつちび::_おつちび::_りんご:"
+        },
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_はーと::_はーと::_はーと:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "H6KCGfLjXqA",
+      "source_url": "https://www.youtube.com/watch?v=H6KCGfLjXqA&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 10,
+      "comments": [
+        {
+          "text": "‐‐✦✧ SETLIST ✧✦ ‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐‐\n02:35  花の塔 / さユり\n         ↳ Hana no Tou / Tower of Flower - Sayuri\n07:12  ないない / ReoNa\n         ↳ Nainai / ReoNa\n13:00  ヴィーナスとジーザス / やくしまるえつこ\n         ↳ Venus to Jesus / Etsuko Yakushimaru\n20:52  ギターと孤独と蒼い惑星 / 結束バン\n         ↳ Guitar to Kodoku to Aoi Wakusei / Guitar, Loneliness and Blue Planet - Kessoku Band\n25:33  君の知らない物語 / ryo(supercell)\n         ↳ Kimi no Shiranai Monogatari / ryo(supercell)"
+        },
+        {
+          "text": "歌と歌でつながる大切な配信ありがとうございます"
+        },
+        {
+          "text": "リレー楽しかったよ！！！\nりりしゃのお陰で耳が幸せな時間でした\nいつもありがとうございます！！！"
+        },
+        {
+          "text": "Thank you for the stream!"
+        },
+        {
+          "text": "おつりりしゃ～\nりりの歌うヴィーナスとジーザス可愛くて好き\n配信中で言ってたわたし未来線もいつか聴いてみたい！🐍💜"
+        },
+        {
+          "text": "アニソン歌枠リレーおつりりしゃでした〜！\nやっぱり綺麗な歌声だったー！！\nバタバタしながらだったけれど、癒されました✨\n楽しかったー！"
+        },
+        {
+          "text": "Awesome."
+        },
+        {
+          "text": "ririsya the best"
+        },
+        {
+          "text": "ないないめちゃ良かった～！"
+        },
+        {
+          "text": "otsuririsya"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "G-GHly4SfwE",
+      "source_url": "https://www.youtube.com/watch?v=G-GHly4SfwE&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "1:05  チェック ✅\n:_YuNiOsuosu: 1:42  はじまり\n☘️ 12:54  \" 薊 \"inst\n☘️ 13:43  新アーティスト写真\n☘️ 16:25  \" 薊 \" 楽曲について\n☘️ 20:50  裏話\n☘️ 38:49  こだわりポイント\n:_YuNiMatane: 1:19:39  エンディング\n\n🎶 郡さんコメント\n26:17   36:04   37:28   40:38   41:48\n\n▶▷ ～ set list ～ ◀◁\n01. 5:40  じょいふる/いきものがかり\n02. 34:39  薊/YuNi (副音声)\n03. 44:41 if…/DA PUMP\n04. 51:18 買い物ブギー/笠置シヅ子\n05. 57:41 異邦人/ 久保田早紀"
+        },
+        {
+          "text": "歌唱配信おつかれさまでした。YuNi氏の歌声が聴けて嬉しかったです❤"
+        },
+        {
+          "text": "歌唱配信お疲れさまでした！\nセトリも裏話も最高に面白かったですー！\n\n薊はぜひ対談でもっとお話聞きたいです！！"
+        },
+        {
+          "text": "配信お疲れ様でした～☘️\n新曲の裏話も聞けて、素晴らしい歌声をたくさん聴けてとても楽しい時間を過ごせました♪\n新アーティスト写真本当に素敵です！✨\n最高の時間をありがとうございました！🎵🎤"
+        },
+        {
+          "text": "Nice!!!😆✨👏👏👏👏👏👏👏👏👏👏\nI'm so happy to listen your singing!!!\nYour singing is so beautiful!!! 🥰💖\nI love your beautiful singing so much!!!\nYou are so beautiful!!!🥰💖\nYou are a beautiful Goddess!!!  \nI love you so much!!! YuNi-chan!!!🥰🍀💖"
+        },
+        {
+          "text": "買い物ブギー昔、ミラクルひかるがモノマネでやってなかったかな～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "7XuJpzjKUOI",
+      "source_url": "https://www.youtube.com/watch?v=7XuJpzjKUOI&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "✨💐------------ Timestamps ------------💐✨\n\n00:00      OP\n01:43      ご挨拶\n\n08:35      01.  記憶の水槽 (Memories in Aquarium) // キタニタツヤ (Tatsuya Kitani)\n21:00      02.  すずめ (Suzume) // RADWIMPS\n25:15      03.  フクロウ~フクロウが知らせる客が来たと~ (The Owl - The Owl Tells That We Have Uninvited Guests) // KOKIA\n34:55      04.  星の消えた夜に (Hoshino Kieta Yoruni) // Aimer\n41:07      05.  六等星の夜 (Rokutouseino Yoru) // Aimer\n\n49:46      06.  雪の華 (Yuki no Hana) // 中島美嘉 (Mika Nakashima)\n56:18      07.  クリスマスソング (Christmas Song) // back number\n1:12:42   08.  Subtitle // Official髭男dism (Official HIGE DANdism)\n1:20:50   09.  再会 (Saikai) // LiSA × Uru\n1:28:13   10.  フリージア (Freesia) // Uru\n\n1:36:47   11.  ウィアートル (Viator) // rionos\n1:43:08   12.  心のそばに (Lend Me Your Voice) // Belle\n1:52:19   13.  恋に落ちて // 恋に落ちて\n\n2:00:41   ED\n\n💐===== Announcement =====💐\n\nNEW cover song is now on YouTube!\n\nあぶく - ヨルシカ (Cover) / Figaro\nhttps://youtu.be/TefwkvFfaPE?si=Fu01xVJqG4xDVROd\n\nFigaro's goods are being sold on Booth.\nGo check them out!\nhttps://figaro9pot.booth.pm/\n\n💐=======================💐\n\nTimestamps made with help from people at the fan discord server [Fisuke Chillax Cafe] .  Join us there!\nhttps://discord.gg/ysVQxnwGEk"
+        },
+        {
+          "text": "すやラジ歌枠ありがとうございます！\nFigaroの優しい声のお陰で今宵も心が幸せな時間でした\nいつもありがとうございます！"
+        },
+        {
+          "text": "赤鼻のトナカイさんになった可愛いFigaroさんがみれたり、お歌もたくさん聴けて癒されました。ありがとうございました"
+        },
+        {
+          "text": "すやラジ歌枠お疲れ様でした～！💐\n今日もありがとうございます！\nおやすみなさい～💤"
+        },
+        {
+          "text": "六等星の夜とっても素敵でした"
+        },
+        {
+          "text": "お疲れ様〜。\n癒しの歌枠ありがとうございました。\n\n我を出すな。重々承知いたしました。\n不適切な発言は今後控えますので。\nご指導ありがとうございます。\n…そんなつもりないけどね。"
+        }
+      ]
+    }
+  ]
+}
