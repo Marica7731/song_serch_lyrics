@@ -1,0 +1,18 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "VsILGPT5jDk",
+      "source_url": "https://www.youtube.com/watch?v=VsILGPT5jDk",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-11-16T18:25:50.341360+00:00",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_はーと::_はーと::_はーと:"
+        }
+      ]
+    }
+  ]
+}
