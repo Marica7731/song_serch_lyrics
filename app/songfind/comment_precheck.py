@@ -2480,6 +2480,15 @@ def _build_slice_decisions(
         reason = "未匹配到任何 EDL source 起点，作为额外评论候选保留"
         if _is_near_any_event_source_out(song.time, events):
             reason = "接近某个 EDL source out，疑似下一段起点或章节边界，不作为当前切片直用候选"
+        else:
+            seconds = _time_to_seconds(song.time)
+            containing = [
+                part for part, event in enumerate(events, 1)
+                if _timecode_to_precise_seconds(event.src_in_timecode or event.src_in, event.frame_rate)
+                < seconds < _timecode_to_precise_seconds(event.src_out_timecode or event.src_out, event.frame_rate)
+            ]
+            if len(containing) == 1:
+                reason = f"候选位于现有 P{containing[0]} 内；用该段 SRT/音频核对是否连唱，勿顺延后续分 P"
         extras.append(
             ExtraComment(
                 time=song.time,
@@ -4257,7 +4266,7 @@ def build_precheck_prompt(
         "6. 时间戳以 EDL 的 source in/out 为准，也就是每个原视频内部时间；record in/out 只作为 Timeline 全局定位参考，不用于最终歌单索引。",
         "7. `use_comment` 只表示评论时间与 EDL 对齐、可跳过 ASR，不表示歌名歌手已经确认。请逐首联网核对；P主/术力口曲只写 P主、作曲者或投稿者但没有音源时必须补成 `P主 feat.音源`，禁止把翻唱者写成歌手。",
         "7.1 `needs_title_review` 表示评论已有歌名但缺歌手/音源。先联网搜索同名歌曲：未发现不同歌手的同名歌曲时直接补全歌手，不切 WAV；只有确有不同歌手同名歧义时才用 ASR 歌词判定归属。",
-        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若两个评论候选落在同一个 EDL 段内，即使 ASR 显示同一切片里可能唱到第二首，也不要擅自增加分 P 或自动合并歌名；优先保留与该 EDL 段起点对齐的歌曲，多出的评论候选不进入最终输出。",
+        "8. 主歌单、开始时间索引、起止时间索引的条目数必须严格等于该视频 EDL source in/out 对齐条数；额外评论候选只参考“已忽略/待核对的额外评论候选”，禁止照抄成额外编号。若评论候选落在同一段内，核对本段 SRT/音频；确认连唱时在同一个分 P 标题中按顺序保留两首歌，并注明各自源时间。证据不足时单列待核对候选。后续标题按各自 EDL 段对齐。",
         "9. 可使用歌词站、音乐平台、视频投稿、曲目数据库或歌切档案核对；不要求官网或固定来源数量，网页结果不写进歌单。",
         "10. 判定为 `needs_asr` 的视频，只代表其中列出的 `needs_asr` 切片需要 ASR 或人工补充；`use_comment` 切片联网找到合理且无冲突的结果后可直接定稿。",
         "11. 术力口/VOCALOID/UTAU/CeVIO/歌声合成曲必须按 `P主 feat.音源` 写法；评论区常会只写 `ナノウ`、`DECO*27`、`Orangestar`、`DATEKEN`、`buzzG`、`じん`、`MIMI`、`ゆうゆ`、`ryo` 等 P主名，这种缺音源评论一律视为不完整，不能直接照抄。不要把翻唱者、直播主、频道名写成原唱。",
