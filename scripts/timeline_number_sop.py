@@ -1724,7 +1724,14 @@ def _select_account(client: Any) -> int:
         raise RuntimeError(
             f"Expected one non-expired Bilibili account for this automatic import; found {len(eligible)}"
         )
-    return int(eligible[0]["uid"])
+    uid = int(eligible[0]["uid"])
+    verification = client.call_tool("verify_account_session", {"uid": uid})
+    state = verification.get("state") if isinstance(verification, dict) else None
+    if state == "login_required":
+        raise RuntimeError(f"Biliup account {uid} requires login (confirmed by Creator Center)")
+    if state != "authenticated" or int(verification.get("uid") or 0) != uid:
+        raise RuntimeError(f"Creator Center login check did not verify Biliup account {uid}")
+    return uid
 
 
 def _biliup_app_process_running() -> bool | None:
