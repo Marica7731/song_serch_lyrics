@@ -30,7 +30,9 @@ SOURCE = re.compile(r"^# \[(\d{4}-\d{2}-\d{2})\]\[([A-Za-z0-9_-]{11})\] VTuber\s
 V3_JSON = re.compile(r"^```json\s*\n(.*?)\n```", re.M | re.S)
 RUN = re.compile(r"^(\d{8})T\d+_\d+_Timeline(\d+)_\d+$")
 POST_START = re.compile(r"自动提交开始: session=([a-f0-9-]{36})")
+POST_SEND = re.compile(r"B站投稿请求开始: .*videos_count=(\d+)")
 POST_RESULT = re.compile(r"添加稿件请求完成: .*response=(\{.*\})$")
+POST_CONFIRMED = re.compile(r"视频(BV[A-Za-z0-9]{10})提交成功")
 POST_CLEANUP = re.compile(r"投稿成功自动关闭前已清理上传队列任务: session=([a-f0-9-]{36}) count=(\d+)")
 BRANCH = "song_serch_lyrics"
 
@@ -166,12 +168,17 @@ def post_receipts(log_dir: Path, since: str) -> dict[str, tuple[int, str]]:
     receipts = {}
     for path in sorted(log_dir.glob("biliup-*.log")):
         session = bvid = ""
+        count = 0
         with path.open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 if line[:10].replace("-", "") < since:
                     continue
                 if start := POST_START.search(line):
                     session, bvid = start[1], ""
+                    count = 0
+                elif session and (sent := POST_SEND.search(line)):
+                    count = int(sent[1])
+                    bvid = ""
                 elif session and (result := POST_RESULT.search(line)):
                     bvid = ""
                     try:
@@ -180,8 +187,11 @@ def post_receipts(log_dir: Path, since: str) -> dict[str, tuple[int, str]]:
                             bvid = str((body.get("data") or {}).get("bvid") or "")
                     except (ValueError, AttributeError):
                         continue
+                elif session and count and bvid and (confirmed := POST_CONFIRMED.search(line)) and confirmed[1] == bvid:
+                    receipts[session] = (count, bvid)
+                    session = bvid = ""
                 elif session and bvid and (cleanup := POST_CLEANUP.search(line)) and cleanup[1] == session:
-                    receipts[session] = (int(cleanup[2]), bvid)
+                    receipts[session] = (count or int(cleanup[2]), bvid)
                     session = bvid = ""
     return receipts
 
@@ -201,7 +211,7 @@ def posted_evidence(run_dir: Path, sources: list[dict], receipts: dict[str, tupl
         if imported.get("status") != "completed" or imported.get("queue_readback_count") != expected or count != expected:
             return ""
         bvids.append(f"{video_id} → {bvid}")
-    return "Biliup 原会话全部投稿成功并清理同数队列任务，" + "、".join(bvids) if bvids else ""
+    return "Biliup 原会话全部投稿成功，分 P 数与原导入相符，" + "、".join(bvids) if bvids else ""
 
 
 def publish(paths: set[Path]) -> None:
