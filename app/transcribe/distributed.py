@@ -1193,6 +1193,30 @@ def _run_ssh(
     )
 
 
+def _prepare_remote_session_input(
+    host: str,
+    execution_dir: str,
+    *,
+    connect_timeout_seconds: int,
+    on_reprobe: Callable[[dict[str, Any]], None],
+) -> subprocess.CompletedProcess:
+    directory = shlex.quote(execution_dir)
+    archive = shlex.quote(f"{execution_dir}/input.tar")
+    output = shlex.quote(f"{execution_dir}/output")
+    command = f"tar -xf {archive} -C {directory} && mkdir -p {output}"
+    options = {"connect_timeout_seconds": connect_timeout_seconds, "timeout_seconds": 30}
+    prepare = _run_ssh(host, command, **options)
+    # A DNS failure happens before dispatch. Other SSH errors may follow execution.
+    if prepare.returncode == 255 and re.search(
+        r"(?im)^\s*ssh:\s+Could not resolve hostname\s+", _ssh_stderr_text(prepare.stderr)
+    ):
+        probe = probe_remote_mac(host, connect_timeout_seconds)
+        on_reprobe(probe)
+        if probe.get("available"):
+            return _run_ssh(host, command, **options)
+    return prepare
+
+
 def _fetch_remote_session_result_archive(
     host: str,
     execution_dir: str,
@@ -2280,11 +2304,16 @@ def _run_remote_mac_tasks_impl(
                 progress_callback=progress_callback,
             )
         else:
-            prepare = _run_ssh(
+            prepare = _prepare_remote_session_input(
                 host,
-                f"tar -xf {shlex.quote(execution_dir + '/input.tar')} -C {shlex.quote(execution_dir)} && mkdir -p {shlex.quote(execution_dir + '/output')}",
+                execution_dir,
                 connect_timeout_seconds=connect_timeout_seconds,
-                timeout_seconds=30,
+                on_reprobe=lambda probe: emit(
+                    "remote_prepare_ssh_reprobe",
+                    phase="runtime_setup",
+                    available=bool(probe.get("available")),
+                    ssh_transport=probe.get("ssh_transport", ""),
+                ),
             )
             if prepare.returncode != 0:
                 raise DistributedAsrError("Mac 常驻会话解包输入失败：" + _ssh_stderr_text(prepare.stderr)[-800:])

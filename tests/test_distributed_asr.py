@@ -44,6 +44,40 @@ def _write_low_quality_srt(path: Path) -> None:
 
 
 class DistributedAsrTests(unittest.TestCase):
+    def test_mac_input_prepare_retries_dns_failure_after_successful_readonly_probe(self):
+        dns_error = subprocess.CompletedProcess([], 255, b"", b"ssh: Could not resolve hostname mac.local: no address")
+        success = subprocess.CompletedProcess([], 0, b"", b"")
+        probe_result = {"available": True, "ssh_transport": "windows_openssh"}
+        observe = mock.Mock()
+        with mock.patch.object(distributed, "_run_ssh", side_effect=[dns_error, success]) as ssh, mock.patch.object(
+            distributed, "probe_remote_mac", return_value=probe_result
+        ) as probe:
+            result = distributed._prepare_remote_session_input(
+                "mac-alias", "/Users/be/test/batch", connect_timeout_seconds=5, on_reprobe=observe
+            )
+        self.assertIs(result, success)
+        self.assertEqual(ssh.call_count, 2)
+        self.assertEqual(ssh.call_args_list[1], ssh.call_args_list[0])
+        probe.assert_called_once_with("mac-alias", 5)
+        observe.assert_called_once_with(probe_result)
+
+    def test_mac_input_prepare_does_not_replay_unknown_or_unreachable_ssh_failure(self):
+        for stderr, should_probe in (
+            (b"ssh: Could not resolve hostname mac.local: no address", True),
+            (b"Connection to mac.local closed by remote host", False),
+        ):
+            with self.subTest(stderr=stderr):
+                failure = subprocess.CompletedProcess([], 255, b"", stderr)
+                with mock.patch.object(distributed, "_run_ssh", return_value=failure) as ssh, mock.patch.object(
+                    distributed, "probe_remote_mac", return_value={"available": False}
+                ) as probe:
+                    result = distributed._prepare_remote_session_input(
+                        "mac-alias", "/Users/be/test/batch", connect_timeout_seconds=5, on_reprobe=mock.Mock()
+                    )
+                self.assertIs(result, failure)
+                ssh.assert_called_once()
+                self.assertEqual(probe.call_count, int(should_probe))
+
     def test_atomic_json_write_retries_a_transient_windows_replace_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "manifest.json"
