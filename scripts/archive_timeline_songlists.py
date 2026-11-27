@@ -10,7 +10,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -242,6 +242,11 @@ def posted_imports(run_dir: Path, sources: list[dict], receipts: dict[str, PostR
             return {}
         if post.local and (post.local["sourceVideoId"] != video_id or int(post.local["uid"]) != int(imported["uid"])):
             raise ValueError(f"{video_id} 本地投稿回执的来源或账号与原导入不一致")
+        if post.local:
+            expected_files = [PureWindowsPath(name).name.casefold() for name in imported["expected_file_names"]]
+            actual_files = [part["originalFileName"].casefold() for part in post.local["parts"]]
+            if len(set(expected_files)) != expected or actual_files != expected_files:
+                raise ValueError(f"{video_id} 正式分 P 文件顺序与原导入不一致")
         posts[video_id] = imported, post
     return posts
 
@@ -409,8 +414,10 @@ def main() -> int:
                     merged = dict(posted_titles)
                     for correction in run_corrections:
                         source, index = correction["video_id"], correction["part"]
+                        if source in posted_titles:
+                            continue
                         if (source not in posts or correction["bvid"] != posts[source][1].bvid
-                                or not correction["evidence"] or source in posted_titles):
+                                or not correction["evidence"]):
                             raise ValueError("旧稿更正无法与本地投稿证据对齐")
                         titles = merged.setdefault(source, download.items[source]["part_titles"].copy())
                         if (not isinstance(index, int) or not 1 <= index <= len(titles)
