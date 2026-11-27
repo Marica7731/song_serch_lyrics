@@ -34,6 +34,7 @@ POST_SEND = re.compile(r"B站投稿请求开始: .*videos_count=(\d+)")
 POST_RESULT = re.compile(r"添加稿件请求完成: .*response=(\{.*\})$")
 POST_CONFIRMED = re.compile(r"视频(BV[A-Za-z0-9]{10})提交成功")
 POST_CLEANUP = re.compile(r"投稿成功自动关闭前已清理上传队列任务: session=([a-f0-9-]{36}) count=(\d+)")
+POST_ARCHIVE = "归档投稿回执 v1: "
 BRANCH = "song_serch_lyrics"
 
 
@@ -43,10 +44,20 @@ class Download:
     body: bytes
     sections: dict[str, tuple[str, str]]
     items: dict[str, dict]
+    posted_archive_only: bool = False
 
 
-def load_download(path: Path) -> Download:
-    body = path.read_bytes()
+@dataclass(frozen=True)
+class PostReceipt:
+    count: int
+    bvid: str
+    aid: int
+    local: dict | None = None
+
+
+def load_download(path: Path, body: bytes | None = None) -> Download:
+    if body is None:
+        body = path.read_bytes()
     text = body.decode("utf-8-sig").replace("\r\n", "\n")
     blocks = V3_JSON.findall(text)
     if len(blocks) != 1:
@@ -68,7 +79,8 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def validate(download: Download, run_dir: Path, sources: list[dict], number: int) -> tuple[int, int, int, int]:
+def validate(download: Download, run_dir: Path, sources: list[dict], number: int,
+             *, allow_unresolved: bool = False) -> tuple[int, int, int, int]:
     stem = f"Timeline {number}"
     groups = _group_all_timeline_pairs([TimelinePair(stem, run_dir / f"{stem}.edl", run_dir / f"{stem}.ale")])
     if set(download.sections) != {item["video_id"] for item in sources if item["import_expected_count"]}:
@@ -109,7 +121,7 @@ def validate(download: Download, run_dir: Path, sources: list[dict], number: int
                         decisions = {row["event_number"]: row for row in audit.get("code_slice_decisions", [])}
         for index, (main, start, span, event, title) in enumerate(zip(*rows, events, titles, strict=True), 1):
             key = (main["title"], main["artist"])
-            if any(marker in value for marker in UNRESOLVED_MARKERS + PENDING_MARKERS for value in key):
+            if not allow_unresolved and any(marker in value for marker in UNRESOLVED_MARKERS + PENDING_MARKERS for value in key):
                 raise ValueError(f"{video_id} 第 {index} 首未定稿")
             if title != main[0] or any(row["index"] != f"{index:02d}" for row in (main, start, span)):
                 raise ValueError(f"{video_id} 第 {index} 首 V3 分 P 或序号不一致")
@@ -140,11 +152,13 @@ def archive(download: Download, run_dir: Path, number: int, counts: tuple[int, i
             raise ValueError(f"已有不同版本，保留原档 {output}")
     digest = hashlib.sha256(download.body).hexdigest()
     record = folder / f"歌单_[{date_range}]_归档记录.md"
+    origin = "Biliup 正式投稿 + ALE/EDL" if download.posted_archive_only else download.path.name
+    v3_check = "主歌单、两份索引、正式分 P、ALE/EDL" if download.posted_archive_only else "主歌单、两份索引、V3 分 P、ALE/EDL"
     note = (
         f"## Timeline {number} · {run_dir.name}\n\n"
-        f"- 归档副本：{name}\n- 原始下载：{download.path.name}\n"
+        f"- 归档副本：{name}\n- 歌单来源：{origin}\n"
         f"- SHA-256：`{digest}`；大小：{len(download.body)} 字节\n"
-        f"- 核验：{len(download.sections)} 个来源、{songs} 首，主歌单、两份索引、V3 分 P、ALE/EDL 逐项一致。"
+        f"- 核验：{len(download.sections)} 个来源、{songs} 首，{v3_check} 逐项一致。"
         f"评论原始 JSON 可读 {raw_comments}/{len(download.sections)} 个来源，按原始文件校验过的对齐审计逐项比较，"
         f"字面一致 {exact_comments} 项、存在写法或内容差异 {conflicting_comments} 项。\n"
         f"- 定稿依据：{evidence}\n"
@@ -164,40 +178,55 @@ def archive(download: Download, run_dir: Path, number: int, counts: tuple[int, i
     return [*outputs, record]
 
 
-def post_receipts(log_dir: Path, since: str) -> dict[str, tuple[int, str]]:
+def post_receipts(log_dir: Path, since: str) -> dict[str, PostReceipt]:
     receipts = {}
+    local = {}
     for path in sorted(log_dir.glob("biliup-*.log")):
         session = bvid = ""
-        count = 0
+        count = aid = 0
         with path.open(encoding="utf-8", errors="replace") as lines:
             for line in lines:
                 if line[:10].replace("-", "") < since:
                     continue
+                if POST_ARCHIVE in line:
+                    try:
+                        entry = json.loads(line.split(POST_ARCHIVE, 1)[1])
+                        key = entry["sessionId"]
+                        if (re.fullmatch(r"[a-f0-9-]{36}", key)
+                                and re.fullmatch(r"BV[0-9A-Za-z]{10}", entry["bvid"])
+                                and int(entry["aid"]) > 0 and isinstance(entry["parts"], list)):
+                            local[key] = PostReceipt(len(entry["parts"]), entry["bvid"], int(entry["aid"]), entry)
+                    except (ValueError, KeyError, TypeError):
+                        pass
+                    continue
                 if start := POST_START.search(line):
                     session, bvid = start[1], ""
-                    count = 0
+                    count = aid = 0
                 elif session and (sent := POST_SEND.search(line)):
                     count = int(sent[1])
                     bvid = ""
+                    aid = 0
                 elif session and (result := POST_RESULT.search(line)):
                     bvid = ""
                     try:
                         body = json.loads(result[1])
                         if body.get("code") == 0:
-                            bvid = str((body.get("data") or {}).get("bvid") or "")
-                    except (ValueError, AttributeError):
+                            payload = body.get("data") or {}
+                            bvid = str(payload.get("bvid") or "")
+                            aid = int(payload.get("aid") or 0)
+                    except (ValueError, AttributeError, TypeError):
                         continue
                 elif session and count and bvid and (confirmed := POST_CONFIRMED.search(line)) and confirmed[1] == bvid:
-                    receipts[session] = (count, bvid)
+                    receipts[session] = PostReceipt(count, bvid, aid)
                     session = bvid = ""
                 elif session and bvid and (cleanup := POST_CLEANUP.search(line)) and cleanup[1] == session:
-                    receipts[session] = (count or int(cleanup[2]), bvid)
+                    receipts[session] = PostReceipt(count or int(cleanup[2]), bvid, aid)
                     session = bvid = ""
-    return receipts
+    return receipts | local
 
 
-def posted_evidence(run_dir: Path, sources: list[dict], receipts: dict[str, tuple[int, str]]) -> str:
-    bvids = []
+def posted_imports(run_dir: Path, sources: list[dict], receipts: dict[str, PostReceipt]) -> dict[str, tuple[dict, PostReceipt]]:
+    posts = {}
     for source in sources:
         expected = source["import_expected_count"]
         if not expected:
@@ -205,13 +234,79 @@ def posted_evidence(run_dir: Path, sources: list[dict], receipts: dict[str, tupl
         video_id = source["video_id"]
         path = run_dir / "biliup_imports" / f"{video_id}.json"
         if not path.is_file():
-            return ""
+            return {}
         imported = read_json(path)
-        count, bvid = receipts.get(imported.get("session_id"), (0, ""))
-        if imported.get("status") != "completed" or imported.get("queue_readback_count") != expected or count != expected:
-            return ""
-        bvids.append(f"{video_id} → {bvid}")
-    return "Biliup 原会话全部投稿成功，分 P 数与原导入相符，" + "、".join(bvids) if bvids else ""
+        post = receipts.get(imported.get("session_id"))
+        if (imported.get("status") != "completed" or imported.get("source_video_id") != video_id
+                or imported.get("queue_readback_count") != expected or not post or post.count != expected):
+            return {}
+        if post.local and (post.local["sourceVideoId"] != video_id or int(post.local["uid"]) != int(imported["uid"])):
+            raise ValueError(f"{video_id} 本地投稿回执的来源或账号与原导入不一致")
+        posts[video_id] = imported, post
+    return posts
+
+
+def confirmed_part_title(title: str, index: int) -> str:
+    match = MAIN_LINE_RE.fullmatch(title)
+    if (not match or int(match["index"]) != index
+            or any(marker in title for marker in UNRESOLVED_MARKERS + PENDING_MARKERS)):
+        raise ValueError(f"第 {index} P 正式标题不符合歌单格式")
+    return title
+
+
+def song_blocks(titles: list[str], times: list[tuple[str, str]]) -> list[str]:
+    starts, ranges = [], []
+    for index, (title, (start, end)) in enumerate(zip(titles, times, strict=True), 1):
+        song = MAIN_LINE_RE.fullmatch(confirmed_part_title(title, index))
+        label = f"{index:02d}. {song['title']} / {song['artist']}"
+        starts.append(f"{start} {label}")
+        ranges.append(f"{start} ~ {end} {label}")
+    return ["\n".join(block) for block in (titles, starts, ranges)]
+
+
+def replace_posted_titles(download: Download, titles_by_source: dict[str, list[str]]) -> Download:
+    text = download.body.decode("utf-8-sig").replace("\r\n", "\n")
+    items = json.loads(V3_JSON.search(text)[1])
+    for item in items["items"]:
+        source = item["video_id"]
+        titles = titles_by_source.get(source)
+        if not titles or titles == item["part_titles"]:
+            continue
+        _, section = download.sections[source]
+        matches = list(TEXT_BLOCK_RE.finditer(section))
+        spans = _parse_block(matches[2][1], RANGE_LINE_RE, download.path, source)
+        blocks = iter(song_blocks(titles, [(span["start"], span["end"]) for span in spans]))
+        replacement = TEXT_BLOCK_RE.sub(lambda _: f"```text\n{next(blocks)}\n```", section)
+        text = text.replace(section, replacement, 1)
+        item["part_titles"] = titles
+    if all(download.items[item["video_id"]]["part_titles"] == item["part_titles"] for item in items["items"]):
+        return download
+    text = V3_JSON.sub(lambda _: "```json\n" + json.dumps(items, ensure_ascii=False, indent=2) + "\n```", text, count=1)
+    return load_download(download.path, text.encode("utf-8"))
+
+
+def archive_from_posts(run_dir: Path, number: int, sources: list[dict], posts: dict,
+                       titles: dict[str, list[str]]) -> Download:
+    stem = f"Timeline {number}"
+    groups = _group_all_timeline_pairs([TimelinePair(stem, run_dir / f"{stem}.edl", run_dir / f"{stem}.ale")])
+    sections, items, markdown = {}, {}, []
+    for source in sources:
+        video_id = source["video_id"]
+        if video_id not in posts:
+            continue
+        _, post = posts[video_id]
+        date = source["clip_date"]
+        excluded = {item["event_number"] for item in source["short_slice_events"]}
+        times = [(event.src_in, event.src_out) for event in groups[video_id] if event.index not in excluded]
+        blocks = song_blocks(titles[video_id], times)
+        section = f"\n正式稿件：{post.bvid}\n\n" + "\n\n".join(
+            f"## {heading}\n\n```text\n{block}\n```"
+            for heading, block in zip(("主歌单", "起始时间索引", "起止时间索引"), blocks, strict=True)
+        ) + "\n\n"
+        sections[video_id] = (date, section)
+        items[video_id] = {"part_titles": titles[video_id]}
+        markdown.append(f"# [{date}][{video_id}] VTuber\n{section}")
+    return Download(run_dir, "".join(markdown).encode("utf-8"), sections, items, posted_archive_only=True)
 
 
 def publish(paths: set[Path]) -> None:
@@ -270,9 +365,11 @@ def main() -> int:
     parser.add_argument("--biliup-logs", type=Path, default=Path(os.environ.get("APPDATA", ".")) / "biliup" / "logs")
     parser.add_argument("--since", default="20261105", help="合并批次的最早运行日 YYYYMMDD")
     parser.add_argument("--evidence", type=Path, help="可选定稿依据 JSON，以完整运行目录名为键，值为定稿依据")
+    parser.add_argument("--local-corrections", type=Path, help="旧日志缺分 P 时使用的已核验本地更正记录")
     parser.add_argument("--publish", action="store_true", help="保存已定稿歌单，提交到私库并逐文件读回")
     args = parser.parse_args()
     evidence = read_json(args.evidence) if args.evidence else {}
+    corrections = read_json(args.local_corrections) if args.local_corrections else {}
     receipts = post_receipts(args.biliup_logs, args.since)
     downloads = defaultdict(dict)
     rejected = 0
@@ -295,18 +392,50 @@ def main() -> int:
             key = frozenset(source["video_id"] for source in sources if source["import_expected_count"])
             if not key:
                 continue
+            local_correction_path = run_dir / "songlist_local_corrections.json"
+            run_corrections = corrections.get(run_dir.name)
+            if run_corrections is None:
+                run_corrections = read_json(local_correction_path) if local_correction_path.is_file() else []
+            posts = posted_imports(run_dir, sources, receipts)
+            posted_titles = {
+                source: [confirmed_part_title(part["title"], index)
+                         for index, part in enumerate(post.local["parts"], 1)]
+                for source, (_, post) in posts.items() if post.local
+            }
             versions = []
             for download in downloads.get(key, {}).values():
                 try:
+                    validate(download, run_dir, sources, number, allow_unresolved=True)
+                    merged = dict(posted_titles)
+                    for correction in run_corrections:
+                        source, index = correction["video_id"], correction["part"]
+                        if (source not in posts or correction["bvid"] != posts[source][1].bvid
+                                or not correction["evidence"] or source in posted_titles):
+                            raise ValueError("旧稿更正无法与本地投稿证据对齐")
+                        titles = merged.setdefault(source, download.items[source]["part_titles"].copy())
+                        if (not isinstance(index, int) or not 1 <= index <= len(titles)
+                                or not any(marker in titles[index - 1] for marker in UNRESOLVED_MARKERS + PENDING_MARKERS)):
+                            raise ValueError("旧稿更正须指向下载版的未定稿分 P")
+                        titles[index - 1] = confirmed_part_title(correction["title"], index)
+                    download = replace_posted_titles(download, merged)
                     versions.append((download, validate(download, run_dir, sources, number)))
                 except (ValueError, KeyError, TypeError, OSError) as exc:
                     print(f"待处理 {run_dir.name} {download.path.name}：{exc}")
+            if not versions and set(posted_titles) == key:
+                download = archive_from_posts(run_dir, number, sources, posts, posted_titles)
+                versions.append((download, validate(download, run_dir, sources, number)))
             if len(versions) != 1:
                 print(f"待处理 {run_dir.name}：通过结构核验的下载版本 {len(versions)}")
                 continue
             download, counts = versions[0]
-            reason = evidence.get(run_dir.name) or posted_evidence(run_dir, sources, receipts)
-            print(f"已核验 {run_dir.name} {len(key)} 来源 {counts[0]} 首 {download.path.name} 定稿={bool(reason)}")
+            bvids = "、".join(f"{source} → {post.bvid}" for source, (_, post) in posts.items())
+            reason = evidence.get(run_dir.name) or (f"Biliup 本地投稿回执与原导入相符，{bvids}" if posts else "")
+            if reason and posted_titles:
+                reason += f"。正式分 P 来自本地投稿日志（{len(posted_titles)} 个来源）"
+            if reason and run_corrections:
+                reason += "。旧稿更正依据：" + "、".join(row["evidence"] for row in run_corrections)
+            label = "本地投稿日志" if download.posted_archive_only else download.path.name
+            print(f"已核验 {run_dir.name} {len(key)} 来源 {counts[0]} 首 {label} 定稿={bool(reason)}")
             if args.publish and reason:
                 paths = archive(download, run_dir, number, counts, args.local_root, args.archive_root, reason)
                 print("ARCHIVED_JSON " + json.dumps([str(path) for path in paths], ensure_ascii=False))
