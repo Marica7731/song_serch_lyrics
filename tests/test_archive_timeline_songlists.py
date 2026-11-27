@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from scripts.archive_timeline_songlists import (
     POST_ARCHIVE,
+    PostReceipt,
+    archive_from_posts,
     confirmed_part_title,
     load_download,
     post_receipts,
     posted_imports,
     replace_posted_titles,
+    validate,
 )
 
 
@@ -63,3 +67,19 @@ def test_confirmed_part_title_rejects_wrong_position_and_placeholder():
         confirmed_part_title('02. トワ - 澄花', 1)
     with pytest.raises(ValueError):
         confirmed_part_title('01. 未确定 - 澄花', 1)
+
+
+def test_complete_local_post_can_be_archived_without_a_download(tmp_path, monkeypatch):
+    source = 'abcdefghijk'
+    times = [SimpleNamespace(index=1, src_in='0:01:00', src_out='0:02:00')]
+    monkeypatch.setattr(
+        'scripts.archive_timeline_songlists._group_all_timeline_pairs', lambda _: {source: times}
+    )
+    sources = [{'video_id': source, 'clip_date': '2026-11-27',
+                'import_expected_count': 1, 'short_slice_events': []}]
+    draft = archive_from_posts(tmp_path, 31, sources,
+                               {source: ({}, PostReceipt(1, 'BV1234567890', 55))},
+                               {source: ['01. トワ - 澄花']})
+    assert draft.posted_archive_only
+    assert validate(draft, tmp_path, sources, 31) == (1, 0, 0, 0)
+    assert '正式稿件：BV1234567890' in draft.body.decode('utf-8')
