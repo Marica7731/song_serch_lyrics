@@ -1,0 +1,75 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "hLSRbD8fOIs",
+      "source_url": "https://www.youtube.com/watch?v=hLSRbD8fOIs&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "セットリスト-Set List-\r\n00:04:04 start\r\n\r\n00:24:11 01. 夜もすがら君想ふ[Yomosugara Kimi Omou] / TOKOTOKO(西沢さんP)\r\n00:33:59 02. おちゃめ機能[Ochame Kinou] / ラマーズP\r\n00:49:19 03. シルエット[silhouette] / KANA-BOON\r\n01:05:12 04. 夜に駆ける[Into The Night] / YOASOBI\r\n01:16:20 05. 劇薬中毒[Gekiyaku Chuudoku] / =LOVE\r\n01:38:44 06. V / HIMEHINA\r\n01:42:31 07. 盛れ！ミ・アモーレ[More! mi amor] / Juice=Juice\r\n01:50:39 08. 好きすぎて滅！[Suki sugite metsu!] / M!LK\r\n01:54:48 09. 爆裂愛してる[Bakuretsu Aishiteru] / M!LK \r\n02:17:20 10. サマータイムシンデレラ[Summertime Cinderella] / 緑黄色社会\r\n\r\n02:21:15 11. Shout baby / 緑黄色社会\r\n02:39:45 12. 今好きになる。[Ima suki ni naru.] / HoneyWorks\r\n02:44:30 13. 世界は恋に落ちている[Sekai wa koi ni ochiteiru] / CHiCO with HoneyWorks\r\n02:55:53 14. 病名恋ワズライ[Byoumei Koi Wazurai] / HoneyWorks\r\n03:00:37 15. 生意気ハニー-another story-[Namaiki Honey -another story-] / HoneyWorks\r\n03:17:16 16. かまってちょーだい[Kamatte chodai] / まふまふ×天月\r\n03:33:07 17. Mela! / 緑黄色社会\r\n03:42:43 18. Just Be Friends / Dixie Flatline\r\n03:48:00 19. 純恋歌[Junrenka] / 湘南乃風"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n遂におうち3D！！\nまじで可愛すぎる、最高かよ！"
+        },
+        {
+          "text": "お疲れ様❤"
+        },
+        {
+          "text": "おつむあー\n３D姿はほんと素晴らしいな\n可愛かったよ"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n3Dむあんさん、とても可愛いです！:_かわいい:💕"
+        },
+        {
+          "text": "さてさて、スクショの整理するか・・・\r\nLIVE2Dでは表現できない斜めからのあごのラインがエモってなる\r\n\r\n真横から見ても、眼球とか口が自然に表現できてるのがすごいなと思う"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nどの角度から見てもおうち3Dむあんちゃん可愛くて滅\nハニワさんの曲めちゃくちゃ似合ってた〜！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:めちゃ可愛い"
+        },
+        {
+          "text": "おうち３D歌枠お疲れ様でしたー！\nいつもに増して可愛いが溢れてて幸せな時間でした！\nライブの準備がんばって！！"
+        },
+        {
+          "text": "おつむあ～～"
+        },
+        {
+          "text": "遅くまでの配信:_おつむあ::_むむむ::_あああ::_ペンラ赤:楽しい時間をありがとう:_ワキワキ:\n表情筋の次は優しい彼ピを手に入れて、クリスマスに予定を入れてみましょう🎄📅:_あせる:\n\n2週間後に控えたライブに向けても。ですが、風邪が流行ってるみたいなのでご自愛くださいませ:_たすかる:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ::_かわいい::_かわいい::_かわいい:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n可愛すぎてキューアグでした！！！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n3Dで超かわいい:_かわいい:"
+        },
+        {
+          "text": "おつむあでした！:_だいすき::_だいすき::_だいすき:\n今日もかわいい:_かわいい::_かわいい::_かわいい:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_かわいい::_かわいい:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ: かわいい～表情たくさん見れました～"
+        },
+        {
+          "text": "Otsumua!\nThank you for singing stream!"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:"
+        }
+      ]
+    }
+  ]
+}
