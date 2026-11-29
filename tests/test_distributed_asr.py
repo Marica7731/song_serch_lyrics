@@ -50,16 +50,19 @@ class DistributedAsrTests(unittest.TestCase):
         probe_result = {"available": True, "ssh_transport": "windows_openssh"}
         observe = mock.Mock()
         with mock.patch.object(distributed, "_run_ssh", side_effect=[dns_error, success]) as ssh, mock.patch.object(
-            distributed, "probe_remote_mac", return_value=probe_result
-        ) as probe:
+            distributed, "probe_remote_mac", side_effect=[{"available": False}, probe_result]
+        ) as probe, mock.patch.object(
+            distributed.time, "sleep"
+        ) as sleep:
             result = distributed._prepare_remote_session_input(
                 "mac-alias", "/Users/be/test/batch", connect_timeout_seconds=5, on_reprobe=observe
             )
         self.assertIs(result, success)
         self.assertEqual(ssh.call_count, 2)
         self.assertEqual(ssh.call_args_list[1], ssh.call_args_list[0])
-        probe.assert_called_once_with("mac-alias", 5)
-        observe.assert_called_once_with(probe_result)
+        self.assertEqual(probe.call_args_list, [mock.call("mac-alias", 5)] * 2)
+        self.assertEqual(observe.call_args_list, [mock.call({"available": False}), mock.call(probe_result)])
+        sleep.assert_called_once_with(distributed.MAC_PREFLIGHT_RETRY_INTERVAL_SECONDS)
 
     def test_mac_input_prepare_does_not_replay_unknown_or_unreachable_ssh_failure(self):
         for stderr, should_probe in (
@@ -70,13 +73,13 @@ class DistributedAsrTests(unittest.TestCase):
                 failure = subprocess.CompletedProcess([], 255, b"", stderr)
                 with mock.patch.object(distributed, "_run_ssh", return_value=failure) as ssh, mock.patch.object(
                     distributed, "probe_remote_mac", return_value={"available": False}
-                ) as probe:
+                ) as probe, mock.patch.object(distributed.time, "sleep"):
                     result = distributed._prepare_remote_session_input(
                         "mac-alias", "/Users/be/test/batch", connect_timeout_seconds=5, on_reprobe=mock.Mock()
                     )
                 self.assertIs(result, failure)
                 ssh.assert_called_once()
-                self.assertEqual(probe.call_count, int(should_probe))
+                self.assertEqual(probe.call_count, 3 if should_probe else 0)
 
     def test_atomic_json_write_retries_a_transient_windows_replace_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1946,6 +1949,12 @@ class DistributedAsrTests(unittest.TestCase):
             )
 
     def test_mac_recovers_after_preflight_failure_and_claims_only_shared_unstarted_work(self):
+        self._assert_mac_releases_only_unstarted_work(fail_mid_batch=False)
+
+    def test_mac_recovers_from_dns_loss_after_completing_a_batch(self):
+        self._assert_mac_releases_only_unstarted_work(fail_mid_batch=True)
+
+    def _assert_mac_releases_only_unstarted_work(self, *, fail_mid_batch):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             work_root = root / "work"
@@ -1961,7 +1970,7 @@ class DistributedAsrTests(unittest.TestCase):
 
             def probe(_host, _timeout):
                 calls["probe"] += 1
-                if calls["probe"] == 1:
+                if not fail_mid_batch and calls["probe"] == 1:
                     return {"host": "mac", "available": False, "error": "temporary offline"}
                 return {"host": "mac", "available": True, "os": "Darwin", "arch": "arm64"}
 
@@ -1991,6 +2000,8 @@ class DistributedAsrTests(unittest.TestCase):
 
             def mac_run(tasks, **_kwargs):
                 calls["mac"] += 1
+                if fail_mid_batch and calls["mac"] == 2:
+                    raise distributed._MacInputDnsUnavailable("Mac batch DNS temporarily unavailable")
                 return complete("mac", tasks)
 
             with mock.patch.object(distributed, "probe_remote_mac", side_effect=probe), mock.patch.object(

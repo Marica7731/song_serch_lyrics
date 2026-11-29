@@ -1207,14 +1207,27 @@ def _prepare_remote_session_input(
     options = {"connect_timeout_seconds": connect_timeout_seconds, "timeout_seconds": 30}
     prepare = _run_ssh(host, command, **options)
     # A DNS failure happens before dispatch. Other SSH errors may follow execution.
-    if prepare.returncode == 255 and re.search(
-        r"(?im)^\s*ssh:\s+Could not resolve hostname\s+", _ssh_stderr_text(prepare.stderr)
-    ):
-        probe = probe_remote_mac(host, connect_timeout_seconds)
-        on_reprobe(probe)
-        if probe.get("available"):
-            return _run_ssh(host, command, **options)
+    if _is_ssh_dns_failure(prepare):
+        for attempt in range(3):
+            if attempt:
+                time.sleep(MAC_PREFLIGHT_RETRY_INTERVAL_SECONDS)
+            probe = probe_remote_mac(host, connect_timeout_seconds)
+            on_reprobe(probe)
+            if probe.get("available"):
+                prepare = _run_ssh(host, command, **options)
+                if not _is_ssh_dns_failure(prepare):
+                    break
     return prepare
+
+
+def _is_ssh_dns_failure(result: subprocess.CompletedProcess) -> bool:
+    return result.returncode == 255 and bool(re.search(
+        r"(?im)^\s*ssh:\s+Could not resolve hostname\s+", _ssh_stderr_text(result.stderr)
+    ))
+
+
+class _MacInputDnsUnavailable(DistributedAsrError):
+    """The reserved batch never reached the remote inference worker."""
 
 
 def _fetch_remote_session_result_archive(
@@ -2316,7 +2329,8 @@ def _run_remote_mac_tasks_impl(
                 ),
             )
             if prepare.returncode != 0:
-                raise DistributedAsrError("Mac 常驻会话解包输入失败：" + _ssh_stderr_text(prepare.stderr)[-800:])
+                error_type = _MacInputDnsUnavailable if _is_ssh_dns_failure(prepare) else DistributedAsrError
+                raise error_type("Mac 常驻会话解包输入失败：" + _ssh_stderr_text(prepare.stderr)[-800:])
             session_result = session.submit_batch(
                 batch_number=max(1, int(batch_number or 1)),
                 manifest_path=f"{execution_dir}/job.json",
@@ -4043,9 +4057,14 @@ def run_distributed_audio_asr(
                     error_text = f"{type(exc).__name__}: {exc}"
                     preflight_failed_before_inference = (
                         host == "mac"
-                        and not mac_batch_state["preflight_checked"]
-                        and not mac_batch_state["remote_batch_started"]
-                        and "Mac ASR 自动模式预检失败" in error_text
+                        and (
+                            isinstance(exc, _MacInputDnsUnavailable)
+                            or (
+                                not mac_batch_state["preflight_checked"]
+                                and not mac_batch_state["remote_batch_started"]
+                                and "Mac ASR 自动模式预检失败" in error_text
+                            )
+                        )
                     )
                     requeued_ids = (
                         _return_unstarted_mac_batch(batch)
