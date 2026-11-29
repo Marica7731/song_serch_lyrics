@@ -259,6 +259,30 @@ def confirmed_part_title(title: str, index: int) -> str:
     return title
 
 
+def posted_part_titles(run_dir: Path, video_id: str, post: PostReceipt) -> list[str]:
+    parts = post.local["parts"]
+    titles = [part["title"] for part in parts]
+    if not re.fullmatch(r"BV[0-9A-Za-z]{10}", post.bvid):
+        raise ValueError("本地投稿回执的 BV 号无效")
+    correction_path = run_dir / f"biliup_part_numbering_{post.bvid}.json"
+    if correction_path.is_file():
+        correction = read_json(correction_path)
+        new_titles = correction.get("newTitles")
+        if (correction.get("status") != "verified" or correction.get("bvid") != post.bvid
+                or correction.get("aid") != post.aid or correction.get("sourceVideoId") != video_id
+                or correction.get("cids") != [part["cid"] for part in parts]
+                or correction.get("oldTitles") != titles or correction.get("verifiedPartCount") != len(parts)
+                or not isinstance(new_titles, list) or len(new_titles) != len(parts)):
+            raise ValueError(f"{video_id} 本地分 P 编号更正无法和原投稿回执对齐")
+        for old, new in zip(titles, new_titles, strict=True):
+            old_title = MAIN_LINE_RE.fullmatch(old)
+            new_title = MAIN_LINE_RE.fullmatch(new) if isinstance(new, str) else None
+            if not old_title or not new_title or old[old_title.end('index'):] != new[new_title.end('index'):]:
+                raise ValueError(f"{video_id} 本地编号更正改变了分 P 标题内容")
+        titles = new_titles
+    return [confirmed_part_title(title, index) for index, title in enumerate(titles, 1)]
+
+
 def song_blocks(titles: list[str], times: list[tuple[str, str]]) -> list[str]:
     starts, ranges = [], []
     for index, (title, (start, end)) in enumerate(zip(titles, times, strict=True), 1):
@@ -403,8 +427,7 @@ def main() -> int:
                 run_corrections = read_json(local_correction_path) if local_correction_path.is_file() else []
             posts = posted_imports(run_dir, sources, receipts)
             posted_titles = {
-                source: [confirmed_part_title(part["title"], index)
-                         for index, part in enumerate(post.local["parts"], 1)]
+                source: posted_part_titles(run_dir, source, post)
                 for source, (_, post) in posts.items() if post.local
             }
             versions = []

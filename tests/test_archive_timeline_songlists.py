@@ -12,6 +12,7 @@ from scripts.archive_timeline_songlists import (
     confirmed_part_title,
     load_download,
     post_receipts,
+    posted_part_titles,
     posted_imports,
     replace_posted_titles,
     validate,
@@ -67,6 +68,21 @@ def test_confirmed_part_title_rejects_wrong_position_and_placeholder():
         confirmed_part_title('02. トワ - 澄花', 1)
     with pytest.raises(ValueError):
         confirmed_part_title('01. 未确定 - 澄花', 1)
+
+
+def test_verified_numbering_edit_keeps_original_cids_and_song_text(tmp_path):
+    bvid, source = 'BV1234567890', 'abcdefghijk'
+    parts = [{'title': '16. トワ - 澄花', 'cid': 4}, {'title': '17. 春 - テスト', 'cid': 9}]
+    post = PostReceipt(2, bvid, 55, {'parts': parts})
+    path = tmp_path / f'biliup_part_numbering_{bvid}.json'
+    correction = {'status': 'verified', 'bvid': bvid, 'aid': 55, 'sourceVideoId': source,
+                  'oldTitles': [part['title'] for part in parts], 'verifiedPartCount': 2,
+                  'cids': [4, 9], 'newTitles': ['01. トワ - 澄花', '02. 春 - テスト']}
+    path.write_text(json.dumps(correction), encoding='utf-8')
+    assert posted_part_titles(tmp_path, source, post) == correction['newTitles']
+    path.write_text(json.dumps(correction | {'cids': [9, 4]}), encoding='utf-8')
+    with pytest.raises(ValueError, match='对齐'):
+        posted_part_titles(tmp_path, source, post)
 
 
 def test_complete_local_post_can_be_archived_without_a_download(tmp_path, monkeypatch):
