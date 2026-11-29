@@ -335,7 +335,8 @@ def archive_from_posts(run_dir: Path, number: int, sources: list[dict], posts: d
         sections[video_id] = (date, section)
         items[video_id] = {"part_titles": titles[video_id]}
         markdown.append(f"# [{date}][{video_id}] VTuber\n{section}")
-    return Download(run_dir, "".join(markdown).encode("utf-8"), sections, items, posted_archive_only=True)
+    body = ("".join(markdown).rstrip("\n") + "\n").encode("utf-8")
+    return Download(run_dir, body, sections, items, posted_archive_only=True)
 
 
 def publish(paths: set[Path]) -> None:
