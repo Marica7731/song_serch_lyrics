@@ -1777,6 +1777,7 @@ def test_failed_resolve_checkpoint_and_batch_recovery_timing():
     assert timeline_sop._resolve_recovery_is_due("failed", 100.0, now_epoch=100.0) is True
     assert timeline_sop._resolve_recovery_is_due("failed", None, now_epoch=99.0) is True
     assert timeline_sop._resolve_recovery_is_due("timed_out", 100.0, now_epoch=1.0) is True
+    assert timeline_sop._resolve_recovery_is_due("starting", None, now_epoch=1.0) is True
     assert timeline_sop._resolve_recovery_is_due("completed", None, now_epoch=101.0) is False
 
 
@@ -1826,6 +1827,7 @@ def test_resolve_recovery_disk_full_waits_for_output_volume_space(monkeypatch, t
 
 
 def test_resolve_supervisor_recovers_worker_exit_with_stale_running_state():
+    assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "preparing", "worker_pid": 55492}, False)
     assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 55492}, False)
     assert timeline_sop._resolve_queue_worker_requires_recovery({"state": "failed", "worker_pid": 55492}, False)
     assert not timeline_sop._resolve_queue_worker_requires_recovery({"state": "running", "worker_pid": 55492}, True)
@@ -5834,15 +5836,22 @@ def test_interrupted_resolve_plan_preserves_valid_imported_clips_and_excludes_sh
         {"video_id": "sourceB", "source_name": "[2026-10-10][sourceB]", "start_frame": 40, "end_frame": 50},
     ]
 
+    probed_paths = []
+
+    def probe_pending_output(path: Path) -> bool:
+        probed_paths.append(path)
+        return path != corrupt
+
     result = batch_resolve_worker._plan_interrupted_render_ranges(
         items,
         source_groups,
         render_output_root=output_root,
         imported_video_ids={"sourceA"},
         excluded_event_numbers={5},
-        probe_output=lambda path: path != corrupt,
+        probe_output=probe_pending_output,
     )
 
+    assert probed_paths == [corrupt.resolve()]
     assert result["valid_outputs"] == [str(valid_one.resolve()), str(valid_two.resolve())]
     assert result["invalid_outputs"] == [str(corrupt.resolve())]
     assert result["missing_outputs"] == [

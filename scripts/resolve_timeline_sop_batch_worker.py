@@ -505,6 +505,13 @@ def _plan_interrupted_render_ranges(
         if target_dir.parent != root:
             raise ValueError(f"Saved Source Name directory escapes the render root: {target_dir}")
         expected_path = target_dir / f"V1-{event_number:04d}_{source_name}.mp4"
+        if video_id in imported_video_ids:
+            if not expected_path.is_file() or expected_path.stat().st_size <= 0:
+                raise RuntimeError(
+                    f"Source {video_id} already has an import receipt; refusing to replace or render its missing clip {expected_path}"
+                )
+            valid_paths.append(expected_path)
+            continue
         if expected_path.exists():
             valid = probe_output(expected_path)
             if valid is None:
@@ -515,10 +522,6 @@ def _plan_interrupted_render_ranges(
                 valid_paths.append(expected_path)
                 continue
             invalid_paths.append(expected_path)
-        if video_id in imported_video_ids:
-            raise RuntimeError(
-                f"Source {video_id} already has an import receipt; refusing to replace or render its missing clip {expected_path}"
-            )
         same_index = sorted(target_dir.glob(f"V1-{event_number:04d}_*.mp4")) if target_dir.is_dir() else []
         unexpected = [path for path in same_index if path.resolve() != expected_path.resolve()]
         if unexpected:

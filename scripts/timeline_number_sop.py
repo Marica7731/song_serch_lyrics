@@ -1429,7 +1429,7 @@ def _resolve_recovery_is_due(
     now_epoch: float | None = None,
 ) -> bool:
     """Allow terminal failed render checkpoints to retry after their recorded backoff."""
-    if render_status in {"running", "queued", "timed_out"}:
+    if render_status in {"starting", "running", "queued", "timed_out"}:
         return True
     if render_status != "failed":
         return False
@@ -6115,7 +6115,7 @@ def run_timeline_batch(
                         or render_state.get("render_error")
                         or "Resolve queue worker ended before the render receipt reached a terminal state"
                     )
-                    if render_status in {"running", "queued", "timed_out"}:
+                    if render_status in {"starting", "running", "queued", "timed_out"}:
                         if not queue_state.get("jobs") and not queue_worker_alive:
                             # No Resolve job was accepted by this recovery
                             # attempt, so there is nothing to observe or risk
