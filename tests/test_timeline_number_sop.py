@@ -5669,6 +5669,27 @@ def test_gpt_receipt_selection_keeps_confirmed_root_submission(tmp_path: Path):
     assert timeline_sop._select_gpt_send_receipt(tmp_path, submitted) == submitted
 
 
+def test_gpt_send_retries_one_bridge_confirmed_pre_send_timeout(tmp_path, monkeypatch):
+    from scripts import chatgpt_web_bridge
+
+    monkeypatch.setattr(chatgpt_web_bridge, "load_bridge_settings", lambda _root: {"base_url": "local"})
+    snapshot = {"status": "failed_before_send", "error_code": "handoff_timeout"}
+    monkeypatch.setattr(chatgpt_web_bridge, "read_default_browser_job_status", lambda _base, _job: snapshot)
+
+    first, disposition = timeline_sop._reconcile_gpt_send_receipt(tmp_path, {"job_id": "first"})
+    assert disposition == "retry"
+    timeline_sop._archive_retryable_gpt_receipt(tmp_path, first)
+    timeline_sop._archive_retryable_gpt_receipt(tmp_path, first)
+    assert len(list((tmp_path / "chatgpt_send_attempts").glob("*.json"))) == 1
+
+    _, disposition = timeline_sop._reconcile_gpt_send_receipt(tmp_path, {"job_id": "second"})
+    assert disposition == "pre_send_recovery_exhausted"
+
+    snapshot["status"] = "unknown_or_failed"
+    _, disposition = timeline_sop._reconcile_gpt_send_receipt(tmp_path, {"job_id": "uncertain"})
+    assert disposition == "reconcile"
+
+
 @pytest.mark.parametrize("status", ["queued", "sending", "submitting", "unknown_or_failed", ""])
 def test_ambiguous_gpt_send_status_requires_exact_job_reconciliation(status: str):
     receipt = {"status": status, "job_id": "job-123"} if status else {"job_id": "job-123"}

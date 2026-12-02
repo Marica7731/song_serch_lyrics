@@ -2286,6 +2286,10 @@ def _prepare_publish_and_send(
             raise RuntimeError(
                 "Existing GPT handoff is still unresolved; no new browser tab or submission was created"
             )
+        if disposition == "pre_send_recovery_exhausted":
+            raise RuntimeError("Confirmed pre-send browser timeout exhausted its bounded retry")
+        if disposition == "retry" and (current_receipt or {}).get("bridge_confirmed_pre_send_timeout"):
+            _archive_retryable_gpt_receipt(run_root, current_receipt)
         return _prepare_publish_and_send_locked(
             timeline_number=timeline_number,
             run_root=run_root,
@@ -2383,6 +2387,12 @@ def _prepare_publish_and_send_locked(
         and previous_browser_error == "composer_has_draft"
         and composer_draft_replace_attempts < 1
     )
+    # The timed-out job may have filled its composer before the relay expired.
+    if (
+        previous_send_receipt.get("bridge_confirmed_pre_send_timeout")
+        and not previous_send_receipt.get("pre_send_timeout_retry_exhausted")
+    ):
+        replace_assistant_generated_draft = True
     browser_client_request_id = str(handoff_state.get("chatgpt_client_request_id") or "").strip()
     if not browser_client_request_id or previous_browser_state in {"failed_before_send", "not_sent", "rejected_by_server"}:
         browser_client_request_id = f"timeline-{timeline_number}-{uuid.uuid4().hex}"
@@ -2650,7 +2660,7 @@ def _prepare_publish_and_send_locked(
             prepared_tab_request_id=str(tab_prepare_receipt.get("request_id") or ""),
             client_request_id=browser_client_request_id,
             allow_composer_draft_replace=replace_assistant_generated_draft,
-            timeout_seconds=90.0,
+            timeout_seconds=150.0,
             status_observer=record_browser_status,
         )
     except Exception as exc:  # noqa: BLE001 - record this attempt; the coordinator reconciles before any resend.
@@ -3279,6 +3289,9 @@ def _gpt_send_recovery_disposition(
         and str(receipt.get("job_id") or "").strip()
     ):
         return "submitted"
+    if receipt.get("bridge_confirmed_pre_send_timeout") == receipt.get("job_id") and receipt.get("job_id"):
+        if receipt.get("status") == "failed_before_send":
+            return "pre_send_recovery_exhausted" if receipt.get("pre_send_timeout_retry_exhausted") else "retry"
     if str(receipt.get("job_id") or "").strip() or str(handoff.get("chatgpt_job_id") or "").strip():
         return "reconcile"
     safe_to_retry = {"not_sent", "failed_before_send", "rejected_by_server", "not_attempted", "waiting"}
@@ -3385,6 +3398,8 @@ def _gpt_send_receipt_priority(receipt: dict[str, Any], recency: int = 0) -> tup
     status = str(receipt.get("status") or "").strip().lower()
     if status == "submitted" and str(receipt.get("job_id") or "").strip():
         return (50, recency)
+    if status == "failed_before_send" and receipt.get("bridge_confirmed_pre_send_timeout"):
+        return (15, recency)
     if str(receipt.get("job_id") or "").strip():
         return (40, recency)
     if status in {"queued", "sending", "submitting", "unknown_or_failed", "submitted"}:
@@ -3699,6 +3714,14 @@ def _reconcile_gpt_send_receipt(
         for key in ("submitted_at", "submission_proof", "http_status", "extension_version", "error_code"):
             if key in snapshot:
                 updated[key] = snapshot[key]
+        if observed_status == "failed_before_send" and snapshot.get("error_code") == "handoff_timeout":
+            updated["bridge_confirmed_pre_send_timeout"] = job_id
+            updated["pre_send_timeout_retry_exhausted"] = any(
+                attempt.get("bridge_confirmed_pre_send_timeout")
+                and attempt.get("job_id") != job_id
+                for path in (run_root / "chatgpt_send_attempts").glob("attempt-*.json")
+                if (attempt := _read_json(path))
+            )
         _atomic_json(run_root / "chatgpt_send_receipt.json", updated)
         disposition = _gpt_send_recovery_disposition(updated, None)
         event = {
@@ -3732,6 +3755,11 @@ def _archive_retryable_gpt_receipt(run_root: Path, receipt: dict[str, Any] | Non
         return
     attempts_dir = run_root / "chatgpt_send_attempts"
     attempts_dir.mkdir(parents=True, exist_ok=True)
+    if receipt.get("bridge_confirmed_pre_send_timeout") and any(
+        (_read_json(path) or {}).get("job_id") == receipt.get("job_id")
+        for path in attempts_dir.glob("attempt-*.json")
+    ):
+        return
     attempt = 1
     status = re.sub(r"[^a-z0-9_-]+", "_", str(receipt.get("status") or "unconfirmed").lower())[:48] or "unconfirmed"
     while (attempts_dir / f"attempt-{attempt:03d}-{status}.json").exists():
