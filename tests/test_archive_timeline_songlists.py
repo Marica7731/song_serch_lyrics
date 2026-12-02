@@ -63,6 +63,39 @@ def test_posted_songlist_is_joined_to_original_import_and_fills_placeholder(tmp_
         posted_imports(tmp_path, sources, receipts)
 
 
+def test_latest_successful_edit_uses_original_import_identity_and_cids(tmp_path):
+    source = 'abcdefghijk'
+    original_session = 'aabbccdd-1234-4321-ffff-010203040506'
+    edit_session = 'aabbccdd-1234-4321-ffff-010203040507'
+    imports = tmp_path / 'biliup_imports'
+    imports.mkdir()
+    imported = {'uid': 1, 'session_id': original_session, 'source_video_id': source,
+                'status': 'completed', 'queue_readback_count': 1, 'expected_file_names': ['V1-0001.mp4']}
+    (imports / f'{source}.json').write_text(json.dumps(imported), encoding='utf-8')
+    original_part = {'title': '01. 未确定 - 未确定', 'cid': 4, 'originalFileName': 'V1-0001.mp4'}
+    original = {'uid': 1, 'sessionId': original_session, 'sourceVideoId': source,
+                'aid': 55, 'bvid': 'BV1234567890', 'parts': [original_part]}
+    edited_part = original_part | {'title': '01. トワ - 澄花', 'originalFileName': ''}
+    edited = original | {'sessionId': edit_session, 'parts': [edited_part]}
+    # File rotation order does not determine which submission succeeded last.
+    (tmp_path / 'biliup-a.log').write_text(
+        f'2026-11-27 05:15:53 INFO {POST_ARCHIVE}{json.dumps(edited)}\n', encoding='utf-8'
+    )
+    (tmp_path / 'biliup-z.log').write_text(
+        f'2026-11-27 05:13:53 INFO {POST_ARCHIVE}{json.dumps(original)}\n', encoding='utf-8'
+    )
+    sources = [{'video_id': source, 'import_expected_count': 1}]
+    posted = posted_imports(tmp_path, sources, post_receipts(tmp_path, '20261127'))
+    assert posted_part_titles(tmp_path, source, posted[source][1]) == [edited_part['title']]
+
+    split = edited | {'parts': [edited_part, edited_part | {'cid': 5}]}
+    (tmp_path / 'biliup-a.log').write_text(
+        f'2026-11-27 05:15:53 INFO {POST_ARCHIVE}{json.dumps(split)}\n', encoding='utf-8'
+    )
+    with pytest.raises(ValueError, match='改切后的 ALE/EDL'):
+        posted_imports(tmp_path, sources, post_receipts(tmp_path, '20261127'))
+
+
 def test_confirmed_part_title_rejects_wrong_position_and_placeholder():
     with pytest.raises(ValueError):
         confirmed_part_title('02. トワ - 澄花', 1)

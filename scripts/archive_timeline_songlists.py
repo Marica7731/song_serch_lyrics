@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +53,7 @@ class PostReceipt:
     bvid: str
     aid: int
     local: dict | None = None
+    original_local: dict | None = None
 
 
 def load_download(path: Path, body: bytes | None = None) -> Download:
@@ -181,6 +182,7 @@ def archive(download: Download, run_dir: Path, number: int, counts: tuple[int, i
 def post_receipts(log_dir: Path, since: str) -> dict[str, PostReceipt]:
     receipts = {}
     local = {}
+    latest_by_post = {}
     for path in sorted(log_dir.glob("biliup-*.log")):
         session = bvid = ""
         count = aid = 0
@@ -195,7 +197,14 @@ def post_receipts(log_dir: Path, since: str) -> dict[str, PostReceipt]:
                         if (re.fullmatch(r"[a-f0-9-]{36}", key)
                                 and re.fullmatch(r"BV[0-9A-Za-z]{10}", entry["bvid"])
                                 and int(entry["aid"]) > 0 and isinstance(entry["parts"], list)):
-                            local[key] = PostReceipt(len(entry["parts"]), entry["bvid"], int(entry["aid"]), entry)
+                            post = PostReceipt(len(entry["parts"]), entry["bvid"], int(entry["aid"]), entry)
+                            original = local.setdefault(key, post)
+                            if (original.bvid, original.aid) != (post.bvid, post.aid):
+                                local[key] = post
+                            publication = (post.bvid, post.aid)
+                            stamp = line.split(" INFO", 1)[0].rstrip()
+                            if publication not in latest_by_post or stamp >= latest_by_post[publication][0]:
+                                latest_by_post[publication] = stamp, post
                     except (ValueError, KeyError, TypeError):
                         pass
                     continue
@@ -222,7 +231,10 @@ def post_receipts(log_dir: Path, since: str) -> dict[str, PostReceipt]:
                 elif session and bvid and (cleanup := POST_CLEANUP.search(line)) and cleanup[1] == session:
                     receipts[session] = PostReceipt(count or int(cleanup[2]), bvid, aid)
                     session = bvid = ""
-    return receipts | local
+    for session, post in (receipts | local).items():
+        latest = latest_by_post.get((post.bvid, post.aid))
+        receipts[session] = replace(latest[1], original_local=post.local) if latest else post
+    return receipts
 
 
 def posted_imports(run_dir: Path, sources: list[dict], receipts: dict[str, PostReceipt]) -> dict[str, tuple[dict, PostReceipt]]:
@@ -238,14 +250,27 @@ def posted_imports(run_dir: Path, sources: list[dict], receipts: dict[str, PostR
         imported = read_json(path)
         post = receipts.get(imported.get("session_id"))
         if (imported.get("status") != "completed" or imported.get("source_video_id") != video_id
-                or imported.get("queue_readback_count") != expected or not post or post.count != expected):
+                or imported.get("queue_readback_count") != expected or not post):
             return {}
+        if post.count != expected:
+            raise ValueError(f"{video_id} 最终投稿分 P 数为 {post.count}，需要核对改切后的 ALE/EDL 时间点")
         if post.local and (post.local["sourceVideoId"] != video_id or int(post.local["uid"]) != int(imported["uid"])):
             raise ValueError(f"{video_id} 本地投稿回执的来源或账号与原导入不一致")
         if post.local:
             expected_files = [PureWindowsPath(name).name.casefold() for name in imported["expected_file_names"]]
             actual_files = [part["originalFileName"].casefold() for part in post.local["parts"]]
-            if len(set(expected_files)) != expected or actual_files != expected_files:
+            original = post.original_local
+            unchanged_cids = False
+            if original and original is not post.local:
+                original_parts = original["parts"]
+                original_cids = [part.get("cid") for part in original_parts]
+                unchanged_cids = (
+                    original["sourceVideoId"] == video_id and int(original["uid"]) == int(imported["uid"])
+                    and [part["originalFileName"].casefold() for part in original_parts] == expected_files
+                    and all(isinstance(cid, int) and cid > 0 for cid in original_cids)
+                    and original_cids == [part.get("cid") for part in post.local["parts"]]
+                )
+            if len(set(expected_files)) != expected or (actual_files != expected_files and not unchanged_cids):
                 raise ValueError(f"{video_id} 正式分 P 文件顺序与原导入不一致")
         posts[video_id] = imported, post
     return posts
