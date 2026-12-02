@@ -1,0 +1,83 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "SuVtxeZY7Yk",
+      "source_url": "https://www.youtube.com/watch?v=SuVtxeZY7Yk",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-02T19:53:09.111055+00:00",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "お疲れ様でした～"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_teetan:"
+        },
+        {
+          "text": "おはよう。好きな曲だから聞けてよかった。「昔の昔の」ハンター×ハンターもいいよね＾＾"
+        },
+        {
+          "text": "Nice! Got timestamp! That's last moment was hilarious xD Anyway don't forget to check with doctor if the leg and hand got worst. Or try to find ointment that can prevent cold to the leg and hand. Sometime during cold time my feet can get cramp when I sleep at night. So I wear socks during those time so I can sleep peacefully. 😌"
+        },
+        {
+          "text": "カッコイイ曲から可愛い曲までどの曲もお上手で楽しく聴かせていただきました。\nまた、Goose houseが好きだったので「Sing」が聴けて嬉しかったです。ありがとうございました。"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "qd6xz7WIfY0",
+      "source_url": "https://www.youtube.com/watch?v=qd6xz7WIfY0&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 10,
+      "comments": [
+        {
+          "text": "✨💐------------ Timestamps ------------💐✨\n\n00:00      OP\n02:26      ご挨拶\n\n07:23      01.  Night Dancer // imase\n14:56      02.  Molt // Lavt\n17:56      03.  Bunny Girl // AKASAKI\n25:03      04.  夜になったら耿十八は (Yoru ni Nattara Koujuuhachi wa) // ヤマモトガク (Peg)\n29:46      05.  感電 (Kanden) // 米津玄師 (Kenshi Yonezu)\n\n35:12      06.  LOSER // 米津玄師 (Kenshi Yonezu)\n44:32      07.  夜に駆ける (Yoru ni Kakeru) // YOASOBI\n53:46      08.  RE:I AM // Aimer\n59:39      09.  Brave Shine // Aimer\n1:06:43   10.  二人のアカボシ (Futari No Akaboshi) // キンモクセイ (Kinkokusei)\n\n1:12:25   11.  traveling // 宇多田ヒカル (Hikaru Utada)\n1:18:32   12.  フライディ・チャイナタウン (Fly-day Chinatown) // 泰葉 (Yasuha)\n1:22:36   13.  クイーンオブハート (Queen of Heart) // 奏音69 (KANON69)\n1:28:59   14.  シンデレラ (Cinderella) // 椿屋四重奏 (TSUBAKIYA QUARTET)\n1:34:30   15.  fragile // Every Little Thing\n\n1:46:28   16.  シュガーコート (Sugarcoat) // ダズビー (DAZBEE)\n1:50:10   17.  妄想疾患■ガール (Mousou Shikkan Yami Girl) // 大柴広己、れるりり (Hiroki Oshiba、Rerulili)\n1:53:55   18.  幽霊東京 (Ghost City Tokyo) // Ayase\n1:59:22   19.  シネマ (Cinema) // Ayase\n2:07:05   20.  ギラギラ (Gira Gira) // Ado\n\n2:14:21   ED\n\n💐===== Announcement =====💐\n\nNEW cover song is now on YouTube!\n\nあぶく - ヨルシカ (Cover) / Figaro\nhttps://youtu.be/TefwkvFfaPE?si=Fu01xVJqG4xDVROd\n\nFigaro's goods are being sold on Booth.\nGo check them out!\nhttps://figaro9pot.booth.pm/\n\n💐=======================💐\n\nTimestamps made with help from people at the fan discord server [Fisuke Chillax Cafe] .  Join us there!\nhttps://discord.gg/ysVQxnwGEk"
+        },
+        {
+          "text": "It was a comfortable, casual environment today!"
+        },
+        {
+          "text": "歌枠お疲れさまでした\n疲れた体に染み渡る素敵な歌声、とても癒されました！\n素敵な歌をありがとうございます！"
+        },
+        {
+          "text": "ポニテFigaroさんほんとに可愛かったです\n歌っている時の仕草やお水飲んでる動きも良かったなぁ"
+        },
+        {
+          "text": "普段着感のある衣装でたくさん歌ってくれてありがとうございました～！"
+        },
+        {
+          "text": "あっと言う間に水曜日！今日も素敵な歌声をありがとうがざいました！"
+        },
+        {
+          "text": "Thanks for the karaoke figaro"
+        },
+        {
+          "text": "お疲れ様でした!!"
+        },
+        {
+          "text": "お疲れ様でした\n暗くなり始めた夜に合うテンション高めな歌枠楽しすぎました！\n歌いながらの手の動き、感情が出てて正直好きです✨\n美味しいものを食べて、良い夜を☕️"
+        },
+        {
+          "text": "お疲れ様でした~"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "AyCXwFYsJw0",
+      "source_url": "https://www.youtube.com/watch?v=AyCXwFYsJw0",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-02T19:53:13.487109+00:00",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_ｚｚｚ::_ｚｚｚ::_ｚｚｚ:"
+        }
+      ]
+    }
+  ]
+}
