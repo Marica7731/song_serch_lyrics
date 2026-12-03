@@ -2391,6 +2391,7 @@ def _prepare_publish_and_send_locked(
     if (
         previous_send_receipt.get("bridge_confirmed_pre_send_timeout")
         and not previous_send_receipt.get("pre_send_timeout_retry_exhausted")
+        and previous_send_receipt.get("error_code") in {"handoff_timeout", "accepted_submit_timeout"}
     ):
         replace_assistant_generated_draft = True
     browser_client_request_id = str(handoff_state.get("chatgpt_client_request_id") or "").strip()
@@ -3714,7 +3715,18 @@ def _reconcile_gpt_send_receipt(
         for key in ("submitted_at", "submission_proof", "http_status", "extension_version", "error_code"):
             if key in snapshot:
                 updated[key] = snapshot[key]
-        if observed_status == "failed_before_send" and snapshot.get("error_code") == "handoff_timeout":
+        timeout_code = snapshot.get("error_code")
+        if not timeout_code:
+            # Reconcile bridge instances started before these outcomes carried codes.
+            timeout_code = {
+                "The extension did not acknowledge the offered job; no prompt submission was confirmed": "offer_ack_timeout",
+                "The extension accepted the job but did not reach prompt submission": "accepted_submit_timeout",
+            }.get(snapshot.get("error"))
+        if observed_status == "failed_before_send" and timeout_code in {
+            "handoff_timeout", "offer_ack_timeout", "accepted_submit_timeout", "extension_not_polling",
+            "tab_creation_unconfirmed",
+        }:
+            updated["error_code"] = timeout_code
             updated["bridge_confirmed_pre_send_timeout"] = job_id
             updated["pre_send_timeout_retry_exhausted"] = any(
                 attempt.get("bridge_confirmed_pre_send_timeout")

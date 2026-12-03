@@ -408,6 +408,7 @@ class JobBroker:
                 job.update(
                     {
                         "status": "failed_before_send",
+                        "error_code": "offer_ack_timeout",
                         "error": "The extension did not acknowledge the offered job; no prompt submission was confirmed",
                         "finished_at": time.time(),
                         "status_at": current,
@@ -418,6 +419,7 @@ class JobBroker:
                 job.update(
                     {
                         "status": "failed_before_send",
+                        "error_code": "accepted_submit_timeout",
                         "error": "The extension accepted the job but did not reach prompt submission",
                         "finished_at": time.time(),
                         "status_at": current,

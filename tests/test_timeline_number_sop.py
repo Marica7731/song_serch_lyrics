@@ -5669,11 +5669,16 @@ def test_gpt_receipt_selection_keeps_confirmed_root_submission(tmp_path: Path):
     assert timeline_sop._select_gpt_send_receipt(tmp_path, submitted) == submitted
 
 
-def test_gpt_send_retries_one_bridge_confirmed_pre_send_timeout(tmp_path, monkeypatch):
+@pytest.mark.parametrize("timeout_details", [
+    {"error_code": "handoff_timeout"},
+    {"error_code": "offer_ack_timeout"},
+    {"error": "The extension did not acknowledge the offered job; no prompt submission was confirmed"},
+])
+def test_gpt_send_retries_one_bridge_confirmed_pre_send_timeout(tmp_path, monkeypatch, timeout_details):
     from scripts import chatgpt_web_bridge
 
     monkeypatch.setattr(chatgpt_web_bridge, "load_bridge_settings", lambda _root: {"base_url": "local"})
-    snapshot = {"status": "failed_before_send", "error_code": "handoff_timeout"}
+    snapshot = {"status": "failed_before_send", **timeout_details}
     monkeypatch.setattr(chatgpt_web_bridge, "read_default_browser_job_status", lambda _base, _job: snapshot)
 
     first, disposition = timeline_sop._reconcile_gpt_send_receipt(tmp_path, {"job_id": "first"})
