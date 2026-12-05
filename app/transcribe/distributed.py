@@ -704,6 +704,30 @@ def _idle_host_peer_drain_decision(
     }
 
 
+def _whole_queue_work_budget(
+    unstarted_tasks: list[dict[str, Any]],
+    host_rate: float | None,
+    peer_rate: float | None,
+    host_setup_seconds: float | None,
+    peer_setup_seconds: float | None,
+) -> float | None:
+    """Take a bounded tail when any whole task left to the peer would finish later."""
+    if len(unstarted_tasks) > DYNAMIC_BATCH_MAX_TASKS:
+        return None
+    estimate = _idle_host_peer_drain_decision(
+        unstarted_tasks,
+        peer_rate,
+        host_rate,
+        0.0,
+        host_setup_seconds=peer_setup_seconds,
+        peer_setup_seconds=host_setup_seconds,
+    )
+    limit = _dynamic_batch_work_budget_seconds(host_setup_seconds)
+    if estimate is not None and estimate["queue_audio_seconds"] <= limit * float(host_rate or 0.0):
+        return limit
+    return None
+
+
 def _claim_shared_batch(
     pool: list[dict[str, Any]],
     audio_seconds_per_second: float | None,
@@ -3469,6 +3493,9 @@ def run_distributed_audio_asr(
                         remaining_audio = sum(
                             _task_audio_seconds(task) for task in shared_pool
                         )
+                        whole_queue_budget = None if prefetch else _whole_queue_work_budget(
+                            shared_pool, rate, peer_rate, own_setup, peer_setup
+                        )
                         desired_audio = _balanced_audio_share(
                             remaining_audio,
                             rate,
@@ -3476,7 +3503,10 @@ def run_distributed_audio_asr(
                             own_setup,
                             peer_setup,
                         )
-                        if desired_audio is not None and rate and rate > 0:
+                        if whole_queue_budget is not None:
+                            target_work_seconds = whole_queue_budget
+                            decision_reason = "whole_queue_finishes_before_peer_shortest_task"
+                        elif desired_audio is not None and rate and rate > 0:
                             target_work_seconds = min(
                                 _dynamic_batch_work_budget_seconds(own_setup),
                                 desired_audio / float(rate),

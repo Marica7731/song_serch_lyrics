@@ -94,6 +94,7 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 从 README 的“时间线编号SOP.ouc”入口进入 [时间线编号 SOP](timeline-number-sop.md)，本指南只负责中断后的读回与续跑。最终报告应由 `scripts/timeline_number_sop.py` 在 `_finish_run` 确认所有必需工作线终态后生成；改报告内容先检查 `_write_timing_report`、`RunLedger.record` 和 `inspect_timeline_run`。双机 ASR 的任务/批次事件来自 `app/transcribe/distributed.py` 的 `emit_progress` 和 `distributed_asr_events.jsonl`；上传、预传、模型加载和推理拆分应按原始字段分别报告。
 
 - Windows/CUDA worker 应将逐任务有效推理、模型加载、启动和单曲墙钟回传共享调度器；批次回执和主机摘要累计这些值。结构化主机回执缺少阶段秒数时，才从同一 run 的 `logs/asr_wrapper_console.log` 解析 `ASR_MODEL_READY` 和 `ASR_ADAPTIVE_RESULT`；仅累计 Whisper-JA 760M 的 CUDA 模型加载、启动和 `inference_seconds`，不得将其他设备/模型或旧聊天记录补入。项目级同模型档案优先保留推理速率；没有本轮推理样本时不得用启动批次墙钟覆盖有效档案，取得实测后再平滑更新。新增/修正这一计时口径后，同步维护 `docs/timeline-number-sop.md` 与本续跑指南。
+- 双端接近同一时刻可领取末批时，先用两端速率和批次准备时间比较整段剩余队列与对端最短一首的预计完成时间。如果一端能在单批上限内更早跑完全部未开始项，就直接领取整批。其他情况继续按共享队列领取，已经领取或开始推理的任务保留原分配。
 
 - 若外层状态落后，但 `distributed_asr_run.json` 显示完整且每个必需 SRT 与 V3 提示词仍在，可用 `asr_completion_reconciliation_receipt.json` 记录逐项校验、来源哈希和异常；不要伪造或覆盖原始 worker 日志。基于重建摘要续跑时，只有通过 `_parse_asr_terminal_json` 的完整性校验才能完成 ASR lane。
 - 双机汇总必须从 `host_dispatch_finished` 和逐任务事件重建，不能把 manifest 中最后一批的 `completed/failed` 当成整端计数。主批次失败只在同 job 的任务 ID 后续出现成功回执时计为已恢复；报告仍分别列出主批次失败与回退成功，不得把失败数折叠为零。若恢复回执提供 `final_successful_dispatch_job_id`，分配、速度和墙钟只统计该派发；失败/重试/超时仍按完整事件累计，端间尾差仍标作待核。

@@ -1295,6 +1295,20 @@ class DistributedAsrTests(unittest.TestCase):
 
         self.assertIsNone(decision)
 
+    def test_faster_ready_host_claims_entire_indivisible_timeline_tail(self):
+        pool = [
+            {"task_id": str(index), "duration_seconds": duration}
+            for index, duration in enumerate([224.5, 231.8, 235.0, 243.001])
+        ]
+        budget = distributed._whole_queue_work_budget(pool, 47.7068, 6.2408, 1.057, 10.898)
+        self.assertIsNotNone(budget)
+        self.assertIsNone(distributed._whole_queue_work_budget(pool, 7.0, 6.2408, 1.057, 10.898))
+        self.assertIsNone(distributed._whole_queue_work_budget(pool * 32, 47.7068, 6.2408, 1.057, 10.898))
+        assert budget is not None
+        claimed = distributed._claim_shared_batch(pool, 47.7068, other_host_active=True, target_work_seconds=budget)
+        self.assertEqual(len(claimed), 4)
+        self.assertEqual(pool, [])
+
     def test_dynamic_scheduler_has_no_cross_model_hardcoded_host_rates(self):
         self.assertEqual(distributed.DYNAMIC_BATCH_MIN_WALL_SECONDS, 120.0)
         self.assertEqual(distributed.DYNAMIC_BATCH_MAX_WALL_SECONDS, 300.0)
