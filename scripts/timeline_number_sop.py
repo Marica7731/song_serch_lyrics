@@ -1947,6 +1947,16 @@ def _biliup_dispatch_event_details(
     return detail, checkpoint
 
 
+def _biliup_dispatch_checkpoint(previous: dict[str, Any], planned: dict[str, Any]) -> dict[str, Any]:
+    attempt = previous.get("active_attempt") or {}
+    if previous.get("run_universal_import_result_received") or (
+        attempt.get("tool") == "run_universal_import"
+        and attempt.get("state") in {"requesting", "response_received", "interrupted"}
+    ):
+        return {**planned, **previous, "status": "reconciling"}
+    return {**previous, **planned}
+
+
 def _source_output_snapshot(
     output_root: Path,
     video_id: str,
@@ -4325,9 +4335,10 @@ def run_timeline_sop(
                         no_progress_since = now
                         break
                     path = str(_source_output_folder(RENDER_OUTPUT_ROOT, source_name))
+                    receipt_path = run_root / "biliup_imports" / f"{video_id}.json"
                     _atomic_json(
-                        run_root / "biliup_imports" / f"{video_id}.json",
-                        {
+                        receipt_path,
+                        _biliup_dispatch_checkpoint(_read_json(receipt_path) or {}, {
                             "video_id": video_id,
                             "status": "dispatching",
                             "started_at": _stamp(),
@@ -4340,7 +4351,7 @@ def run_timeline_sop(
                             "short_clip_cleanup_receipt": str(cleanup_path),
                             "clip_date": str(source.get("clip_date") or ""),
                             "uid": account_uid,
-                        },
+                        }),
                     )
                     dispatch_detail, dispatch_checkpoint = _biliup_dispatch_event_details(
                         video_id,
@@ -5078,7 +5089,7 @@ def _import_source_files(
     }
 
 
-def _mcp_video_file_names(session_result: dict[str, Any]) -> set[str]:
+def _mcp_video_file_names(session_result: dict[str, Any], *, completed_only: bool = False) -> set[str]:
     fields = session_result.get("fields")
     if not isinstance(fields, dict):
         return set()
@@ -5089,7 +5100,9 @@ def _mcp_video_file_names(session_result: dict[str, Any]) -> set[str]:
     for video in videos:
         if not isinstance(video, dict):
             continue
-        for key in ("fileName", "filename", "videoname", "path", "title"):
+        if completed_only and not (video.get("complete") and video.get("cid")):
+            continue
+        for key in ("originalFileName", "fileName", "filename", "videoname", "path", "title"):
             value = str(video.get(key) or "").strip()
             if value:
                 names.add(value.replace("\\", "/").rsplit("/", 1)[-1].casefold())
@@ -5112,6 +5125,9 @@ def _reconcile_dispatched_import(
     expected_names = {item.name.casefold() for item in files}
     expected_paths = {item.name.casefold(): str(item.resolve()) for item in files}
     expected_template = str(receipt.get("expected_template") or "").strip()
+    accepted_import = receipt.get("run_universal_import_result_received") is True
+    import_result = receipt.get("import_result") or {}
+    accepted_session_id = str(import_result.get("activeSessionId") or "") if accepted_import else ""
     if not expected_template:
         return {"status": "readback_unavailable", "detail": "route template was not persisted before dispatch"}
 
@@ -5147,6 +5163,8 @@ def _reconcile_dispatched_import(
                 session_id = str(summary.get("sessionId") or "")
                 if not session_id:
                     continue
+                if accepted_session_id and session_id != accepted_session_id:
+                    continue
                 detail = client.call_tool("get_session", {"sessionId": session_id})
                 if not isinstance(detail, dict):
                     continue
@@ -5162,7 +5180,7 @@ def _reconcile_dispatched_import(
                     continue
                 candidates.append((summary, detail, video_names))
 
-            if expected_names.issubset(queue_names) and not candidates:
+            if expected_names.issubset(queue_names) and not candidates and not accepted_import:
                 result = {
                     "status": "completed",
                     "session_id": "",
@@ -5227,8 +5245,12 @@ def _reconcile_dispatched_import(
                         )
                         _atomic_json(receipt_path, receipt)
                 else:
-                    queue_receipt = client.call_tool("queue_session_videos", {"sessionId": session_id})
-                    queue_after = client.call_tool("list_upload_queue", {})
+                    completed_names = _mcp_video_file_names(detail, completed_only=True)
+                    queue_receipt = {"addedCount": 0, "reusedOriginalQueue": True}
+                    queue_after = queue
+                    if not expected_names.issubset(queue_names | completed_names):
+                        queue_receipt = client.call_tool("queue_session_videos", {"sessionId": session_id})
+                        queue_after = client.call_tool("list_upload_queue", {})
                     if not isinstance(queue_after, list):
                         raise RuntimeError("Biliup queue readback after reconciliation was not a list")
                     queued_after = {
@@ -5238,13 +5260,19 @@ def _reconcile_dispatched_import(
                         and int(item.get("uid") or 0) == uid
                         and str(item.get("templateName") or "") == expected_template
                     }
-                    if expected_names.issubset(queued_after):
+                    if expected_names.issubset(queued_after | completed_names):
+                        fields = detail.get("fields") or {}
                         result = {
                             "status": "completed",
                             "session_id": session_id,
                             "template_name": expected_template,
                             "part_count": len(video_names & expected_names),
                             "source": video_id,
+                            "source_video_id": video_id,
+                            "season_id": fields.get("season_id"),
+                            "section_id": fields.get("section_id"),
+                            "automatic_submission_called": False,
+                            "submission_tool_called": False,
                             "queue_receipt": queue_receipt,
                             "reconciled_after_dispatch_error": True,
                             "auto_submit_enabled": bool(summary.get("autoSubmitEnabled")),
@@ -5279,7 +5307,7 @@ def _reconcile_dispatched_import(
                     )
                     _atomic_json(receipt_path, receipt)
 
-            evidence_present = bool(candidates) or bool(expected_names & queue_names)
+            evidence_present = accepted_import or bool(candidates) or bool(expected_names & queue_names)
             if evidence_present:
                 absent_snapshots = 0
             else:
@@ -5363,7 +5391,7 @@ def _import_source_files_with_mcp_restart_retry_locked(
     must_reconcile_first = (
         saved_attempt_tool == "run_universal_import"
         and saved_attempt_state in {"requesting", "response_received", "interrupted"}
-    ) or str(saved_receipt.get("status") or "") in {
+    ) or saved_receipt.get("run_universal_import_result_received") is True or str(saved_receipt.get("status") or "") in {
         "import_request_in_flight",
         "reconciling",
         "reconciliation_pending",

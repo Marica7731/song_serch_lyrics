@@ -2263,6 +2263,50 @@ def test_resolve_batch_output_audit_accepts_only_receipted_short_clip_cleanup(tm
     assert audit["status"] == "failed"
 
 
+def test_biliup_dispatch_checkpoint_preserves_accepted_import_on_lane_retry():
+    original = {
+        "status": "reconciliation_pending",
+        "active_attempt": {"tool": "run_universal_import", "state": "response_received"},
+        "run_universal_import_result_received": True,
+        "import_result": {"activeSessionId": "original"},
+    }
+    result = timeline_sop._biliup_dispatch_checkpoint(original, {"status": "dispatching", "files": ["file"]})
+    assert result == {**original, "status": "reconciling", "files": ["file"]}
+
+
+def test_reconcile_existing_biliup_draft_keeps_cid_parts_and_does_not_enqueue_again(tmp_path, monkeypatch):
+    from app.biliup_mcp import BiliupMcpClient
+
+    source = "OoPBunXMCw8"
+    files = [tmp_path / "first.mp4", tmp_path / "second.mp4"]
+    receipt_path = tmp_path / "biliup_imports" / f"{source}.json"
+    timeline_sop._atomic_json(receipt_path, {
+        "expected_template": "Singer",
+        "run_universal_import_result_received": True,
+        "import_result": {"activeSessionId": "original"},
+    })
+    responses = {
+        "list_sessions": [{"sessionId": name, "uid": 7, "templateName": "Singer"} for name in ("other", "original")],
+        "list_upload_queue": [{"fileName": "second.mp4", "uid": 7, "templateName": "Singer"}],
+        "get_session": {"fields": {"imported_source_url": f"https://youtu.be/{source}", "videos": [
+            {"fileName": "remote-token", "originalFileName": "first.mp4", "complete": True, "cid": 10},
+            {"fileName": "second.mp4"},
+        ]}},
+    }
+
+    class Client:
+        def call_tool(self, name, args):
+            if name == "get_session":
+                assert args["sessionId"] == "original"
+            return responses[name]
+
+    monkeypatch.setattr(BiliupMcpClient, "from_default_config", Client)
+    result = timeline_sop._reconcile_dispatched_import(uid=7, video_id=source, files=files, run_root=tmp_path)
+    assert result["session_id"] == "original"
+    assert result["part_count"] == 2
+    assert result["queue_receipt"]["reusedOriginalQueue"]
+
+
 def test_biliup_dispatch_event_reports_post_cleanup_import_count():
     detail, checkpoint = timeline_sop._biliup_dispatch_event_details(
         VIDEO_ID,
