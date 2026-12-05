@@ -1,0 +1,21 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "It76Is8nqFs",
+      "source_url": "https://www.youtube.com/watch?v=It76Is8nqFs",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-05T13:02:05.487028+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "00:08:22 カブトムシ／aiko\r\n00:18:00 相思相愛／aiko\r\n00:25:52 パラボラ／Official髭男dism\r\n00:35:49 恋焦がれて見た夢／絢香\r\n00:46:41 とくべチュ、して／=LOVE\r\n00:55:41 Time／宇多田ヒカル\r\n01:06:40 エンドレス／TOMOO\r\n01:13:40 I like／竹澤汀\r\n01:23:29 たばこ／コレサワ\r\n01:30:57 バカでしょ／コレサワ\r\n01:37:42 more than words／羊文学\r\n01:45:39 琥珀色の街、上海蟹の朝／くるり\r\n01:59:39 能動的三分間／東京事変\r\n02:20:10 from Y to Y／ジミーサムP feat. 初音ミク\r\n02:28:14 抱きしめたい／Mr.Children\r\n02:36:29 あぁ、もう。／Saucy Dog\r\n02:45:29 Pop Virus／星野源\r\n02:50:26 The Beginning／ONE OK ROCK"
+        },
+        {
+          "text": "歌枠お疲れさまでした！\nエモくてカワイイ歌達をありがとうございました～\nVRC音楽祭に向けて準備ふぁいと～！"
+        }
+      ]
+    }
+  ]
+}
