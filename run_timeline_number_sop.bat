@@ -3,6 +3,7 @@ setlocal
 chcp 65001 >nul
 set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
+set "TIMELINE_COPY_SUPERVISION_PROMPT=1"
 pushd "%~dp0" || exit /b 1
 
 set "LOG_DIR=G:\codex-work\_timeline_sop_runs"

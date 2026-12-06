@@ -151,7 +151,7 @@ def _supervision_prompt_card(
         "可直接转发：\n"
         f"接续 Timeline {timeline_label}（{run_description}）。"
         "按 G:\\codex-work\\song_serch_lyrics\\docs\\timeline-number-sop.md 接续并修复。"
-        "以 Codex 当前工作区和操作归属为准，运行目录用于查回执；Biliup 客户端修复归 D:\\Projects\\biliup-app-current。"
+        "在收到本指令的对话接手整轮。按操作归属处理，运行目录用于查回执；Biliup 客户端修复归 D:\\Projects\\biliup-app-current。"
         "续用原锁与检查点，按实际回执验收，稿件待审核。\n"
         "========== 监督目标卡结束 ==========\n"
     )
@@ -165,13 +165,7 @@ def _emit_supervision_prompt_card(
     resuming: bool,
 ) -> Path:
     card = _supervision_prompt_card(timeline_number, started_at, run_root, resuming=resuming)
-    card_path = run_root / "codex_supervision_prompt.txt"
-    _safe_console_print(card)
-    try:
-        card_path.write_text(card, encoding="utf-8")
-    except OSError as exc:
-        _safe_console_print(f"[supervision_card] 保存失败；控制台内容仍可转发：{type(exc).__name__}: {exc}")
-    return card_path
+    return _save_supervision_prompt_card(run_root, card, resuming=resuming)
 
 
 def _emit_batch_supervision_prompt_card(
@@ -191,12 +185,21 @@ def _emit_batch_supervision_prompt_card(
         resuming=resuming,
         timeline_run_roots=list(zip(timeline_numbers, run_roots, strict=True)),
     )
-    card_path = batch_root / "codex_supervision_prompt.txt"
-    _safe_console_print(card)
+    return _save_supervision_prompt_card(batch_root, card, resuming=resuming)
+
+
+def _save_supervision_prompt_card(run_root: Path, card: str, *, resuming: bool) -> Path:
+    card_path = run_root / "codex_supervision_prompt.txt"
     try:
         card_path.write_text(card, encoding="utf-8")
     except OSError as exc:
-        _safe_console_print(f"[supervision_card] 保存失败；控制台内容仍可转发：{type(exc).__name__}: {exc}")
+        _safe_console_print(f"[supervision_card] 保存失败：{type(exc).__name__}: {exc}")
+    if not resuming and os.environ.get("TIMELINE_COPY_SUPERVISION_PROMPT") == "1":
+        prompt = card.split("可直接转发：\n", 1)[1].splitlines()[0]
+        try:
+            _copy_supervision_prompt(prompt)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _safe_console_print(f"[supervision_card] 自动复制失败（{type(exc).__name__}），提示词文件：{card_path}")
     return card_path
 
 
@@ -205,6 +208,23 @@ def _configure_console_streams() -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if not callable(reconfigure):
             continue
+def _copy_supervision_prompt(prompt: str) -> None:
+    subprocess.run(
+        [
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command",
+            "$ErrorActionPreference = 'Stop'; "
+            "[Console]::InputEncoding = [Text.Encoding]::UTF8; "
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "[Windows.Forms.Clipboard]::SetText([Console]::In.ReadToEnd())",
+        ],
+        input=prompt.encode("utf-8"),
+        capture_output=True,
+        check=True,
+        timeout=5,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+
+
         try:
             reconfigure(errors="backslashreplace")
         except (OSError, ValueError):

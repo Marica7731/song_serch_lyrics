@@ -548,8 +548,7 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
     assert manifest["automatic_submission_called"] is False
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
-    assert console.count("========== Timeline SOP 监督目标卡 =========") == 1
-    assert console.count("可直接转发：") == 1
+    assert "可直接转发：" not in console
     card = (batch_root / "codex_supervision_prompt.txt").read_text(encoding="utf-8")
     assert "时间线：22–23" in card
     assert "Timeline 22 子运行目录：" in card
@@ -557,7 +556,7 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
     assert str(batch_root) in copied
     assert "子运行目录" not in copied
-    assert "以 Codex 当前工作区" in copied
+    assert "在收到本指令的对话接手整轮" in copied
     assert "docs\\timeline-number-sop.md" in copied
     assert "D:\\Projects\\biliup-app-current" in copied
     assert len(copied) - len(str(batch_root)) < 230
@@ -6375,7 +6374,10 @@ def test_run_ledger_prints_live_checkpoint_for_the_button_console(tmp_path: Path
     assert "Resolve exports Timeline 21 ALE/EDL" in output
 
 
-def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
+def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, monkeypatch, capsys):
+    copied_prompts = []
+    monkeypatch.setenv("TIMELINE_COPY_SUPERVISION_PROMPT", "1")
+    monkeypatch.setattr(timeline_sop, "_copy_supervision_prompt", copied_prompts.append)
     run_root = tmp_path / "Timeline32"
     run_root.mkdir()
 
@@ -6388,14 +6390,14 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
 
     card = card_path.read_text(encoding="utf-8")
     console = capsys.readouterr().out
-    assert card.rstrip("\n") == console.rstrip("\n")
+    assert console == ""
     assert "时间线：32" in card
     assert "启动方式：按钮启动" in card
     assert "可直接转发：" in card
     copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
     assert str(run_root) in copied
     assert "docs\\timeline-number-sop.md" in copied
-    assert "以 Codex 当前工作区和操作归属为准" in copied
+    assert "在收到本指令的对话接手整轮" in copied
     assert "续用原锁与检查点" in copied
     assert "按实际回执验收，稿件待审核" in copied
     assert len(copied) - len(str(run_root)) < 230
@@ -6418,6 +6420,9 @@ def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
     assert timeline_sop._find_persistent_asr_log(console_path, log_dir) == latest_log
 
 
+    assert copied_prompts == [copied]
+    timeline_sop._emit_supervision_prompt_card(32, "2026-10-01T00:00:00+08:00", run_root, resuming=True)
+    assert copied_prompts == [copied]
 def test_terminal_moss_no_transcript_requires_completed_auto_language_review(tmp_path: Path):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
