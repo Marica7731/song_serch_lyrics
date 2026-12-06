@@ -134,13 +134,7 @@ def _supervision_prompt_card(
             f"Timeline {number} 子运行目录：{path.resolve()}\n"
             for number, path in timeline_run_roots
         )
-        run_description = (
-            f"运行批次目录：{run_path}；子运行目录："
-            + "；".join(
-                f"Timeline {number}={path.resolve()}"
-                for number, path in timeline_run_roots
-            )
-        )
+        run_description = f"运行批次目录：{run_path}"
     else:
         timeline_label = str(timeline_number)
         run_header = f"运行目录：{run_path}\n"
@@ -153,32 +147,12 @@ def _supervision_prompt_card(
         f"卡片生成时间：{_stamp()}\n"
         f"{run_header}"
         f"启动方式：{mode}\n"
-        "说明：以下是给 Codex/飞书转发的监督目标，不是发给网页 GPT 的歌曲提示词。\n"
-        "项目目录：G:\\codex-work\\song_serch_lyrics；开始前读取该项目的 AGENTS.md、docs\\timeline-number-sop.md 和 docs\\timeline-sop-continuation.md。"
-        "Biliup 行为入口：D:\\Projects\\biliup-app-current\\AGENTS.md 与 docs\\resolve-asr-biliup-parallel-sop.md。\n"
         "\n"
         "可直接转发：\n"
-        f"请监督并修正 Timeline {timeline_label} SOP（{run_description}）。"
-        "先核对现有协调器、Resolve 作业和各 lane 新鲜回执；协调器仍持有本批锁时接续观察现有实例，不重复启动整批。"
-        "Resolve 或导入 lane 出现 failed/partial/timeout 时，立即修复可定位的代码或状态问题，并从同一运行目录的检查点只续跑未完成项；"
-        "失败/跳过/进度百分比都不算完成，必须继续到真实终态回执，不能只写报告后结束。"
-        "持续跟进 Resolve、ASR、Biliup 导入和网页 GPT 提交，发现异常就修复并从已完成回执续跑，"
-        "不要把失败或跳过当作完成，也不要重复渲染、重复导入或重复提交已完成/状态不明的动作。"
-        "Biliup 导入和上传健康必须分开验收：每批入队回读后立刻按本轮稿件的任务 ID 查实时队列、预上传结果与最近失败日志；"
-        "渲染期间和最终验收前再次查，不能只数队列回执。只有拿到首个实际上传进度或完成回执，才能确认上传启动正常。"
-        "同一预上传阶段连续失败或无进度时马上报告受影响任务、HTTP/业务码及路由，定位共同故障；不要在同一失败上逐条盲目换线重试。"
-        "已入队的任务保留原 ID。上传故障未恢复时明确报告异常，不能用导入完成宣称整轮健康；没有投稿授权时保持待用户审核。"
-        "同时重点监控 ASR 的 Windows/CUDA 与 Mac/MPS 时间分配：每次一端完成批次或转为空闲时，核对两端实测速度、队列余量、当前任务及预计剩余时间；"
-        "若空闲端仍有可领取的未开始任务，立即让它继续领取，不要空等；若队列已空但另一端仍在处理，核对其批次/单曲耗时、上传与预传等待、模型加载、超时和重试。"
-        "速度估算要把模型加载、初始化、上传/预传等待与有效推理时间分开；首批无有效推理耗时但有匹配同模型/同主机档案时，保留档案速度，不能用启动批次墙钟覆盖，直到本轮有推理实测再平滑更新。"
-        "把明显的单端长尾或空闲尾差当作待查异常，不得直接判为正常；只调整未开始任务，不抢占或重复派发运行中、已完成任务。"
-        "最终报告两端各自墙钟、空闲尾差、任务分配和是否发现失衡。"
-        "完成条件是 Resolve 渲染完成；ASR 与 GPT 提示词保留全部有效来源及必需字段，时长不超过 15 秒的片段不进入 ASR/GPT、"
-        "其渲染成片在 Biliup 导入前清理；合集命中但无专属模板时使用独立的有合集兜底，未命中合集时使用独立的无合集兜底，"
-        "其他有效成片进入正确的 Biliup 队列；网页 GPT 有本轮新的 submitted 回执。"
-        "Resolve 最终验收按 short_clip_cleanup 回执排除已确认删除的短片；Resolve Complete/100% 但输出计数不符时，先复核有效成片，不得直接重渲。"
-        "来源上下文正常使用运行清单与 G:\\VTUBER；只有正常映射因代码问题失败时才按视频 ID 最后兜底回查，"
-        "并保留可追溯日志。最终按实际回执报告各 lane 终态。\n"
+        f"接续 Timeline {timeline_label}（{run_description}）。"
+        "按 G:\\codex-work\\song_serch_lyrics\\docs\\timeline-number-sop.md 接续并修复。"
+        "以 Codex 当前工作区和操作归属为准，运行目录用于查回执；Biliup 客户端修复归 D:\\Projects\\biliup-app-current。"
+        "续用原锁与检查点，按实际回执验收，稿件待审核。\n"
         "========== 监督目标卡结束 ==========\n"
     )
 

@@ -549,18 +549,19 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert manifest["automatic_submission_called"] is False
     assert manifest["resolve_queue_mode"] == "single Resolve queue; all verified jobs start together"
     assert console.count("========== Timeline SOP 监督目标卡 =========") == 1
-    assert "short_clip_cleanup" in console
-    assert "Complete/100%" in console and "不得直接重渲" in console
-    assert "保留档案速度" in console and "不能用启动批次墙钟覆盖" in console
     assert console.count("可直接转发：") == 1
     card = (batch_root / "codex_supervision_prompt.txt").read_text(encoding="utf-8")
     assert "时间线：22–23" in card
     assert "Timeline 22 子运行目录：" in card
     assert "Timeline 23 子运行目录：" in card
-    assert "项目目录：G:\\codex-work\\song_serch_lyrics" in card
-    assert "docs\\timeline-number-sop.md" in card
-    assert "docs\\resolve-asr-biliup-parallel-sop.md" in card
-    assert "失败/跳过/进度百分比都不算完成" in card
+    copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
+    assert str(batch_root) in copied
+    assert "子运行目录" not in copied
+    assert "以 Codex 当前工作区" in copied
+    assert "docs\\timeline-number-sop.md" in copied
+    assert "D:\\Projects\\biliup-app-current" in copied
+    assert len(copied) - len(str(batch_root)) < 230
+    assert footer == "========== 监督目标卡结束 =========="
     assert "不要自动投稿" not in card
     assert not (Path(manifest["runs"][0]["run_root"]) / "codex_supervision_prompt.txt").exists()
     assert not (Path(manifest["runs"][1]["run_root"]) / "codex_supervision_prompt.txt").exists()
@@ -6391,14 +6392,14 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, capsys):
     assert "时间线：32" in card
     assert "启动方式：按钮启动" in card
     assert "可直接转发：" in card
-    assert "submitted 回执" in card
-    assert "不要自动投稿" not in card
-    assert "Windows/CUDA 与 Mac/MPS 时间分配" in card
-    assert "空闲端仍有可领取的未开始任务" in card
-    assert "空闲尾差" in card
-    assert "不抢占或重复派发运行中、已完成任务" in card
-    assert "时长不超过 15 秒的片段不进入 ASR/GPT" in card
-    assert "15 秒以下片段" not in card
+    copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
+    assert str(run_root) in copied
+    assert "docs\\timeline-number-sop.md" in copied
+    assert "以 Codex 当前工作区和操作归属为准" in copied
+    assert "续用原锁与检查点" in copied
+    assert "按实际回执验收，稿件待审核" in copied
+    assert len(copied) - len(str(run_root)) < 230
+    assert footer == "========== 监督目标卡结束 =========="
 
 
 def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
