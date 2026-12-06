@@ -1,0 +1,151 @@
+"""Replay archived ASR against the database-derived lyrics, with no persistent test index."""
+
+from collections import Counter
+from contextlib import closing
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import time
+
+from catalogue import SCHEMA, import_record, normalized, shards
+from evaluate import evaluate
+from replay_archive import load_archive
+from snapshot_audit import uri
+
+
+def chosen_references(report):
+    works, by_track, by_identity = {}, {}, {}
+    for library in sorted(report["libraries"], key=lambda row: row["library"] != "culua"):
+        for item in library["items"]:
+            if item["outcome"] != "japanese_lyric_found":
+                continue
+            identity = normalized(item["title"]), normalized(item["artist"])
+            track = item["track_id"]
+            existing = by_track.get(track) or by_identity.get(identity)
+            work_id = existing or (item["id"] if library["library"] == "culua" else "daily-song-list/" + item["id"])
+            by_track[track] = work_id
+            by_identity[identity] = work_id
+            works.setdefault(work_id, item)
+    return works
+
+
+def build_index(snapshot, report, target):
+    works = chosen_references(report)
+    if not works:
+        raise ValueError("coverage report has no verified lyrics")
+    source_info = snapshot.stat()
+    if (source_info.st_size, source_info.st_mtime_ns) != (report["snapshot_bytes"], report["snapshot_mtime_ns"]):
+        raise ValueError("coverage report and current source SQLite do not match")
+    refs_by_lyric = {item["lyric_id"]: (work_id, item) for work_id, item in works.items()}
+    if len(refs_by_lyric) != len(works):
+        raise ValueError("one lyric reference resolved to multiple work identities")
+    imported = set()
+    with closing(sqlite3.connect(uri(snapshot), uri=True)) as source:
+        for part in shards(sorted(refs_by_lyric)):
+            placeholders = ",".join("?" for _ in part)
+            rows = source.execute(
+                f"SELECT id,plain_lyrics,synced_lyrics,lyricsfile FROM lyrics WHERE id IN ({placeholders}) ORDER BY id", part
+            )
+            with target:
+                for lyric_id, plain, synced, yaml_text in rows:
+                    work_id, item = refs_by_lyric[lyric_id]
+                    field = item["lyrics_format"]
+                    if field == "plain":
+                        body = plain
+                    elif field == "synced":
+                        body = synced
+                    elif field == "yaml":
+                        import yaml
+
+                        parsed = yaml.safe_load(yaml_text)
+                        if not isinstance(parsed, dict):
+                            raise ValueError(f"invalid YAML for lyric {lyric_id}")
+                        body = "\n".join(value for value in (parsed.get("plain"), parsed.get("synced"), parsed.get("lyrics"))
+                                         if isinstance(value, str))
+                        body += "\n" + "\n".join(
+                            line["text"] for line in parsed.get("lines", [])
+                            if isinstance(line, dict) and isinstance(line.get("text"), str)
+                        )
+                    else:
+                        raise ValueError(f"unknown lyrics format: {field}")
+                    if not isinstance(body, str) or not body.strip():
+                        raise ValueError(f"verified lyric record {lyric_id} has no usable text")
+                    link = f"https://lrclib.net/api/get/{item['track_id']}"
+                    import_record(target, {
+                        "language": "ja", "provider": "lrclib", "source_id": str(item["track_id"]),
+                        "source_url": link, "lyrics": body,
+                        "work": {"id": work_id, "title": item["title"], "artist": item["artist"]},
+                    })
+                    imported.add(work_id)
+        if imported != works.keys():
+            raise ValueError("coverage report references missing lyrics")
+    return imported
+
+
+def run(snapshot, report_path, evidence, run_root, songlists):
+    report = json.loads(report_path.read_bytes())
+    manifest = json.loads(evidence.read_bytes())
+    inventory_file = evidence.with_name(manifest["inventory"])
+    if sha256(inventory_file.read_bytes()).hexdigest() != report["inventory_sha256"]:
+        raise ValueError("ASR evidence and lyrics report refer to different song inventories")
+    cases, readiness = load_archive(evidence, run_root, songlists)
+    if not cases:
+        raise ValueError("no archived ASR cases to replay")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executescript(SCHEMA)
+        imported = build_index(snapshot, report, db)
+        start = time.monotonic()
+        print(json.dumps({"start": "replay", "indexed_works": len(imported), "events": len(cases)}), flush=True)
+        totals = Counter()
+        present_totals = Counter()
+        missing_totals = Counter()
+        recorded = []
+        for batch in shards(cases, 50):
+            result = evaluate(db, batch)
+            totals.update(result["summary"])
+            for case, observed in zip(batch, result["cases"], strict=True):
+                present = case["expected"]["id"] in imported
+                segment_count = len({value for value in map(normalized, case["segments"]) if len(value) >= 7})
+                stats = present_totals if present else missing_totals
+                stats["events"] += 1
+                stats["correct_work"] += observed["correct_work"]
+                stats["rejected"] += observed["status"] == "needs_review"
+                stats["wrong_work"] += observed["status"] != "needs_review" and not observed["correct_work"]
+                stats["fewer_than_four_segments"] += segment_count < 4
+                recorded.append(observed | {"expected_work": case["expected"]["id"],
+                                            "reference_present": present, "asr_segments_length_7": segment_count})
+            if len(recorded) % 500 == 0:
+                print(json.dumps({"checkpoint": len(recorded), "events": len(cases),
+                                  "elapsed_seconds": round(time.monotonic() - start)}), flush=True)
+    return {"archive": readiness, "indexed_works": len(imported), "summary": totals,
+            "reference_present": present_totals, "reference_absent": missing_totals, "cases": recorded}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot", required=True, type=Path)
+    parser.add_argument("--coverage", required=True, type=Path)
+    parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--run-root", required=True, type=Path)
+    parser.add_argument("--songlists", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists)
+        with args.output.open("x", encoding="utf-8") as stream:
+            json.dump(result, stream, ensure_ascii=True, separators=(",", ":"))
+            stream.write("\n")
+        print(json.dumps({"complete": "snapshot_archive_replay", **{k: v for k, v in result.items() if k != "cases"}}), flush=True)
+        return 0
+    except (OSError, KeyError, ValueError, sqlite3.Error) as error:
+        print(f"Error: {error}", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
