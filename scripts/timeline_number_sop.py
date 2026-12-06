@@ -153,7 +153,7 @@ def _supervision_prompt_card(
         "按 G:\\codex-work\\song_serch_lyrics\\docs\\timeline-number-sop.md 接续并修复。"
         "在收到本指令的对话接手整轮。先读全局守则和搜歌项目 AGENTS.md。"
         "修 Biliup 客户端前，先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md，在该项目内修改。"
-        "续用原锁与检查点，按实际回执验收，稿件待审核。\n"
+        "续用原锁与检查点，按实际回执验收。\n"
         "========== 监督目标卡结束 ==========\n"
     )
 

@@ -6399,7 +6399,7 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, monkeypa
     assert "docs\\timeline-number-sop.md" in copied
     assert "在收到本指令的对话接手整轮" in copied
     assert "续用原锁与检查点" in copied
-    assert "按实际回执验收，稿件待审核" in copied
+    assert "按实际回执验收" in copied
     assert len(copied) - len(str(run_root)) < 230
     assert footer == "========== 监督目标卡结束 =========="
     assert "先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md" in copied
