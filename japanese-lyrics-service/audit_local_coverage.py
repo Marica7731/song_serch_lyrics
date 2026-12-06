@@ -150,18 +150,102 @@ def measure(snapshot, inventory, aliases):
                         "required_covered": math.ceil(lib["total"] * lib["requiredCoverage"]),
                         "items": rows})
     return {"snapshot": snapshot.name, "snapshot_bytes": before.st_size,
-            "snapshot_mtime_ns": before.st_mtime_ns, "inventory_sha256": digest, "libraries": results}
+            "snapshot_mtime_ns": before.st_mtime_ns, "inventory_sha256": digest,
+            "aliases_sha256": hashlib.sha256(aliases.read_bytes()).hexdigest() if aliases else None,
+            "libraries": results}
 
+def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
+    libraries, reviewed, inventory_digest = load_inputs(inventory, aliases)
+    _, previous, _ = load_inputs(inventory, baseline_aliases)
+    report = json.loads(baseline.read_bytes())
+    info = snapshot.stat()
+    if (report["snapshot"], report["snapshot_bytes"], report["snapshot_mtime_ns"], report["inventory_sha256"]) != (
+        snapshot.name, info.st_size, info.st_mtime_ns, inventory_digest,
+    ):
+        raise ValueError("baseline belongs to a different SQLite file or inventory")
+    prior_digest = hashlib.sha256(baseline_aliases.read_bytes()).hexdigest()
+    if "aliases_sha256" in report and report["aliases_sha256"] != prior_digest:
+        raise ValueError("baseline belongs to a different alias review")
+    if any(reviewed.get(track, {}).get(key) != canonical
+           for track, variants in previous.items() for key, canonical in variants.items()):
+        raise ValueError("incremental review must preserve existing aliases")
+    added = {
+        track: {key: canonical for key, canonical in variants.items() if key not in previous.get(track, {})}
+        for track, variants in reviewed.items()
+    }
+    added = {track: variants for track, variants in added.items() if variants}
+    if not added:
+        raise ValueError("incremental review has no added references")
+
+    choices = defaultdict(list)
+    checked_tracks = set()
+    with closing(sqlite3.connect(uri(snapshot), uri=True)) as db:
+        for part in shards(sorted(added)):
+            placeholders = ",".join("?" for _ in part)
+            for track, title, artist, lyric in db.execute(
+                f"SELECT id,name,artist_name,last_lyrics_id FROM tracks WHERE id IN ({placeholders})", part,
+            ):
+                canonical = added[track].get(identity(title, artist))
+                if canonical is not None and lyric is not None:
+                    checked_tracks.add(track)
+                    choices[canonical].append((track, lyric))
+        verified = classify_lyrics(db, {lyric for candidates in choices.values() for _, lyric in candidates})
+    if checked_tracks != set(added) or any(lyric not in verified for refs in choices.values() for _, lyric in refs):
+        raise ValueError("new review does not resolve to the stated track with Japanese lyrics")
+    after = snapshot.stat()
+    if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+        raise ValueError("snapshot changed while extending coverage")
+
+    baseline_libraries = {entry["library"]: entry for entry in report["libraries"]}
+    changes = []
+    for lib in libraries:
+        existing = baseline_libraries[lib["library"]]
+        rows = existing["items"]
+        if existing["total"] != lib["total"] or [
+            (row["id"], row["title"], row["artist"]) for row in rows
+        ] != [(song["id"], song["title"], song["artist"]) for song in lib["items"]]:
+            raise ValueError("baseline rows do not match the inventory")
+        within = Counter(identity(row["title"], row["artist"]) for row in rows)
+        for row in rows:
+            key = identity(row["title"], row["artist"])
+            if key not in choices or not all(key) or row["outcome"] == "japanese_lyric_found":
+                continue
+            previous_outcome = row["outcome"]
+            if within[key] > 1:
+                row["outcome"] = "ambiguous_catalogue_identity"
+            else:
+                track, lyric = min(choices[key])
+                row.update(outcome="japanese_lyric_found", track_id=track, lyric_id=lyric,
+                           lyrics_format=verified[lyric], match="reviewed_alias")
+            if row["outcome"] != previous_outcome:
+                changes.append({"library": lib["library"], "id": row["id"], "before": previous_outcome,
+                                "after": row["outcome"], "track_id": row.get("track_id")})
+        existing["counts"] = Counter(row["outcome"] for row in rows)
+    report["aliases_sha256"] = hashlib.sha256(aliases.read_bytes()).hexdigest()
+    report["incremental_review"] = {
+        "baseline_sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
+        "prior_aliases_sha256": prior_digest,
+        "review_sha256": report["aliases_sha256"],
+        "checked_tracks": sorted(checked_tracks), "changes": changes,
+    }
+    return report
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, required=True)
     parser.add_argument("--inventory", type=Path, required=True)
     parser.add_argument("--aliases", type=Path)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--baseline-aliases", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
-        result = measure(args.snapshot, args.inventory, args.aliases)
+        if bool(args.baseline) != bool(args.baseline_aliases) or (args.baseline and not args.aliases):
+            parser.error("incremental review requires --baseline, --baseline-aliases and --aliases")
+        if args.baseline:
+            result = extend_coverage(args.snapshot, args.inventory, args.aliases, args.baseline, args.baseline_aliases)
+        else:
+            result = measure(args.snapshot, args.inventory, args.aliases)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=False, separators=(",", ":"))
             stream.write("\n")

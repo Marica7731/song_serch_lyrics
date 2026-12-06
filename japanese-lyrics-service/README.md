@@ -93,3 +93,5 @@ python -B -m unittest -v
 ```powershell
 python -B -X utf8 replay_new_archives.py --snapshot <SQLite> --coverage <覆盖报告> --previous <历史ASR对应清单> --credits <已核对回执> --output <新回放报告> --archive <运行目录> <定稿歌单>
 ```
+
+已有覆盖报告和新增的经核验别名回执时，可给 `audit_local_coverage.py` 加上 `--baseline <原覆盖报告> --baseline-aliases <原别名回执> --aliases <更新后的别名回执>`。程序按新增的 LRCLIB 记录 ID 读取并核验日语歌词，逐项补齐原覆盖报告中的未命中项。原清单 ID 和分母继续用于统计。输出包含原报告、别名回执的 SHA-256，以及变更前后状态。较早的报告没有别名回执摘要，使用当时保留的回执作为输入。
