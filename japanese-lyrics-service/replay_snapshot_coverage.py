@@ -16,13 +16,26 @@ from replay_archive import load_archive
 from snapshot_audit import uri
 
 
-def chosen_references(report):
+def chosen_references(report, credits=None):
+    credit_aliases = {}
+    for entry in (credits or {}).values():
+        if not entry.get("sameArtistAlias"):
+            continue
+        if not (entry.get("creditSource") and entry.get("releaseSource")):
+            raise ValueError("artist equivalence requires a credit and release source")
+        title = normalized(entry["title"])
+        key = title, normalized(entry["referenceArtist"])
+        canonical = title, normalized(entry["artist"])
+        if key in credit_aliases and credit_aliases[key] != canonical:
+            raise ValueError("conflicting approved artist alias")
+        credit_aliases[key] = canonical
     works, by_track, by_identity = {}, {}, {}
     for library in sorted(report["libraries"], key=lambda row: row["library"] != "culua"):
         for item in library["items"]:
             if item["outcome"] != "japanese_lyric_found":
                 continue
             identity = normalized(item["title"]), normalized(item["artist"])
+            identity = credit_aliases.get(identity, identity)
             track = item["track_id"]
             existing = by_track.get(track) or by_identity.get(identity)
             work_id = existing or (item["id"] if library["library"] == "culua" else "daily-song-list/" + item["id"])
@@ -33,7 +46,7 @@ def chosen_references(report):
 
 
 def build_index(snapshot, report, target, credits=None):
-    works = chosen_references(report)
+    works = chosen_references(report, credits)
     if not works:
         raise ValueError("coverage report has no verified lyrics")
     source_info = snapshot.stat()
