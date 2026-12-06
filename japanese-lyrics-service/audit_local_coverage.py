@@ -1,0 +1,176 @@
+"""Measure lyric availability for the two frozen songlists using the local snapshot."""
+
+from collections import Counter, defaultdict
+from contextlib import closing
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import sqlite3
+import sys
+
+from catalogue import normalized, shards
+from snapshot_audit import KANA, LRC_TAG, uri
+
+
+def identity(title, artist):
+    return normalized(title or ""), normalized(artist or "")
+
+
+def load_inputs(inventory_path, aliases_path):
+    raw = inventory_path.read_bytes()
+    doc = json.loads(raw)
+    if doc.get("schema") != 1:
+        raise ValueError("unsupported inventory version")
+    libraries = doc["libraries"]
+    if {lib["library"] for lib in libraries} != {"culua", "daily-song-list"} or len(libraries) != 2:
+        raise ValueError("both frozen libraries are required")
+    for lib in libraries:
+        ids = {row["id"] for row in lib["items"]}
+        if len(ids) != len(lib["items"]) or len(ids) != lib["total"]:
+            raise ValueError("inventory total does not agree with its IDs")
+    aliases = defaultdict(dict)
+    if aliases_path:
+        review = json.loads(aliases_path.read_bytes())
+        if review.get("provider") != "lrclib" or review.get("inventory") != inventory_path.name:
+            raise ValueError("alias review does not match this inventory")
+        for row in review["items"]:
+            if not (row.get("creditSource") or row.get("releaseSource")):
+                raise ValueError("alias requires an approved source")
+            title, artist = identity(row["title"], row["artist"])
+            alt = normalized(row["referenceArtist"])
+            aliases[int(row["referenceId"])][(title, alt)] = (title, artist)
+    return libraries, aliases, hashlib.sha256(raw).hexdigest()
+
+
+def candidate_index(db, identities, alias_records):
+    wanted_titles = {title for title, artist in identities}
+    seen_titles = set()
+    choices = defaultdict(list)
+    for track_id, title, artist, lyric_id in db.execute("SELECT id,name,artist_name,last_lyrics_id FROM tracks"):
+        title_key, artist_key = identity(title, artist)
+        if title_key not in wanted_titles:
+            continue
+        seen_titles.add(title_key)
+        exact = title_key, artist_key
+        if exact in identities and lyric_id:
+            choices[exact].append((lyric_id, track_id, False))
+        alias = alias_records.get(track_id, {}).get(exact)
+        if alias in identities and alias != exact and lyric_id:
+            choices[alias].append((lyric_id, track_id, True))
+    return seen_titles, choices
+
+
+def lyrics_in_yaml(text):
+    if not text or not KANA.search(text):
+        return False
+    try:
+        import yaml
+        value = yaml.safe_load(text)
+    except (ImportError, ValueError):
+        return False
+    except yaml.YAMLError:
+        return False
+    if not isinstance(value, dict):
+        return False
+    for key in ("plain", "synced", "lines", "lyrics"):
+        body = value.get(key)
+        if isinstance(body, str) and KANA.search(body):
+            return True
+        if isinstance(body, list) and any(
+            isinstance(line, dict) and isinstance(line.get("text"), str) and KANA.search(line["text"])
+            for line in body
+        ):
+            return True
+    return False
+
+
+def classify_lyrics(db, lyrics_ids):
+    verified = {}
+    for part in shards(sorted(lyrics_ids)):
+        placeholders = ",".join("?" for _ in part)
+        rows = db.execute(
+            f"SELECT id,plain_lyrics,synced_lyrics,lyricsfile FROM lyrics WHERE id IN ({placeholders}) ORDER BY id",
+            part,
+        )
+        for lyric, plain, synced, yaml in rows:
+            if KANA.search(plain or ""):
+                verified[lyric] = "plain"
+            elif KANA.search(LRC_TAG.sub("", synced or "")):
+                verified[lyric] = "synced"
+            elif not (plain or synced) and lyrics_in_yaml(yaml):
+                verified[lyric] = "yaml"
+    return verified
+
+
+def measure(snapshot, inventory, aliases):
+    libraries, alias_records, digest = load_inputs(inventory, aliases)
+    before = snapshot.stat()
+    ids = {identity(row["title"], row["artist"]) for lib in libraries for row in lib["items"]}
+    ids = {key for key in ids if all(key)}
+    with closing(sqlite3.connect(uri(snapshot), uri=True)) as db:
+        seen_titles, choices = candidate_index(db, ids, alias_records)
+        verified = classify_lyrics(db, {lyric for candidates in choices.values() for lyric, _, _ in candidates})
+    after = snapshot.stat()
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise ValueError("snapshot changed while measuring coverage")
+    results = []
+    for lib in libraries:
+        rows = []
+        counts = Counter()
+        within = Counter(identity(row["title"], row["artist"]) for row in lib["items"])
+        for song in lib["items"]:
+            key = identity(song["title"], song["artist"])
+            refs = choices.get(key, [])
+            picked = min(((via_alias, track, lyric) for lyric, track, via_alias in refs if lyric in verified),
+                         default=None)
+            value = {"id": song["id"], "title": song["title"], "artist": song["artist"]}
+            if not all(key):
+                reason = "missing_title_or_artist"
+            elif within[key] != 1 and picked:
+                reason = "ambiguous_catalogue_identity"
+            elif picked:
+                via_alias, track, lyric = picked
+                reason = "japanese_lyric_found"
+                value.update(track_id=track, lyric_id=lyric, lyrics_format=verified[lyric],
+                             match="reviewed_alias" if via_alias else "normalized_title_artist")
+            elif refs:
+                reason = "no_verified_japanese_lyrics"
+            elif key[0] in seen_titles:
+                reason = "artist_not_matched"
+            else:
+                reason = "title_not_matched"
+            counts[reason] += 1
+            rows.append(value | {"outcome": reason})
+        if counts["japanese_lyric_found"] == 0:
+            raise ValueError(f"no positive matches in {lib['library']}")
+        results.append({"library": lib["library"], "total": lib["total"], "counts": counts,
+                        "required_covered": math.ceil(lib["total"] * lib["requiredCoverage"]),
+                        "items": rows})
+    return {"snapshot": snapshot.name, "snapshot_bytes": before.st_size,
+            "snapshot_mtime_ns": before.st_mtime_ns, "inventory_sha256": digest, "libraries": results}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot", type=Path, required=True)
+    parser.add_argument("--inventory", type=Path, required=True)
+    parser.add_argument("--aliases", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = measure(args.snapshot, args.inventory, args.aliases)
+        with args.output.open("x", encoding="utf-8") as stream:
+            json.dump(result, stream, ensure_ascii=False, separators=(",", ":"))
+            stream.write("\n")
+        print(json.dumps({"complete": "local_snapshot_coverage", "size_bytes": result["snapshot_bytes"],
+                          "libraries": [{k: v for k, v in lib.items() if k != "items"} for lib in result["libraries"]]}), flush=True)
+        return 0
+    except (OSError, KeyError, ValueError, sqlite3.Error) as error:
+        print(f"Error: {error}", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
