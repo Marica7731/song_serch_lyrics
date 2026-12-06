@@ -1,0 +1,77 @@
+# 日语歌词检索服务
+
+服务接收已经生成的日语 ASR 转写，使用参考歌词正文识别作品。索引用于召回歌词，作品字段用于提供权威署名和发行信息。翻唱和不同录音可以归到同一个作品，下游可以从返回的来源链接复查。服务可作为独立 HTTP 进程使用，支持 Python 3.11 和 SQLite。
+
+## 本地运行
+
+在本目录运行。数据库路径和导入来源由调用者明确指定；导入命令读本地 JSONL。
+
+```powershell
+python -B service.py --db catalogue.sqlite3 import catalogue.jsonl
+python -B service.py --db catalogue.sqlite3 stats
+python -B service.py --db catalogue.sqlite3 serve --port 8768
+```
+
+`serve` 默认只绑定回环地址，适用于本地验证。云端将 `JAPANESE_LYRICS_DB` 设为持久卷上目录库的绝对路径，并使用环境已有的 WSGI 服务、HTTPS 和访问控制。以 Linux 上的 [Gunicorn](https://gunicorn.org/run/) 为例，从本目录启动：
+
+```sh
+gunicorn --bind 0.0.0.0:8080 'service:configured_application()'
+```
+
+导入进程和读取服务可以打开同一文件；部署多个读取实例时可按版本分发各自的完整目录库。
+
+## 导入约定
+
+每行是一个歌词来源记录。下面是自编的示例数据。真实数据保留来源及许可范围，作品 ID 由已核对的数据提供方分配，并在后续导入复用。同名作品可以使用不同作品 ID。
+
+```json
+{"language":"ja","provider":"demo","source_id":"demo-lyrics","source_url":"https://example.com/lyrics","lyrics":"青いポストに手紙を入れる\n月のボタンをそっと押した\n遠い灯台が三度まばたく\n折り紙の船が朝を運ぶ","work":{"id":"demo-work","title":"試験曲","artist":"参考アーティスト","release":"試験シングル","sources":{"title":"https://example.com/release","artist":"https://example.com/release","release":"https://example.com/release"}}}
+```
+
+- `work.title` 是用于识别的标准名称；`work.artist` 和 `work.release` 可在获得可核实资料后补齐。`work.sources` 为各字段提供在线依据。已有来源的字段收到冲突值时整批回滚，便于人工核对。
+- 相同的 `provider` 和 `source_id` 可重复导入。歌词修订会替换该记录的旧索引。来源与作品的映射发生冲突时整批回滚。
+- `stats` 和 `GET /healthz` 返回作品数、字段都具备来源的作品数和歌词记录数。曲库规模按作品 ID 计算。
+
+## ASR 调用
+
+`POST /v1/identify` 接受 JSON `{"segments":["日语转写第一段","第二段"]}`。发送真实转写分段，保留短句和长句各自的边界。相同段落去重，先用四字符索引召回，再按多段相似证据排序，按作品合并多个版本。
+
+| 状态 | 含义 |
+| --- | --- |
+| `confirmed` | 有歌词匹配，歌名、署名和发行字段均有独立可核对的来源。 |
+| `work_identified` | 匹配到作品，尚缺至少一项字段来源。无来源的歌手或发行字段返回空值。 |
+| `needs_review` | 独立歌词证据不足，或多个作品得分过近。 |
+
+返回包含候选作品或其参考来源，以及通过匹配的 ASR 段数。曲库不可读时返回 HTTP 503。识别服务不保存查询正文，也不触发 ASR、Biliup 或网页 GPT。
+
+调用方可传入 `"include_web_handoff": true`。遇到 `needs_review` 且有实际 ASR 正文时，响应附带 `handoff.action=search_web` 和 `handoff.prompt`。调用方可把提示词交给现有联网搜歌流程，用原始片段查找库外歌曲，并核对正式曲名、演唱署名和发行出处。核实后用导入命令补曲库，保留出处。
+
+生产验收使用未参与规则调整的跨时间线真实转写，先固定测试输入及曲库版本，再用定稿歌单逐一对照。分母保留全部合格样本及拒识项，另报曲库覆盖、原唱或发行署名正确率和缺曲误收率。
+
+`evaluate.py --db catalogue.sqlite3` 从标准输入读取 JSON 对象，其中 `cases` 是评测数组。每项填入唯一的 `id`、原始 ASR `segments` 和来自归档的 `expected`（`id`、`title`、`artist`，有依据时补 `release`）。故意缺曲的对照项可将 `expected` 设为 `null`。报告分别给出全部曲目样本的作品命中、标准曲名及署名命中、发行字段齐全的命中，以及缺曲对照的误收。省略 `--db` 时，可在同一输入对象内提交 `references` 数组，在内存中导入并评测。
+
+## 验证
+
+Culua 覆盖检查使用固定的线上去重清单作为分母，优先检查已有 ASR 归档的条目，再查其他作品。在线查询命中同名同署名且返回日语歌词正文时记为 `japanese_lyric_found`。未命中、署名不符、缺少歌手，以及暂未查询都单独保留。审计数据库只记录结果、参考 ID 和时间。它与实际检索曲库独立，线上取到歌词不等于已完成入库、权威元数据核验或 ASR 识别验收。
+
+```powershell
+python -B audit_coverage.py --library culua --inventory data/coverage-inventory-20261206T101038Z.json --asr-evidence data/culua-asr-archive-evidence-20261206.json --db data/culua-coverage.sqlite3
+```
+
+命令按清单版本逐项保存结果。用原参数继续，可从检查点续跑；追加 `--report-only` 只读回已有结果。
+
+曲目资料以核对后的归档和定稿歌单逐步补齐。保存作品与已有 ASR、正式发行资料的对应关系。GPT 可以根据转写找候选和协助核对，最终记录保留可复查的出处。
+
+`replay_archive.py --evidence <已核对的对应清单> --run-root <ASR 运行根目录> --songlists <定稿歌单目录>` 检查清单中的原始 SRT 是否可回放。追加 `--db <已建立的歌词库>` 后，用原有 SRT 字幕段提交检索，再用对应的定稿歌单判分。报告保留未能读取的归档项和具体原因，SRT 正文只在运行内存中使用。归档检查里的可回放数量用于衡量验收样本的可用性。
+
+LRCLIB 用于验证能否取到参考歌词。它的线上搜索按曲名、艺人及专辑查询，返回的日语歌词可用于自建索引的匹配测试。正式评测使用实际 ASR 输入和独立的发行资料核验演唱署名，逐条保留搜索候选与依据。
+
+```powershell
+python -B -m unittest -v
+```
+
+## 本地 LRCLIB 快照整理
+
+`data/` 保存本地数据，Git 只跟踪程序与文档。用 `snapshot_audit.py` 对照已核对的真实歌词回执，再用 `reduce_snapshot.py --probe` 检查已知曲目。完整裁减指定同目录的替换文件，进度写入其 `prune_checkpoint`，同参数可续跑。带时间轴歌词与纯歌词经规范化比较后相同的，保留纯歌词和原有 YAML；正文有差异时都保留。
+
+替换文件完成初次检查后，用 `prune_confirmed_chinese.py --sample` 核验本地的真实正反例，再对替换文件使用 `--apply` 排除高置信的中文歌词并回收空间。歌词含假名或韩文、有已核对日语 ASR 或语言仍有歧义的记录继续保留。纯器乐与确实无歌词的记录在第一次裁减时排除。验收统计 SQLite 曲目行、歌词行与文件字节数。曲目行可能含同一作品的不同版本。

@@ -1,0 +1,178 @@
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from wsgiref.simple_server import make_server
+
+from catalogue import SCHEMA, catalogue_status, identify, import_record
+from service import application, load_jsonl
+
+
+LINES = [
+    "青いポストに手紙を入れる",
+    "月のボタンをそっと押した",
+    "遠い灯台が三度まばたく",
+    "折り紙の船が朝を運ぶ",
+]
+REFERENCE = "https://example.com/release"
+
+
+def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
+    return {
+        "language": "ja",
+        "provider": "test",
+        "source_id": source_id,
+        "source_url": "https://example.com/lyrics",
+        "lyrics": "\n".join(lines),
+        "work": {
+            "id": work_id, "title": "自編曲", "artist": "自編歌手", "release": "自編單曲",
+            "sources": dict.fromkeys(("title", "artist", "release"), REFERENCE) if verified else {},
+        },
+    }
+
+
+class CatalogueTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.executescript(SCHEMA)
+
+    def test_versions_share_work_and_confirmed_credits(self):
+        with self.db:
+            import_record(self.db, record())
+            import_record(self.db, record(source_id="cover", verified=False))
+            import_record(self.db, record())
+        self.assertEqual(
+            catalogue_status(self.db), {"works": 1, "verified_works": 1, "lyric_records": 2}
+        )
+        query = ["雑談や拍手", LINES[0], LINES[1], "遠い灯台が三度またたく", LINES[3]]
+        result = identify(self.db, query)
+        self.assertEqual(result["status"], "confirmed")
+        self.assertEqual(result["lyric_evidence_segments"], 4)
+        self.assertEqual(result["work"]["artist"], "自編歌手")
+        self.assertEqual(result["work"]["sources"]["release"], REFERENCE)
+
+    def test_unverified_credits_are_not_presented_as_authoritative(self):
+        with self.db:
+            import_record(self.db, record(verified=False))
+        result = identify(self.db, LINES)
+        self.assertEqual(result["status"], "work_identified")
+        self.assertIsNone(result["work"]["artist"])
+        self.assertIsNone(result["work"]["release"])
+
+    def test_same_title_for_different_works_requires_review_on_a_tie(self):
+        with self.db:
+            import_record(self.db, record())
+            import_record(self.db, record("another", "other-record"))
+        result = identify(self.db, LINES)
+        self.assertEqual(result["reason"], "ambiguous_works")
+        self.assertCountEqual([row["work_id"] for row in result["candidates"]], ["demo", "another"])
+
+    def test_repeated_phrase_is_not_four_independent_segments(self):
+        with self.db:
+            import_record(self.db, record())
+        self.assertEqual(identify(self.db, [LINES[0]] * 6)["reason"], "insufficient_lyric_evidence")
+
+    def test_explicit_refresh_replaces_postings_and_conflict_rolls_back_batch(self):
+        with self.db:
+            import_record(self.db, record())
+        different = ["雲の絵を静かに破る", "秘密は針金に預けよう", "湖の窓に虹色の夢", "今日の葉書は雪の匂い"]
+        with self.db:
+            import_record(self.db, record(lines=different))
+        self.assertEqual(identify(self.db, LINES)["status"], "needs_review")
+        self.assertEqual(identify(self.db, different)["status"], "confirmed")
+        conflict = record(source_id="bad")
+        conflict["work"]["artist"] = "誤った歌手"
+        with self.assertRaisesRegex(ValueError, "conflicting verified artist"):
+            with self.db:
+                import_record(self.db, record("uncommitted", "new-record"))
+                import_record(self.db, conflict)
+        self.assertEqual(catalogue_status(self.db)["works"], 1)
+
+
+class HttpTest(unittest.TestCase):
+    def test_evaluator_accepts_utf8_input_and_keeps_rejected_case_in_denominator(self):
+        expected = {"id": "demo", "title": "自編曲", "artist": "自編歌手", "release": "自編單曲"}
+        bundle = {
+            "references": [record()],
+            "cases": [
+                {"id": "hit", "segments": LINES, "expected": expected},
+                {"id": "reject", "segments": [LINES[0]], "expected": expected},
+                {"id": "missing", "segments": ["画用紙に花畑を描いた"], "expected": None},
+            ],
+        }
+        result = subprocess.run(
+            [sys.executable, "-B", str(Path(__file__).with_name("evaluate.py"))],
+            input=json.dumps(bundle, ensure_ascii=False).encode("utf-8"),
+            capture_output=True, timeout=5, check=True,
+        )
+        summary = json.loads(result.stdout)["summary"]
+        self.assertEqual(summary["song_cases"], 2)
+        self.assertEqual(summary["correct_complete"], 1)
+        self.assertEqual(summary["rejected_song_cases"], 1)
+        self.assertEqual(summary["false_accepts_when_absent"], 0)
+
+    def test_import_and_identify_over_http(self):
+        workspace = Path(__file__).resolve().parents[1]
+        tmp = workspace / ".tmp"
+        if tmp.resolve() != tmp:
+            self.fail("Workspace temporary path must stay within the workspace")
+        tmp.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="japanese-lyrics-service-", dir=tmp) as folder:
+            db = Path(folder) / "catalogue.sqlite3"
+            inputs = Path(folder) / "catalogue.jsonl"
+            inputs.write_text(json.dumps(record(), ensure_ascii=False) + "\n", encoding="utf-8")
+            self.assertEqual(load_jsonl(db, inputs)["imported"], 1)
+
+            with make_server("127.0.0.1", 0, application(db)) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    base = f"http://127.0.0.1:{server.server_port}"
+                    with urlopen(base + "/healthz", timeout=3) as response:
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.load(response)["verified_works"], 1)
+
+                    def identify_http(segments, **options):
+                        return urlopen(Request(
+                            base + "/v1/identify",
+                            data=json.dumps({"segments": segments, **options}).encode(),
+                            headers={"Content-Type": "application/json"},
+                        ), timeout=3)
+
+                    with identify_http(LINES, include_web_handoff=True) as response:
+                        self.assertEqual(response.status, 200)
+                        result = json.load(response)
+                        self.assertEqual(result["status"], "confirmed")
+                        self.assertEqual(result["work"]["id"], "demo")
+                        self.assertNotIn("handoff", result)
+                    with identify_http(["この文章には歌詞がありません"]) as response:
+                        result = json.load(response)
+                        self.assertEqual(result["status"], "needs_review")
+                        self.assertNotIn("handoff", result)
+                    missing = ["知らない曲の聞き取り"]
+                    with identify_http(missing, include_web_handoff=True) as response:
+                        result = json.load(response)
+                        self.assertEqual(result["status"], "needs_review")
+                        self.assertEqual(result["handoff"]["action"], "search_web")
+                        evidence = json.loads(result["handoff"]["prompt"].split("\n\n", 1)[1])
+                        self.assertEqual(evidence, {"asr_segments": missing})
+                    with self.assertRaises(HTTPError) as error:
+                        identify_http([123])
+                    self.assertEqual(error.exception.code, 400)
+                    error.exception.close()
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=3)
+
+
+if __name__ == "__main__":
+    unittest.main()
