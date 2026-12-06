@@ -151,7 +151,8 @@ def _supervision_prompt_card(
         "可直接转发：\n"
         f"接续 Timeline {timeline_label}（{run_description}）。"
         "按 G:\\codex-work\\song_serch_lyrics\\docs\\timeline-number-sop.md 接续并修复。"
-        "在收到本指令的对话接手整轮。按操作归属处理，运行目录用于查回执；Biliup 客户端修复归 D:\\Projects\\biliup-app-current。"
+        "在收到本指令的对话接手整轮。先读全局守则和搜歌项目 AGENTS.md。"
+        "修 Biliup 客户端前，先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md，在该项目内修改。"
         "续用原锁与检查点，按实际回执验收，稿件待审核。\n"
         "========== 监督目标卡结束 ==========\n"
     )
@@ -203,11 +204,6 @@ def _save_supervision_prompt_card(run_root: Path, card: str, *, resuming: bool) 
     return card_path
 
 
-def _configure_console_streams() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if not callable(reconfigure):
-            continue
 def _copy_supervision_prompt(prompt: str) -> None:
     subprocess.run(
         [
@@ -225,6 +221,11 @@ def _copy_supervision_prompt(prompt: str) -> None:
     )
 
 
+def _configure_console_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if not callable(reconfigure):
+            continue
         try:
             reconfigure(errors="backslashreplace")
         except (OSError, ValueError):

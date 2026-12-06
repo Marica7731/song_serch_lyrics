@@ -558,7 +558,7 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     assert "子运行目录" not in copied
     assert "在收到本指令的对话接手整轮" in copied
     assert "docs\\timeline-number-sop.md" in copied
-    assert "D:\\Projects\\biliup-app-current" in copied
+    assert "先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md" in copied
     assert len(copied) - len(str(batch_root)) < 230
     assert footer == "========== 监督目标卡结束 =========="
     assert "不要自动投稿" not in card
@@ -6402,6 +6402,10 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, monkeypa
     assert "按实际回执验收，稿件待审核" in copied
     assert len(copied) - len(str(run_root)) < 230
     assert footer == "========== 监督目标卡结束 =========="
+    assert "先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md" in copied
+    assert copied_prompts == [copied]
+    timeline_sop._emit_supervision_prompt_card(32, "2026-10-01T00:00:00+08:00", run_root, resuming=True)
+    assert copied_prompts == [copied]
 
 
 def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
@@ -6420,9 +6424,6 @@ def test_persistent_asr_log_selection_uses_latest_retry(tmp_path: Path):
     assert timeline_sop._find_persistent_asr_log(console_path, log_dir) == latest_log
 
 
-    assert copied_prompts == [copied]
-    timeline_sop._emit_supervision_prompt_card(32, "2026-10-01T00:00:00+08:00", run_root, resuming=True)
-    assert copied_prompts == [copied]
 def test_terminal_moss_no_transcript_requires_completed_auto_language_review(tmp_path: Path):
     log_dir = tmp_path / "logs"
     log_dir.mkdir()
