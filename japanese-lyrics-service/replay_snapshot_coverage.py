@@ -32,7 +32,7 @@ def chosen_references(report):
     return works
 
 
-def build_index(snapshot, report, target):
+def build_index(snapshot, report, target, credits=None):
     works = chosen_references(report)
     if not works:
         raise ValueError("coverage report has no verified lyrics")
@@ -74,10 +74,19 @@ def build_index(snapshot, report, target):
                     if not isinstance(body, str) or not body.strip():
                         raise ValueError(f"verified lyric record {lyric_id} has no usable text")
                     link = f"https://lrclib.net/api/get/{item['track_id']}"
+                    work = {"id": work_id, "title": item["title"], "artist": item["artist"]}
+                    official = (credits or {}).get((work_id, item["track_id"]))
+                    if official:
+                        if any(normalized(work[name]) != normalized(official[name]) for name in ("title", "artist")):
+                            raise ValueError(f"verified credits disagree with catalogue work {work_id}")
+                        credit_source = official.get("creditSource") or official["releaseSource"]
+                        work["sources"] = {"title": credit_source, "artist": credit_source}
+                        if official.get("release") and official.get("releaseSource"):
+                            work["release"] = official["release"]
+                            work["sources"]["release"] = official["releaseSource"]
                     import_record(target, {
                         "language": "ja", "provider": "lrclib", "source_id": str(item["track_id"]),
-                        "source_url": link, "lyrics": body,
-                        "work": {"id": work_id, "title": item["title"], "artist": item["artist"]},
+                        "source_url": link, "lyrics": body, "work": work,
                     })
                     imported.add(work_id)
         if imported != works.keys():
@@ -85,10 +94,16 @@ def build_index(snapshot, report, target):
     return imported
 
 
-def run(snapshot, report_path, evidence, run_root, songlists):
+def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None):
     report = json.loads(report_path.read_bytes())
     manifest = json.loads(evidence.read_bytes())
     inventory_file = evidence.with_name(manifest["inventory"])
+    credits = {}
+    if credit_path:
+        reviewed = json.loads(credit_path.read_bytes())
+        if reviewed.get("inventory") != inventory_file.name or reviewed.get("provider") != "lrclib":
+            raise ValueError("official credit review belongs to another inventory")
+        credits = {(entry["workId"], entry["referenceId"]): entry for entry in reviewed["items"]}
     if sha256(inventory_file.read_bytes()).hexdigest() != report["inventory_sha256"]:
         raise ValueError("ASR evidence and lyrics report refer to different song inventories")
     cases, readiness = load_archive(evidence, run_root, songlists)
@@ -98,7 +113,12 @@ def run(snapshot, report_path, evidence, run_root, songlists):
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
-        imported = build_index(snapshot, report, db)
+        imported = build_index(snapshot, report, db, credits)
+        official_titles_and_artists, official_complete = db.execute("""
+            SELECT count(CASE WHEN title_url IS NOT NULL AND artist_url IS NOT NULL THEN 1 END),
+                   count(CASE WHEN title_url IS NOT NULL AND artist_url IS NOT NULL AND release_url IS NOT NULL THEN 1 END)
+            FROM works
+        """).fetchone()
         start = time.monotonic()
         print(json.dumps({"start": "replay", "indexed_works": len(imported), "events": len(cases)}), flush=True)
         totals = Counter()
@@ -122,7 +142,8 @@ def run(snapshot, report_path, evidence, run_root, songlists):
             if len(recorded) % 500 == 0:
                 print(json.dumps({"checkpoint": len(recorded), "events": len(cases),
                                   "elapsed_seconds": round(time.monotonic() - start)}), flush=True)
-    return {"archive": readiness, "indexed_works": len(imported), "summary": totals,
+    return {"archive": readiness, "indexed_works": len(imported), "official_title_artist_works": official_titles_and_artists,
+            "official_complete_works": official_complete, "summary": totals,
             "reference_present": present_totals, "reference_absent": missing_totals, "cases": recorded}
 
 
@@ -134,9 +155,10 @@ def main():
     parser.add_argument("--run-root", required=True, type=Path)
     parser.add_argument("--songlists", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--credits", type=Path)
     args = parser.parse_args()
     try:
-        result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists)
+        result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists, args.credits)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=True, separators=(",", ":"))
             stream.write("\n")
