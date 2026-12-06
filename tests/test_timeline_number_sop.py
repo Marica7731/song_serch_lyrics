@@ -556,9 +556,9 @@ def test_timeline_batch_22_23_creates_independent_run_records(tmp_path: Path, mo
     copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
     assert str(batch_root) in copied
     assert "子运行目录" not in copied
-    assert "在收到本指令的对话接手整轮" in copied
+    assert copied.count("docs\\timeline-number-sop.md") == 1
     assert "docs\\timeline-number-sop.md" in copied
-    assert "先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md" in copied
+    assert "AGENTS.md" not in copied
     assert len(copied) - len(str(batch_root)) < 230
     assert footer == "========== 监督目标卡结束 =========="
     assert "不要自动投稿" not in card
@@ -6397,12 +6397,11 @@ def test_startup_emits_copyable_supervision_prompt_card(tmp_path: Path, monkeypa
     copied, footer = card.split("可直接转发：\n", 1)[1].splitlines()
     assert str(run_root) in copied
     assert "docs\\timeline-number-sop.md" in copied
-    assert "在收到本指令的对话接手整轮" in copied
-    assert "续用原锁与检查点" in copied
-    assert "按实际回执验收" in copied
+    assert copied.count("docs\\timeline-number-sop.md") == 1
+    assert "遇到故障直接修复，从原检查点续跑，按实际回执验收" in copied
     assert len(copied) - len(str(run_root)) < 230
     assert footer == "========== 监督目标卡结束 =========="
-    assert "先读并遵守 D:\\Projects\\biliup-app-current\\AGENTS.md" in copied
+    assert "AGENTS.md" not in copied
     assert copied_prompts == [copied]
     timeline_sop._emit_supervision_prompt_card(32, "2026-10-01T00:00:00+08:00", run_root, resuming=True)
     assert copied_prompts == [copied]
