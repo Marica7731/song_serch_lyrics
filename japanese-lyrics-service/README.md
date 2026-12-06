@@ -95,3 +95,9 @@ python -B -X utf8 replay_new_archives.py --snapshot <SQLite> --coverage <覆盖�
 ```
 
 已有覆盖报告和新增的经核验别名回执时，可给 `audit_local_coverage.py` 加上 `--baseline <原覆盖报告> --baseline-aliases <原别名回执> --aliases <更新后的别名回执>`。程序按新增的 LRCLIB 记录 ID 读取并核验日语歌词，逐项补齐原覆盖报告中的未命中项。原清单 ID 和分母继续用于统计。输出包含原报告、别名回执的 SHA-256，以及变更前后状态。较早的报告没有别名回执摘要，使用当时保留的回执作为输入。
+
+`search_snapshot_asr.py` 批量检查已有目录未覆盖的歌曲能否从本地快照直接找到。快照内的 `tracks_fts` 只索引曲名、歌手和专辑。该工具按原始 SRT 提取歌词片段，对现有 SQLite 做一次只读歌词遍历，给整批 ASR 同时找候选，随后用连续且有序的歌词片段排序。定稿只在最后对照曲名和歌手。报告分别列出前 1、3、10 位命中，以及原目录有无精确参考的结果。快照来源的艺人和专辑作为候选证据，官方字段须有已核对的出处。
+
+```powershell
+python -B -X utf8 search_snapshot_asr.py --snapshot <SQLite> --replay <已核验的回放报告> --credits <同版本署名回执> --run-root <ASR运行目录> --output <候选报告>
+```
