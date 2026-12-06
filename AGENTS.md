@@ -9,6 +9,7 @@
 - 把 VTuber 歌枠直播视频按 DaVinci Resolve 的 EDL/ALE 切成"每首歌一个切片"，对每个切片做 ASR 转写，再生成"网页版 GPT 搜歌提示词"（供 GPT 联网识别歌名/歌手）。
 - 用户把 ALE/EDL 丢进 `E:\clip\a`（同时达芬奇渲染出切片视频），点按钮启动。
 - 数据根目录：`E:\clip\a`（ALE/EDL、评论缓存、comment_audit、发布提示词）。编号 SOP 的运行日志与 ASR 工作区统一放在仓库可见的 `run_artifacts\timeline_sop_runs\<run-id>`；普通单独识别仍可显式指定 `--asr-work-root`。
+- 本机监督脚本、临时测试文件和临时构建产物放在当前搜歌项目工作区的 `run_artifacts/_tmp/<task>`，任务交付后清理该任务专用目录。创建和清理前核对解析后的路径在项目工作区内，禁止使用共享父目录或其他工作区存放本轮临时文件。
 
 ## Resolve / Biliup 并行交付
 
