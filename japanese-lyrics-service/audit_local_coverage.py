@@ -40,7 +40,8 @@ def load_inputs(inventory_path, aliases_path):
                 raise ValueError("alias requires an approved source")
             title, artist = identity(row["title"], row["artist"])
             alt = normalized(row["referenceArtist"])
-            aliases[int(row["referenceId"])][(title, alt)] = (title, artist)
+            reference_title = normalized(row.get("referenceTitle") or row["title"])
+            aliases[int(row["referenceId"])][(reference_title, alt)] = (title, artist)
     return libraries, aliases, hashlib.sha256(raw).hexdigest()
 
 
@@ -50,14 +51,14 @@ def candidate_index(db, identities, alias_records):
     choices = defaultdict(list)
     for track_id, title, artist, lyric_id in db.execute("SELECT id,name,artist_name,last_lyrics_id FROM tracks"):
         title_key, artist_key = identity(title, artist)
-        if title_key not in wanted_titles:
-            continue
-        seen_titles.add(title_key)
         exact = title_key, artist_key
-        if exact in identities and lyric_id:
-            choices[exact].append((lyric_id, track_id, False))
+        if title_key in wanted_titles:
+            seen_titles.add(title_key)
+            if exact in identities and lyric_id:
+                choices[exact].append((lyric_id, track_id, False))
         alias = alias_records.get(track_id, {}).get(exact)
         if alias in identities and alias != exact and lyric_id:
+            seen_titles.add(alias[0])
             choices[alias].append((lyric_id, track_id, True))
     return seen_titles, choices
 

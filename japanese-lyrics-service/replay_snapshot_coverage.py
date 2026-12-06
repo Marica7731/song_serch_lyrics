@@ -24,7 +24,7 @@ def chosen_references(report, credits=None):
         if not (entry.get("creditSource") and entry.get("releaseSource")):
             raise ValueError("artist equivalence requires a credit and release source")
         title = normalized(entry["title"])
-        key = title, normalized(entry["referenceArtist"])
+        key = normalized(entry.get("referenceTitle") or entry["title"]), normalized(entry["referenceArtist"])
         canonical = title, normalized(entry["artist"])
         if key in credit_aliases and credit_aliases[key] != canonical:
             raise ValueError("conflicting approved artist alias")
@@ -94,6 +94,8 @@ def build_index(snapshot, report, target, credits=None):
                             raise ValueError(f"verified credits disagree with catalogue work {work_id}")
                         credit_source = official.get("creditSource") or official["releaseSource"]
                         work["sources"] = {"title": credit_source, "artist": credit_source}
+                        if official.get("officialTitle"):
+                            work["title"] = official["officialTitle"]
                         if official.get("release") and official.get("releaseSource"):
                             work["release"] = official["release"]
                             work["sources"]["release"] = official["releaseSource"]
