@@ -16,6 +16,7 @@ from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, revi
 from audit_release_metadata import release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
+from review_daily_setlist import reconcile as review_setlist
 from search_snapshot_asr import lyric_body
 from service import application, load_jsonl
 
@@ -44,6 +45,32 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_uncredited_song_requires_all_occurrences_in_the_reviewed_setlist(self):
+        video = "aaaaaaaaaaa"
+        song_id = "1234567890abcdef"
+        source_path = f"sources/aa/{video}.json"
+        song = {"title": "歌", "artist": "", "seconds": 100}
+        source = {"videoId": video, "title": "歌手の専用歌枠", "songs": [song]}
+        detail = {"id": song_id, "name": "歌", "occurrenceCount": 1, "occurrences": [
+            {"videoId": video, "sourcePath": source_path, "seconds": 100, "songTitle": "歌"},
+        ]}
+        coverage = {"libraries": [
+            {"library": "daily-song-list", "items": [song | {"id": song_id, "outcome": "missing_title_or_artist"}]},
+            {"library": "culua", "items": [
+                {"id": "a", "title": "歌", "artist": "歌手", "outcome": "japanese_lyric_found", "track_id": 12},
+            ]},
+        ]}
+        manifest = {"videoId": video, "sourceTitle": source["title"], "artist": "歌手", "creditSource": REFERENCE,
+                    "tracks": [{"title": "歌", "releaseSource": REFERENCE}]}
+        with patch("review_daily_setlist.read_json", side_effect=[source, detail, source, detail]):
+            counts, [link] = review_setlist(coverage, manifest)
+            self.assertEqual(counts, {"linked": 1})
+            self.assertEqual(link["occurrenceSeconds"], 100)
+            detail["occurrenceCount"] = 2
+            counts, links = review_setlist(coverage, manifest)
+        self.assertEqual(counts, {"occurrence_outside_verified_setlist": 1})
+        self.assertEqual(links, [])
+
     def test_reviewed_recording_link_rejects_a_stale_reference(self):
         target = {"library": "culua", "id": "a", "title": "歌", "artist": "歌手"}
         reference = {"library": "daily-song-list", "id": "b", "title": "歌", "artist": "別署名", "track_id": 12}

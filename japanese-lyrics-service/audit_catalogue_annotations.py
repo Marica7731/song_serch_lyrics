@@ -55,13 +55,21 @@ def reviewed_links(groups, reviews):
             for field in ("title", "artist")
         ):
             raise ValueError(f"review disagrees with catalogue entry {target_id}")
-        if row["outcome"] not in ELIGIBLE | {"japanese_lyric_found"} or row.get("track_id") != target.get("track_id"):
+        evidence = {key: url_field(entry, key) for key in ("creditSource", "releaseSource")}
+        allowed = ELIGIBLE | {"japanese_lyric_found"}
+        if entry.get("catalogueSource"):
+            evidence["catalogueSource"] = url_field(entry, "catalogueSource")
+            allowed.add("missing_title_or_artist")
+            evidence["occurrenceSeconds"] = entry["occurrenceSeconds"]
+            if (not row["title"] or row["artist"] or type(evidence["occurrenceSeconds"]) is not int
+                    or evidence["occurrenceSeconds"] < 0):
+                raise ValueError(f"source evidence is not tied to an uncredited song: {target_id}")
+        if row["outcome"] not in allowed or row.get("track_id") != target.get("track_id"):
             raise ValueError(f"review has an unexpected previous track: {target_id}")
         if (source["outcome"], source.get("track_id")) != ("japanese_lyric_found", reference["track_id"]) or (
             source.get("match") == "catalogue_annotation"
         ):
             raise ValueError(f"review lacks its verified source: {reference_id}")
-        evidence = {key: url_field(entry, key) for key in ("creditSource", "releaseSource")}
         proposed.append((target_id[0], row, (None, None), reference_id[0], source,
                          evidence | {"previous_track_id": row.get("track_id")}))
     return proposed
