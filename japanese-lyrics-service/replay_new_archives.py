@@ -15,7 +15,7 @@ import sys
 from catalogue import SCHEMA, identify, normalized
 from compare_ordered_matches import decision, rerank, retrieve
 from replay_archive import srt_segments
-from replay_snapshot_coverage import build_index
+from replay_snapshot_coverage import build_index, covered_identities, reference_selection
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -129,12 +129,10 @@ def run(args):
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
         imported = build_index(args.snapshot, coverage, db, credits)
-        identities = defaultdict(set)
+        _, linked = reference_selection(coverage, credits)
+        identities = covered_identities(linked)
         for row in db.execute("SELECT id,title,artist FROM works"):
             identities[normalized(row["title"]), normalized(row["artist"])].add(row["id"])
-        for (work_id, _), credit in credits.items():
-            if work_id in imported:
-                identities[normalized(credit["title"]), normalized(credit["artist"])].add(work_id)
         print(json.dumps({"indexed_works": len(imported)}), flush=True)
         cache = {}
         output = []

@@ -1,6 +1,6 @@
 """Replay archived ASR against the database-derived lyrics, with no persistent test index."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
 import argparse
 from hashlib import sha256
@@ -16,7 +16,7 @@ from replay_archive import load_archive
 from snapshot_audit import uri
 
 
-def chosen_references(report, credits=None):
+def reference_selection(report, credits=None):
     credit_aliases = {}
     for entry in (credits or {}).values():
         if not entry.get("sameArtistAlias"):
@@ -29,24 +29,56 @@ def chosen_references(report, credits=None):
         if key in credit_aliases and credit_aliases[key] != canonical:
             raise ValueError("conflicting approved artist alias")
         credit_aliases[key] = canonical
-    works, by_track, by_identity = {}, {}, {}
+    works, by_track, by_identity, linked = {}, {}, {}, {}
     for library in sorted(report["libraries"], key=lambda row: row["library"] != "culua"):
         for item in library["items"]:
             if item["outcome"] != "japanese_lyric_found":
                 continue
             identity = normalized(item["title"]), normalized(item["artist"])
-            identity = credit_aliases.get(identity, identity)
+            canonical = credit_aliases.get(identity, identity)
             track = item["track_id"]
-            existing = by_track.get(track) or by_identity.get(identity)
-            work_id = existing or (item["id"] if library["library"] == "culua" else "daily-song-list/" + item["id"])
+            catalogue_id = item["id"] if library["library"] == "culua" else "daily-song-list/" + item["id"]
+            work_id = by_track.get(track) or by_identity.get(canonical) or catalogue_id
             by_track[track] = work_id
-            by_identity[identity] = work_id
+            by_identity[canonical] = work_id
             works.setdefault(work_id, item)
+            linked[catalogue_id, track] = work_id, identity
+    return works, linked
+
+
+def chosen_references(report, credits=None):
+    works, _ = reference_selection(report, credits)
     return works
 
 
+def verified_work_credits(works, linked, credits):
+    selected = {}
+    for (catalogue_id, track), entry in (credits or {}).items():
+        alias = linked.get((catalogue_id, track))
+        if alias is None:
+            continue
+        work_id, expected = alias
+        if expected != (normalized(entry["title"]), normalized(entry["artist"])):
+            raise ValueError(f"verified credits disagree with catalogue work {catalogue_id}")
+        if track != works[work_id]["track_id"]:
+            continue
+        priority = (catalogue_id == work_id, bool(entry.get("release") and entry.get("releaseSource")))
+        previous = selected.get(work_id)
+        if previous is None or priority > previous[0]:
+            selected[work_id] = priority, entry
+    return {work_id: entry for work_id, (_, entry) in selected.items()}
+
+
+def covered_identities(linked):
+    identities = defaultdict(set)
+    for work_id, identity in linked.values():
+        identities[identity].add(work_id)
+    return identities
+
+
 def build_index(snapshot, report, target, credits=None):
-    works = chosen_references(report, credits)
+    works, linked = reference_selection(report, credits)
+    official_by_work = verified_work_credits(works, linked, credits)
     if not works:
         raise ValueError("coverage report has no verified lyrics")
     source_info = snapshot.stat()
@@ -88,14 +120,12 @@ def build_index(snapshot, report, target, credits=None):
                         raise ValueError(f"verified lyric record {lyric_id} has no usable text")
                     link = f"https://lrclib.net/api/get/{item['track_id']}"
                     work = {"id": work_id, "title": item["title"], "artist": item["artist"]}
-                    official = (credits or {}).get((work_id, item["track_id"]))
+                    official = official_by_work.get(work_id)
                     if official:
-                        if any(normalized(work[name]) != normalized(official[name]) for name in ("title", "artist")):
-                            raise ValueError(f"verified credits disagree with catalogue work {work_id}")
                         credit_source = official.get("creditSource") or official["releaseSource"]
                         work["sources"] = {"title": credit_source, "artist": credit_source}
-                        if official.get("officialTitle"):
-                            work["title"] = official["officialTitle"]
+                        work["title"] = official.get("officialTitle") or official["title"]
+                        work["artist"] = official.get("officialArtist") or official["artist"]
                         if official.get("release") and official.get("releaseSource"):
                             work["release"] = official["release"]
                             work["sources"]["release"] = official["releaseSource"]

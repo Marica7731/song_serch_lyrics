@@ -101,3 +101,5 @@ python -B -X utf8 replay_new_archives.py --snapshot <SQLite> --coverage <覆盖�
 ```powershell
 python -B -X utf8 search_snapshot_asr.py --snapshot <SQLite> --replay <已核验的回放报告> --credits <同版本署名回执> --run-root <ASR运行目录> --output <候选报告>
 ```
+
+两个歌单的条目指向同一条已核对的歌词记录时，检索索引为这条歌词保留一个作品 ID，并保留两个歌单中的曲名与署名用于判分。只给出处已核对且指向该条歌词记录的作品附上发行资料。回执可提供 `officialTitle` 或 `officialArtist` 作为正式展示字段。仅凭同名曲不会共用作品 ID；同名的不同歌手录音继续各自参与检索。

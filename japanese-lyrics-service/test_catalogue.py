@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from catalogue import SCHEMA, catalogue_status, identify, import_record
+from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
 from service import application, load_jsonl
 
 
@@ -35,6 +36,30 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
             "sources": dict.fromkeys(("title", "artist", "release"), REFERENCE) if verified else {},
         },
     }
+
+
+class SnapshotReferenceTest(unittest.TestCase):
+    def test_shared_track_keeps_catalogue_identities_and_official_credit(self):
+        entry = {"title": "同じ曲", "outcome": "japanese_lyric_found"}
+        report = {"libraries": [
+            {"library": "culua", "items": [entry | {"id": "a", "artist": "原署名", "track_id": 123}]},
+            {"library": "daily-song-list", "items": [
+                entry | {"id": "b", "artist": "別表記", "track_id": 123},
+                entry | {"id": "c", "artist": "別の歌手", "track_id": 456},
+            ]},
+        ]}
+        credit = {"title": "同じ曲", "artist": "別表記", "officialArtist": "正式歌手", "release": "正式盤",
+                  "creditSource": REFERENCE, "releaseSource": REFERENCE}
+        credits = {("daily-song-list/b", 123): credit}
+        works, linked = reference_selection(report, credits)
+        self.assertEqual(set(works), {"a", "daily-song-list/c"})
+        self.assertEqual(covered_identities(linked), {
+            ("同じ曲", "原署名"): {"a"}, ("同じ曲", "別表記"): {"a"},
+            ("同じ曲", "別の歌手"): {"daily-song-list/c"},
+        })
+        self.assertEqual(verified_work_credits(works, linked, credits), {"a": credit})
+        with self.assertRaisesRegex(ValueError, "disagree with catalogue work"):
+            verified_work_credits(works, linked, {("daily-song-list/b", 123): credit | {"artist": "別人"}})
 
 
 class CatalogueTest(unittest.TestCase):
