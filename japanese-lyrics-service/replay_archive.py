@@ -15,22 +15,32 @@ from catalogue import open_catalogue, text_field
 from evaluate import evaluate
 
 
-TIMING = re.compile(r"^\d{2,}:\d{2}:\d{2}[,.]\d{3}\s+-->\s+\d{2,}:\d{2}:\d{2}[,.]\d{3}(?:\s.*)?$")
+STAMP = r"\d{2,}:\d{2}:\d{2}[,.]\d{3}"
+TIMING = re.compile(rf"^(?P<start>{STAMP})\s+-->\s+(?P<end>{STAMP})(?:\s.*)?$")
 KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 
 
-def srt_segments(path: Path) -> list[str]:
+def srt_time(value):
+    hour, minute, second = value.replace(",", ".").split(":")
+    return int(hour) * 3600 + int(minute) * 60 + float(second)
+
+
+def timed_srt_segments(path: Path):
     blocks = re.split(r"\n\s*\n", path.read_text(encoding="utf-8-sig").strip())
     segments = []
     for block in blocks:
         lines = block.splitlines()
         for index, line in enumerate(lines):
-            if TIMING.fullmatch(line.strip()):
+            if timing := TIMING.fullmatch(line.strip()):
                 cue = " ".join(x.strip() for x in lines[index + 1:] if x.strip())
                 if KANA.search(cue):
-                    segments.append(cue)
+                    segments.append({"start": srt_time(timing["start"]), "end": srt_time(timing["end"]), "text": cue})
                 break
     return segments
+
+
+def srt_segments(path: Path) -> list[str]:
+    return [cue["text"] for cue in timed_srt_segments(path)]
 
 
 def load_archive(manifest: Path, run_root: Path, songlists: Path) -> tuple[list[dict], dict]:

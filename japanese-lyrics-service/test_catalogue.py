@@ -24,6 +24,7 @@ from replay_snapshot_coverage import covered_identities, distinct_same_work_lyri
 from review_daily_setlist import reconcile as review_setlist
 from search_snapshot_asr import lyric_body
 from service import application, load_jsonl
+from timed_lookup import identify_timed, validate_cues
 
 
 LINES = [
@@ -50,6 +51,25 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_timed_lookup_keeps_separate_confirmed_groups(self):
+        raw = [{"start": start, "end": start + 1, "text": "first" if start < 90 else "second"}
+               for start in range(0, 180, 15)]
+        cues = validate_cues(list(reversed(raw)))
+
+        def identify_window(db, segments):
+            if len(set(segments)) != 1:
+                return {"status": "needs_review"}
+            return {"status": "confirmed", "work": {"id": segments[0]},
+                    "lyric_evidence_segments": len(segments), "lyric_reference": {}}
+
+        with patch("timed_lookup.identify", side_effect=identify_window):
+            reply = identify_timed(None, cues)
+        self.assertEqual(reply["status"], "matches_found")
+        self.assertEqual([match["work"]["id"] for match in reply["matches"]], ["first", "second"])
+        self.assertEqual(reply["matches"][0]["start"], 0)
+        with self.assertRaisesRegex(ValueError, "invalid_segment_times"):
+            validate_cues([{"start": 18, "end": 8, "text": "invalid"}])
+
     def test_reviewed_lyric_variant_requires_substantial_shared_text(self):
         primary = "".join(chr(0x4E00 + index) for index in range(160))
         different = "".join(chr(0x5000 + index) for index in range(170))

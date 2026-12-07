@@ -13,6 +13,7 @@ import sys
 from wsgiref.simple_server import make_server
 
 from catalogue import SCHEMA, catalogue_status, identify, import_record, open_catalogue
+from timed_lookup import identify_timed, validate_cues
 
 
 MAX_QUERY_BYTES = 128 * 1024
@@ -79,21 +80,34 @@ def application_with_catalogue(open_session):
             payload = json.loads(environ["wsgi.input"].read(size))
         except (ValueError, UnicodeError, RecursionError):
             return reply(start_response, "400 Bad Request", {"error": "invalid_json"})
-        segments = payload.get("segments") if isinstance(payload, dict) else None
-        if not isinstance(segments, list) or not segments or any(
-            not isinstance(segment, str) for segment in segments
-        ):
-            return reply(start_response, "400 Bad Request", {"error": "segments_must_be_text_array"})
+        cues = None
+        if isinstance(payload, dict) and "timed_segments" in payload:
+            if "segments" in payload:
+                return reply(start_response, "400 Bad Request", {"error": "provide_one_asr_input"})
+            try:
+                cues = validate_cues(payload["timed_segments"])
+            except ValueError as error:
+                return reply(start_response, "400 Bad Request", {"error": str(error)})
+            segments = [text for _, _, text in cues]
+        else:
+            segments = payload.get("segments") if isinstance(payload, dict) else None
+            if not isinstance(segments, list) or not segments or any(
+                not isinstance(segment, str) for segment in segments
+            ):
+                return reply(start_response, "400 Bad Request", {"error": "segments_must_be_text_array"})
         include_handoff = payload.get("include_web_handoff", False)
         if not isinstance(include_handoff, bool):
             return reply(start_response, "400 Bad Request", {"error": "include_web_handoff_must_be_boolean"})
         try:
             with open_session() as db, db:
                 db.execute("BEGIN")
-                result = identify(db, segments, include_review_candidates=include_handoff)
+                result = identify_timed(db, cues) if cues else identify(db, segments, include_review_candidates=include_handoff)
         except sqlite3.Error:
             return reply(start_response, "503 Service Unavailable", {"error": "catalogue_unavailable"})
-        if include_handoff and result["status"] != "confirmed" and any(map(str.strip, segments)):
+        complete = result["status"] == "confirmed" or (
+            bool(result.get("matches")) and all(match["status"] == "confirmed" for match in result["matches"])
+        )
+        if include_handoff and not complete and any(map(str.strip, segments)):
             result["handoff"] = web_search_handoff(segments, result)
         return reply(start_response, "200 OK", result)
     return app
