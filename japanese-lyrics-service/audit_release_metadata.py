@@ -21,7 +21,7 @@ LOOKUP = "https://itunes.apple.com/lookup"
 def storefront(albums, country, language):
     tracks = {}
     confirmed = {}
-    for batch in shards(sorted(albums), 5):
+    for batch in shards(sorted(albums), 8):
         query = urlencode({"id": ",".join(map(str, batch)), "entity": "song",
                            "country": country, "lang": language, "limit": 200})
         request = Request(f"{LOOKUP}?{query}", headers={"Accept": "application/json"})
@@ -36,7 +36,7 @@ def storefront(albums, country, language):
             if row.get("wrapperType") == "collection" and row.get("collectionType") == "Album":
                 confirmed[album] = row["artistId"], row["trackCount"]
             elif row.get("wrapperType") == "track" and row.get("kind") == "song":
-                track_id = row["trackId"]
+                track_id = album, row["trackId"]
                 if track_id in tracks:
                     raise ValueError(f"duplicate iTunes track {track_id} in {country}")
                 tracks[track_id] = row
@@ -47,9 +47,12 @@ def tracklist(albums):
     jp_albums, jp = storefront(albums, "jp", "ja_jp")
     us_albums, us = storefront(albums, "us", "en_us")
     counts = Counter()
+    jp_counts = Counter(row["collectionId"] for row in jp.values())
+    us_counts = Counter(row["collectionId"] for row in us.values())
     for collection in jp_albums:
         counts["japanese_store_albums"] += 1
         counts["paired_store_albums"] += jp_albums[collection] == us_albums.get(collection)
+        counts["fully_enumerated_store_albums"] += jp_counts[collection] == us_counts[collection] == jp_albums[collection][1]
     shared_fields = ("trackId", "collectionId", "artistId", "discNumber", "trackNumber", "trackTimeMillis")
     pairs = defaultdict(list)
     for track, japanese in jp.items():
@@ -170,11 +173,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("snapshot", "baseline", "review", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--album", type=int, required=True, action="append")
+    parser.add_argument("--album", type=int, action="append", default=[])
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output already exists")
-    result = reconcile(args.snapshot, args.baseline, args.review, set(args.album))
+    albums = set(args.album)
+    if args.manifest:
+        document = json.loads(args.manifest.read_bytes())
+        albums.update(row["collectionId"] for row in document["albums"])
+    if not albums or any(type(album) is not int or album <= 0 for album in albums):
+        parser.error("supply positive collection IDs using --album or --manifest")
+    result = reconcile(args.snapshot, args.baseline, args.review, albums)
+    if args.manifest:
+        result["release_metadata_pass"]["manifest_sha256"] = sha256(args.manifest.read_bytes()).hexdigest()
     with args.output.open("x", encoding="utf-8") as destination:
         json.dump(result, destination, ensure_ascii=False, indent=2)
         destination.write("\n")

@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 
-from catalogue import SCHEMA, import_record, normalized, shards
+from catalogue import SCHEMA, import_record, normalized, shards, url_field
 from evaluate import evaluate
 from replay_archive import load_archive
 from snapshot_audit import uri
@@ -70,10 +70,22 @@ def verified_work_credits(works, linked, credits):
     return {work_id: entry for work_id, (_, entry) in selected.items()}
 
 
-def covered_identities(linked):
+def covered_identities(linked, credits=None):
     identities = defaultdict(set)
     for work_id, identity in linked.values():
         identities[identity].add(work_id)
+    for key, entry in (credits or {}).items():
+        if key not in linked or not entry.get("archiveArtistAliases"):
+            continue
+        work_id, identity = linked[key]
+        if identity != (normalized(entry["title"]), normalized(entry["artist"])):
+            raise ValueError("archive artist alias belongs to a different work")
+        for alias in entry["archiveArtistAliases"]:
+            url_field(alias, "source")
+            variant = normalized(alias["artist"])
+            if not variant:
+                raise ValueError("archive artist alias is empty")
+            identities[identity[0], variant].add(work_id)
     return identities
 
 

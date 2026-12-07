@@ -124,13 +124,14 @@ def run(args):
         raise ValueError("no unique new archived ASR events")
     print(json.dumps({"start": "new_archive_replay", "admission": counts}), flush=True)
     results = defaultdict(Counter)
+    endpoint_results = Counter()
     with closing(sqlite3.connect(":memory:")) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
         imported = build_index(args.snapshot, coverage, db, credits)
         _, linked = reference_selection(coverage, credits)
-        identities = covered_identities(linked)
+        identities = covered_identities(linked, credits)
         for row in db.execute("SELECT id,title,artist FROM works"):
             identities[normalized(row["title"]), normalized(row["artist"])].add(row["id"])
         print(json.dumps({"indexed_works": len(imported)}), flush=True)
@@ -141,6 +142,16 @@ def run(args):
             segments = case.pop("segments")
             case.pop("identity")
             baseline = identify(db, segments)
+            returned = baseline.get("work", {})
+            endpoint_results[baseline["status"]] += 1
+            if baseline["status"] == "confirmed":
+                if not all(returned.get(field) and returned.get("sources", {}).get(field)
+                           for field in ("title", "artist", "release")):
+                    raise ValueError("confirmed response is missing official metadata")
+                if returned["id"] in answer and len(answer) == 1:
+                    endpoint_results["confirmed_correct_catalogue_work"] += 1
+                else:
+                    endpoint_results["confirmed_work_without_exact_songlist_match"] += 1
             query = "".join(map(normalized, segments))
             ranked = rerank(db, query, retrieve(db, query, len(imported)), cache)
             candidates = {
@@ -167,13 +178,14 @@ def run(args):
             output.append(case | {
                 "reference_state": answer_state, "expected_exact_ids": sorted(answer),
                 "candidates": candidates, "top_candidate_ids": [work for work, _ in ranked[:3]],
+                "endpoint": {"status": baseline["status"], "work": returned},
             })
     return {
         "archive_inputs": [{"run": Path(run).name, "file": Path(md).name, "sha256": digest(Path(md))}
                            for run, md in args.archive],
         "coverage_sha256": digest(args.coverage), "credits_sha256": digest(args.credits),
         "previous_archive_sha256": digest(args.previous), "indexed_works": len(imported),
-        "admission": counts, "results": dict(results), "cases": output,
+        "admission": counts, "results": dict(results), "endpoint_results": endpoint_results, "cases": output,
     }
 
 

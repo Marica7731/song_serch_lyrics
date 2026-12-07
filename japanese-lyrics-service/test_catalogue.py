@@ -73,6 +73,11 @@ class SnapshotReferenceTest(unittest.TestCase):
             ("同じ曲", "別の歌手"): {"daily-song-list/c"},
         })
         self.assertEqual(verified_work_credits(works, linked, credits), {"a": credit})
+        alternative = credit | {"archiveArtistAliases": [{"artist": "归档署名", "source": REFERENCE}]}
+        identities = covered_identities(linked, {("daily-song-list/b", 123): alternative})
+        self.assertEqual(identities["同じ曲", "归档署名"], {"a"})
+        unrelated = covered_identities(linked, {("daily-song-list/b", 456): alternative})
+        self.assertNotIn(("同じ曲", "归档署名"), unrelated)
         with self.assertRaisesRegex(ValueError, "disagree with catalogue work"):
             verified_work_credits(works, linked, {("daily-song-list/b", 123): credit | {"artist": "別人"}})
 
