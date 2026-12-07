@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
-from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, split_annotation
+from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
 from audit_release_metadata import release_candidates
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
@@ -44,6 +44,21 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_reviewed_recording_link_rejects_a_stale_reference(self):
+        target = {"library": "culua", "id": "a", "title": "歌", "artist": "歌手"}
+        reference = {"library": "daily-song-list", "id": "b", "title": "歌", "artist": "別署名", "track_id": 12}
+        groups = [
+            {"library": "culua", "items": [target | {"outcome": "artist_not_matched"}]},
+            {"library": "daily-song-list", "items": [reference | {"outcome": "japanese_lyric_found"}]},
+        ]
+        review = {"target": target, "reference": reference, "creditSource": REFERENCE, "releaseSource": REFERENCE}
+        [link] = reviewed_links(groups, [review])
+        self.assertEqual(link[4]["track_id"], 12)
+        self.assertEqual(link[5]["releaseSource"], REFERENCE)
+        groups[1]["items"][0]["track_id"] = 13
+        with self.assertRaisesRegex(ValueError, "lacks its verified source"):
+            reviewed_links(groups, [review])
+
     def test_catalogue_note_inherits_lyrics_without_replacing_canonical_artist(self):
         self.assertEqual(annotated_credit("歌手ｻﾝ"), ("歌手", "サン"))
         self.assertEqual(annotated_credit("歌手 ※JOYSOUND"), ("歌手", "※JOYSOUND"))

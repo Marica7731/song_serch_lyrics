@@ -135,3 +135,5 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 ```powershell
 python -B -X utf8 audit_catalogue_annotations.py --snapshot <SQLite> --baseline <已有覆盖报告> --output <附备注关联的覆盖报告>
 ```
+
+已经用发行页逐首核对的作品可用 `--reviewed-links <回执 JSON>` 应用。数组中的每条回执包含 `target`、`reference`、`creditSource` 和 `releaseSource`。两边记录原目录名、条目 ID、曲名和署名，且参考一侧必须记录已核对的 `track_id`。更换已有歌词来源时，目标一侧也需记录原 `track_id`。报告分别计数新增覆盖和更换来源，保留原歌单字段以及核对依据。翻唱发行的署名和专辑可记录在证据中，索引使用经核对的参考版本。

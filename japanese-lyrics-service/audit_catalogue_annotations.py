@@ -11,6 +11,7 @@ import sqlite3
 import unicodedata
 
 from audit_local_coverage import classify_lyrics, identity
+from catalogue import url_field
 from snapshot_audit import uri
 
 
@@ -37,7 +38,36 @@ def annotated_credit(artist):
     return split_annotation(artist, CREDIT_ANNOTATION)
 
 
-def reconcile(snapshot, baseline):
+def reviewed_links(groups, reviews):
+    by_id = {(group["library"], row["id"]): row for group in groups for row in group["items"]}
+    targets = {(entry["target"]["library"], entry["target"]["id"]) for entry in reviews}
+    if len(targets) != len(reviews):
+        raise ValueError("multiple reviews for the same catalogue entry")
+    proposed = []
+    for entry in reviews:
+        target, reference = (entry[key] for key in ("target", "reference"))
+        target_id = target["library"], target["id"]
+        reference_id = reference["library"], reference["id"]
+        row, source = by_id[target_id], by_id[reference_id]
+        if reference_id in targets or any(
+            expected[field] != actual[field]
+            for expected, actual in ((target, row), (reference, source))
+            for field in ("title", "artist")
+        ):
+            raise ValueError(f"review disagrees with catalogue entry {target_id}")
+        if row["outcome"] not in ELIGIBLE | {"japanese_lyric_found"} or row.get("track_id") != target.get("track_id"):
+            raise ValueError(f"review has an unexpected previous track: {target_id}")
+        if (source["outcome"], source.get("track_id")) != ("japanese_lyric_found", reference["track_id"]) or (
+            source.get("match") == "catalogue_annotation"
+        ):
+            raise ValueError(f"review lacks its verified source: {reference_id}")
+        evidence = {key: url_field(entry, key) for key in ("creditSource", "releaseSource")}
+        proposed.append((target_id[0], row, (None, None), reference_id[0], source,
+                         evidence | {"previous_track_id": row.get("track_id")}))
+    return proposed
+
+
+def reconcile(snapshot, baseline, reviews=None):
     raw = baseline.read_bytes()
     report = json.loads(raw)
     info = snapshot.stat()
@@ -51,7 +81,7 @@ def reconcile(snapshot, baseline):
             if row["outcome"] == "japanese_lyric_found" and row.get("match") != "catalogue_annotation":
                 key = identity(row["title"], row["artist"])
                 references[key].setdefault(row["track_id"], (group["library"], row))
-    proposed = []
+    proposed = reviewed_links(report["libraries"], reviews) if reviews is not None else []
     outcomes = Counter()
     for group in report["libraries"]:
         rows = group["items"]
@@ -59,7 +89,7 @@ def reconcile(snapshot, baseline):
             raise ValueError("baseline catalogue does not have the declared denominator")
         multiplicity = Counter(identity(row["title"], row["artist"]) for row in rows)
         for row in rows:
-            if row["outcome"] not in ELIGIBLE or multiplicity[identity(row["title"], row["artist"])] != 1:
+            if reviews is not None or row["outcome"] not in ELIGIBLE or multiplicity[identity(row["title"], row["artist"])] != 1:
                 continue
             title_note = split_annotation(row["title"], TITLE_ANNOTATION)
             artist_note = annotated_credit(row["artist"])
@@ -72,28 +102,29 @@ def reconcile(snapshot, baseline):
                 outcomes["no_unique_existing_reference"] += 1
                 continue
             source_library, source = next(iter(candidates.values()))
-            proposed.append((group["library"], row, (title_marker, artist_marker), source_library, source))
+            proposed.append((group["library"], row, (title_marker, artist_marker), source_library, source, {}))
     if not proposed:
         raise ValueError("no catalogue annotations resolve to unique lyric references")
     with closing(sqlite3.connect(uri(snapshot), uri=True)) as db:
-        verified = classify_lyrics(db, {source["lyric_id"] for _, _, _, _, source in proposed})
-    if any(verified.get(source["lyric_id"]) != source["lyrics_format"] for _, _, _, _, source in proposed):
+        verified = classify_lyrics(db, {source["lyric_id"] for _, _, _, _, source, _ in proposed})
+    if any(verified.get(source["lyric_id"]) != source["lyrics_format"] for _, _, _, _, source, _ in proposed):
         raise ValueError("a linked lyric record did not pass the Japanese evidence readback")
     after = snapshot.stat()
     if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
         raise ValueError("snapshot changed during the audit")
     changes = []
-    for library, row, markers, source_library, source in proposed:
+    for library, row, markers, source_library, source, evidence in proposed:
         title_marker, artist_marker = markers
         basis = {"library": source_library, "id": source["id"], "title": source["title"], "artist": source["artist"],
-                 "title_annotation": title_marker, "artist_annotation": artist_marker}
+                 "title_annotation": title_marker, "artist_annotation": artist_marker} | evidence
         changes.append({"library": library, "id": row["id"], "before": row["outcome"], "track_id": source["track_id"],
                         "basis": basis})
+        delta = "relinked" if row["outcome"] == "japanese_lyric_found" else "added"
         row.update({name: source[name] for name in ("track_id", "lyric_id", "lyrics_format")})
         row["outcome"] = "japanese_lyric_found"
         row["match"] = "catalogue_annotation"
         row["annotation_basis"] = basis
-        outcomes[library + "/added"] += 1
+        outcomes[library + "/" + delta] += 1
     for group in report["libraries"]:
         group["counts"] = Counter(row["outcome"] for row in group["items"])
     report["catalogue_annotation_review"] = {"baseline_sha256": sha256(raw).hexdigest(),
@@ -105,8 +136,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("snapshot", "baseline", "output"):
         parser.add_argument(f"--{field}", type=Path, required=True)
+    parser.add_argument("--reviewed-links", type=Path)
     args = parser.parse_args()
-    result = reconcile(args.snapshot, args.baseline)
+    reviews = json.loads(args.reviewed_links.read_bytes()) if args.reviewed_links else None
+    result = reconcile(args.snapshot, args.baseline, reviews)
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(result, output, ensure_ascii=False, separators=(",", ":"))
         output.write("\n")
