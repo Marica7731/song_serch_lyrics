@@ -129,3 +129,9 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 请求带上 `include_web_handoff: true` 时，歌词证据不足的结果可以携带至多三个本地候选及歌词来源。作品已匹配但缺少正式署名或发行资料时，交接提示词会保留已匹配的作品和待核字段。候选只供复核，自动确认所需的证据保持原门槛。归档报告另外统计拒识样本的正确作品是否出现在这些候选中。
 
 完整归档回放可追加 `--include-review-candidates`。报告为拒识片段单独统计有候选、定稿作品在候选中，以及定稿作品排第一的数量。自动确认与候选覆盖分别计算。
+
+`audit_catalogue_annotations.py` 核对歌单署名尾部的点歌或演唱备注，例如 `※JOYSOUND`、`ｻﾝ` 和 `（2回目）`。程序以原曲名和去掉备注后的署名找已有覆盖记录，只有唯一的参考歌词通过回读才关联。覆盖报告保留原曲目 ID、原始署名、分母和逐条来源。检索索引复用原作品及其正式署名，原唱和客演等发行署名继续按原始证据核对。
+
+```powershell
+python -B -X utf8 audit_catalogue_annotations.py --snapshot <SQLite> --baseline <已有覆盖报告> --output <附备注关联的覆盖报告>
+```

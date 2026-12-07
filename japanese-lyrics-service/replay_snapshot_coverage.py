@@ -30,19 +30,29 @@ def reference_selection(report, credits=None):
             raise ValueError("conflicting approved artist alias")
         credit_aliases[key] = canonical
     works, by_track, by_identity, linked = {}, {}, {}, {}
+    annotations = []
     for library in sorted(report["libraries"], key=lambda row: row["library"] != "culua"):
         for item in library["items"]:
             if item["outcome"] != "japanese_lyric_found":
                 continue
             identity = normalized(item["title"]), normalized(item["artist"])
-            canonical = credit_aliases.get(identity, identity)
             track = item["track_id"]
             catalogue_id = item["id"] if library["library"] == "culua" else "daily-song-list/" + item["id"]
+            if item.get("match") == "catalogue_annotation":
+                annotations.append((catalogue_id, identity, track, item["annotation_basis"]))
+                continue
+            canonical = credit_aliases.get(identity, identity)
             work_id = by_track.get(track) or by_identity.get(canonical) or catalogue_id
             by_track[track] = work_id
             by_identity[canonical] = work_id
             works.setdefault(work_id, item)
             linked[catalogue_id, track] = work_id, identity
+    for catalogue_id, identity, track, basis in annotations:
+        source_id = basis["id"] if basis["library"] == "culua" else "daily-song-list/" + basis["id"]
+        source = linked.get((source_id, track))
+        if source is None or source[1] != (identity[0], normalized(basis["artist"])):
+            raise ValueError(f"catalogue annotation lacks its verified source: {catalogue_id}")
+        linked[catalogue_id, track] = source[0], identity
     return works, linked
 
 

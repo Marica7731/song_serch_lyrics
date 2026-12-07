@@ -12,6 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
+from audit_catalogue_annotations import annotated_credit
 from audit_release_metadata import release_candidates
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
@@ -43,6 +44,24 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_catalogue_note_inherits_lyrics_without_replacing_canonical_artist(self):
+        self.assertEqual(annotated_credit("歌手ｻﾝ"), ("歌手", "サン"))
+        self.assertEqual(annotated_credit("歌手 ※JOYSOUND"), ("歌手", "※JOYSOUND"))
+        self.assertIsNone(annotated_credit("※JOYSOUND"))
+        self.assertIsNone(annotated_credit("歌手 feat. 初音ミク"))
+        self.assertIsNone(annotated_credit("歌手（TVサイズ）"))
+        original = {"id": "a", "title": "曲名", "artist": "歌手", "outcome": "japanese_lyric_found", "track_id": 12}
+        annotated = original | {"id": "b", "artist": "歌手 ※JOYSOUND", "match": "catalogue_annotation",
+                                "annotation_basis": {"library": "culua", "id": "a", "artist": "歌手"}}
+        libraries = [{"library": "daily-song-list", "items": [annotated]}, {"library": "culua", "items": [original]}]
+        works, linked = reference_selection({"libraries": libraries})
+        self.assertEqual(works, {"a": original})
+        self.assertEqual(linked[("daily-song-list/b", 12)][0], "a")
+        annotated["annotation_basis"]["id"] = "missing"
+        with self.assertRaisesRegex(ValueError, "lacks its verified source"):
+            reference_selection({"libraries": libraries})
+
+
     def test_japanese_yaml_header_does_not_count_as_lyrics(self):
         document = "metadata:\n  title: なつのうた\nplain: summer is here\n"
         self.assertIsNone(lyric_body("summer is here", None, document))
