@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
-from audit_karent_releases import indexed_artist_keys
+from audit_karent_releases import approved_names, credited_names, indexed_artist_keys
 from audit_local_coverage import candidate_index
 from audit_published_asr import prompt_ranges, reviewed_identities
 from audit_release_metadata import merge_archive_credits, release_candidates, same_work_reference
@@ -50,6 +50,19 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_reviewed_producer_alias_retains_an_explicit_vocal_credit(self):
+        aliases = approved_names({"artists": [
+            {"name": "制作者", "aliases": ["Producer"], "source": REFERENCE},
+        ]})
+        names, source = credited_names("Producer", "初音ミク", aliases)
+        self.assertEqual(names, {"制作者", "Producer", "制作者 feat. 初音ミク", "Producer feat. 初音ミク"})
+        self.assertEqual(source, REFERENCE)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            approved_names({"artists": [
+                {"name": "制作者", "aliases": ["Producer"], "source": REFERENCE},
+                {"name": "別の作家", "aliases": ["producer"], "source": REFERENCE},
+            ]})
+
     def test_one_verified_reference_can_cover_multiple_catalogue_credits(self):
         self.assertEqual(indexed_artist_keys("DECO*27"), {"deco*27", "deco 27"})
         with sqlite3.connect(":memory:") as db:
