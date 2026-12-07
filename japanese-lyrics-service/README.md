@@ -103,3 +103,9 @@ python -B -X utf8 search_snapshot_asr.py --snapshot <SQLite> --replay <已核验
 ```
 
 两个歌单的条目指向同一条已核对的歌词记录时，检索索引为这条歌词保留一个作品 ID，并保留两个歌单中的曲名与署名用于判分。只给出处已核对且指向该条歌词记录的作品附上发行资料。回执可提供 `officialTitle` 或 `officialArtist` 作为正式展示字段。仅凭同名曲不会共用作品 ID；同名的不同歌手录音继续各自参与检索。
+
+`audit_artist_aliases.py` 使用艺人或发行方已证实的跨语言署名补齐歌词来源。输入清单的 `artists` 每项包含 `name`、`aliases` 和 `source`。程序通过快照现有的歌手字段索引查已核实的署名，只接受原歌单里的同名曲目和可读的日语歌词。多条候选的歌词内容明显冲突时，保留原缺口。输出作为新增的别名回执，可交给覆盖审计的增量入口。艺人资料只确认证据覆盖到的歌手署名，正式曲名与发行盘仍需对应的发行资料。
+
+```powershell
+python -B -X utf8 audit_artist_aliases.py --snapshot <SQLite> --baseline <原覆盖报告> --review <原别名回执> --profiles <已核实的艺人资料> --output <新别名回执>
+```

@@ -36,11 +36,14 @@ def load_inputs(inventory_path, aliases_path):
         if review.get("provider") != "lrclib" or review.get("inventory") != inventory_path.name:
             raise ValueError("alias review does not match this inventory")
         for row in review["items"]:
-            if not (row.get("creditSource") or row.get("releaseSource")):
-                raise ValueError("alias requires an approved source")
             title, artist = identity(row["title"], row["artist"])
             alt = normalized(row["referenceArtist"])
             reference_title = normalized(row.get("referenceTitle") or row["title"])
+            if row.get("verification") == "official_artist_alias_and_exact_title":
+                if not row.get("artistAliasSource") or reference_title != title or not all((title, artist, alt)):
+                    raise ValueError("artist profile evidence requires the exact song title")
+            elif not (row.get("creditSource") or row.get("releaseSource")):
+                raise ValueError("alias requires an approved source")
             aliases[int(row["referenceId"])][(reference_title, alt)] = (title, artist)
     return libraries, aliases, hashlib.sha256(raw).hexdigest()
 

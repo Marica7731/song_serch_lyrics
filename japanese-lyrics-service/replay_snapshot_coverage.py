@@ -62,7 +62,8 @@ def verified_work_credits(works, linked, credits):
             raise ValueError(f"verified credits disagree with catalogue work {catalogue_id}")
         if track != works[work_id]["track_id"]:
             continue
-        priority = (catalogue_id == work_id, bool(entry.get("release") and entry.get("releaseSource")))
+        priority = (entry.get("verification") != "official_artist_alias_and_exact_title",
+                    catalogue_id == work_id, bool(entry.get("release") and entry.get("releaseSource")))
         previous = selected.get(work_id)
         if previous is None or priority > previous[0]:
             selected[work_id] = priority, entry
@@ -121,7 +122,10 @@ def build_index(snapshot, report, target, credits=None):
                     link = f"https://lrclib.net/api/get/{item['track_id']}"
                     work = {"id": work_id, "title": item["title"], "artist": item["artist"]}
                     official = official_by_work.get(work_id)
-                    if official:
+                    if official and official.get("verification") == "official_artist_alias_and_exact_title":
+                        work["artist"] = official.get("officialArtist") or official["artist"]
+                        work["sources"] = {"artist": official["artistAliasSource"]}
+                    elif official:
                         credit_source = official.get("creditSource") or official["releaseSource"]
                         work["sources"] = {"title": credit_source, "artist": credit_source}
                         work["title"] = official.get("officialTitle") or official["title"]
