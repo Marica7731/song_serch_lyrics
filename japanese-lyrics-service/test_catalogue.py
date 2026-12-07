@@ -14,9 +14,10 @@ from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
 from audit_published_asr import prompt_ranges, reviewed_identities
-from audit_release_metadata import release_candidates, same_work_reference
+from audit_release_metadata import merge_archive_credits, release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from compare_ordered_matches import approximate_decision
+from discover_release_albums import approved_artist
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
 from review_daily_setlist import reconcile as review_setlist
 from search_snapshot_asr import lyric_body
@@ -47,6 +48,25 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_release_merge_keeps_existing_attribution_and_limits_new_credits_to_the_current_pass(self):
+        shared = {"inventory": "inventory.json", "provider": "lrclib"}
+        prior = {"workId": "a", "referenceId": 1, "releaseSource": "https://example.com/old"}
+        candidate = {"workId": "b", "referenceId": 2, "itunesCollectionId": 101, "releaseSource": REFERENCE}
+        archive = shared | {"items": [prior, {"workId": "b", "referenceId": 2, "archiveArtistAliases": ["旧名"]}]}
+        reviewed = shared | {"release_metadata_pass": {"collection_ids": [101]}, "items": [
+            prior | {"itunesCollectionId": 101, "releaseSource": REFERENCE}, candidate,
+            candidate | {"workId": "c", "referenceId": 3, "itunesCollectionId": 102},
+        ]}
+        merged = merge_archive_credits(archive, reviewed)
+        self.assertEqual(merged["items"], [prior, candidate | {"archiveArtistAliases": ["旧名"]}])
+        self.assertEqual(merged["release_metadata_merge"], {"completed": 1})
+
+    def test_approved_apple_artist_page_requires_the_exact_artist_id(self):
+        approved = {"artistName": "Ado", "artistId": 1492604670,
+                    "source": "https://music.apple.com/us/artist/ado/1492604670"}
+        self.assertEqual(approved_artist(approved), 1492604670)
+        with self.assertRaisesRegex(ValueError, "matching its ID"):
+            approved_artist(approved | {"artistId": 10})
     def test_archived_alias_requires_a_single_reviewed_lyric_reference(self):
         response = {"title": "曲名", "artist": "歌手", "outcome": "japanese_lyric_found", "track_id": 1}
         small = {"library": "culua", "items": [response | {"id": "a"}]}

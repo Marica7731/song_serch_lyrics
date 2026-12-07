@@ -130,6 +130,10 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 
 `discover_release_albums.py --artist <署名> --output <发行清单>` 可按明确的艺人署名核对日本区发行 ID。可重复传 `--artist`，并使用 `--exclude-manifest` 排除已经处理的专辑；输出可供发行核对脚本的 `--manifest` 参数复用。
 
+搜索返回同名艺人时，可用 `--approved-artists <已核对的艺人页清单>` 指定艺人。JSON 的 `artists` 每项填写 `artistName`、`artistId` 和 Apple Music 艺人页 `source`，需要时附上已经核对的 `storeNames`。程序回读艺人 ID 和站内署名后才收录发行候选。
+
+运行 `audit_release_metadata.py` 时可同时提供 `--archive-credits <已有回放署名回执>` 和 `--archive-output <新回放署名回执>`。新回执合并当次已校验的发行资料，保留已核实的发行出处及归档署名。
+
 批量核对已选的专辑清单时，可传 `--manifest <专辑清单.json>`，读取 `albums` 中的 `collectionId`。报告记录清单摘要、两地曲表读齐的专辑数和实际配对的录音数。归档回放另保存正常检索入口实际返回的结果及出处，用 `endpoint_results` 查看同时返回曲名、歌手和发行资料的样本。归档定稿用于核对作品身份，发行字段以随响应返回的来源复核。
 
 归档旧署名可写入对应歌词记录回执的 `archiveArtistAliases`，每一项提供 `artist` 和 `source`。这个关联只应用于已核对的该首曲和该条歌词记录，正式返回仍使用已核实的展示署名。

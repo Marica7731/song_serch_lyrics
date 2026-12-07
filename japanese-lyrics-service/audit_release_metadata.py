@@ -201,6 +201,36 @@ def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False, allo
     }}
 
 
+def merge_archive_credits(archive, reviewed):
+    if archive.get("inventory") != reviewed.get("inventory") or (
+        archive.get("provider"), reviewed.get("provider")
+    ) != ("lrclib", "lrclib"):
+        raise ValueError("archive credits belong to another inventory or provider")
+    work_items = {(row["workId"], row["referenceId"]): row for row in archive["items"]}
+    if len(work_items) != len(archive["items"]):
+        raise ValueError("archive credits repeat a work and lyric reference")
+    release_pass = reviewed["release_metadata_pass"]
+    albums = set(release_pass["collection_ids"])
+    counts = Counter()
+    for row in reviewed["items"]:
+        if row.get("itunesCollectionId") not in albums or not row.get("releaseSource"):
+            continue
+        key = row["workId"], row["referenceId"]
+        previous = work_items.get(key)
+        if previous and previous.get("releaseSource"):
+            continue
+        work_items[key] = (previous or {}) | row
+        counts["completed" if previous else "added"] += 1
+    return archive | {"items": list(work_items.values()), "release_metadata_pass": release_pass,
+                      "release_metadata_merge": counts}
+
+
+def write_json(path, result):
+    with path.open("x", encoding="utf-8") as destination:
+        json.dump(result, destination, ensure_ascii=False, indent=2)
+        destination.write("\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("snapshot", "baseline", "review", "output"):
@@ -209,9 +239,15 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--japanese-only", action="store_true")
     parser.add_argument("--allow-equivalent-lyrics", action="store_true")
+    parser.add_argument("--archive-credits", type=Path)
+    parser.add_argument("--archive-output", type=Path)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output already exists")
+    if bool(args.archive_credits) != bool(args.archive_output) or (
+        args.archive_output and (args.archive_output.exists() or args.archive_output.resolve() == args.output.resolve())
+    ):
+        parser.error("provide both archive paths and use separate new outputs")
     albums = set(args.album)
     if args.manifest:
         document = json.loads(args.manifest.read_bytes())
@@ -222,9 +258,10 @@ def main():
                        allow_equivalent_lyrics=args.allow_equivalent_lyrics)
     if args.manifest:
         result["release_metadata_pass"]["manifest_sha256"] = sha256(args.manifest.read_bytes()).hexdigest()
-    with args.output.open("x", encoding="utf-8") as destination:
-        json.dump(result, destination, ensure_ascii=False, indent=2)
-        destination.write("\n")
+    if args.archive_credits:
+        archive = merge_archive_credits(json.loads(args.archive_credits.read_bytes()), result)
+        write_json(args.archive_output, archive)
+    write_json(args.output, result)
     print(json.dumps({"complete": "release_metadata", **result["release_metadata_pass"]}, ensure_ascii=False))
 
 
