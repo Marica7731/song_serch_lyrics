@@ -109,3 +109,11 @@ python -B -X utf8 search_snapshot_asr.py --snapshot <SQLite> --replay <已核验
 ```powershell
 python -B -X utf8 audit_artist_aliases.py --snapshot <SQLite> --baseline <原覆盖报告> --review <原别名回执> --profiles <已核实的艺人资料> --output <新别名回执>
 ```
+
+`audit_release_metadata.py` 用指定的 iTunes 专辑 ID 获取日、美两地的歌曲发行资料。只有两地返回同一录音 ID、专辑 ID、演唱者 ID、碟轨位置和时长时才使用两种曲名。本地歌词须对上这组曲名、歌手、发行盘及录音时长。对已有歌词的条目，只有当前引用的歌词记录本身通过核对才补正式发行资料。报告记录缺失、歧义和新增的来源链接。
+
+```powershell
+python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原覆盖报告> --review <原别名回执> --album <iTunes专辑ID> --output <新版回执>
+```
+
+可重复传入 `--album`。生成回执后，通过覆盖审计的增量入口统计新增歌词覆盖。

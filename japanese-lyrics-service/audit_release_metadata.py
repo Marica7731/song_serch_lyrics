@@ -1,0 +1,185 @@
+"""Match localized release metadata to verified Japanese lyrics in the existing SQLite."""
+
+import argparse
+from collections import Counter, defaultdict
+from contextlib import closing
+from hashlib import sha256
+import json
+from pathlib import Path
+import sqlite3
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+from audit_artist_aliases import compatible
+from catalogue import normalized, shards
+from search_snapshot_asr import lyric_body
+from snapshot_audit import uri
+
+LOOKUP = "https://itunes.apple.com/lookup"
+
+
+def storefront(albums, country, language):
+    tracks = {}
+    confirmed = {}
+    for batch in shards(sorted(albums), 5):
+        query = urlencode({"id": ",".join(map(str, batch)), "entity": "song",
+                           "country": country, "lang": language, "limit": 200})
+        request = Request(f"{LOOKUP}?{query}", headers={"Accept": "application/json"})
+        with urlopen(request, timeout=20) as response:
+            data = json.load(response)
+        if data["resultCount"] != len(data["results"]):
+            raise ValueError(f"incomplete iTunes {country} response")
+        for row in data["results"]:
+            album = row.get("collectionId")
+            if album not in batch:
+                continue
+            if row.get("wrapperType") == "collection" and row.get("collectionType") == "Album":
+                confirmed[album] = row["artistId"], row["trackCount"]
+            elif row.get("wrapperType") == "track" and row.get("kind") == "song":
+                track_id = row["trackId"]
+                if track_id in tracks:
+                    raise ValueError(f"duplicate iTunes track {track_id} in {country}")
+                tracks[track_id] = row
+    return confirmed, tracks
+
+
+def tracklist(albums):
+    jp_albums, jp = storefront(albums, "jp", "ja_jp")
+    us_albums, us = storefront(albums, "us", "en_us")
+    counts = Counter()
+    for collection in jp_albums:
+        counts["japanese_store_albums"] += 1
+        counts["paired_store_albums"] += jp_albums[collection] == us_albums.get(collection)
+    shared_fields = ("trackId", "collectionId", "artistId", "discNumber", "trackNumber", "trackTimeMillis")
+    pairs = defaultdict(list)
+    for track, japanese in jp.items():
+        english = us.get(track)
+        album = japanese["collectionId"]
+        if (not english or not jp_albums.get(album) or jp_albums[album] != us_albums.get(album)
+                or jp_albums[album][0] != japanese["artistId"]
+                or any(japanese.get(key) is None or japanese.get(key) != english.get(key) for key in shared_fields)):
+            counts["track_without_same_recording_in_both_stores"] += 1
+            continue
+        identity = normalized(japanese["trackName"]), normalized(japanese["artistName"])
+        pairs[identity].append((japanese, english))
+        counts["paired_recordings"] += 1
+    return pairs, counts
+
+
+def album_key(name):
+    for suffix in (" - single", " - ep"):
+        if name.lower().endswith(suffix):
+            name = name[:-len(suffix)]
+            break
+    return normalized(name)
+
+
+def release_candidates(japanese, english, local):
+    titles = {normalized(row["trackName"]) for row in (japanese, english)}
+    releases = {album_key(row["collectionName"]) for row in (japanese, english)}
+    artists = {normalized(row["artistName"]) for row in (japanese, english)}
+    duration = japanese["trackTimeMillis"] / 1000
+    return [row for row in local if normalized(row[2] or "") in artists and row[5] is not None
+            and normalized(row[1] or "") in titles and album_key(row[3]) in releases and abs(row[4] - duration) <= 3]
+
+
+def reconcile(snapshot, baseline, previous, albums):
+    report = json.loads(baseline.read_bytes())
+    review = json.loads(previous.read_bytes())
+    previous_sha = sha256(previous.read_bytes()).hexdigest()
+    info = snapshot.stat()
+    if (report["snapshot"], report["snapshot_bytes"], report["snapshot_mtime_ns"], report.get("aliases_sha256")) != (
+        snapshot.name, info.st_size, info.st_mtime_ns, previous_sha,
+    ):
+        raise ValueError("coverage, track review and SQLite snapshot must match")
+    tracks, counts = tracklist(albums)
+    artist_names = {row["artistName"].lower() for pairs in tracks.values() for pair in pairs for row in pair}
+    old = {(item["workId"], item["referenceId"]): item for item in review["items"]}
+    claims = defaultdict(set)
+    for item in review["items"]:
+        claims[item["referenceId"]].add((normalized(item["title"]), normalized(item["artist"])))
+    local = defaultdict(list)
+    verified_text = {}
+    updated = {}
+    with closing(sqlite3.connect(uri(snapshot), uri=True)) as db:
+        for name in sorted(artist_names):
+            for row in db.execute(
+                "SELECT id,name,artist_name,COALESCE(album_name,''),duration,last_lyrics_id "
+                "FROM tracks WHERE artist_name_lower=? AND duration IS NOT NULL", (name,),
+            ):
+                local[normalized(row[1] or "")].append(row)
+        for lib in report["libraries"]:
+            multiplicity = Counter((normalized(row["title"]), normalized(row["artist"])) for row in lib["items"])
+            for target in lib["items"]:
+                key = normalized(target["title"]), normalized(target["artist"])
+                if multiplicity[key] != 1 or key not in tracks:
+                    continue
+                current = target.get("track_id")
+                work_id = target["id"] if lib["library"] == "culua" else "daily-song-list/" + target["id"]
+                if current and old.get((work_id, current), {}).get("releaseSource"):
+                    continue
+                matches = {}
+                for jp, us in tracks[key]:
+                    indexed = [row for title in {normalized(jp["trackName"]), normalized(us["trackName"])}
+                               for row in local.get(title, ())]
+                    for track in release_candidates(jp, us, indexed):
+                        if (current and track[0] != current) or (track[0] in claims and key not in claims[track[0]]):
+                            continue
+                        lyric_id = track[5]
+                        if lyric_id not in verified_text:
+                            values = db.execute(
+                                "SELECT plain_lyrics,synced_lyrics,lyricsfile FROM lyrics WHERE id=?", (lyric_id,),
+                            ).fetchone()
+                            body = lyric_body(*values) if values else None
+                            verified_text[lyric_id] = normalized(body) if body else None
+                        if verified_text[lyric_id]:
+                            matches.setdefault(track[0], (track, jp, us))
+                if not matches:
+                    counts["no_same_title_artist_release_duration_and_japanese_lyrics"] += 1
+                    continue
+                if not current and not compatible([verified_text[track[5]] for track, _, _ in matches.values()]):
+                    counts["ambiguous_lyrics"] += 1
+                    continue
+                track, jp, us = matches[min(matches)]
+                entry_key = work_id, track[0]
+                updated[entry_key] = old.get(entry_key, {}) | {
+                    "workId": work_id, "title": target["title"], "artist": target["artist"],
+                    "referenceId": track[0], "referenceTitle": track[1], "referenceArtist": track[2],
+                    "officialTitle": jp["trackName"], "officialArtist": jp["artistName"],
+                    "creditSource": f"https://music.apple.com/jp/song/{jp['trackId']}",
+                    "release": jp["collectionName"],
+                    "releaseSource": f"https://music.apple.com/jp/album/{jp['collectionId']}",
+                    "referenceAlbum": track[3], "itunesArtistId": jp["artistId"], "itunesTrackId": jp["trackId"],
+                    "itunesCollectionId": jp["collectionId"], "localizedTitleSource": f"https://music.apple.com/us/song/{us['trackId']}",
+                    "verification": "paired_itunes_recording",
+                }
+                claims[track[0]].add(key)
+                counts[f"{lib['library']}/" + ("metadata_completed" if current else "new_lyric_match")] += 1
+    after = snapshot.stat()
+    if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
+        raise ValueError("SQLite changed during the indexed lookup")
+    if not updated:
+        raise ValueError("no new release evidence")
+    items = [updated.pop((entry["workId"], entry["referenceId"]), entry) for entry in review["items"]]
+    return review | {"items": items + list(updated.values()), "release_metadata_pass": {
+        "previous_review_sha256": previous_sha, "collection_ids": sorted(albums), "results": dict(counts),
+    }}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("snapshot", "baseline", "review", "output"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--album", type=int, required=True, action="append")
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error("output already exists")
+    result = reconcile(args.snapshot, args.baseline, args.review, set(args.album))
+    with args.output.open("x", encoding="utf-8") as destination:
+        json.dump(result, destination, ensure_ascii=False, indent=2)
+        destination.write("\n")
+    print(json.dumps({"complete": "paired_release_metadata", **result["release_metadata_pass"]}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

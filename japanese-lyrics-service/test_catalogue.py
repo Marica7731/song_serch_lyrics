@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
+from audit_release_metadata import release_candidates
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
 from service import application, load_jsonl
@@ -39,6 +40,20 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_localized_release_rejects_different_editions_and_performers(self):
+        jp = {"trackName": "同じ曲", "collectionName": "正式盤", "artistName": "原歌手", "trackTimeMillis": 185000}
+        en = {"trackName": "A Song", "collectionName": "Official Album", "artistName": "Original Artist"}
+        exact = (1, "A Song", "Original Artist", "Official Album", 185.2, 10)
+        local = [
+            exact,
+            (2, "A Song", "Original Artist", "Official Album (Live)", 185.2, 20),
+            (3, "A Song", "Original Artist", "Official Album", 193.0, 30),
+            (4, "A Song", "Cover Artist", "Official Album", 185.2, 40),
+            (5, "A Song", "Original Artist", "Official Album", 185.2, None),
+        ]
+        self.assertEqual(release_candidates(jp, en, local), [exact])
+
+
     def test_shared_track_keeps_catalogue_identities_and_official_credit(self):
         entry = {"title": "同じ曲", "outcome": "japanese_lyric_found"}
         report = {"libraries": [
