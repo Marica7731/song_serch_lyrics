@@ -16,6 +16,7 @@ from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, revi
 from audit_published_asr import prompt_ranges
 from audit_release_metadata import release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
+from compare_ordered_matches import approximate_decision
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
 from review_daily_setlist import reconcile as review_setlist
 from search_snapshot_asr import lyric_body
@@ -46,6 +47,14 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_approximate_agreement_requires_a_positive_answer_from_both_matchers(self):
+        cache = {1: ("a", "same"), 2: ("b", "rival")}
+        with patch("compare_ordered_matches.approximate_anchors", side_effect=[(3.1, 4), (2.9, 4)]):
+            self.assertEqual(approximate_decision([], [1, 2], cache, "", None), (None, None))
+        ordered = [("a", (57, 50, 14, 5, 0.15))]
+        with patch("compare_ordered_matches.approximate_anchors", side_effect=[(3.1, 4), (0.0, 0)]):
+            self.assertEqual(approximate_decision(ordered, [1, 2], cache, "", None), ("a", "a"))
+
     def test_published_asr_uses_only_the_transcript_for_the_same_video_and_slice(self):
         prompt = """### [2026-12-06][aaaaaaaaaaa]
 | V1-0001 | 0:00:10 | 0:01:15 | 0:01:05 | 先に分かっていた曲名 |

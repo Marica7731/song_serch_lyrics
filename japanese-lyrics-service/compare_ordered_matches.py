@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import time
 
+from audit_published_asr import load_published_cases
 from catalogue import SCHEMA, normalized, shards
 from replay_archive import load_archive
 from replay_snapshot_coverage import build_index
@@ -93,6 +94,43 @@ def decision(ranked, strict):
     return work
 
 
+def approximate_anchors(query, reference, align):
+    """Count disjoint high-similarity windows in the same order in lyric and ASR."""
+    anchors = []
+    for start in range(0, len(query) - 23, 12):
+        window = query[start:start + 24]
+        if len(set(window)) < 9:
+            continue
+        result = align(window, reference, score_cutoff=85)
+        if result and result.src_end - result.src_start == len(window) and result.dest_end - result.dest_start >= 19:
+            anchors.append((start, result.dest_start, result.dest_end, result.score))
+    best = []
+    for i, (start, left, right, score) in enumerate(anchors):
+        weight, count = max(
+            (best[j] for j, (earlier, _, previous_right, _) in enumerate(anchors[:i])
+             if earlier + 24 <= start and previous_right <= left),
+            default=(0.0, 0),
+        )
+        best.append((weight + score / 100, count + 1))
+    return max(best, default=(0.0, 0))
+
+
+def approximate_decision(ordered, retrieved, cache, query, align):
+    best = {}
+    for lyric in retrieved:
+        work, reference = cache[lyric]
+        result = approximate_anchors(query, reference, align)
+        best[work] = max(best.get(work, (0.0, 0)), result)
+    ranked = sorted(best.items(), key=lambda row: row[1], reverse=True)
+    exact = decision(ordered, False)
+    if not ranked or ranked[0][1][1] < 3:
+        return None, None
+    first, (weight, _) = ranked[0]
+    rival = ranked[1][1][0] if len(ranked) > 1 else 0
+    clear = first if rival < 0.70 * weight else None
+    return clear, clear if clear == exact else None
+
+
 def count(stats, expected, observed):
     stats["events"] += 1
     stats["correct"] += observed == expected
@@ -104,7 +142,21 @@ def run(args):
     reference_report = json.loads(args.coverage.read_bytes())
     baseline_file = json.loads(args.baseline.read_bytes())
     baseline = {item["id"]: item for item in baseline_file["cases"]}
-    cases, _ = load_archive(args.evidence, args.run_root, args.songlists)
+    if args.published_evidence:
+        published = json.loads(args.published_evidence.read_bytes())
+        if published.get("inventorySha256") != reference_report["inventory_sha256"]:
+            raise ValueError("published benchmark belongs to another inventory")
+        cases = load_published_cases(published, args.prompts)
+    else:
+        cases, _ = load_archive(args.evidence, args.run_root, args.songlists)
+    credits = None
+    if args.credits:
+        credit_doc = json.loads(args.credits.read_bytes())
+        if credit_doc.get("provider") != "lrclib":
+            raise ValueError("unexpected reference provider")
+        credits = {(item["workId"], item["referenceId"]): item for item in credit_doc["items"]}
+    if args.approximate:
+        from rapidfuzz.fuzz import partial_ratio_alignment
     if len(cases) != len(baseline) or {case["id"] for case in cases} != set(baseline):
         raise ValueError("the replay and baseline must use exactly the same archived events")
     totals = defaultdict(Counter)
@@ -113,23 +165,30 @@ def run(args):
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
-        imported = build_index(args.snapshot, reference_report, db)
+        imported = build_index(args.snapshot, reference_report, db, credits)
         if len(imported) != baseline_file["indexed_works"]:
             raise ValueError("the replay and baseline must use the same reference corpus")
         print(json.dumps({"start": "ordered_matches", "events": len(cases), "indexed_works": len(imported)}), flush=True)
         started = time.monotonic()
         cache = {}
         for case in cases:
-            expected = case["expected"]["id"]
             original = baseline[case["id"]]
-            if original["expected_work"] != expected:
+            if original["expected_work"] != case["expected"]["id"]:
                 raise ValueError("baseline work labels changed")
+            expected = original.get("expected_index_work", original["expected_work"])
+            if "reference_present" in original and original["reference_present"] != (expected in imported):
+                raise ValueError("baseline work and candidate index disagree")
             cohort = "reference_present" if expected in imported else "reference_absent"
             query = "".join(map(normalized, case["segments"]))
             retrieved = retrieve(db, query, len(imported))
             ranked = rerank(db, query, retrieved, cache)
             labels = {"baseline": original["observed_work"], "ordered": decision(ranked, False),
                       "ordered_strict": decision(ranked, True)}
+            if args.approximate:
+                labels["approximate"], labels["agreement"] = approximate_decision(
+                    ranked, retrieved[:6], cache, query, partial_ratio_alignment,
+                )
+                labels["baseline_then_approximate"] = labels["baseline"] or labels["approximate"]
             rank = next((i for i, (work, _) in enumerate(ranked, 1) if work == expected), None)
             totals[cohort]["in_retrieved"] += rank is not None
             totals[cohort]["ranked_first"] += rank == 1
@@ -148,7 +207,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("snapshot", "coverage", "baseline", "evidence", "run-root", "songlists", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    for flag in ("credits", "published-evidence", "prompts"):
+        parser.add_argument("--" + flag, type=Path)
+    parser.add_argument("--approximate", action="store_true")
     args = parser.parse_args()
+    if bool(args.published_evidence) != bool(args.prompts):
+        parser.error("published benchmark requires --published-evidence and --prompts")
     try:
         report = run(args)
         with args.output.open("x", encoding="utf-8") as stream:
