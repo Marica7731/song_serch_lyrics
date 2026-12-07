@@ -72,7 +72,52 @@ def prompt_ranges(path):
                     yield occurrence, row["slice"], sources
 
 
-def recover(inventory, previous, prompts, songlists):
+def reviewed_identities(coverage, credits):
+    """Use only verified catalogue entries pointing to the same lyric record."""
+    small_by_track = defaultdict(set)
+    catalogue_rows = {}
+    for library in coverage["libraries"]:
+        small = library["library"] == "culua"
+        for row in library["items"]:
+            if row["outcome"] != "japanese_lyric_found":
+                continue
+            work = row["id"] if small else f"{library['library']}/{row['id']}"
+            catalogue_rows[work, row["track_id"]] = row
+            if small:
+                small_by_track[row["track_id"]].add(row["id"])
+    aliases = defaultdict(dict)
+    track_claims = defaultdict(set)
+
+    def add(title, artist, track, source):
+        key = normalized(title), normalized(artist)
+        if all(key):
+            track_claims[key].add(track)
+            for work in small_by_track[track]:
+                aliases[key].setdefault(work, source)
+
+    for (work, track), row in catalogue_rows.items():
+        add(row["title"], row["artist"], track, {"trackId": track, "catalogueId": work})
+    for item in credits:
+        work, track = item["workId"], item["referenceId"]
+        match = catalogue_rows.get((work, track))
+        if not match or not small_by_track[track]:
+            continue
+        if (item["title"], item["artist"]) != (match["title"], match["artist"]):
+            if tuple(map(normalized, (item["title"], item["artist"]))) != (
+                normalized(match["title"]), normalized(match["artist"]),
+            ):
+                raise ValueError(f"approved archive identity differs from catalogue row {work}")
+        identity_evidence = item.get("creditSource") or item.get("releaseSource")
+        if identity_evidence and item.get("officialTitle") and item.get("officialArtist"):
+            add(item["officialTitle"], item["officialArtist"], track,
+                {"trackId": track, "catalogueId": work, "url": identity_evidence})
+        for alias in item.get("archiveArtistAliases", ()):
+            add(item["title"], alias["artist"], track,
+                {"trackId": track, "catalogueId": work, "url": alias["source"]})
+    return {key: claims for key, claims in aliases.items() if len(track_claims[key]) == 1}
+
+
+def recover(inventory, previous, prompts, songlists, aliases=None):
     small = next(group for group in inventory["libraries"] if group["library"] == "culua")
     catalogue = defaultdict(set)
     for row in small["items"]:
@@ -103,6 +148,11 @@ def recover(inventory, previous, prompts, songlists):
             continue
         identity, (title, artist, archive) = next(iter(identities.items()))
         works = catalogue.get(identity, ())
+        basis = None
+        if not works and aliases:
+            works = aliases.get(identity, {})
+            if len(works) == 1:
+                basis = next(iter(works.values()))
         if len(works) != 1:
             counts["missing_or_ambiguous_culua_identity"] += 1
             continue
@@ -110,7 +160,10 @@ def recover(inventory, previous, prompts, songlists):
         video, start, end = occurrence
         links.append({"workId": next(iter(works)), "title": title, "artist": artist, "songlist": archive,
                       "videoId": video, "start": start, "end": end, "prompt": prompt,
-                      "event": event, "model": model, "transcriptSha256": digest})
+                      "event": event, "model": model, "transcriptSha256": digest,
+                      **({"reviewedIdentity": basis} if basis else {})})
+        if basis:
+            counts["added_via_reviewed_identity"] += 1
         counts["added_occurrences"] += 1
     old_works = {entry["libraryId"] for entry in previous["entries"]}
     linked = {row["workId"] for row in links}
@@ -152,15 +205,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("inventory", "previous", "prompts", "songlists", "output"):
         parser.add_argument(f"--{field}", type=Path, required=True)
+    parser.add_argument("--coverage", type=Path)
+    parser.add_argument("--credits", type=Path)
     args = parser.parse_args()
     inventory, previous = (json.loads(path.read_bytes()) for path in (args.inventory, args.previous))
     if previous["inventory"] != args.inventory.name:
         raise ValueError("SRT evidence refers to a different inventory")
-    result = recover(inventory, previous, args.prompts, args.songlists)
+    inventory_digest = sha256(args.inventory.read_bytes()).hexdigest()
+    if args.credits and not args.coverage:
+        parser.error("--credits requires --coverage")
+    aliases = None
+    if args.coverage:
+        coverage = json.loads(args.coverage.read_bytes())
+        credits = json.loads(args.credits.read_bytes()) if args.credits else {"items": []}
+        if coverage["inventory_sha256"] != inventory_digest or (
+            args.credits and (credits["inventory"] != args.inventory.name or credits["provider"] != "lrclib")
+        ):
+            raise ValueError("reviewed aliases belong to another inventory")
+        aliases = reviewed_identities(coverage, credits["items"])
+    result = recover(inventory, previous, args.prompts, args.songlists, aliases)
     if not result["cases"]:
         raise ValueError(f"no additional published ASR evidence: {result['counts']}")
-    result["inventorySha256"] = sha256(args.inventory.read_bytes()).hexdigest()
+    result["inventorySha256"] = inventory_digest
     result["previousSha256"] = sha256(args.previous.read_bytes()).hexdigest()
+    if args.coverage:
+        result["coverageSha256"] = sha256(args.coverage.read_bytes()).hexdigest()
+    if args.credits:
+        result["creditsSha256"] = sha256(args.credits.read_bytes()).hexdigest()
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, ensure_ascii=False, indent=2)
         stream.write("\n")

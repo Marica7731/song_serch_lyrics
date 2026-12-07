@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
-from audit_published_asr import prompt_ranges
+from audit_published_asr import prompt_ranges, reviewed_identities
 from audit_release_metadata import release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from compare_ordered_matches import approximate_decision
@@ -47,6 +47,16 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_archived_alias_requires_a_single_reviewed_lyric_reference(self):
+        response = {"title": "曲名", "artist": "歌手", "outcome": "japanese_lyric_found", "track_id": 1}
+        small = {"library": "culua", "items": [response | {"id": "a"}]}
+        alias = response | {"id": "b", "artist": "別名"}
+        large = {"library": "daily-song-list", "items": [alias]}
+        coverage = {"libraries": [small, large]}
+        self.assertEqual(set(reviewed_identities(coverage, [])[("曲名", "別名")]), {"a"})
+        large["items"].append(alias | {"id": "c", "track_id": 2})
+        self.assertNotIn(("曲名", "別名"), reviewed_identities(coverage, []))
+
     def test_approximate_agreement_requires_a_positive_answer_from_both_matchers(self):
         cache = {1: ("a", "same"), 2: ("b", "rival")}
         with patch("compare_ordered_matches.approximate_anchors", side_effect=[(3.1, 4), (2.9, 4)]):

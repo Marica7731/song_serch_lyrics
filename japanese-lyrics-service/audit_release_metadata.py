@@ -7,29 +7,20 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 from audit_artist_aliases import compatible
 from catalogue import normalized, shards
+from discover_release_albums import Storefront
 from search_snapshot_asr import lyric_body
 from snapshot_audit import uri
 
-LOOKUP = "https://itunes.apple.com/lookup"
-
-
-def storefront(albums, country, language):
+def storefront(albums, country, language, store):
     tracks = {}
     confirmed = {}
     for batch in shards(sorted(albums), 8):
-        query = urlencode({"id": ",".join(map(str, batch)), "entity": "song",
-                           "country": country, "lang": language, "limit": 200})
-        request = Request(f"{LOOKUP}?{query}", headers={"Accept": "application/json"})
-        with urlopen(request, timeout=20) as response:
-            data = json.load(response)
-        if data["resultCount"] != len(data["results"]):
-            raise ValueError(f"incomplete iTunes {country} response")
-        for row in data["results"]:
+        rows = store.query("lookup", id=",".join(map(str, batch)), entity="song",
+                           country=country, lang=language, limit=200)
+        for row in rows:
             album = row.get("collectionId")
             if album not in batch:
                 continue
@@ -44,8 +35,9 @@ def storefront(albums, country, language):
 
 
 def tracklist(albums, *, japanese_only=False):
-    jp_albums, jp = storefront(albums, "jp", "ja_jp")
-    other_albums, other = (jp_albums, jp) if japanese_only else storefront(albums, "us", "en_us")
+    store = Storefront()
+    jp_albums, jp = storefront(albums, "jp", "ja_jp", store)
+    other_albums, other = (jp_albums, jp) if japanese_only else storefront(albums, "us", "en_us", store)
     counts = Counter()
     jp_counts = Counter(row["collectionId"] for row in jp.values())
     other_counts = Counter(row["collectionId"] for row in other.values())

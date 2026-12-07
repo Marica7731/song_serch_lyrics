@@ -86,6 +86,8 @@ python -B -m unittest -v
 python -B -X utf8 audit_published_asr.py --inventory <固定歌单快照> --previous <已有SRT回执> --prompts ../published_prompts --songlists ../songlists --output <发布提示词ASR回执>
 ```
 
+有已核对的跨歌单曲名或署名时，可为归档审计加上 `--coverage <覆盖报告>` 和 `--credits <署名回执>`。作品必须能从完整标题和署名唯一回到小库作品及同一条歌词引用，别名对应的歌词 ID 随回执记录。
+
 `compare_ordered_matches.py` 使用同一批歌词和 ASR 样本，把连续、按顺序命中的歌词片段作为额外的核对证据。报告与基线逐段对照，分别统计有参考歌词和没有参考歌词时的正确命中、误认和拒识。该实验没有切换检索服务的默认匹配规则。
 
 基线来自发布提示词时，实验使用同一份 `--published-evidence`、`--prompts` 和 `--credits`。可加 `--approximate`，使用 RapidFuzz 对 ASR 与歌词中的短句做近似对齐，检查按顺序命中的多个独立片段。实验结果另报两种方法共同命中及补查的误认。
@@ -125,6 +127,8 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 ```
 
 可重复传入 `--album`。生成回执后，通过覆盖审计的增量入口统计新增歌词覆盖。
+
+`discover_release_albums.py --artist <署名> --output <发行清单>` 可按明确的艺人署名核对日本区发行 ID。可重复传 `--artist`，并使用 `--exclude-manifest` 排除已经处理的专辑；输出可供发行核对脚本的 `--manifest` 参数复用。
 
 批量核对已选的专辑清单时，可传 `--manifest <专辑清单.json>`，读取 `albums` 中的 `collectionId`。报告记录清单摘要、两地曲表读齐的专辑数和实际配对的录音数。归档回放另保存正常检索入口实际返回的结果及出处，用 `endpoint_results` 查看同时返回曲名、歌手和发行资料的样本。归档定稿用于核对作品身份，发行字段以随响应返回的来源复核。
 
