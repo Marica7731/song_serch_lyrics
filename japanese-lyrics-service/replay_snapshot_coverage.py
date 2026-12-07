@@ -10,7 +10,7 @@ import sqlite3
 import sys
 import time
 
-from catalogue import SCHEMA, grams, import_record, normalized, shards, url_field
+from catalogue import SCHEMA, grams, import_record, lyric_postings, normalized, shards, url_field
 from evaluate import evaluate
 from replay_archive import load_archive
 from snapshot_audit import KANA, LRC_TAG, uri
@@ -100,32 +100,41 @@ def covered_identities(linked, credits=None):
     return identities
 
 
-def distinct_same_work_lyrics(primary, alternate):
+def distinct_same_work_lyrics(primary, alternate, *, verified_edition=False):
     first, second = (normalized(text) for text in (primary, alternate))
     if first == second:
-        return False
+        return len(first) >= 103 and lyric_postings(primary) != lyric_postings(alternate)
     left, right = sorted((grams(first), grams(second)), key=len)
     shared = len(left & right)
-    return len(left) >= 100 and (shared >= .85 * len(left | right) or (
-        shared >= .95 * len(left) and len(left) >= .8 * len(right)
-    ))
+    if len(left) < 100:
+        return False
+    if verified_edition and shared >= .90 * len(left):
+        return True
+    return shared >= .85 * len(left | right) or (shared >= .95 * len(left) and len(left) >= .8 * len(right))
 
 
 def reviewed_alternates(report, works, linked):
     canonical_tracks = {item["track_id"] for item in works.values()}
-    claims = defaultdict(set)
+    claims = defaultdict(dict)
     for library in report["libraries"]:
         for item in library["items"]:
             basis = item.get("annotation_basis", {})
-            previous = basis.get("previous_track_id")
+            proof = basis.get("verified_variant", {})
+            previous = proof.get("track_id") or basis.get("previous_track_id")
             if not previous or previous in canonical_tracks:
                 continue
             url_field(basis, "creditSource")
             url_field(basis, "releaseSource")
+            if proof:
+                url_field(proof, "lyricSource")
             catalogue_id = item["id"] if library["library"] == "culua" else f"{library['library']}/{item['id']}"
             work, _ = linked[catalogue_id, item["track_id"]]
-            claims[previous].add(work)
-    return {track: next(iter(owners)) for track, owners in claims.items() if len(owners) == 1}
+            digest = proof.get("local_lyric_sha256")
+            existing = claims[previous].get(work)
+            if existing and digest and existing != digest:
+                raise ValueError(f"competing lyric attestations for track {previous}")
+            claims[previous][work] = digest or existing
+    return {track: next(iter(owners.items())) for track, owners in claims.items() if len(owners) == 1}
 
 
 def add_reviewed_alternates(source, target, variants):
@@ -141,12 +150,14 @@ def add_reviewed_alternates(source, target, variants):
             body = plain if KANA.search(plain or "") else LRC_TAG.sub("", synced or "")
             if not KANA.search(body):
                 continue
-            work_id = variants[track]
+            work_id, verified_digest = variants[track]
+            if verified_digest and sha256(normalized(body).encode()).hexdigest() != verified_digest:
+                raise ValueError(f"lyric variant differs from its reviewed digest: {track}")
             primary = target.execute(
                 "SELECT lyrics.body, works.title FROM lyrics JOIN works ON works.id = lyrics.work_id "
                 "WHERE work_id=? ORDER BY lyrics.id LIMIT 1", (work_id,),
             ).fetchone()
-            if distinct_same_work_lyrics(primary["body"], body):
+            if distinct_same_work_lyrics(primary["body"], body, verified_edition=bool(verified_digest)):
                 import_record(target, {
                     "language": "ja", "provider": "lrclib", "source_id": str(track),
                     "source_url": f"https://lrclib.net/api/get/{track}", "lyrics": body,

@@ -57,6 +57,13 @@ def reviewed_links(groups, reviews):
             raise ValueError(f"review disagrees with catalogue entry {target_id}")
         evidence = {key: url_field(entry, key) for key in ("creditSource", "releaseSource")}
         allowed = ELIGIBLE | {"japanese_lyric_found"}
+        if variant := entry.get("verified_variant"):
+            if (type(variant["track_id"]) is not int or variant["track_id"] <= 0 or any(
+                not re.fullmatch(r"[0-9a-f]{64}", variant.get(field, ""))
+                for field in ("local_lyric_sha256", "public_lyric_sha256")
+            )):
+                raise ValueError(f"invalid separately verified lyric variant: {target_id}")
+            evidence["verified_variant"] = variant | {"lyricSource": url_field(variant, "lyricSource")}
         if entry.get("catalogueSource"):
             evidence["catalogueSource"] = url_field(entry, "catalogueSource")
             allowed.add("missing_title_or_artist")

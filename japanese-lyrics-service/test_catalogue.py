@@ -16,6 +16,7 @@ from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, revi
 from audit_karent_releases import approved_names, credited_names, indexed_artist_keys
 from audit_local_coverage import candidate_index
 from audit_published_asr import prompt_ranges, reviewed_identities
+from audit_public_lyric_match import public_lyric
 from audit_release_metadata import merge_archive_credits, release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from compare_ordered_matches import approximate_decision
@@ -51,6 +52,10 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_public_lyric_comparison_excludes_furigana_from_evidence(self):
+        html = '<div class="hiragana"><span class="ruby"><span class="rb">夏</span><span class="rt">なつ</span></span>が来た</div>'
+        with patch("audit_public_lyric_match.urlopen", return_value=BytesIO(html.encode())):
+            self.assertEqual(public_lyric("https://utaten.com/lyric/example/"), "夏が来た")
     def test_timed_lookup_keeps_separate_confirmed_groups(self):
         raw = [{"start": start, "end": start + 1, "text": "first" if start < 90 else "second"}
                for start in range(0, 180, 15)]
@@ -74,9 +79,12 @@ class SnapshotReferenceTest(unittest.TestCase):
         primary = "".join(chr(0x4E00 + index) for index in range(160))
         different = "".join(chr(0x5000 + index) for index in range(170))
         self.assertFalse(distinct_same_work_lyrics(primary, primary + "…"))
+        self.assertTrue(distinct_same_work_lyrics(primary[:80] + "\n" + primary[80:], primary))
         self.assertFalse(distinct_same_work_lyrics(primary[:30], primary[:29] + "の"))
         self.assertFalse(distinct_same_work_lyrics(primary, different))
         self.assertTrue(distinct_same_work_lyrics(primary, primary[:100] + "の" + primary[101:]))
+        self.assertFalse(distinct_same_work_lyrics(primary, primary[:117]))
+        self.assertTrue(distinct_same_work_lyrics(primary, primary[:117], verified_edition=True))
 
     def test_reviewed_producer_alias_retains_an_explicit_vocal_credit(self):
         aliases = approved_names({"artists": [

@@ -172,6 +172,10 @@ python -B -X utf8 audit_catalogue_annotations.py --snapshot <SQLite> --baseline 
 
 回放可加 `--include-reviewed-variants`。同一作品原先核对过的翻唱歌词如果与正式版本高度一致且仍有可检索差异，可按同一作品 ID 加入索引。正式曲名、署名和发行仍取已核对的主版本，命中的歌词来源随结果返回。
 
+若发行方确认同一作品发行了精简版本，可用 `audit_public_lyric_match.py` 将候选引用与公开歌词页对照。只输出曲目信息、正文摘要和重合率。逐首回执的 `verified_variant` 可记录通过核验的版本 ID、双方正文摘要和来源。建索引时会重新核对本地正文摘要及与原版的重合度。
+
+`replay_new_archives.py --compare-timed` 根据定稿与 EDL 对照审计单曲和同段串烧。串烧检索使用完整 SRT，定稿边界只用于归档归属与判分。
+
 `review_daily_setlist.py` 可为缺署名条目生成逐首回执。清单填写已核对的专场视频 ID、完整标题、艺人、艺人出处和发行页曲目。程序检查歌单详情中的全部演唱是否能按原曲名和秒数回到这个专场，并确认只有一条已验证的歌词引用。生成的回执附上源歌单和演唱秒数。同名条目如果还包含这个专场之外的演唱，保留原状态。
 
 ```powershell

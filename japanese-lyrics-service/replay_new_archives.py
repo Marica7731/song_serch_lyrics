@@ -14,8 +14,9 @@ import sys
 
 from catalogue import SCHEMA, identify, normalized
 from compare_ordered_matches import decision, rerank, retrieve
-from replay_archive import srt_segments
+from replay_archive import srt_segments, srt_time, timed_srt_segments
 from replay_snapshot_coverage import build_index, covered_identities, reference_selection
+from timed_lookup import identify_timed, validate_cues
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -33,7 +34,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def collect(run_dir, songlist, known_events, known_titles, counts):
+def collect(run_dir, songlist, known_events, known_titles, counts, *, medleys=None):
     run_number = int(re.search(r"_Timeline(\d+)_", run_dir.name)[1])
     stem = f"Timeline {run_number}"
     groups = _group_all_timeline_pairs([
@@ -62,6 +63,7 @@ def collect(run_dir, songlist, known_events, known_titles, counts):
         for event in groups[source]:
             event_by_span[event.src_in, event.src_out].append(f"V1-{event.index:04d}")
         claimed = set()
+        partial = defaultdict(list)
         for title, start, span in zip(main, starts, ranges, strict=True):
             counts["settled_songlist_rows"] += 1
             identity = title["index"], title["title"], title["artist"]
@@ -75,6 +77,14 @@ def collect(run_dir, songlist, known_events, known_titles, counts):
             events = event_by_span[span["start"], span["end"]]
             if len(events) != 1 or events[0] in claimed:
                 counts["no_unique_exact_edl_range"] += 1
+                if medleys is not None and not events:
+                    left, right = srt_time(span["start"]), srt_time(span["end"])
+                    enclosing = [event for event in groups[source]
+                                 if srt_time(event.src_in) <= left < right <= srt_time(event.src_out)]
+                    if len(enclosing) == 1:
+                        partial[f"V1-{enclosing[0].index:04d}"].append({
+                            "title": title["title"], "artist": title["artist"], "start": left, "end": right,
+                        })
                 continue
             event = events[0]
             claimed.add(event)
@@ -85,7 +95,8 @@ def collect(run_dir, songlist, known_events, known_titles, counts):
             if len(paths) != 1:
                 counts["missing_or_multiple_srt"] += 1
                 continue
-            segments = srt_segments(paths[0])
+            timed = timed_srt_segments(paths[0]) if medleys is not None else None
+            segments = srt_segments(paths[0]) if timed is None else [cue["text"] for cue in timed]
             if not segments:
                 counts["no_japanese_cues"] += 1
                 continue
@@ -99,7 +110,35 @@ def collect(run_dir, songlist, known_events, known_titles, counts):
                 "title": title["title"], "artist": title["artist"], "identity": pair,
                 "title_absent_from_previous_archive": pair[0] not in known_titles,
                 "segments": segments,
+                **({"timed": timed} if timed is not None else {}),
             }
+        if medleys is not None:
+            for event, rows in partial.items():
+                paths = srt_paths[event, source]
+                final = sorted(rows, key=lambda row: row["start"])
+                if (len(final) < 2 or event in claimed or (run_dir.name, event) in known_events
+                        or len(paths) != 1 or any(a["end"] > b["start"] for a, b in zip(final, final[1:]))):
+                    continue
+                cues = timed_srt_segments(paths[0])
+                if cues:
+                    medleys.append({"id": f"{run_dir.name}/{event}", "source": source, "archive": songlist.name,
+                                    "srt_sha256": digest(paths[0]), "expected": final, "timed": cues})
+
+
+def score_timed(db, cues, expected, totals):
+    result = identify_timed(db, validate_cues(cues))
+    actual_order = [match["work"]["id"] for match in result["matches"]]
+    collapsed = list(dict.fromkeys(actual_order))
+    totals["clips"] += 1
+    totals["expected_works"] += len(expected)
+    if any(len(group) != 1 for group in expected):
+        totals["clips_without_unique_reference"] += 1
+    known = [next(iter(group)) for group in expected if len(group) == 1]
+    totals["matched_works"] += len(set(known) & set(collapsed))
+    totals["unmatched_or_extra_outputs"] += len(set(collapsed) - set().union(*expected))
+    totals["fully_correct_in_order"] += len(known) == len(expected) and actual_order == known
+    totals["clips_without_answer"] += not actual_order
+    return result
 
 
 def run(args):
@@ -116,15 +155,18 @@ def run(args):
     for credit in credits.values():
         known_titles.update(normalized(credit[key]) for key in ("title", "officialTitle", "referenceTitle") if credit.get(key))
     counts = Counter()
+    medleys = [] if args.compare_timed else None
     cases = [
         case for run_dir, songlist in args.archive
-        for case in collect(Path(run_dir), Path(songlist), known_events, known_titles, counts)
+        for case in collect(Path(run_dir), Path(songlist), known_events, known_titles, counts, medleys=medleys)
     ]
     if not cases or len({case["id"] for case in cases}) != len(cases):
         raise ValueError("no unique new archived ASR events")
     print(json.dumps({"start": "new_archive_replay", "admission": counts}), flush=True)
     results = defaultdict(Counter)
     endpoint_results = Counter()
+    timed_results, medley_results = Counter(), Counter()
+    medley_cases = []
     with closing(sqlite3.connect(":memory:")) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -142,6 +184,7 @@ def run(args):
         for case in cases:
             answer = identities[case["identity"]]
             segments = case.pop("segments")
+            timed = case.pop("timed", None)
             case.pop("identity")
             baseline = identify(db, segments, include_review_candidates=True)
             shortlist = baseline.get("candidates", [])
@@ -187,7 +230,12 @@ def run(args):
                 "candidates": candidates, "top_candidate_ids": [work for work, _ in ranked[:3]],
                 "endpoint": {"status": baseline["status"], "work": returned, "review_candidates": shortlist,
                              "lyric_reference": baseline.get("lyric_reference")},
+                **({"timed_result": score_timed(db, timed, [answer], timed_results)} if timed is not None else {}),
             })
+        for case in medleys or ():
+            timed = case.pop("timed")
+            expected = [identities[normalized(row["title"]), normalized(row["artist"])] for row in case["expected"]]
+            medley_cases.append(case | {"timed_result": score_timed(db, timed, expected, medley_results)})
     return {
         "archive_inputs": [{"run": Path(run).name, "file": Path(md).name, "sha256": digest(Path(md))}
                            for run, md in args.archive],
@@ -195,6 +243,8 @@ def run(args):
         "previous_archive_sha256": digest(args.previous), "indexed_works": len(imported),
         "indexed_lyric_records": lyric_record_count,
         "admission": counts, "results": dict(results), "endpoint_results": endpoint_results, "cases": output,
+        **({"timed_results": timed_results, "medley_results": medley_results, "medley_cases": medley_cases}
+           if medleys is not None else {}),
     }
 
 
@@ -204,6 +254,7 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--archive", action="append", nargs=2, metavar=("RUN_DIR", "SONGLIST"), required=True)
     parser.add_argument("--include-reviewed-variants", action="store_true")
+    parser.add_argument("--compare-timed", action="store_true")
     args = parser.parse_args()
     report = run(args)
     with args.output.open("x", encoding="utf-8") as destination:

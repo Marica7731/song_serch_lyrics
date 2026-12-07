@@ -74,6 +74,10 @@ def grams(text: str) -> set[str]:
     return {text[i:i + 4] for i in range(len(text) - 3)}
 
 
+def lyric_postings(body: str) -> set[str]:
+    return set().union(*(grams(normalized(line)) for line in body.splitlines()))
+
+
 def shards(items, size: int = 500):
     for start in range(0, len(items), size):
         yield items[start:start + size]
@@ -108,7 +112,7 @@ def import_record(db: sqlite3.Connection, item: dict) -> None:
     body = text_field(item, "lyrics")
     if item.get("language") != "ja":
         raise ValueError("language must be ja")
-    corpus = set().union(*(grams(normalized(line)) for line in body.splitlines()))
+    corpus = lyric_postings(body)
     if not corpus:
         raise ValueError("lyrics are too short to index")
 
