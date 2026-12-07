@@ -10,11 +10,10 @@ import sqlite3
 import sys
 import time
 
-from catalogue import SCHEMA, import_record, normalized, shards, url_field
-from audit_published_asr import load_published_cases
+from catalogue import SCHEMA, grams, import_record, normalized, shards, url_field
 from evaluate import evaluate
 from replay_archive import load_archive
-from snapshot_audit import uri
+from snapshot_audit import KANA, LRC_TAG, uri
 
 
 def reference_selection(report, credits=None):
@@ -101,7 +100,61 @@ def covered_identities(linked, credits=None):
     return identities
 
 
-def build_index(snapshot, report, target, credits=None):
+def distinct_same_work_lyrics(primary, alternate):
+    first, second = (normalized(text) for text in (primary, alternate))
+    if first == second:
+        return False
+    left, right = sorted((grams(first), grams(second)), key=len)
+    shared = len(left & right)
+    return len(left) >= 100 and (shared >= .85 * len(left | right) or (
+        shared >= .95 * len(left) and len(left) >= .8 * len(right)
+    ))
+
+
+def reviewed_alternates(report, works, linked):
+    canonical_tracks = {item["track_id"] for item in works.values()}
+    claims = defaultdict(set)
+    for library in report["libraries"]:
+        for item in library["items"]:
+            basis = item.get("annotation_basis", {})
+            previous = basis.get("previous_track_id")
+            if not previous or previous in canonical_tracks:
+                continue
+            url_field(basis, "creditSource")
+            url_field(basis, "releaseSource")
+            catalogue_id = item["id"] if library["library"] == "culua" else f"{library['library']}/{item['id']}"
+            work, _ = linked[catalogue_id, item["track_id"]]
+            claims[previous].add(work)
+    return {track: next(iter(owners)) for track, owners in claims.items() if len(owners) == 1}
+
+
+def add_reviewed_alternates(source, target, variants):
+    for part in shards(sorted(variants)):
+        placeholders = ",".join("?" for _ in part)
+        rows = source.execute(f"""
+            SELECT tracks.id, plain_lyrics, synced_lyrics
+            FROM tracks JOIN lyrics ON lyrics.id=tracks.last_lyrics_id
+            WHERE tracks.id IN ({placeholders})
+            ORDER BY tracks.id
+        """, part)
+        for track, plain, synced in rows:
+            body = plain if KANA.search(plain or "") else LRC_TAG.sub("", synced or "")
+            if not KANA.search(body):
+                continue
+            work_id = variants[track]
+            primary = target.execute(
+                "SELECT lyrics.body, works.title FROM lyrics JOIN works ON works.id = lyrics.work_id "
+                "WHERE work_id=? ORDER BY lyrics.id LIMIT 1", (work_id,),
+            ).fetchone()
+            if distinct_same_work_lyrics(primary["body"], body):
+                import_record(target, {
+                    "language": "ja", "provider": "lrclib", "source_id": str(track),
+                    "source_url": f"https://lrclib.net/api/get/{track}", "lyrics": body,
+                    "work": {"id": work_id, "title": primary["title"]},
+                })
+
+
+def build_index(snapshot, report, target, credits=None, *, include_reviewed_variants=False):
     works, linked = reference_selection(report, credits)
     official_by_work = verified_work_credits(works, linked, credits)
     if not works:
@@ -164,11 +217,14 @@ def build_index(snapshot, report, target, credits=None):
                     imported.add(work_id)
         if imported != works.keys():
             raise ValueError("coverage report references missing lyrics")
+        if include_reviewed_variants:
+            with target:
+                add_reviewed_alternates(source, target, reviewed_alternates(report, works, linked))
     return imported
 
 
 def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, *, include_review_candidates=False,
-        published_evidence=None, prompts=None):
+        published_evidence=None, prompts=None, include_reviewed_variants=False):
     report = json.loads(report_path.read_bytes())
     manifest = json.loads(evidence.read_bytes())
     inventory_file = evidence.with_name(manifest["inventory"])
@@ -181,6 +237,8 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
     if sha256(inventory_file.read_bytes()).hexdigest() != report["inventory_sha256"]:
         raise ValueError("ASR evidence and lyrics report refer to different song inventories")
     if published_evidence:
+        from audit_published_asr import load_published_cases
+
         published = json.loads(published_evidence.read_bytes())
         if (published.get("schema") != 1 or published.get("inventorySha256") != report["inventory_sha256"]
                 or published.get("previousSha256") != sha256(evidence.read_bytes()).hexdigest()):
@@ -203,7 +261,8 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
-        imported = build_index(snapshot, report, db, credits)
+        imported = build_index(snapshot, report, db, credits, include_reviewed_variants=include_reviewed_variants)
+        lyric_record_count = db.execute("SELECT count(*) FROM lyrics").fetchone()[0]
         official_titles_and_artists, official_complete = db.execute("""
             SELECT count(CASE WHEN title_url IS NOT NULL AND artist_url IS NOT NULL THEN 1 END),
                    count(CASE WHEN title_url IS NOT NULL AND artist_url IS NOT NULL AND release_url IS NOT NULL THEN 1 END)
@@ -241,7 +300,8 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
             if len(recorded) % 500 == 0:
                 print(json.dumps({"checkpoint": len(recorded), "events": len(cases),
                                   "elapsed_seconds": round(time.monotonic() - start)}), flush=True)
-    return {"archive": readiness, "indexed_works": len(imported), "official_title_artist_works": official_titles_and_artists,
+    return {"archive": readiness, "indexed_works": len(imported), "indexed_lyric_records": lyric_record_count,
+            "official_title_artist_works": official_titles_and_artists,
             "official_complete_works": official_complete, "summary": totals,
             "reference_present": present_totals, "reference_absent": missing_totals, "cases": recorded,
             **({"review_candidates": review_totals} if include_review_candidates else {})}
@@ -259,13 +319,15 @@ def main():
     parser.add_argument("--published-evidence", type=Path)
     parser.add_argument("--prompts", type=Path)
     parser.add_argument("--include-review-candidates", action="store_true")
+    parser.add_argument("--include-reviewed-variants", action="store_true")
     args = parser.parse_args()
     if bool(args.published_evidence) != bool(args.prompts):
         parser.error("published prompt replay requires --published-evidence and --prompts")
     try:
         result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists, args.credits,
                      include_review_candidates=args.include_review_candidates,
-                     published_evidence=args.published_evidence, prompts=args.prompts)
+                     published_evidence=args.published_evidence, prompts=args.prompts,
+                     include_reviewed_variants=args.include_reviewed_variants)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=True, separators=(",", ":"))
             stream.write("\n")

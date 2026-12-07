@@ -129,7 +129,9 @@ def run(args):
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(SCHEMA)
-        imported = build_index(args.snapshot, coverage, db, credits)
+        imported = build_index(args.snapshot, coverage, db, credits,
+                               include_reviewed_variants=args.include_reviewed_variants)
+        lyric_record_count = db.execute("SELECT count(*) FROM lyrics").fetchone()[0]
         _, linked = reference_selection(coverage, credits)
         identities = covered_identities(linked, credits)
         for row in db.execute("SELECT id,title,artist FROM works"):
@@ -158,7 +160,7 @@ def run(args):
                 else:
                     endpoint_results["confirmed_work_without_exact_songlist_match"] += 1
             query = "".join(map(normalized, segments))
-            ranked = rerank(db, query, retrieve(db, query, len(imported)), cache)
+            ranked = rerank(db, query, retrieve(db, query, lyric_record_count), cache)
             candidates = {
                 "baseline": baseline.get("work", {}).get("id"),
                 "ordered": decision(ranked, False),
@@ -183,13 +185,15 @@ def run(args):
             output.append(case | {
                 "reference_state": answer_state, "expected_exact_ids": sorted(answer),
                 "candidates": candidates, "top_candidate_ids": [work for work, _ in ranked[:3]],
-                "endpoint": {"status": baseline["status"], "work": returned, "review_candidates": shortlist},
+                "endpoint": {"status": baseline["status"], "work": returned, "review_candidates": shortlist,
+                             "lyric_reference": baseline.get("lyric_reference")},
             })
     return {
         "archive_inputs": [{"run": Path(run).name, "file": Path(md).name, "sha256": digest(Path(md))}
                            for run, md in args.archive],
         "coverage_sha256": digest(args.coverage), "credits_sha256": digest(args.credits),
         "previous_archive_sha256": digest(args.previous), "indexed_works": len(imported),
+        "indexed_lyric_records": lyric_record_count,
         "admission": counts, "results": dict(results), "endpoint_results": endpoint_results, "cases": output,
     }
 
@@ -199,6 +203,7 @@ def main():
     for name in ("snapshot", "coverage", "previous", "credits", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--archive", action="append", nargs=2, metavar=("RUN_DIR", "SONGLIST"), required=True)
+    parser.add_argument("--include-reviewed-variants", action="store_true")
     args = parser.parse_args()
     report = run(args)
     with args.output.open("x", encoding="utf-8") as destination:

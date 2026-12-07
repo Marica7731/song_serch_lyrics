@@ -12,6 +12,12 @@ python -B service.py --db catalogue.sqlite3 stats
 python -B service.py --db catalogue.sqlite3 serve --port 8768
 ```
 
+使用已经整理的 LRCLIB SQLite 做本机验证时，可以直接启动内存索引。源 SQLite 以只读方式打开，启动后可用同一个 `/v1/identify` 接收 ASR。
+
+```powershell
+python -B service.py serve-snapshot --snapshot <SQLite> --inventory <固定歌单快照> --coverage <覆盖报告> --credits <署名回执> --include-reviewed-variants
+```
+
 `serve` 默认只绑定回环地址，适用于本地验证。云端将 `JAPANESE_LYRICS_DB` 设为持久卷上目录库的绝对路径，并使用环境已有的 WSGI 服务、HTTPS 和访问控制。以 Linux 上的 [Gunicorn](https://gunicorn.org/run/) 为例，从本目录启动：
 
 ```sh
@@ -161,6 +167,8 @@ python -B -X utf8 audit_catalogue_annotations.py --snapshot <SQLite> --baseline 
 ```
 
 已经用发行页逐首核对的作品可用 `--reviewed-links <回执 JSON>` 应用。数组中的每条回执包含 `target`、`reference`、`creditSource` 和 `releaseSource`。两边记录原目录名、条目 ID、曲名和署名，且参考一侧必须记录已核对的 `track_id`。更换已有歌词来源时，目标一侧也需记录原 `track_id`。报告分别计数新增覆盖和更换来源，保留原歌单字段以及核对依据。翻唱发行的署名和专辑可记录在证据中，索引使用经核对的参考版本。
+
+回放可加 `--include-reviewed-variants`。同一作品原先核对过的翻唱歌词如果与正式版本高度一致且仍有可检索差异，可按同一作品 ID 加入索引。正式曲名、署名和发行仍取已核对的主版本，命中的歌词来源随结果返回。
 
 `review_daily_setlist.py` 可为缺署名条目生成逐首回执。清单填写已核对的专场视频 ID、完整标题、艺人、艺人出处和发行页曲目。程序检查歌单详情中的全部演唱是否能按原曲名和秒数回到这个专场，并确认只有一条已验证的歌词引用。生成的回执附上源歌单和演唱秒数。同名条目如果还包含这个专场之外的演唱，保留原状态。
 

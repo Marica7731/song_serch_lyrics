@@ -20,7 +20,7 @@ from audit_release_metadata import merge_archive_credits, release_candidates, sa
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from compare_ordered_matches import approximate_decision
 from discover_release_albums import approved_artist
-from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
+from replay_snapshot_coverage import covered_identities, distinct_same_work_lyrics, reference_selection, verified_work_credits
 from review_daily_setlist import reconcile as review_setlist
 from search_snapshot_asr import lyric_body
 from service import application, load_jsonl
@@ -50,6 +50,14 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_reviewed_lyric_variant_requires_substantial_shared_text(self):
+        primary = "".join(chr(0x4E00 + index) for index in range(160))
+        different = "".join(chr(0x5000 + index) for index in range(170))
+        self.assertFalse(distinct_same_work_lyrics(primary, primary + "…"))
+        self.assertFalse(distinct_same_work_lyrics(primary[:30], primary[:29] + "の"))
+        self.assertFalse(distinct_same_work_lyrics(primary, different))
+        self.assertTrue(distinct_same_work_lyrics(primary, primary[:100] + "の" + primary[101:]))
+
     def test_reviewed_producer_alias_retains_an_explicit_vocal_credit(self):
         aliases = approved_names({"artists": [
             {"name": "制作者", "aliases": ["Producer"], "source": REFERENCE},

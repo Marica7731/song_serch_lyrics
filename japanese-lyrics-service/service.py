@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -46,13 +47,17 @@ def reply(start_response, status: str, data: dict):
 
 
 def application(catalogue: Path):
+    return application_with_catalogue(lambda: closing(open_catalogue(catalogue, readonly=True)))
+
+
+def application_with_catalogue(open_session):
     def app(environ, start_response):
         method, route = environ["REQUEST_METHOD"], environ["PATH_INFO"]
         if route == "/healthz":
             if method != "GET":
                 return reply(start_response, "405 Method Not Allowed", {"error": "use_get"})
             try:
-                with closing(open_catalogue(catalogue, readonly=True)) as db, db:
+                with open_session() as db, db:
                     db.execute("BEGIN")
                     stats = catalogue_status(db)
             except sqlite3.Error:
@@ -83,7 +88,7 @@ def application(catalogue: Path):
         if not isinstance(include_handoff, bool):
             return reply(start_response, "400 Bad Request", {"error": "include_web_handoff_must_be_boolean"})
         try:
-            with closing(open_catalogue(catalogue, readonly=True)) as db, db:
+            with open_session() as db, db:
                 db.execute("BEGIN")
                 result = identify(db, segments, include_review_candidates=include_handoff)
         except sqlite3.Error:
@@ -92,6 +97,34 @@ def application(catalogue: Path):
             result["handoff"] = web_search_handoff(segments, result)
         return reply(start_response, "200 OK", result)
     return app
+
+
+def serve(args, app):
+    with make_server(args.host, args.port, app) as httpd:
+        print(f"Serving http://{args.host}:{httpd.server_port}", flush=True)
+        httpd.serve_forever()
+
+
+def serve_snapshot(args):
+    from replay_snapshot_coverage import build_index
+
+    report = json.loads(args.coverage.read_bytes())
+    reviewed = json.loads(args.credits.read_bytes())
+    inventory_digest = sha256(args.inventory.read_bytes()).hexdigest()
+    if (reviewed.get("provider"), reviewed.get("inventory"), report.get("inventory_sha256")) != (
+        "lrclib", args.inventory.name, inventory_digest,
+    ):
+        raise ValueError("snapshot coverage and reviewed credits must use the same frozen inventory")
+    credits = {(row["workId"], row["referenceId"]): row for row in reviewed["items"]}
+    if len(credits) != len(reviewed["items"]):
+        raise ValueError("reviewed credits repeat a work and reference ID")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executescript(SCHEMA)
+        build_index(args.snapshot, report, db, credits, include_reviewed_variants=args.include_reviewed_variants)
+        db.execute("PRAGMA query_only=ON")
+        serve(args, application_with_catalogue(lambda: nullcontext(db)))
 
 
 def configured_application():
@@ -124,17 +157,26 @@ def load_jsonl(catalogue: Path, input_path: Path) -> dict:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Japanese lyrics lookup for existing ASR transcripts")
-    parser.add_argument("--db", required=True, type=Path, help="explicit catalogue SQLite path")
+    parser.add_argument("--db", type=Path, help="explicit catalogue SQLite path for import, serve, or stats")
     modes = parser.add_subparsers(dest="mode", required=True)
     importer = modes.add_parser("import", help="transactionally import authorized JSONL records")
     importer.add_argument("input", type=Path)
     server = modes.add_parser("serve", help="run the local HTTP verification server")
-    server.add_argument("--host", default="127.0.0.1")
-    server.add_argument("--port", type=int, default=8768)
+    snapshot = modes.add_parser("serve-snapshot", help="serve from an in-memory index of a verified source SQLite")
+    for mode in (server, snapshot):
+        mode.add_argument("--host", default="127.0.0.1")
+        mode.add_argument("--port", type=int, default=8768)
+    for arg in ("snapshot", "inventory", "coverage", "credits"):
+        snapshot.add_argument(f"--{arg}", type=Path, required=True)
+    snapshot.add_argument("--include-reviewed-variants", action="store_true")
     modes.add_parser("stats", help="read work and lyric-record counts")
     args = parser.parse_args(argv)
+    if not args.db and args.mode != "serve-snapshot":
+        parser.error("--db is required for import, serve, and stats")
     try:
-        if args.mode == "import":
+        if args.mode == "serve-snapshot":
+            serve_snapshot(args)
+        elif args.mode == "import":
             print(json.dumps(load_jsonl(args.db, args.input), ensure_ascii=False))
         else:
             with closing(open_catalogue(args.db, readonly=True)) as db:
@@ -142,9 +184,7 @@ def main(argv=None) -> int:
             if args.mode == "stats":
                 print(json.dumps(stats, ensure_ascii=False))
             else:
-                with make_server(args.host, args.port, application(args.db)) as httpd:
-                    print(f"Serving http://{args.host}:{httpd.server_port}", flush=True)
-                    httpd.serve_forever()
+                serve(args, application(args.db))
     except KeyboardInterrupt:
         return 0
     except (OSError, ValueError, sqlite3.Error) as error:
