@@ -80,6 +80,12 @@ python -B -m unittest -v
 
 `replay_snapshot_coverage.py` 读取本地覆盖报告、快照、归档 ASR 和定稿歌单。它在内存里为已验证的歌词建临时检索索引，先用原始 ASR 查询，再按定稿逐段判分。报告分别统计参考歌词存在及缺失时的命中、拒识和误认。这个回放用于评估作品识别，不能独立证明原唱或发行署名。
 
+`audit_published_asr.py` 用视频 ID 和完整起止秒数，将 `published_prompts/` 的 ASR 转写和定稿歌单关联。已有 SRT 回放的片段、同一片段出现多种转写、定稿冲突和作品映射歧义均单独计数。回执存源文件相对路径、分段和转写摘要。用 `replay_snapshot_coverage.py --published-evidence <回执> --prompts <归档目录>` 可回读转写、核验摘要并单独判分。这个入口使用提示词内已经截断的转写和空白分隔的片段，原始 SRT 回放结果单独保留。
+
+```powershell
+python -B -X utf8 audit_published_asr.py --inventory <固定歌单快照> --previous <已有SRT回执> --prompts ../published_prompts --songlists ../songlists --output <发布提示词ASR回执>
+```
+
 `compare_ordered_matches.py` 使用同一批歌词和 ASR 样本，把连续、按顺序命中的歌词片段作为额外的核对证据。报告与基线逐段对照，分别统计有参考歌词和没有参考歌词时的正确命中、误认和拒识。该实验没有切换检索服务的默认匹配规则。
 
 用 `review_same_title.py` 复核同曲名、不同署名的样本。只有经发行商或作者来源核对的对应关系才进别名回执。`replay_snapshot_coverage.py --credits <署名回执>` 会核对清单 ID、本地歌词记录 ID、曲名和署名。通过后给该记录附上官方出处；有已核正式发行出处时再补发行字段。

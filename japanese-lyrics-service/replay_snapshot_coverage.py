@@ -11,6 +11,7 @@ import sys
 import time
 
 from catalogue import SCHEMA, import_record, normalized, shards, url_field
+from audit_published_asr import load_published_cases
 from evaluate import evaluate
 from replay_archive import load_archive
 from snapshot_audit import uri
@@ -166,7 +167,8 @@ def build_index(snapshot, report, target, credits=None):
     return imported
 
 
-def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, *, include_review_candidates=False):
+def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, *, include_review_candidates=False,
+        published_evidence=None, prompts=None):
     report = json.loads(report_path.read_bytes())
     manifest = json.loads(evidence.read_bytes())
     inventory_file = evidence.with_name(manifest["inventory"])
@@ -178,7 +180,16 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
         credits = {(entry["workId"], entry["referenceId"]): entry for entry in reviewed["items"]}
     if sha256(inventory_file.read_bytes()).hexdigest() != report["inventory_sha256"]:
         raise ValueError("ASR evidence and lyrics report refer to different song inventories")
-    cases, readiness = load_archive(evidence, run_root, songlists)
+    if published_evidence:
+        published = json.loads(published_evidence.read_bytes())
+        if (published.get("schema") != 1 or published.get("inventorySha256") != report["inventory_sha256"]
+                or published.get("previousSha256") != sha256(evidence.read_bytes()).hexdigest()):
+            raise ValueError("published ASR evidence refers to a different inventory or baseline")
+        cases = load_published_cases(published, prompts)
+        readiness = {key: val for key, val in published.items() if key != "cases"}
+        readiness["input"] = "published_prompt_transcripts"
+    else:
+        cases, readiness = load_archive(evidence, run_root, songlists)
     if not cases:
         raise ValueError("no archived ASR cases to replay")
     _, linked = reference_selection(report, credits)
@@ -245,11 +256,16 @@ def main():
     parser.add_argument("--songlists", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--credits", type=Path)
+    parser.add_argument("--published-evidence", type=Path)
+    parser.add_argument("--prompts", type=Path)
     parser.add_argument("--include-review-candidates", action="store_true")
     args = parser.parse_args()
+    if bool(args.published_evidence) != bool(args.prompts):
+        parser.error("published prompt replay requires --published-evidence and --prompts")
     try:
         result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists, args.credits,
-                     include_review_candidates=args.include_review_candidates)
+                     include_review_candidates=args.include_review_candidates,
+                     published_evidence=args.published_evidence, prompts=args.prompts)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=True, separators=(",", ":"))
             stream.write("\n")

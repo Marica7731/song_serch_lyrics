@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
+from audit_published_asr import prompt_ranges
 from audit_release_metadata import release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
@@ -45,6 +46,24 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_published_asr_uses_only_the_transcript_for_the_same_video_and_slice(self):
+        prompt = """### [2026-12-06][aaaaaaaaaaa]
+| V1-0001 | 0:00:10 | 0:01:15 | 0:01:05 | 先に分かっていた曲名 |
+## 输入文件
+文件: V1-0001_aaaaaaaaaaa.wav
+转写文本:
+[existing_srt.whisper_transformers.ja_760m] 実際の日本語の書き起こし
+文件: V1-0001_bbbbbbbbbbb.wav
+转写文本:
+[existing_srt.whisper_transformers.ja_760m] 別の動画の書き起こし
+"""
+        with patch.object(Path, "read_text", return_value=prompt):
+            [(occurrence, event, evidence)] = list(prompt_ranges(Path("unused.md")))
+        self.assertEqual(occurrence, ("aaaaaaaaaaa", 10, 75))
+        self.assertEqual(event, "V1-0001")
+        self.assertEqual(list(evidence.values()),
+                         [("existing_srt.whisper_transformers.ja_760m", "実際の日本語の書き起こし")])
+
     def test_uncredited_song_requires_all_occurrences_in_the_reviewed_setlist(self):
         video = "aaaaaaaaaaa"
         song_id = "1234567890abcdef"
