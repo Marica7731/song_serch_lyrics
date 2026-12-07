@@ -1,4 +1,5 @@
 import json
+from io import BytesIO
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -6,6 +7,7 @@ import sys
 import tempfile
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
@@ -95,6 +97,43 @@ class CatalogueTest(unittest.TestCase):
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+
+    def test_handoff_keeps_weak_candidates_as_review_evidence(self):
+        with self.db:
+            import_record(self.db, record())
+        automatic = identify(self.db, LINES[:3])
+        self.assertEqual(automatic["status"], "needs_review")
+        self.assertNotIn("candidates", automatic)
+        payload = {"segments": LINES[:3], "include_web_handoff": True}
+        body = json.dumps(payload).encode()
+        environment = {"REQUEST_METHOD": "POST", "PATH_INFO": "/v1/identify",
+                       "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(body)),
+                       "wsgi.input": BytesIO(body)}
+        with patch("service.open_catalogue", return_value=self.db):
+            result = json.loads(b"".join(application(Path("."))(environment, lambda *_: None)))
+        self.assertEqual(result["status"], "needs_review")
+        self.assertNotIn("work", result)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["work_id"], "demo")
+        self.assertEqual(candidate["lyric_reference"]["url"], "https://example.com/lyrics")
+        evidence = json.loads(result["handoff"]["prompt"].split("\n\n", 1)[1])
+        self.assertEqual(evidence["local_candidates"], result["candidates"])
+
+    def test_handoff_preserves_work_missing_official_metadata(self):
+        with self.db:
+            import_record(self.db, record(verified=False))
+        payload = {"segments": LINES, "include_web_handoff": True}
+        body = json.dumps(payload).encode()
+        environment = {"REQUEST_METHOD": "POST", "PATH_INFO": "/v1/identify",
+                       "CONTENT_TYPE": "application/json", "CONTENT_LENGTH": str(len(body)),
+                       "wsgi.input": BytesIO(body)}
+        with patch("service.open_catalogue", return_value=self.db):
+            result = json.loads(b"".join(application(Path("."))(environment, lambda *_: None)))
+        self.assertEqual(result["status"], "work_identified")
+        self.assertIsNone(result["work"]["release"])
+        evidence = json.loads(result["handoff"]["prompt"].split("\n\n", 1)[1])
+        self.assertEqual(evidence["local_match"]["work"]["id"], "demo")
+        self.assertIsNone(evidence["local_match"]["work"]["artist"])
 
     def test_versions_share_work_and_confirmed_credits(self):
         with self.db:

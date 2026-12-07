@@ -141,7 +141,12 @@ def run(args):
             answer = identities[case["identity"]]
             segments = case.pop("segments")
             case.pop("identity")
-            baseline = identify(db, segments)
+            baseline = identify(db, segments, include_review_candidates=True)
+            shortlist = baseline.get("candidates", [])
+            if baseline["status"] == "needs_review" and shortlist:
+                endpoint_results["review_with_candidates"] += 1
+                if len(answer) == 1 and any(row["work_id"] in answer for row in shortlist):
+                    endpoint_results["review_with_correct_catalogue_candidate"] += 1
             returned = baseline.get("work", {})
             endpoint_results[baseline["status"]] += 1
             if baseline["status"] == "confirmed":
@@ -178,7 +183,7 @@ def run(args):
             output.append(case | {
                 "reference_state": answer_state, "expected_exact_ids": sorted(answer),
                 "candidates": candidates, "top_candidate_ids": [work for work, _ in ranked[:3]],
-                "endpoint": {"status": baseline["status"], "work": returned},
+                "endpoint": {"status": baseline["status"], "work": returned, "review_candidates": shortlist},
             })
     return {
         "archive_inputs": [{"run": Path(run).name, "file": Path(md).name, "sha256": digest(Path(md))}

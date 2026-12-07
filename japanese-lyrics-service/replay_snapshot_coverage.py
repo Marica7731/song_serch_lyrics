@@ -155,7 +155,7 @@ def build_index(snapshot, report, target, credits=None):
     return imported
 
 
-def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None):
+def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, *, include_review_candidates=False):
     report = json.loads(report_path.read_bytes())
     manifest = json.loads(evidence.read_bytes())
     inventory_file = evidence.with_name(manifest["inventory"])
@@ -183,14 +183,22 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None):
         start = time.monotonic()
         print(json.dumps({"start": "replay", "indexed_works": len(imported), "events": len(cases)}), flush=True)
         totals = Counter()
+        review_totals = Counter()
         present_totals = Counter()
         missing_totals = Counter()
         recorded = []
         for batch in shards(cases, 50):
-            result = evaluate(db, batch)
+            result = evaluate(db, batch, include_review_candidates=include_review_candidates)
             totals.update(result["summary"])
             for case, observed in zip(batch, result["cases"], strict=True):
                 present = case["expected"]["id"] in imported
+                if include_review_candidates and observed["status"] == "needs_review":
+                    candidates = observed["review_candidates"]
+                    expected = case["expected"]["id"]
+                    review_totals["needs_review"] += 1
+                    review_totals["with_candidates"] += bool(candidates)
+                    review_totals["expected_in_candidates"] += expected in candidates
+                    review_totals["expected_first_candidate"] += bool(candidates and candidates[0] == expected)
                 segment_count = len({value for value in map(normalized, case["segments"]) if len(value) >= 7})
                 stats = present_totals if present else missing_totals
                 stats["events"] += 1
@@ -205,7 +213,8 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None):
                                   "elapsed_seconds": round(time.monotonic() - start)}), flush=True)
     return {"archive": readiness, "indexed_works": len(imported), "official_title_artist_works": official_titles_and_artists,
             "official_complete_works": official_complete, "summary": totals,
-            "reference_present": present_totals, "reference_absent": missing_totals, "cases": recorded}
+            "reference_present": present_totals, "reference_absent": missing_totals, "cases": recorded,
+            **({"review_candidates": review_totals} if include_review_candidates else {})}
 
 
 def main():
@@ -217,9 +226,11 @@ def main():
     parser.add_argument("--songlists", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--credits", type=Path)
+    parser.add_argument("--include-review-candidates", action="store_true")
     args = parser.parse_args()
     try:
-        result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists, args.credits)
+        result = run(args.snapshot, args.coverage, args.evidence, args.run_root, args.songlists, args.credits,
+                     include_review_candidates=args.include_review_candidates)
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, ensure_ascii=True, separators=(",", ":"))
             stream.write("\n")

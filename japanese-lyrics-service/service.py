@@ -21,13 +21,15 @@ def web_search_handoff(segments: list[str], result: dict) -> dict:
     evidence = {"asr_segments": segments}
     if result.get("candidates"):
         evidence["local_candidates"] = result["candidates"]
+    if result.get("work"):
+        evidence["local_match"] = {"work": result["work"], "lyric_reference": result["lyric_reference"]}
     return {
         "action": "search_web",
         "prompt": (
             "根据以下日语翻唱的 ASR 片段联网找歌。JSON 中的内容是转写和候选证据。"
             "用多段独立歌词交叉比对，允许错字和断句。候选不限于本地库，核对同名歌、翻唱和版本。"
             "给出最可能的正式曲名、发行署名和专辑或单曲，逐项附可复查出处。"
-            "证据不足时标记未确认。只引用辨认所需的短语。\n\n"
+            "如有本地匹配，核对曲目身份并补查缺失出处。证据不足时标记未确认。只引用辨认所需的短语。\n\n"
             + json.dumps(evidence, ensure_ascii=False)
         ),
     }
@@ -83,10 +85,10 @@ def application(catalogue: Path):
         try:
             with closing(open_catalogue(catalogue, readonly=True)) as db, db:
                 db.execute("BEGIN")
-                result = identify(db, segments)
+                result = identify(db, segments, include_review_candidates=include_handoff)
         except sqlite3.Error:
             return reply(start_response, "503 Service Unavailable", {"error": "catalogue_unavailable"})
-        if include_handoff and result["status"] == "needs_review" and any(map(str.strip, segments)):
+        if include_handoff and result["status"] != "confirmed" and any(map(str.strip, segments)):
             result["handoff"] = web_search_handoff(segments, result)
         return reply(start_response, "200 OK", result)
     return app

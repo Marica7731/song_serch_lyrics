@@ -174,7 +174,19 @@ def catalogue_status(db: sqlite3.Connection) -> dict:
     return {"works": counts["works"], "verified_works": counts["verified_works"], "lyric_records": records}
 
 
-def identify(db: sqlite3.Connection, segments: list[str]) -> dict:
+def review_candidates(ordered, *, include_sources):
+    candidates = []
+    for (_, count, _), row in ordered[:3]:
+        candidate = {"work_id": row["id"], "title": row["title"], "lyric_evidence_segments": count}
+        if include_sources:
+            candidate["lyric_reference"] = {"provider": row["provider"], "id": row["source_id"], "url": row["source_url"]}
+            candidate["official_fields"] = {field: {"value": row[field], "source": row[field + "_url"]}
+                                            for field in FIELDS if row[field + "_url"]}
+        candidates.append(candidate)
+    return candidates
+
+
+def identify(db: sqlite3.Connection, segments: list[str], *, include_review_candidates: bool = False) -> dict:
     cues = [grams(line) for line in dict.fromkeys(map(normalized, segments)) if len(line) >= 7]
     wanted = sorted(set().union(*cues))
     reverse: dict[str, list[int]] = defaultdict(list)
@@ -200,6 +212,9 @@ def identify(db: sqlite3.Connection, segments: list[str]) -> dict:
                 weighted[lyric_id] += sum(weights[gram] for gram in hit)
 
     matched = sorted(i for i in evidence if evidence[i] >= MIN_EVIDENCE)
+    weak_evidence = not matched
+    if weak_evidence and include_review_candidates:
+        matched = sorted(evidence)
     if not matched:
         return {"status": "needs_review", "reason": "insufficient_lyric_evidence"}
 
@@ -217,15 +232,14 @@ def identify(db: sqlite3.Connection, segments: list[str]) -> dict:
                 per_work[ref["id"]] = ((weighted[match], evidence[match], -match), ref)
 
     ordered = sorted(per_work.values(), key=lambda entry: entry[0], reverse=True)
+    if weak_evidence:
+        return {"status": "needs_review", "reason": "insufficient_lyric_evidence",
+                "candidates": review_candidates(ordered, include_sources=True)}
+
     (score, count, _), work = ordered[0]
     if len(ordered) > 1 and ordered[1][0][0] >= 0.85 * score:
-        return {
-            "status": "needs_review", "reason": "ambiguous_works",
-            "candidates": [
-                {"work_id": row["id"], "title": row["title"], "lyric_evidence_segments": evidence_count}
-                for (_, evidence_count, _), row in ordered[:3]
-            ],
-        }
+        return {"status": "needs_review", "reason": "ambiguous_works",
+                "candidates": review_candidates(ordered, include_sources=include_review_candidates)}
 
     sources = {field: work[field + "_url"] for field in FIELDS if work[field + "_url"]}
     return {

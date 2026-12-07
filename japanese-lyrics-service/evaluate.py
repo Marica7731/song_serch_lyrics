@@ -10,7 +10,7 @@ import sys
 from catalogue import SCHEMA, identify, import_record, normalized, open_catalogue, text_field
 
 
-def evaluate(db: sqlite3.Connection, cases: list[dict]) -> dict:
+def evaluate(db: sqlite3.Connection, cases: list[dict], *, include_review_candidates: bool = False) -> dict:
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases must be a nonempty array")
     seen = set()
@@ -32,7 +32,7 @@ def evaluate(db: sqlite3.Connection, cases: list[dict]) -> dict:
             for field in ("id", "title", "artist"):
                 text_field(expected, field)
             text_field(expected, "release", required=False)
-        response = identify(db, segments)
+        response = identify(db, segments, include_review_candidates=include_review_candidates)
         work = response.get("work", {})
         absent = expected is None
         same_work = not absent and work.get("id") == expected["id"]
@@ -45,10 +45,15 @@ def evaluate(db: sqlite3.Connection, cases: list[dict]) -> dict:
             same_credits and release_known and response["status"] == "confirmed"
             and normalized(work.get("release") or "") == normalized(expected["release"])
         )
+        if include_review_candidates and response["status"] == "needs_review":
+            review_ids = [candidate["work_id"] for candidate in response.get("candidates", [])]
+        else:
+            review_ids = []
         details.append({
             "id": case_id, "status": response["status"], "observed_work": work.get("id"),
             "absent_case": absent, "correct_work": same_work, "correct_title_artist": bool(same_credits),
             "expected_release_known": release_known, "correct_complete": complete,
+            **({"review_candidates": review_ids} if include_review_candidates else {}),
         })
     songs = [row for row in details if not row["absent_case"]]
     absent = [row for row in details if row["absent_case"]]
