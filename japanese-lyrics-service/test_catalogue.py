@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
-from audit_release_metadata import release_candidates
+from audit_release_metadata import release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
 from search_snapshot_asr import lyric_body
@@ -99,6 +99,15 @@ class SnapshotReferenceTest(unittest.TestCase):
             (5, "A Song", "Original Artist", "Official Album", 185.2, None),
         ]
         self.assertEqual(release_candidates(jp, en, local), [exact])
+
+    def test_equivalent_lyrics_does_not_treat_a_cover_as_release_evidence(self):
+        jp = {"trackName": "同じ曲", "artistName": "原歌手"}
+        en = {"trackName": "A Song", "artistName": "Original Artist"}
+        text = "".join(LINES)
+        self.assertTrue(same_work_reference((1, "A Song", "Original Artist"), jp, en, text, text))
+        self.assertFalse(same_work_reference((2, "A Song", "Cover Artist"), jp, en, text, text))
+        self.assertFalse(same_work_reference((3, "別の曲", "原歌手"), jp, en, text, text))
+        self.assertFalse(same_work_reference((4, "同じ曲", "原歌手"), jp, en, text, "違う曲の歌詞"))
 
 
     def test_shared_track_keeps_catalogue_identities_and_official_credit(self):

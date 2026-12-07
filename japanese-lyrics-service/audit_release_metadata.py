@@ -87,7 +87,27 @@ def release_candidates(japanese, english, local):
             and normalized(row[1] or "") in titles and album_key(row[3]) in releases and abs(row[4] - duration) <= 3]
 
 
-def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False):
+def read_lyric(db, lyric_id, cache):
+    if lyric_id not in cache:
+        result = db.execute(
+            "SELECT plain_lyrics,synced_lyrics,lyricsfile FROM lyrics WHERE id=?", (lyric_id,),
+        ).fetchone()
+        body = lyric_body(*result) if result else None
+        cache[lyric_id] = normalized(body) if body else None
+    return cache[lyric_id]
+
+
+def same_work_reference(current, japanese, other, current_text, candidate_text):
+    if not (current and current_text and candidate_text):
+        return False
+    return (
+        normalized(current[1] or "") in {normalized(row["trackName"]) for row in (japanese, other)}
+        and normalized(current[2] or "") in {normalized(row["artistName"]) for row in (japanese, other)}
+        and compatible([current_text, candidate_text])
+    )
+
+
+def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False, allow_equivalent_lyrics=False):
     report = json.loads(baseline.read_bytes())
     review = json.loads(previous.read_bytes())
     previous_sha = sha256(previous.read_bytes()).hexdigest()
@@ -116,27 +136,35 @@ def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False):
             multiplicity = Counter((normalized(row["title"]), normalized(row["artist"])) for row in lib["items"])
             for target in lib["items"]:
                 key = normalized(target["title"]), normalized(target["artist"])
-                if multiplicity[key] != 1 or key not in tracks:
+                if multiplicity[key] != 1 or key not in tracks or target.get("match") == "catalogue_annotation":
                     continue
                 current = target.get("track_id")
                 work_id = target["id"] if lib["library"] == "culua" else "daily-song-list/" + target["id"]
                 if current and old.get((work_id, current), {}).get("releaseSource"):
                     continue
+                current_track = None
+                if current and allow_equivalent_lyrics:
+                    current_track = db.execute(
+                        "SELECT id,name,artist_name,COALESCE(album_name,''),duration,last_lyrics_id FROM tracks WHERE id=?",
+                        (current,),
+                    ).fetchone()
+                    if not current_track or current_track[5] != target["lyric_id"]:
+                        raise ValueError(f"coverage reference changed for {work_id}")
                 matches = {}
                 for jp, us in tracks[key]:
                     indexed = [row for title in {normalized(jp["trackName"]), normalized(us["trackName"])}
                                for row in local.get(title, ())]
                     for track in release_candidates(jp, us, indexed):
-                        if (current and track[0] != current) or (track[0] in claims and key not in claims[track[0]]):
+                        if track[0] in claims and key not in claims[track[0]]:
                             continue
-                        lyric_id = track[5]
-                        if lyric_id not in verified_text:
-                            values = db.execute(
-                                "SELECT plain_lyrics,synced_lyrics,lyricsfile FROM lyrics WHERE id=?", (lyric_id,),
-                            ).fetchone()
-                            body = lyric_body(*values) if values else None
-                            verified_text[lyric_id] = normalized(body) if body else None
-                        if verified_text[lyric_id]:
+                        if current and track[0] != current and not current_track:
+                            continue
+                        text = read_lyric(db, track[5], verified_text)
+                        if current_track and track[0] != current and not same_work_reference(
+                            current_track, jp, us, read_lyric(db, current_track[5], verified_text), text,
+                        ):
+                            continue
+                        if text:
                             matches.setdefault(track[0], (track, jp, us))
                 if not matches:
                     counts["no_same_title_artist_release_duration_and_japanese_lyrics"] += 1
@@ -144,22 +172,30 @@ def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False):
                 if not current and not compatible([verified_text[track[5]] for track, _, _ in matches.values()]):
                     counts["ambiguous_lyrics"] += 1
                     continue
-                track, jp, us = matches[min(matches)]
-                entry_key = work_id, track[0]
+                if current and current not in matches and len({album_key(jp["collectionName"])
+                                                               for _, jp, _ in matches.values()}) != 1:
+                    counts["multiple_eligible_releases_for_existing_lyrics"] += 1
+                    continue
+                track, jp, us = matches[current if current in matches else min(matches)]
+                reference = current_track if current and track[0] != current else track
+                entry_key = work_id, reference[0]
                 updated[entry_key] = old.get(entry_key, {}) | {
                     "workId": work_id, "title": target["title"], "artist": target["artist"],
-                    "referenceId": track[0], "referenceTitle": track[1], "referenceArtist": track[2],
+                    "referenceId": reference[0], "referenceTitle": reference[1], "referenceArtist": reference[2],
                     "officialTitle": jp["trackName"], "officialArtist": jp["artistName"],
                     "creditSource": f"https://music.apple.com/jp/song/{jp['trackId']}",
                     "release": jp["collectionName"],
                     "releaseSource": f"https://music.apple.com/jp/album/{jp['collectionId']}",
-                    "referenceAlbum": track[3], "itunesArtistId": jp["artistId"], "itunesTrackId": jp["trackId"],
+                    "referenceAlbum": reference[3], "itunesArtistId": jp["artistId"], "itunesTrackId": jp["trackId"],
                     "itunesCollectionId": jp["collectionId"],
                     "verification": "itunes_japanese_recording" if japanese_only else "paired_itunes_recording",
                 }
                 if not japanese_only:
                     updated[entry_key]["localizedTitleSource"] = f"https://music.apple.com/us/song/{us['trackId']}"
-                claims[track[0]].add(key)
+                if reference[0] != track[0]:
+                    updated[entry_key]["releaseEvidenceReferenceId"] = track[0]
+                    counts[f"{lib['library']}/metadata_via_equivalent_lyrics"] += 1
+                claims[reference[0]].add(key)
                 counts[f"{lib['library']}/" + ("metadata_completed" if current else "new_lyric_match")] += 1
     after = snapshot.stat()
     if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
@@ -180,6 +216,7 @@ def main():
     parser.add_argument("--album", type=int, action="append", default=[])
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--japanese-only", action="store_true")
+    parser.add_argument("--allow-equivalent-lyrics", action="store_true")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output already exists")
@@ -189,7 +226,8 @@ def main():
         albums.update(row["collectionId"] for row in document["albums"])
     if not albums or any(type(album) is not int or album <= 0 for album in albums):
         parser.error("supply positive collection IDs using --album or --manifest")
-    result = reconcile(args.snapshot, args.baseline, args.review, albums, japanese_only=args.japanese_only)
+    result = reconcile(args.snapshot, args.baseline, args.review, albums, japanese_only=args.japanese_only,
+                       allow_equivalent_lyrics=args.allow_equivalent_lyrics)
     if args.manifest:
         result["release_metadata_pass"]["manifest_sha256"] = sha256(args.manifest.read_bytes()).hexdigest()
     with args.output.open("x", encoding="utf-8") as destination:

@@ -177,8 +177,9 @@ def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
         for track, variants in reviewed.items()
     }
     added = {track: variants for track, variants in added.items() if variants}
-    if not added:
-        raise ValueError("incremental review has no added references")
+    review_digest = hashlib.sha256(aliases.read_bytes()).hexdigest()
+    if not added and review_digest == prior_digest:
+        raise ValueError("incremental review did not change")
 
     choices = defaultdict(list)
     checked_tracks = set()
@@ -228,7 +229,7 @@ def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
                 changes.append({"library": lib["library"], "id": row["id"], "before": previous_outcome,
                                 "after": row["outcome"], "track_id": row.get("track_id")})
         existing["counts"] = Counter(row["outcome"] for row in rows)
-    report["aliases_sha256"] = hashlib.sha256(aliases.read_bytes()).hexdigest()
+    report["aliases_sha256"] = review_digest
     report["incremental_review"] = {
         "baseline_sha256": hashlib.sha256(baseline.read_bytes()).hexdigest(),
         "prior_aliases_sha256": prior_digest,
