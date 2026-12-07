@@ -50,7 +50,8 @@ def reference_selection(report, credits=None):
     for catalogue_id, identity, track, basis in annotations:
         source_id = basis["id"] if basis["library"] == "culua" else "daily-song-list/" + basis["id"]
         source = linked.get((source_id, track))
-        if source is None or source[1] != (identity[0], normalized(basis["artist"])):
+        source_identity = normalized(basis["title"]) if "title" in basis else identity[0]
+        if source is None or source[1] != (source_identity, normalized(basis["artist"])):
             raise ValueError(f"catalogue annotation lacks its verified source: {catalogue_id}")
         linked[catalogue_id, track] = source[0], identity
     return works, linked
@@ -180,6 +181,13 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
     cases, readiness = load_archive(evidence, run_root, songlists)
     if not cases:
         raise ValueError("no archived ASR cases to replay")
+    _, linked = reference_selection(report, credits)
+    index_ids = {catalogue_id: work_id for (catalogue_id, _), (work_id, _) in linked.items()
+                 if not catalogue_id.startswith("daily-song-list/")}
+    for case in cases:
+        expected = case["expected"]
+        case["catalogue_work"] = expected["id"]
+        expected["id"] = index_ids.get(expected["id"], expected["id"])
     with closing(sqlite3.connect(":memory:")) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
@@ -216,7 +224,8 @@ def run(snapshot, report_path, evidence, run_root, songlists, credit_path=None, 
                 stats["rejected"] += observed["status"] == "needs_review"
                 stats["wrong_work"] += observed["status"] != "needs_review" and not observed["correct_work"]
                 stats["fewer_than_four_segments"] += segment_count < 4
-                recorded.append(observed | {"expected_work": case["expected"]["id"],
+                recorded.append(observed | {"expected_work": case["catalogue_work"],
+                                            "expected_index_work": case["expected"]["id"],
                                             "reference_present": present, "asr_segments_length_7": segment_count})
             if len(recorded) % 500 == 0:
                 print(json.dumps({"checkpoint": len(recorded), "events": len(cases),

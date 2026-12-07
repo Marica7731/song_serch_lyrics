@@ -130,7 +130,7 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 
 完整归档回放可追加 `--include-review-candidates`。报告为拒识片段单独统计有候选、定稿作品在候选中，以及定稿作品排第一的数量。自动确认与候选覆盖分别计算。
 
-`audit_catalogue_annotations.py` 核对歌单署名尾部的点歌或演唱备注，例如 `※JOYSOUND`、`ｻﾝ` 和 `（2回目）`。程序以原曲名和去掉备注后的署名找已有覆盖记录，只有唯一的参考歌词通过回读才关联。覆盖报告保留原曲目 ID、原始署名、分母和逐条来源。检索索引复用原作品及其正式署名，原唱和客演等发行署名继续按原始证据核对。
+`audit_catalogue_annotations.py` 核对曲名和署名尾部的点歌或演唱备注，例如 `※JOYSOUND`、`（練習）` 和 `（少し）`。去掉已知备注后，以完整曲名和署名匹配已有覆盖记录，只有唯一的参考歌词通过回读才关联。覆盖报告保留原曲目 ID、曲名、署名、分母及逐条来源。ASR 回放中的 `expected_work` 记录原歌单作品 ID，`expected_index_work` 记录通过参考歌词核实后对应的索引作品 ID。
 
 ```powershell
 python -B -X utf8 audit_catalogue_annotations.py --snapshot <SQLite> --baseline <已有覆盖报告> --output <附备注关联的覆盖报告>

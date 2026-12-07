@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
-from audit_catalogue_annotations import annotated_credit
+from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, split_annotation
 from audit_release_metadata import release_candidates
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
@@ -50,9 +50,14 @@ class SnapshotReferenceTest(unittest.TestCase):
         self.assertIsNone(annotated_credit("※JOYSOUND"))
         self.assertIsNone(annotated_credit("歌手 feat. 初音ミク"))
         self.assertIsNone(annotated_credit("歌手（TVサイズ）"))
+        self.assertEqual(split_annotation("曲名（少し）", TITLE_ANNOTATION), ("曲名", "(少し)"))
+        self.assertIsNone(split_annotation("曲名さん", TITLE_ANNOTATION))
+        self.assertIsNone(split_annotation("曲名（TVサイズ）", TITLE_ANNOTATION))
+        self.assertIsNone(split_annotation("曲名（Remix）", TITLE_ANNOTATION))
         original = {"id": "a", "title": "曲名", "artist": "歌手", "outcome": "japanese_lyric_found", "track_id": 12}
-        annotated = original | {"id": "b", "artist": "歌手 ※JOYSOUND", "match": "catalogue_annotation",
-                                "annotation_basis": {"library": "culua", "id": "a", "artist": "歌手"}}
+        annotated = original | {"id": "b", "title": "曲名（歌い直し）", "artist": "歌手 ※JOYSOUND",
+                                "match": "catalogue_annotation",
+                                "annotation_basis": {"library": "culua", "id": "a", "title": "曲名", "artist": "歌手"}}
         libraries = [{"library": "daily-song-list", "items": [annotated]}, {"library": "culua", "items": [original]}]
         works, linked = reference_selection({"libraries": libraries})
         self.assertEqual(works, {"a": original})

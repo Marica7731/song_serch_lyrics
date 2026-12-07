@@ -14,21 +14,27 @@ from audit_local_coverage import classify_lyrics, identity
 from snapshot_audit import uri
 
 
-ANNOTATION = re.compile(
-    r"\s*(?P<note>※\s*(?:JOYSOUND|DAM)|"
-    r"\((?:アカペラ|ピアノ伴奏|弾き語り|[1-9]\d*回目|[1-9]\d*番(?:のみ|まで)|[1-9]\d*コーラス)\)|"
-    r"さん|サン|\s\*)\s*$",
-    re.IGNORECASE,
+PERFORMANCE_NOTE = (
+    r"※\s*(?:JOYSOUND|DAM|初出し)|"
+    r"\((?:アカペラ(?:\s*一部のみ)?|ピアノ伴奏(?:\s*Ver\.?)?|弾き語り|"
+    r"[1-9]\d*回目|[1-9]\d*番(?:のみ|まで|だけ)?|[1-9]\d*(?:コーラス|cho)|"
+    r"ワンコーラス|ワンフレーズ|途中まで|少し|ちょっと|練習|うろ覚え|初見|リクエスト)\)"
 )
+TITLE_ANNOTATION = re.compile(rf"\s*(?P<note>{PERFORMANCE_NOTE})\s*$", re.IGNORECASE)
+CREDIT_ANNOTATION = re.compile(rf"\s*(?P<note>{PERFORMANCE_NOTE}|さん|サン|\s\*)\s*$", re.IGNORECASE)
 ELIGIBLE = {"artist_not_matched", "title_not_matched", "no_verified_japanese_lyrics"}
 
 
-def annotated_credit(artist):
-    folded = unicodedata.normalize("NFKC", artist)
-    match = ANNOTATION.search(folded)
+def split_annotation(value, pattern):
+    folded = unicodedata.normalize("NFKC", value)
+    match = pattern.search(folded)
     if match and folded[:match.start()].strip():
         return folded[:match.start()].strip(), match["note"]
     return None
+
+
+def annotated_credit(artist):
+    return split_annotation(artist, CREDIT_ANNOTATION)
 
 
 def reconcile(snapshot, baseline):
@@ -55,16 +61,18 @@ def reconcile(snapshot, baseline):
         for row in rows:
             if row["outcome"] not in ELIGIBLE or multiplicity[identity(row["title"], row["artist"])] != 1:
                 continue
-            parsed = annotated_credit(row["artist"])
-            if not parsed:
+            title_note = split_annotation(row["title"], TITLE_ANNOTATION)
+            artist_note = annotated_credit(row["artist"])
+            if not title_note and not artist_note:
                 continue
-            artist, annotation = parsed
-            candidates = references.get(identity(row["title"], artist), {})
+            title, title_marker = title_note or (row["title"], None)
+            artist, artist_marker = artist_note or (row["artist"], None)
+            candidates = references.get(identity(title, artist), {})
             if len(candidates) != 1:
                 outcomes["no_unique_existing_reference"] += 1
                 continue
             source_library, source = next(iter(candidates.values()))
-            proposed.append((group["library"], row, annotation, source_library, source))
+            proposed.append((group["library"], row, (title_marker, artist_marker), source_library, source))
     if not proposed:
         raise ValueError("no catalogue annotations resolve to unique lyric references")
     with closing(sqlite3.connect(uri(snapshot), uri=True)) as db:
@@ -75,8 +83,10 @@ def reconcile(snapshot, baseline):
     if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
         raise ValueError("snapshot changed during the audit")
     changes = []
-    for library, row, annotation, source_library, source in proposed:
-        basis = {"library": source_library, "id": source["id"], "artist": source["artist"], "annotation": annotation}
+    for library, row, markers, source_library, source in proposed:
+        title_marker, artist_marker = markers
+        basis = {"library": source_library, "id": source["id"], "title": source["title"], "artist": source["artist"],
+                 "title_annotation": title_marker, "artist_annotation": artist_marker}
         changes.append({"library": library, "id": row["id"], "before": row["outcome"], "track_id": source["track_id"],
                         "basis": basis})
         row.update({name: source[name] for name in ("track_id", "lyric_id", "lyrics_format")})
