@@ -134,6 +134,8 @@ python -B -X utf8 audit_release_metadata.py --snapshot <SQLite> --baseline <原�
 
 运行 `audit_release_metadata.py` 时可同时提供 `--archive-credits <已有回放署名回执>` 和 `--archive-output <新回放署名回执>`。新回执合并当次已校验的发行资料，保留已核实的发行出处及归档署名。
 
+`audit_karent_releases.py` 可按 KARENT 的曲目页核对正式发行及客演署名。输入发行 ID 或艺人 ID，程序将固定歌单的完整曲名和署名与发行方曲目对应，再从同一艺人署名下找与发行方正文一致的本地歌词。这样可找到使用罗马字标题的歌词记录。回执保存出处、曲序、正文摘要和本地引用 ID。多个歌单署名只有经过同一首正式曲目的核对，才可共用引用。页面解析使用 Beautiful Soup。
+
 批量核对已选的专辑清单时，可传 `--manifest <专辑清单.json>`，读取 `albums` 中的 `collectionId`。报告记录清单摘要、两地曲表读齐的专辑数和实际配对的录音数。归档回放另保存正常检索入口实际返回的结果及出处，用 `endpoint_results` 查看同时返回曲名、歌手和发行资料的样本。归档定稿用于核对作品身份，发行字段以随响应返回的来源复核。
 
 归档旧署名可写入对应歌词记录回执的 `archiveArtistAliases`，每一项提供 `artist` 和 `source`。这个关联只应用于已核对的该首曲和该条歌词记录，正式返回仍使用已核实的展示署名。

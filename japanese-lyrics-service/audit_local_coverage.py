@@ -30,7 +30,7 @@ def load_inputs(inventory_path, aliases_path):
         ids = {row["id"] for row in lib["items"]}
         if len(ids) != len(lib["items"]) or len(ids) != lib["total"]:
             raise ValueError("inventory total does not agree with its IDs")
-    aliases = defaultdict(dict)
+    aliases = defaultdict(lambda: defaultdict(set))
     if aliases_path:
         review = json.loads(aliases_path.read_bytes())
         if review.get("provider") != "lrclib" or review.get("inventory") != inventory_path.name:
@@ -44,7 +44,7 @@ def load_inputs(inventory_path, aliases_path):
                     raise ValueError("artist profile evidence requires the exact song title")
             elif not (row.get("creditSource") or row.get("releaseSource")):
                 raise ValueError("alias requires an approved source")
-            aliases[int(row["referenceId"])][(reference_title, alt)] = (title, artist)
+            aliases[int(row["referenceId"])][(reference_title, alt)].add((title, artist))
     return libraries, aliases, hashlib.sha256(raw).hexdigest()
 
 
@@ -59,10 +59,11 @@ def candidate_index(db, identities, alias_records):
             seen_titles.add(title_key)
             if exact in identities and lyric_id:
                 choices[exact].append((lyric_id, track_id, False))
-        alias = alias_records.get(track_id, {}).get(exact)
-        if alias in identities and alias != exact and lyric_id:
-            seen_titles.add(alias[0])
-            choices[alias].append((lyric_id, track_id, True))
+        if lyric_id:
+            for alias in alias_records.get(track_id, {}).get(exact, ()):
+                if alias in identities and alias != exact:
+                    seen_titles.add(alias[0])
+                    choices[alias].append((lyric_id, track_id, True))
     return seen_titles, choices
 
 
@@ -169,11 +170,12 @@ def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
     prior_digest = hashlib.sha256(baseline_aliases.read_bytes()).hexdigest()
     if "aliases_sha256" in report and report["aliases_sha256"] != prior_digest:
         raise ValueError("baseline belongs to a different alias review")
-    if any(reviewed.get(track, {}).get(key) != canonical
+    if any(not canonical <= reviewed.get(track, {}).get(key, set())
            for track, variants in previous.items() for key, canonical in variants.items()):
         raise ValueError("incremental review must preserve existing aliases")
     added = {
-        track: {key: canonical for key, canonical in variants.items() if key not in previous.get(track, {})}
+        track: {key: canonical - previous.get(track, {}).get(key, set()) for key, canonical in variants.items()
+                if canonical - previous.get(track, {}).get(key, set())}
         for track, variants in reviewed.items()
     }
     added = {track: variants for track, variants in added.items() if variants}
@@ -189,10 +191,11 @@ def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
             for track, title, artist, lyric in db.execute(
                 f"SELECT id,name,artist_name,last_lyrics_id FROM tracks WHERE id IN ({placeholders})", part,
             ):
-                canonical = added[track].get(identity(title, artist))
-                if canonical is not None and lyric is not None:
+                canonical = added[track].get(identity(title, artist), ())
+                if canonical and lyric is not None:
                     checked_tracks.add(track)
-                    choices[canonical].append((track, lyric))
+                    for work in canonical:
+                        choices[work].append((track, lyric))
         verified = classify_lyrics(db, {lyric for candidates in choices.values() for _, lyric in candidates})
     missing_track_ids = set(added) - checked_tracks
     unverified_lyric_ids = {lyric for refs in choices.values() for _, lyric in refs if lyric not in verified}

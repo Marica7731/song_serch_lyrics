@@ -13,6 +13,8 @@ from urllib.request import Request, urlopen
 from wsgiref.simple_server import make_server
 
 from audit_catalogue_annotations import TITLE_ANNOTATION, annotated_credit, reviewed_links, split_annotation
+from audit_karent_releases import indexed_artist_keys
+from audit_local_coverage import candidate_index
 from audit_published_asr import prompt_ranges, reviewed_identities
 from audit_release_metadata import merge_archive_credits, release_candidates, same_work_reference
 from catalogue import SCHEMA, catalogue_status, identify, import_record
@@ -48,6 +50,18 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_one_verified_reference_can_cover_multiple_catalogue_credits(self):
+        self.assertEqual(indexed_artist_keys("DECO*27"), {"deco*27", "deco 27"})
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE tracks(id, name, artist_name, last_lyrics_id)")
+            db.execute("INSERT INTO tracks VALUES (12, '歌', '制作者', 23)")
+            exact = "歌", "制作者"
+            approved = {("歌", "制作者feat初音みく"), ("歌", "制作者と初音みく")}
+            _, choices = candidate_index(db, approved | {exact}, {12: {exact: approved}})
+        self.assertEqual(choices[exact], [(23, 12, False)])
+        for credit in approved:
+            self.assertEqual(choices[credit], [(23, 12, True)])
+
     def test_release_merge_keeps_existing_attribution_and_limits_new_credits_to_the_current_pass(self):
         shared = {"inventory": "inventory.json", "provider": "lrclib"}
         prior = {"workId": "a", "referenceId": 1, "releaseSource": "https://example.com/old"}
