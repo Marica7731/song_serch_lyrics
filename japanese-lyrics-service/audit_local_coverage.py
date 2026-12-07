@@ -193,8 +193,12 @@ def extend_coverage(snapshot, inventory, aliases, baseline, baseline_aliases):
                     checked_tracks.add(track)
                     choices[canonical].append((track, lyric))
         verified = classify_lyrics(db, {lyric for candidates in choices.values() for _, lyric in candidates})
-    if checked_tracks != set(added) or any(lyric not in verified for refs in choices.values() for _, lyric in refs):
-        raise ValueError("new review does not resolve to the stated track with Japanese lyrics")
+    missing_track_ids = set(added) - checked_tracks
+    unverified_lyric_ids = {lyric for refs in choices.values() for _, lyric in refs if lyric not in verified}
+    if missing_track_ids or unverified_lyric_ids:
+        raise ValueError(f"new review does not resolve to the stated track with Japanese lyrics "
+                         f"(missing tracks: {sorted(missing_track_ids)[:10]}, "
+                         f"unverified lyrics: {sorted(unverified_lyric_ids)[:10]})")
     after = snapshot.stat()
     if (after.st_size, after.st_mtime_ns) != (info.st_size, info.st_mtime_ns):
         raise ValueError("snapshot changed while extending coverage")

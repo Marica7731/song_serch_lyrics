@@ -65,7 +65,8 @@ def lyric_body(plain, synced, yaml_text):
     if isinstance(parsed.get("lines"), list):
         pieces.extend(line["text"] for line in parsed["lines"]
                       if isinstance(line, dict) and isinstance(line.get("text"), str))
-    return LRC_TAG.sub("", "\n".join(pieces))
+    body = LRC_TAG.sub("", "\n".join(pieces))
+    return body if KANA.search(body) else None
 
 
 def scan(db, queries):

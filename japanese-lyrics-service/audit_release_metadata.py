@@ -43,29 +43,30 @@ def storefront(albums, country, language):
     return confirmed, tracks
 
 
-def tracklist(albums):
+def tracklist(albums, *, japanese_only=False):
     jp_albums, jp = storefront(albums, "jp", "ja_jp")
-    us_albums, us = storefront(albums, "us", "en_us")
+    other_albums, other = (jp_albums, jp) if japanese_only else storefront(albums, "us", "en_us")
     counts = Counter()
     jp_counts = Counter(row["collectionId"] for row in jp.values())
-    us_counts = Counter(row["collectionId"] for row in us.values())
+    other_counts = Counter(row["collectionId"] for row in other.values())
     for collection in jp_albums:
         counts["japanese_store_albums"] += 1
-        counts["paired_store_albums"] += jp_albums[collection] == us_albums.get(collection)
-        counts["fully_enumerated_store_albums"] += jp_counts[collection] == us_counts[collection] == jp_albums[collection][1]
+        if not japanese_only:
+            counts["paired_store_albums"] += jp_albums[collection] == other_albums.get(collection)
+        counts["fully_enumerated_store_albums"] += jp_counts[collection] == other_counts[collection] == jp_albums[collection][1]
     shared_fields = ("trackId", "collectionId", "artistId", "discNumber", "trackNumber", "trackTimeMillis")
     pairs = defaultdict(list)
     for track, japanese in jp.items():
-        english = us.get(track)
+        alternate = other.get(track)
         album = japanese["collectionId"]
-        if (not english or not jp_albums.get(album) or jp_albums[album] != us_albums.get(album)
+        if (not alternate or not jp_albums.get(album) or jp_albums[album] != other_albums.get(album)
                 or jp_albums[album][0] != japanese["artistId"]
-                or any(japanese.get(key) is None or japanese.get(key) != english.get(key) for key in shared_fields)):
-            counts["track_without_same_recording_in_both_stores"] += 1
+                or any(japanese.get(key) is None or japanese.get(key) != alternate.get(key) for key in shared_fields)):
+            counts["track_without_valid_store_metadata" if japanese_only else "track_without_same_recording_in_both_stores"] += 1
             continue
         identity = normalized(japanese["trackName"]), normalized(japanese["artistName"])
-        pairs[identity].append((japanese, english))
-        counts["paired_recordings"] += 1
+        pairs[identity].append((japanese, alternate))
+        counts["japanese_store_recordings" if japanese_only else "paired_recordings"] += 1
     return pairs, counts
 
 
@@ -86,7 +87,7 @@ def release_candidates(japanese, english, local):
             and normalized(row[1] or "") in titles and album_key(row[3]) in releases and abs(row[4] - duration) <= 3]
 
 
-def reconcile(snapshot, baseline, previous, albums):
+def reconcile(snapshot, baseline, previous, albums, *, japanese_only=False):
     report = json.loads(baseline.read_bytes())
     review = json.loads(previous.read_bytes())
     previous_sha = sha256(previous.read_bytes()).hexdigest()
@@ -95,7 +96,7 @@ def reconcile(snapshot, baseline, previous, albums):
         snapshot.name, info.st_size, info.st_mtime_ns, previous_sha,
     ):
         raise ValueError("coverage, track review and SQLite snapshot must match")
-    tracks, counts = tracklist(albums)
+    tracks, counts = tracklist(albums, japanese_only=japanese_only)
     artist_names = {row["artistName"].lower() for pairs in tracks.values() for pair in pairs for row in pair}
     old = {(item["workId"], item["referenceId"]): item for item in review["items"]}
     claims = defaultdict(set)
@@ -153,9 +154,11 @@ def reconcile(snapshot, baseline, previous, albums):
                     "release": jp["collectionName"],
                     "releaseSource": f"https://music.apple.com/jp/album/{jp['collectionId']}",
                     "referenceAlbum": track[3], "itunesArtistId": jp["artistId"], "itunesTrackId": jp["trackId"],
-                    "itunesCollectionId": jp["collectionId"], "localizedTitleSource": f"https://music.apple.com/us/song/{us['trackId']}",
-                    "verification": "paired_itunes_recording",
+                    "itunesCollectionId": jp["collectionId"],
+                    "verification": "itunes_japanese_recording" if japanese_only else "paired_itunes_recording",
                 }
+                if not japanese_only:
+                    updated[entry_key]["localizedTitleSource"] = f"https://music.apple.com/us/song/{us['trackId']}"
                 claims[track[0]].add(key)
                 counts[f"{lib['library']}/" + ("metadata_completed" if current else "new_lyric_match")] += 1
     after = snapshot.stat()
@@ -166,6 +169,7 @@ def reconcile(snapshot, baseline, previous, albums):
     items = [updated.pop((entry["workId"], entry["referenceId"]), entry) for entry in review["items"]]
     return review | {"items": items + list(updated.values()), "release_metadata_pass": {
         "previous_review_sha256": previous_sha, "collection_ids": sorted(albums), "results": dict(counts),
+        "storefronts": ["jp"] if japanese_only else ["jp", "us"],
     }}
 
 
@@ -175,6 +179,7 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--album", type=int, action="append", default=[])
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--japanese-only", action="store_true")
     args = parser.parse_args()
     if args.output.exists():
         parser.error("output already exists")
@@ -184,13 +189,13 @@ def main():
         albums.update(row["collectionId"] for row in document["albums"])
     if not albums or any(type(album) is not int or album <= 0 for album in albums):
         parser.error("supply positive collection IDs using --album or --manifest")
-    result = reconcile(args.snapshot, args.baseline, args.review, albums)
+    result = reconcile(args.snapshot, args.baseline, args.review, albums, japanese_only=args.japanese_only)
     if args.manifest:
         result["release_metadata_pass"]["manifest_sha256"] = sha256(args.manifest.read_bytes()).hexdigest()
     with args.output.open("x", encoding="utf-8") as destination:
         json.dump(result, destination, ensure_ascii=False, indent=2)
         destination.write("\n")
-    print(json.dumps({"complete": "paired_release_metadata", **result["release_metadata_pass"]}, ensure_ascii=False))
+    print(json.dumps({"complete": "release_metadata", **result["release_metadata_pass"]}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

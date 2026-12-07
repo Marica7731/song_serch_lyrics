@@ -13,6 +13,7 @@ from wsgiref.simple_server import make_server
 from audit_release_metadata import release_candidates
 from catalogue import SCHEMA, catalogue_status, identify, import_record
 from replay_snapshot_coverage import covered_identities, reference_selection, verified_work_credits
+from search_snapshot_asr import lyric_body
 from service import application, load_jsonl
 
 
@@ -40,6 +41,11 @@ def record(work_id="demo", source_id="record", *, verified=True, lines=LINES):
 
 
 class SnapshotReferenceTest(unittest.TestCase):
+    def test_japanese_yaml_header_does_not_count_as_lyrics(self):
+        document = "metadata:\n  title: なつのうた\nplain: summer is here\n"
+        self.assertIsNone(lyric_body("summer is here", None, document))
+        self.assertIn("夏がきた", lyric_body(None, None, "plain: 夏がきた\n"))
+
     def test_localized_release_rejects_different_editions_and_performers(self):
         jp = {"trackName": "同じ曲", "collectionName": "正式盤", "artistName": "原歌手", "trackTimeMillis": 185000}
         en = {"trackName": "A Song", "collectionName": "Official Album", "artistName": "Original Artist"}
