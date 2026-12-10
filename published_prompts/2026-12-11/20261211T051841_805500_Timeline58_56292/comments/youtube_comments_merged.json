@@ -1,0 +1,43 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "X1Tt1OJQH5U",
+      "source_url": "https://www.youtube.com/watch?v=X1Tt1OJQH5U",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-10T21:18:57.419179+00:00",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "2:17 開演 （THE SHOW BEGINS）\r\nゲリラ歌枠だったのに長時間の大ボリューム！いろんなジャンル、時代の歌が聞けて楽しかった～！\n登録者数12,500人突破もおめでとー！！"
+        },
+        {
+          "text": "ゲリラ歌枠乙ドリィでした〜！\n前半部分、聴けなかった所聴き返してみますね〜！:_PENLIGHT::_PENLIGHT:"
+        },
+        {
+          "text": "配信お疲れ様でした！\nゲリラで始まった歌枠が長時間の耐久配信になり、ジャンルも多岐に渡って歌や歌声＆お話を聴けて良かったです！\nそして12,500人達成おめでとうございます🎉\nどうぞゆっくりおやすみ下さい！"
+        },
+        {
+          "text": "Dolly chan esta feliz que sus stream de canto tengan tanta audiencia ❤"
+        },
+        {
+          "text": "歌枠配信おつかれさまでした。\n12,500千人登録おめでとございますなのだ。\n多岐にわたる歌を聞けてとっても楽しかったのだ:_HAHA:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "hKIR1a8LeK0",
+      "source_url": "https://www.youtube.com/watch?v=hKIR1a8LeK0&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "00:07:57 にゃんにゃんにゃん／コレサワ\r\n00:14:50 departure!／小野正利\r\n00:24:52 帰りたくなったよ／いきものがかり\r\n00:35:57 空も飛べるはず／スピッツ\r\n00:43:23 3月9日／レミオロメン\r\n00:52:25 Automatic／宇多田ヒカル\r\n01:01:27 ウンディーネ／牧野由依\r\n01:11:00 KICK BACK／米津玄師\r\n01:17:39 JANE DOE／米津玄師,宇多田ヒカル\r\n01:24:19 Departures～あなたにおくるアイの歌～／EGOIST\r\n01:33:45 六等星の夜／Aimer\r\n01:42:44 夢見る少女じゃいられない／相川七瀬\r\n01:53:07 Rain／秦基博\r\n02:01:16 星座になれたら／結束バンド\r\n02:08:14 ようこそジャパリパークへ／どうぶつビスケッツ×PPP\r\n02:15:42 Universe／Official髭男dism\r\n02:21:39 I beg you／Aimer"
+        }
+      ]
+    }
+  ]
+}
