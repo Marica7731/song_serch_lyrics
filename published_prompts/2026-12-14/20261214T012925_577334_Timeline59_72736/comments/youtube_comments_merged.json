@@ -1,0 +1,291 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "yL-Tgs2yMg8",
+      "source_url": "https://www.youtube.com/watch?v=yL-Tgs2yMg8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 4,
+      "comments": [
+        {
+          "text": "ありがたい😊"
+        },
+        {
+          "text": ":_panda:セットリスト:_panda2:\n0:00:00　待機\r\n0:06:00　開始\r\n0:07:28　ロマンスの神様／広瀬香美\r\n  ┗━━ 0:11:52　Talk_01\r\n0:14:03　スノースマイル／BUMP OF CHICKEN\r\n  ┗━━ 0:19:01　Talk_02\r\n0:21:01　いさな／ヨルシカ\r\n  ┗━━ 0:26:16　Talk_03\r\n0:28:18　大人になったら／GLIM SPANKY\r\n  ┗━━ 0:33:11　Talk_04"
+        },
+        {
+          "text": "かなえさん、アコギ弾き語りの優しい音色と透き通った歌声が素敵でした！"
+        },
+        {
+          "text": "Otsukana~\nThank you for the relay stream!"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Fb-RNigUKNE",
+      "source_url": "https://www.youtube.com/watch?v=Fb-RNigUKNE",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-13T17:29:58.731043+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": ":_paa::_paa::_paa:"
+        },
+        {
+          "text": "Otsukana~\nThank you for the stream!"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "6Mj6LPbalto",
+      "source_url": "https://www.youtube.com/watch?v=6Mj6LPbalto&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 10,
+      "comments": [
+        {
+          "text": "壁紙と歌みただけでなく新エンディングもきて盛りだくさんの4周年歌枠だった \n改めて4周年おめでとう㊗️🎉🎉🎉"
+        },
+        {
+          "text": "4周年おめでとう"
+        },
+        {
+          "text": "4周年記念歌枠:_おつつ::_ととと::_いいい:\nといといのボカロたっくさん聴けてめっちゃ嬉しくて楽しかったー！\n5年目に向けて新しいものも増えてこれからの活動もとっても楽しみだ〜！！"
+        },
+        {
+          "text": "4周年おめでとう！"
+        },
+        {
+          "text": "4周年到達おめでとうございます🎉\n迎えることができて嬉しい 記念に歌枠ありがとう\nたくさん聞かせてくれて感謝"
+        },
+        {
+          "text": "といとい4周年おめでとう🎉"
+        },
+        {
+          "text": "4周年記念歌枠おつとい！\n改めて4周年本当におめでとう！㊗️\nグッズに歌ってみたにメン限壁紙に新スタンプにバッジ！そして超絶可愛い新EDにと大変ボリューム満点な告知の数々をお出ししながらたっぷりと古のボカロ曲で楽しませてくれてありがとう！めちゃくちゃ楽しかったし嬉しい尽くしだった！\n5年目も沢山楽しい事をしたり色んなことに挑戦していこうね！これからもよろしくお願いします！:_はあと:"
+        },
+        {
+          "text": "4周年おめでとうー！！"
+        },
+        {
+          "text": "3:33　かいし\n\n----------------- Set List :_たんさんぺんらいと: -----------------\n（敬称略）\n10:57　私、アイドル宣言 / HoneyWorks\n24:16　マトリョシカ / ハチ\n29:16（パンダヒーロー / ハチ）\n33:30　セツナトリップ / Last Note.\n39:57　トリノコシティ / 40mP\n43:40　ドレミファロンド / 40mP\n48:09　純情スカート / 40mP\n53:44　モザイクロール (Reloaded) / DECO*27\n56:53　サラマンダー / DECO*27\n1:00:03　妄想感傷代償連盟 / DECO*27\n\n1:09:55　ラヴィ / すりぃ\n1:13:26　ダーリンダンス / かいりきベア\n1:19:43　Mr.Music / れるりり、ロンチーノ=ペペ、かごめP\n1:27:08　グッバイ宣言 / Chinozo\n1:30:23　きゅうくらりん / いよわ\n1:34:26　神っぽいな / ピノキオピー\n1:40:43　KING / Kanaria\n1:49:05　ルカルカ★ナイトフィーバー / samfree\n1:53:43　千本桜 / 黒うさP\n1:59:56　おひめさまになりたいのッ！ / OSTER project\n\n------------------------------------------------\n✨お知らせ等\n0:08:10　１つ目\n0:19:25　２つ目\n1:06:05　３つ目\n1:07:13　４つ目\n2:04:40　５つ目\n------------------------------------------------\n（以下ネタバレ注意）\n\n3:53　２期生４周年おめでとう👏（🤍、📖✏）\n5:04　この１年間なにをして過ごしていたんだろう？\n8:10　絲依とい４周年記念グッズ✨\n16:18　悲しいことがあるお知らせ:_NAKI:\n19:25　┗メンバーバッジ＆メンバースタンプ更新✨\n39:38　🐸:_しょんぼり:\n47:22　40mPさんの曲が好きなといとい　\n1:05:17　次の告知をといあみで予想\n1:06:05　┣歌ってみた動画:_たんさんぺんらいと:\n1:07:13　┗メン限壁紙配布✨\n\n1:24:26　便利な:_うんうん::_そうだね::_www:\n1:38:42　この後の予定:_KANPAI:\n1:43:43　2026/12/14 19時『Contre-Jour』歌枠リレー:_たんさんぺんらいと:\n1:45:12　┗とり担当のいといとりさん🐓\n1:53:43　（💔⛓）\n1:58:51　アンコール:_たんさんぺんらいと:\n\n2:04:40　めちゃかわいいエンディング:_はあと:\n2:08:20　Ｔシャツお揃いにしましょう！\n2:09:26　今回のボイスについて\n2:09:44　この後の予定🎶\n2:10:52　といあみ、今日の夜ご飯書いておいてください:_たんさんだよ:\n2:12:35　チャット欄がかわいい:_はあと:\n2:14:41～スパチャ読み:_ないすぱ:\n2:19:26　:_おつつ:"
+        },
+        {
+          "text": "といとい4周年おめでとう🎊🎉"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "zBk3m_2LVNQ",
+      "source_url": "https://www.youtube.com/watch?v=zBk3m_2LVNQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 17,
+      "comments": [
+        {
+          "text": "💫✖タイムスタンプ💫✖\r\n\r\n[0:02:09]  ・  スタート\r\n[0:05:52]  1.  花に亡霊  //  ヨルシカ\r\n[0:11:15]  2.  ハロ/ハワユ  //  ナノウ(ほえほえP) feat. 初音ミク\r\n[0:17:18]  3.  アムリタ  //  牧野由依\r\n[0:23:28]  4.  Wishing  //  水瀬いのり\r\n[0:30:24]  5.  オリーブ  //  とた\r\n[0:36:41]  6.  ちっぽけな愛のうた  //  大塚愛\r\n[0:43:48]  7.  明日への手紙  //  手嶌葵\r\n[0:49:59]  8.  テルーの唄  //  手嶌葵\r\n[0:56:21]  9.  Swallowtail Butterfly 〜あいのうた〜  //  YEN TOWN BAND\r\n[1:04:35] 10.  心のそばに  //  Belle  (ワンコーラス)\r\n[1:08:06] 11.  プラネテス  //  キタニタツヤ\r\n[1:14:52] 12.  AXIA〜ダイスキでダイキライ〜  //  ワルキューレ (マクロス Δ)\r\n[1:21:25] 13.  スローモーション  //  中森明菜\r\n[1:26:24] 14.  SWEET MEMORIES  //  松田聖子\r\n[1:31:32] 15.  オリビアを聴きながら  //  杏里\r\n[1:37:06] 16.  木綿のハンカチーフ  //  太田裕美\r\n[1:42:51] 17.  恋におちて Fall in love  //  小林明子\r\n[1:48:57] 18.  おなじ話  //  ハンバート ハンバート\r\n[1:53:37] 19.  のうぜんかつら (リプライズ)  //  安藤裕子\r\n[1:58:05] 20.  マカロニ  //  Perfume\r\n[2:07:16] 21.  愛を伝えたいだとか  //  あいみょん\n\n今日も心地よい歌声ありがとうございました！\n歌枠:_おつかれ::_くくり:"
+        },
+        {
+          "text": "歌枠:_おつかれ::_くくり:\nちょっとしょぼんな出来事があったのですが、チルいセトリとくくりちゃんの綺麗な歌声が相まってとってもとっても癒されました…！\n素敵なお歌で最高でした〜！😊"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\n仕事終わりに聞いてチルチル〜！\nオリーブ初出しありがと〜！素敵でした！"
+        },
+        {
+          "text": "心温まる歌枠ありがとう"
+        },
+        {
+          "text": "おつくくり～\nしっとり曲多めのセトリに癒されました！\n昼下がりに聴く懐メロも良きですね～"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\n今日も歌枠ありがとう 心温まる配信だった:_ハート::_ハート::_ハート:"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\n\nまったり懐かしい気分にさせてくれる懐メロメドレーに、あたたたまる｢アムリタ｣もありがと(●´ω｀●)\n｢オリーブ｣もめちゃ良い曲だね！\nいつの間に目を閉じて、くくりちゃんの歌声に導かれながら歌詞を追ってました😌♪\n\n今週もお歌感謝！\n｢ハロ/ハワユ｣や｢テルーの唄｣の優しい歌声にうっとり癒されました〜\nくくりちゃん大好き‼︎"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\nオリーブ、初めて聞いた曲だったけどめっちゃいいね！\r\nくくりちゃんの透き通った綺麗な歌声に合ってて良すぎた\r\n楽しい歌枠ありがとう！"
+        },
+        {
+          "text": "おつくくり〜、テルーの唄癒されました"
+        },
+        {
+          "text": "Thank you for singing Amrita Kukuri-chan."
+        },
+        {
+          "text": "おつくくり〜🥰"
+        },
+        {
+          "text": "おつくくり～今日も素敵な歌声を癒されるO(∩_∩)O"
+        },
+        {
+          "text": "おつくくりー\nお仕事のお供にくくりちゃんの優しい歌声は最適だね\nハロハワユとっても可愛くてやる気もアップです\nオリーブもくくりちゃんの歌声に似合っていてめっちゃ良かった\n主題歌の映画もいつかウォチパしたいものですな\n今日も素敵なお歌ありがとう\n\nくくりちゃんのおかげで師走の忙しい心が癒やされました、大好き❤"
+        },
+        {
+          "text": "歌枠配信お疲れ様でした。"
+        },
+        {
+          "text": "おつくくり〜"
+        },
+        {
+          "text": "歌枠:_おつかれ::_くくり::_ハート:"
+        },
+        {
+          "text": "おつくくり！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "3_eNPm18SYg",
+      "source_url": "https://www.youtube.com/watch?v=3_eNPm18SYg&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "SetList\r\n00:15:41 #01 銀河鉄道999 / ゴダイゴ\r\n                  Ginga Tetsudo / Godiego\r\n\r\n00:25:54 #02 めざせポケモンマスター / 松本梨香\r\n                  Mezase Pokémon Master / Rica Matsumoto\r\n\r\n00:38:44 #03 ウィーアー！ / きただにひろし\r\n                  We Are! / Hiroshi Kitadani\r\n\r\n00:46:28 #04 ハッピー☆マテリアル / 麻帆良学園中等部2-A\r\n                  Happy☆Material / Mahora Academy Middle School Class 2-A\r\n\r\n00:52:51 #05 おジャ魔女カーニバル!! / MAHO堂\r\n                  Ojamajo Carnival!! / MAHO-dou\r\n\r\n01:01:14 #06 Hacking to the Gate / いとうかなこ\r\n                  Hacking to the Gate / Kanako Ito\r\n\r\n01:08:58 #07 Here / JUNNA\r\n                  Here / JUNNA\r\n\r\n01:17:16 #08 ほうき星 / ユンナ\r\n                  Houki Boshi / Younha\r\n\r\n01:23:15 #09 1/2 / 川本真琴\r\n                  1/2 / Makoto Kawamoto\r\n\r\n01:32:37 #10 モザイクカケラ / SunSet Swish\r\n                  Mosaic Kakera / SunSet Swish\r\n\r\n01:46:59 #11 ライオン / シェリル・ノーム starring May'n ランカ・リー=中島愛\r\n                  Lion / Sheryl Nome starring May'n, Ranka Lee (Megumi Nakajima)\r\n\r\n01:55:41 #12 シネマ / Ayase\r\n                  Cinema / Ayase\r\n\r\n02:01:48 #13 ETERNAL BLAZE / 水樹奈々\r\n                  ETERNAL BLAZE / Nana Mizuki\r\n\r\n02:11:30 #14 アンインストール / 石川智晶\r\n                  Uninstall / Chiaki Ishikawa\r\n\r\n02:21:00 #15 シマウマノヨル / 河邉千恵子\r\n                  Shimauma no Yoru / Chieko Kawabe\r\n\r\n02:27:59 #16 リナリア / まるりとりゅうが\r\n                  Linaria / Maruri & Ryuga\r\n\r\n02:37:00 #17 Agape / メロキュア\r\n                  Agape / Melocure\r\n\r\n02:44:22 #18 Subtitle / Official髭男dism\r\n                  Subtitle / Official HIGE DANDism\r\n\r\n02:53:32 #19 アイのシナリオ / CHiCO with HoneyWorks\r\n                  Ai no Scenario / CHiCO with HoneyWorks\r\n\r\n03:02:16 #20 Snow halation / μ's\r\n                  Snow halation / μ's\r\n\r\nーーーーーーーーーーーーーーーーーーーーーーー\r\n00:03:43 Start\r\n00:04:00 12100人達成\r\n00:18:21 無限ジャーニー\r\n00:32:16 ポケモン最新作（ポムケン）\r\n00:58:09 魔法のステッキ\r\n01:37:47 ルルーシュのアニメについて\r\n02:16:28 リップロールのコツ\r\n02:32:01 水を飲むタイミング"
+        },
+        {
+          "text": "リップロール\n00:38:55　00:40:57　02:14:25　\n02:16:36　02:21:01　03:06:07"
+        },
+        {
+          "text": "いつも素敵な歌をありがと〜う:_lovetan:\n途中からアーカイブを観ましたが可愛い:_narae::_tan:の歌は最高:_emtan:素晴らしい:_emtan:\n今回も懐かしい歌をたくさん聴けて嬉しかったです:_teetan:"
+        },
+        {
+          "text": "配信ありがとう！:_lovetan:"
+        },
+        {
+          "text": "お疲れ様❤"
+        },
+        {
+          "text": "I'm catching up to listen the early song list that I miss. Those time are actually my prayer time. The Pokémon song was so cool!"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "2Nw5YCajSXY",
+      "source_url": "https://www.youtube.com/watch?v=2Nw5YCajSXY&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 9,
+      "comments": [
+        {
+          "text": "🐤💛🐧🩵🍚タイムスタンプ🐤💛🐧🩵🌞\r\n0:00:00 OP\r\n0:03:02 配信スタート\r\n0:04:27 おなまえ呼び\r\n0:08:47 出発進行～🐤🐧\r\n1:26:00 プリキュアについて語る配信に出演決定！🎉✨\r\n1:47:47 珍しいしゃっくりです💛\r\n2:28:01 ピタッ\n2:29:11 寂しがる隊長☺\r\n2:30:56 Cパート（コブシ）\r\n⑅∙˚┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈˚∙⑅\r\n🐤💛🐧🩵🍚セットリスト🐤💛🐧🩵🌞\r\n0:12:26 🎵さんぽ ／ 井上あずみ\r\n0:23:27 🎵Tokimeki ／ Vaundy\r\n0:29:54 🎵ごはんはおかず ／ 放課後ティータイム\r\n0:38:20 🎵君とインドカレー ／ コレサワ\r\n0:50:06 🎵CHA-LA HEAD-CHA-LA ／ 影山ヒロノブ\r\n0:57:45 🎵ドキッ! こういうのが恋なの? ／ えり～な\r\n1:05:57 🎵メランコリック Piano Ver. ／ Junky feat.鏡音リン\r\n1:12:51 🎵チェリーポップ  ／ DECO*27\r\n1:21:20 🎵なぜ？謎？！ANSWER ／ 増井優花＆熊田茜音\r\n1:32:28 🎵アイドル ／ YOASOBI\r\n1:37:16 🎵ドレミファロンド ／ 40mp\r\n1:43:31 🎵ハッピーラッキーチャッピー ／ ano\r\n1:49:56 🎵残ってる ／ 吉澤嘉代子\r\n1:56:43 🎵Family Song ／ 星野源\r\n2:05:23 🎵怪獣 ／ サカナクション\r\n2:15:15 🎵雲丹と栗 ／ ずっと真夜中でいいのに\r\n2:22:39 🎵倍倍FIGHT!／CANDY TUNE"
+        },
+        {
+          "text": "1:47:47　ここ好きポイント\n\n歌枠おつぷえでした！\n素敵なお歌をいっぱいありがとー！隊長の歌声ホント好き！:virtualhug:"
+        },
+        {
+          "text": "おつぷえです！！\n課題頑張れたよ😭聴けなかった分はこのあとアーカイブでゆっくり楽しみます🎶"
+        },
+        {
+          "text": "ランチタイムおうたわくおつぷえでした～！\nお昼から元気になるおうたをたくさん届けてくれてありがとう:virtualhug:\nリクエスト曲も歌ってもらえて、と～っても幸せでした🍚✨"
+        },
+        {
+          "text": "おつぷえです！\nランチタイムおうたわくで元気出たー✊️\n平日の昼間から隊長の歌声を聴けるなんて贅沢な1日やなっ✨️有意義なひとときをありがとよ!!"
+        },
+        {
+          "text": "おつぷえ～\nお昼の歌枠ありがとう\n隊長の歌を聴いてスーパーウルトラハイパー元気になったよ！✨\n午後の予定行ってらっしゃい！"
+        },
+        {
+          "text": "おつぷえでした。\n昼活歌枠ありがとでした～！たくさん元気貰って助かりました。\nかわいい歌声や綺麗な歌声でとっても良かったです。\nリクエスト曲もありがとでしたー！\n■自分用タイムスタンプ\n0:33:44 ありがと～！\r\n0:35:13 めんどくせ～ｗ\r\n0:35:36 なんか聞こえてました～？ｗ\r\n1:28:00 もうちょっといい？\r\n1:30:24 リクエスト\r\n1:32:19 リクエスト曲（アイドル）\r\n1:36:33 ありがとリクエスト～！\r\n1:41:03 よっしゃー！\r\n1:47:45 しゃっくり \r\n2:11:00 もう終わってもいい！ありったけを！\r\n2:12:38 やりまーち！"
+        },
+        {
+          "text": "助かります🙏"
+        },
+        {
+          "text": "ありがとうございます✨見やすくて助かります"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "rfYRxQV-aGQ",
+      "source_url": "https://www.youtube.com/watch?v=rfYRxQV-aGQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "♫セットリスト\n\n0:16:09 1.  レディーレ / バルーン feat. v flower\n0:22:17 2. サリシノハラ / みきとP feat. 初音ミク \n0:32:45 3. ハイドアンド・シーク / 19's Sound Factory feat. 初音ミク\n0:40:49 4. 白日 / King Gnu \n0:51:31 5. クイーンオブハート / 奏音69 feat. 巡音ルカ\n1:00:43 6. エバ / 柊キライ feat. v flower\n1:09:43 7. エンヴィーベイビー / Kanaria feat. GUMI\n1:15:27 8. Booo! / TOKOTOKO(西沢さんP) feat. 音街ウナ\n1:27:56 9. 唱 / Ado\n1:35:04 10. アディショナルメモリー / じん,ぐっしー,魚 feat. 初音ミク\n1:43:05 11. 月曜日の憂鬱 / 天月-あまつき-"
+        },
+        {
+          "text": "アーカイブよりお疲れ様でした～\nかっこいい系おおくて、そして唱もよかったです！\n楽しませてもらいました～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "TQyHevHv-I4",
+      "source_url": "https://www.youtube.com/watch?v=TQyHevHv-I4&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "セットリスト\n\n0:14:39 1. シャルル / バルーン feat. v flower\n0:21:48 2. オーバーライド / 吉田夜世 feat. 重音テト\n0:28:14 3. モニタリング / DECO*27 feat. 初音ミク\n0:37:09 4. テトリス / 柊マグネタイト feat. 重音テト\n0:41:40 5. テレパシ / DECO*27 feat. 初音ミク\n0:57:23 6. ハッピーアンドエンド 歌詞 吉田夜世 feat. 重音テト\n1:05:05 7. バレリーコ / みきとP feat. GUMI\n1:13:06 8. ハイドアンド・シーク / 19's Sound Factory feat. 初音ミク\n1:22:01 9. ディナーベル / はるまきごはん feat. 初音ミク"
+        },
+        {
+          "text": "おつかれさまでした～\n梨も食べたくなりますね～\nまた次回！初出し曲も間に合えば楽しみにしてますね～。たのしかったです～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "g2VpTxDlvLA",
+      "source_url": "https://www.youtube.com/watch?v=g2VpTxDlvLA",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-13T17:30:07.557229+00:00",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "今日の歌枠ありがとうございました！たくさんの曲の中で、米津玄師さんの「さよーならまたいつか！」が一番好きでした。美しく歌ってくれてありがとうございます！少しハプニングがあっても、Figaroさんの歌声はやっぱり素敵で大好きです！！スクリーンショットも撮りましたが、今日の冬服もとても美しくて上品ですね。あまりにも綺麗すぎて、雪がどんどん積もる中でその服だけで寒くないかなと心配になるくらいです、あははｗ  \n\nゆっくり休んでくださいね。温かいお湯（白湯）も忘れずに飲んでください！！おやすみなさい、Figarooさん！ \n❄❄"
+        },
+        {
+          "text": "お疲れ様でした\n夏に負けないくらい冬も似合っていて素敵ですね\n雪の夜に溶けるような歌も冬の装いも最高でした❄️\n今日も良い夜をありがとうございます"
+        },
+        {
+          "text": "素敵な冬の装い、美しい歌声で良き日曜の夜になりました"
+        },
+        {
+          "text": "すやラジ歌枠お疲れ様でした～！💐❄\r\n素敵な夜をありがとう！\r\nおやすみなさい🌙"
+        },
+        {
+          "text": "リクエスト曲【明日への手紙】歌ってくださりありがとうございました✨\nとても素敵な夜と歌声でした✨✨"
+        },
+        {
+          "text": "モコモコなFigaroさん可愛いだす！"
+        },
+        {
+          "text": "今夜の配信ありがとうございました、お疲れ様でした おやすみなさい"
+        },
+        {
+          "text": "ケープかわいい:_otsu::_suyasuya::_nemumi::_zzz:❄"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "1-wQn5oe1Hc",
+      "source_url": "https://www.youtube.com/watch?v=1-wQn5oe1Hc",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-13T17:30:12.195536+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_はーと::_はーと::_はーと:"
+        },
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_ｚｚｚ::_ｚｚｚ::_ｚｚｚ:"
+        }
+      ]
+    }
+  ]
+}
