@@ -51,6 +51,54 @@ def _get_render_job_status(project: Any, job_id: str) -> dict[str, Any]:
     return status if isinstance(status, dict) else {}
 
 
+def _read_observed_render_status(
+    project: Any, job_id: str, *, dvr: Any, project_name: str
+) -> tuple[Any, dict[str, Any], bool]:
+    """Reattach a dropped scripting proxy before declaring an observed job lost.
+
+    This path only reads the current project. It never loads a project, adds,
+    starts or cancels a render. A real crash still goes to checkpoint recovery.
+    """
+    from scripts.resolve_timeline_sop_worker import _job_values
+
+    try:
+        status = _get_render_job_status(project, job_id)
+        rendering = getattr(project, "IsRenderingInProgress", None)
+        stale_render = (
+            str(status.get("JobStatus") or "").lower() in {"rendering", "in progress"}
+            and callable(rendering)
+            and rendering() is False
+        )
+        if status.get("JobStatus") and not stale_render:
+            return project, status, False
+    except Exception:  # noqa: BLE001 - stale Resolve proxies can fail on any API call.
+        pass
+
+    last_error = "no status returned"
+    for attempt in range(3):
+        try:
+            resolve = dvr.scriptapp("Resolve")
+            manager = resolve.GetProjectManager() if resolve else None
+            fresh = manager.GetCurrentProject() if manager else None
+            actual_name = str(fresh.GetName() or "") if fresh else ""
+            if not fresh or actual_name != project_name:
+                raise RuntimeError(f"current project {actual_name!r} differs from {project_name!r}")
+            jobs = _job_values(fresh.GetRenderJobs())
+            if not any(str(job.get("JobId") or "") == job_id for job in jobs):
+                raise RuntimeError("recorded job is absent from the current project")
+            status = _get_render_job_status(fresh, job_id)
+            if not status.get("JobStatus"):
+                raise RuntimeError("recorded job status is unavailable")
+            if str(status["JobStatus"]).lower() in {"rendering", "in progress"} and not fresh.IsRenderingInProgress():
+                raise RuntimeError("job reports rendering but Resolve has no active render")
+            return fresh, status, True
+        except Exception as exc:  # noqa: BLE001 - Resolve may disconnect during startup.
+            last_error = f"{type(exc).__name__}: {exc}"
+        if attempt < 2:
+            time.sleep(1)
+    raise RuntimeError(f"Resolve job {job_id} could not be reattached: {last_error}")
+
+
 def _render_state_from_observed_status(status_name: str, current_state: str) -> str:
     normalized = status_name.strip().lower()
     if normalized in {"ready", "queued", "pending"}:
@@ -650,9 +698,11 @@ def _observe_existing(state_path: Path, render_output_root: Path) -> int:
         for item, receipt_path, receipt, job_id in active:
             if job_id not in remaining:
                 continue
-            status = _get_render_job_status(project, job_id)
-            if not status:
-                raise RuntimeError(f"Resolve no longer returned status for recorded job {job_id}; job was not changed")
+            project, status, reattached = _read_observed_render_status(
+                project, job_id, dvr=dvr, project_name=current_project
+            )
+            if reattached:
+                _event(state_path, timeline_number=int(item["timeline_number"]), state="reattached", detail=f"same job {job_id}; no render restarted")
             _clear_stale_observer_errors(receipt)
             receipt["render_job_status"] = status
             receipt["render_progress"] = status.get("CompletionPercentage")
@@ -1533,7 +1583,11 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                 number = int(item["timeline_number"])
                 job_id = str(item["job_id"])
                 render_state_path, timeline_state = run_states[number]
-                status = _get_render_job_status(project, job_id)
+                project, status, reattached = _read_observed_render_status(
+                    project, job_id, dvr=dvr, project_name=str(timeline_state.get("project_name") or "")
+                )
+                if reattached:
+                    _event(state_path, timeline_number=number, state="reattached", detail=f"same job {job_id}; no render restarted")
                 status_name = str(status.get("JobStatus") or "")
                 timeline_state["render_job_status"] = status
                 render_job_index = int(item.get("render_job_index") or 0)
