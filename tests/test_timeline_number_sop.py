@@ -6796,7 +6796,11 @@ def test_biliup_discovery_wait_releases_shared_import_lock(tmp_path: Path, monke
             if discovery_failures:
                 discovery_failures -= 1
                 raise BiliupMcpError(timeline_sop.MCP_DISCOVERY_MISS)
-            return client.call_tool(name, arguments)
+            result = client.call_tool(name, arguments)
+            if name == "run_universal_import":
+                # This test creates one output; the shared fake normally returns two.
+                result["sessions"][0]["partCount"] = 1
+            return result
 
     def check_lock_is_free(_seconds: float):
         nonlocal checked_waits
