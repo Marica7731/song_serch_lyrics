@@ -1,0 +1,24 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "7Mb5PA5H8NI",
+      "source_url": "https://www.youtube.com/watch?v=7Mb5PA5H8NI&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "💙タイムスタンプ Timestamps🪶\r\n0:01:53 Start\r\n4:10:49 💲スーパーありがとうタイム🐈‍⬛\r\n\r\n🪽セットリスト Setlist🩵\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·\r\n01. 0:21:08 雨とカプチーノ (Rain with Cappuccino) / ヨルシカ (Yorushika)\r\n02. 0:31:49 第一夜 (The First Night ) / ヨルシカ (Yorushika)\r\n03. 0:41:05 テルーの唄 (Teru no Uta) / 手嶌葵 (Teshima Aoi)\r\n04. 0:52:59 白ゆき (Snow White) / n-buna (n-buna)\r\n05. 1:05:59 最愛 (Sai Ai) / KOH+ (KOH+)\r\n06. 1:15:45 深海のリトルクライ (Little Cry of The Abyss) / sasakureUK (sasakureUK)\r\n07. 1:29:18 アンパンマンのマーチ (Anpanman's March) / Maikee (Maikee)\r\n08. 1:33:25 ぼくドラえもん (I'm Doraemon) / 大山のぶ代、こおろぎ'73 (Nobuyo Ōyama, Koorogi '73)\r\n09. 1:41:51 ハム太郎とっとこうた (Hamtaro Tottoko Uta) / Ham-chans (Ham-chans)\r\n10. 1:46:10 ラプンツェル (Rapunzel) / n-buna (n-buna)\r\n11. 1:53:28 夜行 (Night Journey) / ヨルシカ (Yorushika)\r\n12. 2:38:56 季節は次々死んでいく (Seasons die one after another) / amazarashi (amazarashi)\r\n13. 2:53:12 死ぬにはいい日だった (It was a good day to die) / ピコン (Picon)\r\n14. 3:11:06 月光浴 (Moonbath) / ヨルシカ (Yorushika)\r\n15. 3:28:22 晴る (Haru) / ヨルシカ (Yorushika)\r\n16. 3:38:58 シャルル (Charles) / バルーン (balloon)\r\n17. 3:48:37 白南風 (Shirohae) / Orangestar (Orangestar)\r\n18. 3:57:19 夜明けと蛍 (Dawn and Fireflies) / n-buna (n-buna)\r\n19. 4:43:15 Beautiful World (Beautiful World) / 宇多田ヒカル (Hikaru Utada)\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·"
+        },
+        {
+          "text": "55:48"
+        },
+        {
+          "text": "配信お疲れ様でした！\n作業が終わってなんとなくYoutubeを開いてみたら偶然配信があって、以前に少し聞いたところだ・・・！と思い、ちゃんと聞きたいなと思ってたので出会えてよかったです！\n歌い方が、自分の好きなように歌うことでとても楽しく歌っている様子が伝わっていて、それでいてまた美しい世界観が繰り広げられているのにハマりました！\n発声もきれいで、フレーズの節々に思いが込められている感じがして繊細な歌い方だなって思います。いつも笑顔で歌っているのも楽しそうな雰囲気が出ていて癒されます！\n配信画面の色合いと容姿、BGMも合っていて、全体的にきれいで見やすく聞きやすい配信だって思いました！\nリスナーさんへの優しい対応にも心やすらぎます！合間の雑談をしている雰囲気も楽しそうでとてもよき！\n本当に今日は歌枠配信に出会えてよかったです！今日の出会いに感謝！これからも自分の好きなように楽しく謡って頑張ってくださいね！また時間が出来たら顔だします！ありがとうございました！"
+        }
+      ]
+    }
+  ]
+}
