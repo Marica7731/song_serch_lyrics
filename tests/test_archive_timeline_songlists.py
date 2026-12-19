@@ -15,8 +15,25 @@ from scripts.archive_timeline_songlists import (
     posted_part_titles,
     posted_imports,
     replace_posted_titles,
+    user_excluded_events,
     validate,
 )
+
+
+def test_user_exclusion_requires_original_import_identity(tmp_path):
+    source = {'video_id': 'abcdefghijk', 'import_expected_count': 3, 'event_numbers': [2, 4, 8]}
+    name = r'E:\clip\a\V1-0002_[abcdefghijk] song.mp4'
+    imports = tmp_path / 'biliup_imports'
+    imports.mkdir()
+    (imports / 'abcdefghijk.json').write_text(json.dumps({'files': ['first', name, 'third']}), encoding='utf-8')
+    exclusion = tmp_path / 'user_clip_exclusions.json'
+    exclusion.write_text(json.dumps([{'file': name, 'state': 'deleted', 'reason': 'user_requested_delete'}]), encoding='utf-8')
+    assert user_excluded_events(tmp_path, source) == {4}
+    exclusion.write_text(json.dumps([{'file': name, 'state': 'requested', 'reason': 'user_requested_delete'}]), encoding='utf-8')
+    assert user_excluded_events(tmp_path, source) == set()
+    exclusion.write_text(json.dumps([{'file': name + 'x', 'state': 'deleted', 'reason': 'user_requested_delete'}]), encoding='utf-8')
+    with pytest.raises(ValueError, match='原导入回执'):
+        user_excluded_events(tmp_path, source)
 
 
 def test_posted_songlist_is_joined_to_original_import_and_fills_placeholder(tmp_path):

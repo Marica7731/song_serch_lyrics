@@ -80,6 +80,30 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def user_excluded_events(run_dir: Path, source: dict) -> set[int]:
+    """Map explicitly deleted rendered parts back to their original EDL events."""
+    exclusion_path = run_dir / "user_clip_exclusions.json"
+    if not exclusion_path.is_file():
+        return set()
+    excluded = set()
+    for row in read_json(exclusion_path):
+        if row.get("state") != "deleted" or row.get("reason") != "user_requested_delete":
+            continue
+        name = PureWindowsPath(row["file"]).name
+        match = re.match(r"V1-(\d+)_", name)
+        if not match or f"[{source['video_id']}]" not in name:
+            continue
+        receipt = read_json(run_dir / "biliup_imports" / f"{source['video_id']}.json")
+        files = receipt.get("files", [])
+        if row["file"] not in files or len(files) != source["import_expected_count"]:
+            raise ValueError("用户排除项与原导入回执不一致")
+        ordinal = int(match[1]) - 1
+        if not 0 <= ordinal < len(source["event_numbers"]):
+            raise ValueError("用户排除项超出原事件范围")
+        excluded.add(source["event_numbers"][ordinal])
+    return excluded
+
+
 def validate(download: Download, run_dir: Path, sources: list[dict], number: int,
              *, allow_unresolved: bool = False) -> tuple[int, int, int, int]:
     stem = f"Timeline {number}"
@@ -91,13 +115,14 @@ def validate(download: Download, run_dir: Path, sources: list[dict], number: int
     exact_comments = conflicting_comments = 0
     for source in sources:
         video_id = source["video_id"]
-        expected = source["import_expected_count"]
+        user_excluded = user_excluded_events(run_dir, source)
+        expected = source["import_expected_count"] - len(user_excluded)
         if not expected:
             continue
         date, section = download.sections[video_id]
         if date != source["clip_date"]:
             raise ValueError(f"{video_id} 来源日期不一致")
-        excluded = {item["event_number"] for item in source["short_slice_events"]}
+        excluded = {item["event_number"] for item in source["short_slice_events"]} | user_excluded
         events = [event for event in groups[video_id] if event.index not in excluded]
         blocks = TEXT_BLOCK_RE.findall(section)
         if len(blocks) != 3:
@@ -367,7 +392,7 @@ def archive_from_posts(run_dir: Path, number: int, sources: list[dict], posts: d
 def publish(paths: set[Path]) -> None:
     def git(*args: str) -> bytes:
         return subprocess.run(
-            ["git", "-c", "core.autocrlf=false", *args], cwd=ROOT,
+            ["git", "-c", "core.autocrlf=false", "-c", "core.whitespace=cr-at-eol", *args], cwd=ROOT,
             check=True, stdout=subprocess.PIPE, timeout=40,
         ).stdout
 
