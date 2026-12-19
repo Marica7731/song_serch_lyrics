@@ -1,0 +1,93 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "QdDAdzFtOx8",
+      "source_url": "https://www.youtube.com/watch?v=QdDAdzFtOx8",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-19T19:24:18.772473+00:00",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "最高すぎるぜ〜！:_わおパンダ:\n土曜夜アゲアゲ、明日も頑張れるありがと！おやすみ:_panda::_panda2:"
+        },
+        {
+          "text": "おつおつおつ～"
+        },
+        {
+          "text": "ありがとうございました:_ポニーかなえ::_god:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "MZX_i3Iy0h0",
+      "source_url": "https://www.youtube.com/watch?v=MZX_i3Iy0h0&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "🎀🎶 Today's Set List 🎀🎶\r\n0:00:00 OP\r\n0:06:55 はのは～\r\n\r\n0:41:32；0:45:07 トイ×トイ☆パーティー！ / Sputrip\r\n0:59:17；1:02:54 ギミラビ / Palette Project\r\n1:13:44；1:18:53 君がいるから / Palette Project\r\n1:50:26；1:54:14 Sweet♡Heart☆Palette♪ / Palette Project\r\n2:25:04；2:28:11 浮かれたってムテキ / Sputrip\r\n2:37:42；2:41:30 青春の現在地 / Palette Project\r\n2:43:52；2:47:40 MORAL / REGALILIA\r\n2:50:42；2:53:58 Realize / Palette Project\r\n2:59:13；3:02:58 キミイロクロニクル / Palette Project\r\n3:06:18 たすかる\r\n3:09:23；3:13:21 ドリームインブルーム！ / Palette Project\r\n3:20:47；3:26:03 せーの！虹のファンファーレ / Palette Project\r\n3:29:08；3:33:57 Starry☆Melody / Sputrip\r\n3:36:18；3:40:01 夏ゆきトキメキHigh Tension! / Palette Project\r\n4:00:56；4:04:44 ラブ・ラビリンス / RouteHeart\r\n4:05:18；4:08:55 トイ×トイ☆パーティー！ / Sputrip\r\n4:17:10；4:20:19 カラフル⭐︎パンチライン / Palette Project\r\n4:22:00；4:25:13 カラフル⭐︎パンチライン / Palette Project\r\n4:26:30；4:30:58 君と歌いたい歌がある / Palette Project\r\n\r\n4:56:21 スパチャ読み\r\n5:44:22 宣伝切り抜きよう\r\n5:47:34 宣伝切り抜きようその2\r\n5:48:36 宣伝切り抜きようその3\r\n5:51:10 エンドカード"
+        },
+        {
+          "text": "コール練習めちゃくちゃ楽しかった！\n当日楽しみ～"
+        },
+        {
+          "text": "おつのんでした！！！！！！！！！！\nいつもかっこいいぞ！！！！！！！！！！\nだいすきだぞ！！！！！！！！！！"
+        },
+        {
+          "text": "チケット50枚販売達成おめでとう！！\n満員の会場見れるとほんとに嬉しいね😭\nそして沢山歌も歌ってくれてありがとう🫶🏻"
+        },
+        {
+          "text": "チケット販売配信、おつのん！\n50枚達成おめでとうございます🎉\n現地も購入された方もいて良かった！\nいっぱいお歌もありがとうございます！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "itrRPhp89nI",
+      "source_url": "https://www.youtube.com/watch?v=itrRPhp89nI&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "久々の歌枠最高や！\r\n聴きなおし用にどうぞ\r\n\r\n▼セットリスト\r\n\r\n3:28　LOVEマシーン / モーニング娘。\r\n12:51　Alchemy / Girls Dead Monster\r\n20:24　ハレ晴レユカイ / 涼宮ハルヒ（平野綾）、長門有希（茅原実里）、朝比奈みくる（後藤邑子）\r\n27:29　Don't say \"lazy\" / 桜高軽音部\r\n34:09　Catch you Catch me / グミ\r\n41:08　Yeah!めっちゃホリディ / 松浦亜弥\r\n48:52　ハッピーラッキーチャッピー / ano\r\n57:07　気になるあの娘 / 相対性理論\r\n1:01:26　新宝島 / サカナクション\r\n1:07:57　生まれてはじめて / 神田沙也加（アナ）、松たか子（エルサ）\r\n1:12:56　白日 / King Gnu\r\n1:20:05　さよならエレジー / 菅田将暉\r\n1:25:15　青春コンプレックス / 結束バンド\r\n1:30:32　星座になれたら / 結束バンド\r\n1:36:19　晴る / ヨルシカ\r\n1:41:34　天体観測 / BUMP OF CHICKEN\r\n1:46:36　ヨドバシカメラの歌 / ヨドバシカメラ（CMソング）\r\n1:50:06　檄！帝国華撃団 / 真宮寺さくら（横山智佐）＆帝国歌劇団\r\n1:57:50　キミに100パーセント / きゃりーぱみゅぱみゅ\r\n2:02:35　ノーダウト / Official髭男dism\r\n2:07:27　白金ディスコ / 阿良々木月火（井口裕香）\r\n2:14:44　いけないボーダーライン / ワルキューレ\r\n2:21:11　ダーリンダンス / かいりきベア\r\n2:25:44　多摩川で、恋…したい♡ / 一条ゆう\r\n2:33:00　めざせポケモンマスター / 松本梨香\r\n2:39:05　恋愛レボリューション21 / モーニング娘。\r\n2:46:03　恋愛レボリューション21 / モーニング娘。（歌いなおし）\r\n2:51:42　INMU KING / YAJU-MC（アカペラ）"
+        },
+        {
+          "text": "恋する歌声スギ！！！"
+        },
+        {
+          "text": "おや？、"
+        },
+        {
+          "text": "10:07　museで作るマス子ショートアニメ\n17:42 「私はまりな」ラップ🎤🎵\n44:38　あり得ない角度から見るマス子\n1:11:41 生まれてはじめて - special version -"
+        },
+        {
+          "text": "ありがとー！！！！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "cS0WEAPIcIM",
+      "source_url": "https://www.youtube.com/watch?v=cS0WEAPIcIM",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-19T19:24:23.103445+00:00",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "💙タイムスタンプ Timestamps🪶\r\n0:06:07 Start\r\n\r\n🪽セットリスト Setlist🩵\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·\r\n01. 0:10:53 境界線 (Kyoukaisen) / amazarashi (amazarashi)\r\n02. 0:19:12 アンチノミー (Antinomy) / amazarashi (amazarashi)\r\n03. 0:33:10 鴉と白鳥 (The Crow and the Swan) / amazarashi (amazarashi)\r\n04. 0:43:17 季節は次々死んでいく (Seasons die one after another) / amazarashi (amazarashi)\r\n05. 1:15:46 outcry (outcry) / あたらよ (Atarayo)\r\n06. 1:26:21 死ぬにはいい日だった (It was a good day to die) / ピコン (Picon)\r\n07. 1:51:12 死んでしまったのだろうか (Did I End Up Dying?) / Guiano (Guiano)\r\n08. 2:00:13 地獄先生 (Jigoku sensei) / 相対性理論 (Soutaiseiriron)\r\n09. 2:24:20 貴方解剖純愛歌〜死ね〜 (Anata Kaibou Junnaika ~Shine~) / あいみょん (Aimyon)\r\n10. 2:50:47 ハルキゲニア (Hallucigenia) / Chevon (Chevon)\r\n11. 3:00:25 プロポーズ (Propose) / 内緒のピアス (Naisho no Pierced Earrings)\r\n12. 3:11:40 アスノヨゾラ哨戒班 (Night Sky Patrol of Tomorrow) / Orangestar (Orangestar)\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·"
+        },
+        {
+          "text": "コラボ疲れさまでした\n境界線とアンチノミーが好きなので初出し来てとても嬉しいです！\nコラボ以外の配信でも聞けるのが楽しみ\n地獄先生に貴方解剖純愛歌としっかり病み曲も聴けてよき...\nプロポーズのフルバージョンも聴けるのを期待しています\n\nまたお2人のセッションを聴けるのが今から待ち遠しいです！"
+        },
+        {
+          "text": "今見たら、1月17日、2月8日、2月26日、6月5日、6月21日、そして今日で6回目だった…！🙇‍♂️\n初めて聴く曲も、ピアノ伴奏じゃなくてギターで聴けたのも楽しかったよ〜！！(*´∀`)♪ 🎸"
+        }
+      ]
+    }
+  ]
+}
