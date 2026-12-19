@@ -97,10 +97,12 @@ def user_excluded_events(run_dir: Path, source: dict) -> set[int]:
         files = receipt.get("files", [])
         if row["file"] not in files or len(files) != source["import_expected_count"]:
             raise ValueError("用户排除项与原导入回执不一致")
-        ordinal = int(match[1]) - 1
-        if not 0 <= ordinal < len(source["event_numbers"]):
+        short = {item["event_number"] for item in source.get("short_slice_events", [])}
+        events = [number for number in source["event_numbers"] if number not in short]
+        ordinal = files.index(row["file"])
+        if not 0 <= ordinal < len(events):
             raise ValueError("用户排除项超出原事件范围")
-        excluded.add(source["event_numbers"][ordinal])
+        excluded.add(events[ordinal])
     return excluded
 
 
