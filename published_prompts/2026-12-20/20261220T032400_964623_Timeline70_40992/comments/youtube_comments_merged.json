@@ -1,0 +1,88 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "4CuAdnAQPqE",
+      "source_url": "https://www.youtube.com/watch?v=4CuAdnAQPqE&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "お疲れ様でした:_さつまいも:\n-- song list --\n0:01:35    バラライカ / 月島きらり starring 久住小春（モーニング娘。）\n0:06:34    Together / あきよしふみえ\n0:12:31    アローラ!! / 松本梨香\n0:20:23    ハイタッチ / 松本梨香&豊口めぐみ\n0:27:18    星間飛行 / 中島愛\n0:32:33    ライオン / May'n 中島愛\n0:39:24    千本桜 / 黒うさＰ feat 初音ミク\n0:45:56    Diamonds / プリンセス プリンセス\n0:52:35    盛れ！ミ・アモーレ / Juice=Juice\n0:59:24    悪魔の子 / ヒグチアイ\n1:04:40    カサブタ / 千綿偉功\n1:11:17    ハートビート急上昇 / i☆Ris\n1:18:46    ブルーバード / いきものがかり\n1:24:12    葛飾ラプソディー  / 堂島孝平\n1:28:33    花になって / 緑黄色社会\n1:33:46    心絵 / ロードオブメジャー\n1:40:04    祝福 / YOASOBI\n1:45:50    Bloomin / 山田涼介\n1:52:55    DEAR MY LOVER / Hey! Say! JUMP\n2:02:23    Believe in tomorrow / Sunflower's Garden\n2:09:39    セーラースターソング / 花沢加絵\n2:20:32    ショコラに夢中 / 安野モヨコ\n2:28:45    サザエさん / 宇野ゆう子\n2:39:30    The Imperial March / John Williams"
+        },
+        {
+          "text": "今日の楽しいカラオケ配信ありがとうぅ～\nそしてお疲れ様でしたと Gute Nacht~ :_おねむ:"
+        },
+        {
+          "text": "お疲れさまでした！\n今日も楽しい配信をありがとうございました:_はーと:"
+        },
+        {
+          "text": "すてきな歌声ありがとう〜！すごく楽しかったよ！\nお疲れ様でした！:_はーと::_おねむ:"
+        },
+        {
+          "text": "配信お疲れ様でした〜:_おつかれ:\n今日も楽しかった！:_はーと:\nこれから大会だから雪降ってほしくない:_ちーん:"
+        },
+        {
+          "text": "Tthank you for another fun singing, Yoshika. 🙂❤"
+        },
+        {
+          "text": ":_おつかれ::_おつかれ::_おつかれ::_おねむ:"
+        },
+        {
+          "text": ":_なでなで::_なでなで::_なでなで:"
+        },
+        {
+          "text": ":_おつかれ::_おつかれ::_おつかれ:"
+        },
+        {
+          "text": "辛苦了❤"
+        },
+        {
+          "text": ":_おつかれ: 配信お疲れ様でした。:_なでなで:\n00:08:08  180200\n00:15:38  180300\n00:29:41  180400\n00:54:12  180500\n01:15:53  180600\n02:19:49  180700\nおめでとう！ 🎉🎉🎉\n今日もありがとう！ :_はーと:\nおやすみー :_おねむ:"
+        },
+        {
+          "text": "お疲れ様でした〜:_おつかれ:\n今日も楽しかったよ〜"
+        },
+        {
+          "text": "配信お疲れ様でした！\n楽しかった！:_はーと::_はーと::_はーと:"
+        },
+        {
+          "text": "Always take care.❤❤ You sang so well."
+        },
+        {
+          "text": "お疲れ様でした～:_はーと:"
+        },
+        {
+          "text": "配信お疲れ様でした！\n久々に最後までリアタイできてとてもたのしかった😊"
+        },
+        {
+          "text": "歌枠お疲れ様でした~:_おつかれ::_はーと::_おねむ:"
+        },
+        {
+          "text": "歌枠ありがとうございました\nお疲れ様でした~"
+        },
+        {
+          "text": "おつかれさまでした〜\n初めて聴く曲もあって楽しかった！"
+        },
+        {
+          "text": "楽しくて可愛かったです:_はーと:\n天気気をつけましょ〜ね:_によによ:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "yvkYvUeR-jU",
+      "source_url": "https://www.youtube.com/watch?v=yvkYvUeR-jU&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "00:10:21 春よ、来い／松任谷由実\r\n00:18:10 光／宇多田ヒカル\r\n00:24:57 夕景イエスタデイ／じん(自然の敵P) feat.IA\r\n00:33:00 スターライトパレード／SEKAI NO OWARI\r\n00:42:08 Brave shine／Aimer\r\n00:46:18 盛れ!ミ・アモーレ／Juice=Juice\r\n00:49:23 はじめてのチュウ／あんしんパパ\r\n00:56:42 ヒロイン／back number\r\n01:05:40 優しい彗星／YOASOBI\r\n01:13:22 ヒッチコック／ヨルシカ\r\n01:22:24 crossing field／LiSA\r\n01:31:54 タイム・トラベル／スピッツ\r\n01:40:38 UNDEAD／YOASOBI\r\n01:46:12 残酷な天使のテーゼ／高橋洋子\r\n01:55:03 ray 超かぐや姫！Version／かぐや(夏吉ゆうこ),月見ヤチヨ(早見沙織)\r\n02:03:31 Departures～あなたにおくるアイの歌～／EGOIST\r\n02:09:50 ヴィラン／てにをは feat.flower\r\n02:16:31 月光／鬼束ちひろ\r\n02:22:06 I beg you／Aimer\r\n02:29:53 オドループ／フレデリック\r\n02:34:45 最上級にかわいいの!／コレサワ\r\n02:40:01 ウンディーネ／牧野由依\r\n02:48:13 地球最後の告白を／kemu feat.GUMI"
+        }
+      ]
+    }
+  ]
+}
