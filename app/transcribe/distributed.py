@@ -846,6 +846,11 @@ def _host_rate_after_batch(
             inference_rate_seed,
             attempted_audio_seconds,
             attempted_inference_seconds,
+            # Short inference samples are noisy. Give a few seconds of work
+            # proportionally less influence than a full scheduling window.
+            alpha=DYNAMIC_RATE_EWMA_ALPHA * min(
+                1.0, attempted_inference_seconds / DYNAMIC_BATCH_MIN_WORK_SECONDS
+            ),
         )
         return rate, "attempted_inference_seconds"
 

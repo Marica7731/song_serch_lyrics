@@ -1029,7 +1029,10 @@ class DistributedAsrTests(unittest.TestCase):
         )
         self.assertAlmostEqual(
             rate,
-            distributed._updated_throughput_rate(profiled_rate, 1000.0, 20.0),
+            distributed._updated_throughput_rate(
+                profiled_rate, 1000.0, 20.0,
+                alpha=distributed.DYNAMIC_RATE_EWMA_ALPHA * 20.0 / distributed.DYNAMIC_BATCH_MIN_WORK_SECONDS,
+            ),
         )
         self.assertEqual(basis, "attempted_inference_seconds")
 
@@ -1062,6 +1065,14 @@ class DistributedAsrTests(unittest.TestCase):
         )
         self.assertEqual(retained_rate, cold_rate)
         self.assertEqual(retained_basis, cold_basis)
+
+    def test_short_inference_sample_does_not_inflate_scheduling_rate(self):
+        rate, basis = distributed._host_rate_after_batch(
+            5.5, "attempted_inference_seconds", 57.967, 5.453, 2.1292
+        )
+        self.assertEqual(basis, "attempted_inference_seconds")
+        self.assertGreater(rate, 5.5)
+        self.assertLess(rate, 6.0)
 
     def test_startup_batches_have_multiple_tasks_and_keep_longest_in_shared_pool(self):
         tasks = [
