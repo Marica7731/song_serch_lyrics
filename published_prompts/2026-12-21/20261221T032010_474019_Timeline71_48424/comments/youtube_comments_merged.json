@@ -1,0 +1,227 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "TgYJtvLs0lw",
+      "source_url": "https://www.youtube.com/watch?v=TgYJtvLs0lw",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-20T19:20:30.302196+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "03:07:23 ​​猫いた？"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_tan::_lovetan::_lovetan::_lovetan:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "d84rGjZW750",
+      "source_url": "https://www.youtube.com/watch?v=d84rGjZW750&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "セトリ\n\n2:01 DARMA GRAND PRIX/ヨルシカ\n\n10:24ロックンロールなんですの/Supercell\n\n13:56 まっさかさマジック！/shallm\n\n19:34 ティアドロップス/Poppin'Party\n\n25:36 Rising Hope/LiSA"
+        },
+        {
+          "text": "Thanks for tonight's SZNO-hosted singing relay!"
+        },
+        {
+          "text": "おつこもでした:_waru:\nやはり生きざまがロックなワルにはロックは合うようだ\nレパートリー広いのさすがです"
+        },
+        {
+          "text": "なんと予想外のセトリ‼️最高だ‼️\n爆音推奨なのも納得の音質と発声が気持ちええ\n:_glowstick::_waru::_stick01:\n行くよ?が好き:_heart:\n生き様がロックはほんとそうなんよ:_www:"
+        },
+        {
+          "text": "アツい、アツすぎる濃密な30分でございました！\nやっぱりあまこものロックは最高だ！！"
+        },
+        {
+          "text": "歌枠リレーおつこもでした〜\nやっぱりロックを歌うあまこもは最高すぎる:_waru:"
+        },
+        {
+          "text": "久しぶりの歌枠リレーリアタイできて本当に良かった…\n天籠のロック堪能できて幸せ！\n30分で得られる満足度の許容量を超えている！"
+        },
+        {
+          "text": "歌枠リレーおつこもでした！\n初出し曲がふんだんに盛り込まれた贅沢セトリで全く予想できませんでした…！\n移籍後初の外部歌枠リレーで改めて天籠のロック力を存分に味わえて最高の30分でした！素敵な歌声本気感謝:_heart:"
+        },
+        {
+          "text": "ロックでかっこいい歌枠でした！\n歌声がとてもよかったなぁ👏👏"
+        },
+        {
+          "text": "りのんちゃんやはり歌声すごいかっこよかった！歌に感情の込め方が素晴らしい！\n最高のアツイロックでした:_kirakira:\n歌枠リレーおつこもー"
+        },
+        {
+          "text": "抑えたかっこいいロックから、腕ぶん回しの爽快ロックまで最高な時間でした！\nためて放たれたロックンロールなんですの、やばかった、ありがとう:_nice:"
+        },
+        {
+          "text": "最高に温まったかっこいい曲が聞けました～:_888::_888::_888:\n初出し曲感謝～～:_kirakira:"
+        },
+        {
+          "text": "おつこもー\nセトリ神すぎ\n最高にかっこよかった"
+        },
+        {
+          "text": "おつこも！\n珍しいセトリ良すぎました！\nRising Hope最高すぎた！"
+        },
+        {
+          "text": "歌枠リレー:_otsu::_komo:！\n最高にかっこよくて熱かったよ！\nやっぱりあまこもの歌声が好きだって再認識したね"
+        },
+        {
+          "text": "ロックこもぶち上がりました！！\nかわいい見た目から本気かっこいい歌声が最高過ぎました！:_waru:\nセトリも最高でまさかあまこものティアドロップスが聴けるとは思ってもみませんでした:_heart:"
+        },
+        {
+          "text": "おつこも～\n最初から最後まで通してかっこよかったです\n最後のライジングホープは本当に痺れた"
+        },
+        {
+          "text": "歌枠リレーおつこも！\nロックでカッコよかった！"
+        },
+        {
+          "text": "おつこもでした〜！\nとても熱いロックで、やっぱりあまこもの声量好きだ:_kirakira:\nトークでも言ってましたが、たしかにゲーム事務所に行くVsingerだなんて、生き方がとてもロック:_waru:\n良すぎる、ありがとう！"
+        },
+        {
+          "text": "歌枠リレーおつこもでした\n初出し曲4曲ありましたが中でもティアドロップスがガルパを一時期やり込んでいた身としては個人的に刺さって非常に良かったのと意外すぎる選曲でびっくりでしたw\n〆のRising Hopeでロックに締めるのも:_waru:っぽくて良かったです！\n配信本気感謝🎀🏳️"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "APnzvZlHUVM",
+      "source_url": "https://www.youtube.com/watch?v=APnzvZlHUVM&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 18,
+      "comments": [
+        {
+          "text": "⟡.· ━ Set List & Timestamp ━ ⟡.·\n00:02:15 夜明けのBEAT / フジファブリック\n00:08:28 FIRE GROUND / Official髭男dism\n00:12:37 ないものねだり / KANA-BOON\n00:18:46 ロックンロール イズ ノットデッド / サンボマスター\n00:26:55 Bye Bye / フジファブリック\n\nわたしなりのROCK最高でした！のっと！でっと！"
+        },
+        {
+          "text": "ロックのセトリ良かった！\n出走おつかれさま！\n\n歌位置メモ\n0:02:16 ; 0:05:55 夜明けのBEAT / フジファブリック\n0:08:27 ; 0:12:08 FIRE GROUND / Official髭男dism\n0:12:40 ; 0:17:02 ないものねだり / KANA-BOON\n0:18:52 ; 0:23:59 ロックンロール イズ ノットデッド / サンボマスター\n0:26:54 ; 0:31:40 Bye Bye / フジファブリック"
+        },
+        {
+          "text": "歌枠リレーお疲れさまでした！\r\n最高のROCKをありがとう！:_315:"
+        },
+        {
+          "text": "かっこよすぎ！"
+        },
+        {
+          "text": "Thanks for the SZNO-hosted singing relay!"
+        },
+        {
+          "text": "めちゃアツいロックンロールをありがとう！\nサイコーに楽しかったぜ🤘"
+        },
+        {
+          "text": "どの曲も最高だった"
+        },
+        {
+          "text": "最高なRock！をありがとうございました！！！\nリアタイ出来なくて歯ぎしりするぐらいに良いセトリでした…\n稀羽すうのByeByeがあまりにも良すぎて…:_315::_cry::_tensai::_cry::_appare:"
+        },
+        {
+          "text": "歌枠リレー、お疲れ様でした。\n素敵な歌をありがとうございました。"
+        },
+        {
+          "text": "うおおおお！！！🙌✨\n帰ったらアーカイブみまーす！！🙏"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした！\nめっちゃかっこよかったです！セトリ最高だった！ありがとう‼"
+        },
+        {
+          "text": "配信おつかれさま！！今日めっちゃかっこいい　完全に惚れなおした　すうちゃんはすごいな"
+        },
+        {
+          "text": "歌枠リレーおつかれさまでした！\nロック:_315::_315::_315:"
+        },
+        {
+          "text": "歌枠リレーお疲れさまでした〜！"
+        },
+        {
+          "text": "歌枠リレー お疲れ様でした～！"
+        },
+        {
+          "text": "七番手お疲れ様でした！\nこれも一つのロック！"
+        },
+        {
+          "text": "稀羽すうらしいロックな歌枠でした！\n外は寒いけどアツい歌で心が温まった～\nロックンロール イズ のっと！でっと！のっと！でっと！"
+        },
+        {
+          "text": "ロックな歌枠リレーお疲れ様(*^-^)ﾉでした。\n素敵なrock 'n' rollを有難う御座いました(≧∇≦)b"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "7GD8S0kdgRo",
+      "source_url": "https://www.youtube.com/watch?v=7GD8S0kdgRo&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "✨💐------------ Timestamps ------------💐✨\n\n00:00      OP\n01:57      ご挨拶\n\n06:47      01.  月光 (Gekkou) // 鬼束ちひろ (Chihiro Onitsuka)\n20:41      02.  カタオモイ (Kataomoi) // Aimer\n26:22      03.  Ref:rain // Aimer\n31:16      04.  rain stops, good-bye // におP (NioP)\n43:51      05.  戯言スピーカー (Baloney Speaker) // ササノマリイ (Sasanomaly)\n\n50:27      06.  シュノーケル (schnorchel) // 文藝天国 (Blooming Bungei)\n1:00:04   07.  Dear. Mr「F」 // ずっと真夜中でいいのに。 (ZUTOMAYO)\n1:08:37   08.  サリシノハラ (Sarishinohara) // みきとP (mikitoP)\n1:14:39   09.  ガーデン (Garden) // 藤井風 (Fujii Kaze)\n1:20:14   10.  アポリア (Aporia) // ヨルシカ (Yorushika)\n\n1:28:15   11.  ツギハギスタッカート (Patchwork Staccato) // とあ (Toa)\n1:33:07   12.  だから僕は音楽を辞めた (That's Why I Gave Up on Music) // ヨルシカ (Yorushika)\n1:41:04   13.  たしかなこと (Tashikana Koto) // 小田和正 (Kazumasa Oda)\n1:48:48   14.  ありあまる富 (The Invaluable) // 椎名林檎 (Ringo Sheena)\n1:58:19   15.  深昏睡 (Deep coma) // 春野 (haruno)\n\n2:05:03   ED\n\n💐===== Announcement =====💐\n\nThe new song is out now on YouTube!\n青滲のミラージュ / タカハシヒビキ × Figaro【 Official MV 】\nhttps://youtu.be/Ix5F8jnttxo?si=57MhpV7VvzTlZI5O\n\nStream or download it on the platforms below:\nhttps://big-up.style/aBAuqZP4vN\n\n\nFigaro's goods are being sold on Booth.\nGo check them out!\nhttps://figaro9pot.booth.pm/\n\n💐=======================💐\n\nTimestamps made with help from people at the fan discord server [Fisuke Chillax Cafe] .  Join us there!\nhttps://discord.gg/ysVQxnwGEk"
+        },
+        {
+          "text": "睡眠導入歌枠お疲れ様でした～！💐✨\n今夜も素敵な歌声をありがとう！\nおやすみなさい～🌙💤"
+        },
+        {
+          "text": "Figaroさん、今日の歌枠ありがとうございました！！！すごく楽しかったです！特にハプニングがありながらも、ずっと真夜中でいいのに。の「Dear. Mr「F」」を一生懸命歌ってくれて感動しました！あはは！ゆっくり休んで、温かいお水も忘れずに飲んでくださいね！！へへへ:_heart::_heart::_heart: \n\nいつもコメントが長くなってしまってすみません…！嬉しい気持ちを短い言葉で表現するのが苦手で…！:_sad::_sad:"
+        },
+        {
+          "text": "あっと言う間な師走！そんななかでも素敵な歌枠ありがとうございました！"
+        },
+        {
+          "text": "今夜の配信ありがとうございました、お疲れ様でした おやすみなさい"
+        },
+        {
+          "text": "おやすみなさい～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "3XX3-a3qlkc",
+      "source_url": "https://www.youtube.com/watch?v=3XX3-a3qlkc&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "🐤💛🐧🩵⛄タイムスタンプ🐤💛🐧🩵❄\r\n00:00 OP\r\n01:22 配信スタート\r\n12:47 なんかキーが～ちがうな～♪:virtualhug:ｶﾜｲｲ\r\n25:37 次枠出演者さん紹介\r\n           彩雲のの☁🌈 ちゃん\r\n\r\n⑅∙˚┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈˚∙⑅\r\n🐤💛🐧🩵⛄セットリスト🐤💛🐧🩵❄\r\n01:29 🎵好き！雪！本気マジック ／ Mitchie M\r\n07:54 🎵すてきなホリデイ ／ 竹内 まりや\r\n13:15 🎵ゲレンデがとけるほど恋したい ／ 広瀬香美\r\n20:39 🎵冬のこもりうた ／ 原田知世\r\n27:06 🎵冬の日 ／ 放課後ティータイム"
+        },
+        {
+          "text": "おつぷえー\n\n冬にぴったりの歌枠だったよー！\n半袖でもエアコンはつけない寒さに強い自慢隊長可愛いよ☺️"
+        },
+        {
+          "text": "歌枠リレーおつぷえでした！\n素敵なお歌をいっぱいありがとー！\n『好き！雪！本気マジック』聞けてとっても嬉しかったよ！:virtualhug:"
+        },
+        {
+          "text": "歌枠リレーおつぷえでした:virtualhug:\n『冬の日』大好きな曲なので歌ってくれて嬉しかったよ～！\nとっても癒される冬のお歌をたくさんありがとう～☺"
+        },
+        {
+          "text": "おつぷえ〜\n半袖で雪の中歌うのだいぶ小学生でおもろい"
+        },
+        {
+          "text": "高評価ポチ"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "_rCrZbns5Xs",
+      "source_url": "https://www.youtube.com/watch?v=_rCrZbns5Xs&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "お疲れ様でした～\n2026年もありがとうでした！色んな曲も聴けて楽しかったです\nまた来年も楽しみにしております\n良いお年を～！"
+        },
+        {
+          "text": "♫セットリスト\n\n0:16:40 1. 彗星になれたなら/ はるまきごはん feat. 初音ミク\n0:25:36 2. Flamingo / 米津玄師\n0:34:13 3. 銀河録 / はるまきごはん feat. 初音ミク\n0:43:01 4. ノンブレス・オブリージュ / ピノキオピー feat. 初音ミク\n0:51:43 5. 勘ぐれい / ずっと真夜中でいいのに。\n1:04:16 6. あわてんぼうのサンタクロース\n1:14:06 7. 神っぽいな / ピノキオピー feat. 初音ミク\n1:22:28 8. ハッピーアンドエンド / 吉田夜世 feat. 重音テト\n1:28:00 9. 地球をあげる / はるまきごはん feat.LUMi\n1:34:42 10. Luna say maybe / 初星学園,美波,月村手毬\n\n1:43:47 11. うつけ論争 / Shishi Shishi feat. 初音ミク\n1:50:11 12. 雨とペトラ / バルーン feat. v flower\n2:01:16 13. セレナーデ / なとり"
+        }
+      ]
+    }
+  ]
+}
