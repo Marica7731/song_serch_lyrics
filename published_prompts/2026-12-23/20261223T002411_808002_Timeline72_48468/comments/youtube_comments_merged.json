@@ -1,0 +1,232 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "GAsS6VUNYFE",
+      "source_url": "https://www.youtube.com/watch?v=GAsS6VUNYFE",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-22T16:24:30.863442+00:00",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "配信ありがとう！:_lovetan:"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_tan::_lovetan::_lovetan::_ndndtan::_ndndtan::_zzztan::_zzztan:"
+        },
+        {
+          "text": "02:26:58 子供番組の歌のお姉さん"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "-E4mdh__A0c",
+      "source_url": "https://www.youtube.com/watch?v=-E4mdh__A0c&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 11,
+      "comments": [
+        {
+          "text": "💎⚡ Today's Set List 🎀🎶\r\n0:00:00 OP\r\n\r\n0:03:12；0:06:58 瞬間センチメンタル / SCANDAL\r\n0:10:44；0:13:56 少女S / SCANDAL\r\n0:14:06；0:18:16 Alchemy / Girls Dead Monster\r\n0:21:12；0:25:36 Don't say \"lazy\" / 放課後ティータイム\r\n0:25:40；0:29:52 空色デイズ / 中川翔子\r\n0:29:56；0:34:25 青空のナミダ / 高橋瞳\r\n0:34:29；0:39:01 僕たちの行方 / 高橋瞳\r\n0:56:12；1:00:10 ヒトリゴト / ClariS\r\n1:00:38；1:05:11 コネクト / ClariS\r\n1:32:32；1:35:38 残響散歌 / Aimer\r\n1:35:44；1:40:28 世界のつづき / Ado\r\n\r\n1:43:35 エンドカード"
+        },
+        {
+          "text": "0:03:12 01. 瞬間センチメンタル by SCANDAL\n\n0:07:35 はのは〜！＆ハロウタノーン！\n\n0:10:44 02. 少女S by SCANDAL\n0:14:07 03. Alchemy by Girls Dead Monster\n0:21:09 04. Don't say“lazy” by 桜高軽音部\n0:25:40 05. 空色デイズ by 中川翔子\n0:29:54 06. 青空のナミダ by 高橋瞳\n\n0:34:28 07. 僕たちの行方 by 高橋瞳\n0:56:11 08. ヒトリゴト by ClariS\n1:00:37 09. コネクト by ClariS\n1:32:31 10. 残響散歌 by Aimer\n1:35:44 11. 世界のつづき by Ado\n\n1:43:10 おつハノウタノーン\n1:43:35 END"
+        },
+        {
+          "text": "おつハノウタノンでした！少女S、世界のつづき良かった～！"
+        },
+        {
+          "text": "おつハノウタノーン！"
+        },
+        {
+          "text": "おつハノウタノーン！\nセトリ神すぎて楽しい時間でした！\nユニゾンもハモも2人だからこそできること…めちゃ良かったです✨️"
+        },
+        {
+          "text": "おつハノウタノンでした"
+        },
+        {
+          "text": "コラボ歌枠おつハノウタノンでした\n刺さる曲が多いセトリで楽しかった～！\n合わせの時間短かったって言ってたのに隙あらばハモり挿し込んでて聴き心地良かったし、\nトークもめっちゃ乗ってたからまたコラボありますように…！"
+        },
+        {
+          "text": "おつハノウタノ〜ン\nおじさんホイホイのセトリとてもよかった！締めの世界のつづきもとってもよくてぇ！！次のコラボもたのしみー！"
+        },
+        {
+          "text": "おつハノウタノーン！\nすごい楽しかったー！\n高橋瞳さんの繋がりとClariSさんの繋がり良かったー！\nClariSさんのルミナスとironyも聴いてみたい！"
+        },
+        {
+          "text": "コラボ歌枠、おつハノウタノン！\nいっぱいお歌をありがとうございます！"
+        },
+        {
+          "text": "おつハノウタノ〜ン！\nアニソン全般で楽しかったー！\n完璧な神セトリ！\nそしてウタノンとハノンちゃんの相性抜群なところ！素敵すぎたー！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "5ypjVkemhrk",
+      "source_url": "https://www.youtube.com/watch?v=5ypjVkemhrk&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "🪴セトリ＆シーン🪞\r\n0:10:17 グランドエスケープ / RADWIMPS\r\n0:24:38 ドライフラワー / 優里\r\n0:33:10 ブレーメン / ヨルシカ\r\n0:41:30 八月、某、月明かり / ヨルシカ\r\n0:52:36 僕に彼女ができたんだ / SHISHAMO\r\n0:59:19 夏霞 / あたらよ\r\n1:05:45 春を待つ / Islet\r\n1:15:50 青のすみか / キタニタツヤ\r\n＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝\r\n0:17:58 🍜\r\n1:22:41 12/24(木)18時～嬉しいお知らせ\r\n※次回の配信は12/23(水)19時～冬っぽいゲーム配信⛄\r\n※1/16(土)「ぶいかふぇ♪vol.339」に出演させていただきます！現地チケットは完売していますが、配信チケットはまだ販売中！！"
+        },
+        {
+          "text": "おつしの～！\n終わり際に来てしまった…！\nアーカイブ楽しませてもらいます～！"
+        },
+        {
+          "text": "素敵な歌声でした！ありがとうございました！✨"
+        },
+        {
+          "text": "素敵な弾き語り☺️"
+        },
+        {
+          "text": "とても良かった"
+        },
+        {
+          "text": "弾き語りの青のすみかが心に沁みました"
+        },
+        {
+          "text": "直前で限界で寝てしまった😭\nアーカイブでしっかり聴きます:_suiu2:"
+        },
+        {
+          "text": "2日目:_suiu15::_suiu13:\n久しぶりの弾き語り楽しかった\n明後日の嬉しいお知らせすごく楽しみだ〜！！"
+        },
+        {
+          "text": "夜勤明けで寝過ごしてしまった…\nアーカイブで楽しませていただきます！"
+        },
+        {
+          "text": "アーカイブで楽しませていただきます！"
+        },
+        {
+          "text": "リアタイムで聞けなかったが、\nアーカイブで楽しませていただきます！:_suiu11::_suiu11:"
+        },
+        {
+          "text": "こんしの〜\n配信に間に合わなかったので通勤のお供にアーカイブ聞かせていただきます！"
+        },
+        {
+          "text": ":_suiu5:"
+        },
+        {
+          "text": ":_suiu15::_suiu13::_suiu5:"
+        },
+        {
+          "text": "お昼歌枠ありがとうございました！"
+        },
+        {
+          "text": "最後の方だけ聴けなかった…アーカイブで楽しませてもらうね〜:_suiu15::_suiu13:"
+        },
+        {
+          "text": "リアタイ出来なかったのでゆるりとアーカイブで聴くね〜"
+        },
+        {
+          "text": "お疲れ様でした:_suiu15:"
+        },
+        {
+          "text": "こんにちは"
+        },
+        {
+          "text": "お疲れ様でした"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "ORsQFbthyH8",
+      "source_url": "https://www.youtube.com/watch?v=ORsQFbthyH8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 17,
+      "comments": [
+        {
+          "text": "🪴セトリ＆シーン🪞\r\n0:20:22 雨とカプチーノ / ヨルシカ\r\n0:30:35 修羅 / ヨルシカ\r\n0:38:55 花の塔 / さユり\r\n0:52:34 花人局 / ヨルシカ\r\n1:03:35 ファンサ / HoneyWorks\r\n1:13:41 UNDEAD / YOASOBI\r\n1:21:59 ノンブレス・オブリージュ / ピノキオピー\r\n1:28:44 夜行 / ヨルシカ\r\n1:35:51 怪獣 / サカナクション\r\n1:44:34 My Dearest / supercell\r\n2:00:24 冬眠 / ヨルシカ\r\n＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝\r\n0:46:33 今週のスケジュー\r\n1:51:27 パネル達成🎉\r\n1:53:28 クリスマスグッズ！\r\n※次回の配信は12/22(火)12時～弾き語り\r\n※1/16(土)「ぶいかふぇ♪vol.339」に出演させていただきます！現地チケットは完売していますが、配信チケットはまだ販売中！！"
+        },
+        {
+          "text": ":_suiu15::_suiu13::_suiu15::_suiu13::_suiu5:"
+        },
+        {
+          "text": "めっちゃかわいいイラストじゃん！！！"
+        },
+        {
+          "text": "お疲れ様です！出遅れたー😂"
+        },
+        {
+          "text": ":_suiu15::_suiu13:\nThank you for amazing singing stream!"
+        },
+        {
+          "text": "配信お疲れさまでした～\nパネル全部開けおめでとう！グッズも可愛い～\n好きな歌ばかりで嬉しい、沢山聴きますね"
+        },
+        {
+          "text": "楽しい1週間にしよう！:_suiu15::_suiu13:"
+        },
+        {
+          "text": "SWW初日:_suiu15::_suiu13:\nパネルも無事達成おめでとう！！\n久しぶりに声が聞けて嬉しかったよ〜！:_suiu5:"
+        },
+        {
+          "text": "Suiu Winter Weekの開幕じゃ〜:_suiu3::_suiu3::_suiu3:\n\n久しぶりにしのっちの笑い声が聞けて心がポカポカ〜〜:_suiu5:"
+        },
+        {
+          "text": "歌枠お疲れ様です！"
+        },
+        {
+          "text": "初日おつしのでした〜:_suiu2:\nクリスマスグッズも！\n1週間たのしも〜:_suiu11:"
+        },
+        {
+          "text": "おつしの!"
+        },
+        {
+          "text": "おつしのです！基本アーカイブで楽しませてください！各種耐久お疲れ様でした✨️病み上がりなので無理せずにです"
+        },
+        {
+          "text": "毎回セトリが好きな曲だらけで嬉しいんだから(*˘︶˘*).｡.:*♡"
+        },
+        {
+          "text": "配信お疲れさま！\nノンブレス・オブリージュすき！"
+        },
+        {
+          "text": "配信お疲れ様です\nクリスマスイラストかわいい！！！\n今年楽しみ！！\nありがとうございます"
+        },
+        {
+          "text": "otsushino"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "jZDyFgBGH4U",
+      "source_url": "https://www.youtube.com/watch?v=jZDyFgBGH4U&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "お疲れ様でした！\n往年の名曲いっぱい聴けて良かった\n\n2:05 配信開始\n\n8:36 歌枠開始\n14:00 ワールドイズマイン CPK! Remix／ryo (supercell)\n19:59 いろは唄／銀サク\n24:35 アンハッピーリフレイン／wowaka\n32:35 東京テディベア／Neru\n37:23 サイノウサンプラー／電ポルP\n42:50 結ンデ開イテ羅刹ト骸／ハチ\n49:44 夢喰い白黒バク／Nem\n55:24 秘密警察／ぶりるP\n1:01:20 こちら、幸福安心委員会です。／うたたP\n1:11:22 トルコ行進曲 - オワタ＼(^o^)／ ／オワタP\n1:16:50 卑怯戦隊うろたんだー／シンP\n1:24:55 ぽっぴっぽー／ラマーズP\n1:31:00 ココロ／トラボルタP\n1:38:24 ぽっぴっぽー／ラマーズP\n\n1:42:30 伸びたショート(イザラップ、カエル)の話とか"
+        },
+        {
+          "text": "配信お疲れ様でした！\n全盛期に住民の如くランキングに張り付いていた民として\nぶっ刺さりのセトリで最高に盛り上がれた:_sarabatPenra:(*'ω'*:_sarabatPenra:)\n\n歌枠を聴く事は「義務なんです」"
+        },
+        {
+          "text": "幻の歌枠はここです"
+        },
+        {
+          "text": "お疲れ様でしたー！\nワールドイズマインを聞けなかったのが心残りすぎる……！(しかもCPK Remix)\n頭の中でぽっぴっぽーが永遠に流れてる……"
+        },
+        {
+          "text": "サラバの歌枠で幸福になるのは義務なんです"
+        },
+        {
+          "text": "歌枠お疲れ様～🎉この先…いろいろ夢があって楽しみですね✨(幻影?……発光w）"
+        },
+        {
+          "text": "配信お疲れ様でした！\n明日も元気にぽっぴっぽー！！"
+        },
+        {
+          "text": "いやー、最初はサラバちゃんが光りだしてどうなることかと…:_sarabatOdoroki:\n懐かしいお歌いっぱいありがとー！:_sarabatPenra::_sarabatPenra::_sarabatPenra:\n\nいつかここのコメントもモールス信号だらけに…:_sarabatTen::_sarabatTen::_sarabatTen::_sarabatNami::_sarabatNami::_sarabatNami::_sarabatTen::_sarabatTen::_sarabatTen:"
+        }
+      ]
+    }
+  ]
+}
