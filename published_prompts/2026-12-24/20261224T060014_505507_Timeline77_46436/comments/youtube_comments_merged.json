@@ -1,0 +1,18 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "leS6iU5_v2k",
+      "source_url": "https://www.youtube.com/watch?v=leS6iU5_v2k",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-23T22:00:24.629515+00:00",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "登録者900おめでとうございます🎉"
+        }
+      ]
+    }
+  ]
+}
