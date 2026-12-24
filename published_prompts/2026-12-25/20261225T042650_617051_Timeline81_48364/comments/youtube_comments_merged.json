@@ -1,0 +1,61 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "YqPdE5fQBt4",
+      "source_url": "https://www.youtube.com/watch?v=YqPdE5fQBt4",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-24T20:27:03.186902+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "素敵なクリスマスになりました:_ネモハート:"
+        },
+        {
+          "text": "ぴょんちゃんめりくり～🥰🫶"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "WfKVye40B8Q",
+      "source_url": "https://www.youtube.com/watch?v=WfKVye40B8Q&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 10,
+      "comments": [
+        {
+          "text": "Thanks for the fun singing stream, boss 🎄Merry Christmas!"
+        },
+        {
+          "text": "セトリ\n38:18  ロマンスの神様/広瀬香美\n48:06  ぎゅっと。/もさを。\n1:10:27  クリスマスソング/back number\n1:27:10  粉雪/レミオロメン\n1:34:45  世界の約束/倍賞千恵子\n1:42:38  雪の華/中島美嘉\n1:58:40  Snow halation/μ's\n2:09:13  酔いどれ知らず/Kanaria\n2:17:43  世界一可愛い私/藤田ことね(c.v飯田ヒカル)\n2:38:51  自己肯定感爆上げ↑↑しゅきしゅきソング/藤田ことね(c.v飯田ヒカル)\n2:50:25  初めての恋が終わる時/supercell feat.初音ミク\n3:07:24  Departures～あなたにおくるアイの歌～\n/EGOIST\n3:17:56  Euterpe/EGOIST"
+        },
+        {
+          "text": "おつくもでしたー☁️\nくもりんと一緒にクリスマス過ごせて嬉しかったよー🎄\n新しく導入されたツールめっちゃ凄かったし歌声も最高だったよー:_anyaSuki:"
+        },
+        {
+          "text": "おつかれさまでした〜メリクリ〜"
+        },
+        {
+          "text": "おつくも〜！\nくもりちゃんと楽しいクリスマスイブが過ごせて幸せだったよ:_anyaSuki:\nめっちゃ良いツールも導入されて演出もすごかった！！！\nくもりちゃんとの妄想トークも捗って楽しかったよ:_anyaSuki:"
+        },
+        {
+          "text": "おつくもー！\nクリスマスに杏夜さんのチルな歌枠…めっちゃ良かった:_anyaSuki:\n謎の妄想雑談でもいろいろ妄想捗って助かりましたよ！\n聖夜に楽しい時間ありがとう。"
+        },
+        {
+          "text": "おつくも。\n仕事に疲れた自分にはあまりにも沁みる歌だった。\nありがとう、今日もがんばるよ:_anyaToutoi:"
+        },
+        {
+          "text": "おつくもでした〜:_anyaOtsu::_anyaOtsu:"
+        },
+        {
+          "text": "おつくも！メリークリスマス！！！\n配信ありがとうございます！！！\nあんやのお陰で楽しいと幸せな時間でした:_anyaSuki:"
+        },
+        {
+          "text": "クリスマスイブ歌枠配信おつくもでした。"
+        }
+      ]
+    }
+  ]
+}
