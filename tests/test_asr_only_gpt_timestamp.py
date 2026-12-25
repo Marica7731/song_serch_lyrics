@@ -23,7 +23,7 @@ def _write_asr_wav(path: Path, seconds: float = 4.0) -> None:
         audio.writeframes(b"\0\0" * int(16000 * seconds))
 
 
-def test_ensure_asr_uses_moss_q4mix_cuda_and_persists_model_receipt(tmp_path: Path, monkeypatch):
+def test_ensure_asr_uses_whisper_ja_cuda_and_persists_model_receipt(tmp_path: Path, monkeypatch):
     from app.lyrics import asr_runner
 
     run_root = tmp_path / "BVtest_run"
@@ -37,7 +37,8 @@ def test_ensure_asr_uses_moss_q4mix_cuda_and_persists_model_receipt(tmp_path: Pa
             "text": "ゆーえふおー",
             "segments": [{"start": 0.2, "end": 1.35, "text": "ゆーえふおー"}],
             "inference_seconds": 0.75,
-            "device": "wsl2-cuda",
+            "device": "cuda:0",
+            "revision": workflow.ASR_ENGINE_REVISION,
             "adaptive_timeout": {"timeout_retry_count": 0},
         }
 
@@ -49,23 +50,23 @@ def test_ensure_asr_uses_moss_q4mix_cuda_and_persists_model_receipt(tmp_path: Pa
 
     assert calls == [{
         "path": str(wav),
-        "engine": "moss",
-        "model_size": "q4mix-v2",
+        "engine": "whisper_transformers",
+        "model_size": "ja_760m",
         "language": "ja",
         "device": "cuda",
-        "model_root": str(model_root),
+        "whisper_model_path": str(model_root),
     }]
     assert "00:00:00,200 --> 00:00:01,350" in srt.read_text(encoding="utf-8")
     receipt = json.loads((run_root / "asr_output" / "result.json").read_text(encoding="utf-8"))
     item = receipt["items"][0]
     assert receipt["model"] == workflow.ASR_MODEL
     assert receipt["model_sha256"] == workflow.ASR_MODEL_SHA256
-    assert receipt["device"] == "wsl2-cuda"
-    assert item["cuda_backend_verified"] is True
+    assert receipt["device"] == "cuda:0"
+    assert item["device"] == "cuda:0"
     assert item["input_sha256"] == workflow.sha256_file(wav)
     assert item["srt_sha256"] == workflow.sha256_file(srt)
     assert manifest["stages"]["asr"]["status"] == "complete"
-    assert manifest["stages"]["asr"]["device"] == "wsl2-cuda"
+    assert manifest["stages"]["asr"]["device"] == "cuda:0"
 
 
 def test_ensure_asr_marks_native_failure_failed_for_same_run_retry(tmp_path: Path, monkeypatch):
@@ -88,6 +89,59 @@ def test_ensure_asr_marks_native_failure_failed_for_same_run_retry(tmp_path: Pat
     assert "Traceback" in (run_root / "asr_worker.log").read_text(encoding="utf-8")
 
 
+def test_asr_only_resume_runs_asr_in_existing_run_and_stops_before_delivery(tmp_path: Path, monkeypatch):
+    bvid = "BV1tVyezBE69"
+    runs_root = tmp_path / "single_video_timestamps"
+    run_root = runs_root / f"{bvid}_20261225T211624_b18faf8e"
+    wav = run_root / "asr_input" / "asr_source.wav"
+    _write_asr_wav(wav)
+    workflow.write_json(run_root / "run_manifest.json", {
+        "run_id": run_root.name,
+        "bvid": bvid,
+        "status": "incomplete",
+        "last_error": "old ASR failure",
+        "stages": {"asr": {"status": "failed"}},
+    })
+    workflow.write_json(run_root / "audio_receipt.json", {
+        "bvid": bvid,
+        "wav_bytes": wav.stat().st_size,
+        "wav_sha256": workflow.sha256_file(wav),
+    })
+    monkeypatch.setattr(workflow, "RUNS_ROOT", runs_root)
+    calls: list[tuple[Path, Path]] = []
+
+    def fake_ensure_asr(selected_root, manifest, model_root):
+        srt = selected_root / "asr_output" / "srt" / "asr_source.srt"
+        srt.parent.mkdir(parents=True, exist_ok=True)
+        srt.write_text("1\n00:00:00,100 --> 00:00:00,400\nfixture\n", encoding="utf-8")
+        calls.append((selected_root, Path(model_root)))
+        return srt
+
+    monkeypatch.setattr(workflow, "ensure_asr", fake_ensure_asr)
+    monkeypatch.setattr(workflow, "publish_prompt", lambda *_args: pytest.fail("ASR-only must not publish"))
+    monkeypatch.setattr(workflow, "send_and_capture_answer", lambda *_args: pytest.fail("ASR-only must not call GPT"))
+    monkeypatch.setattr(workflow, "publish_result_to_github", lambda *_args: pytest.fail("ASR-only must not publish"))
+    monkeypatch.setattr(workflow, "publish_timestamp_comment_to_wdc", lambda *_args: pytest.fail("ASR-only must not publish a comment"))
+
+    exit_code = workflow.run(SimpleNamespace(
+        bvid=bvid,
+        resume=str(run_root),
+        new_run=False,
+        asr_only=True,
+        publish_comment=False,
+        send_feishu=False,
+        model_root="",
+    ))
+
+    saved = workflow.read_json(run_root / "run_manifest.json")
+    assert exit_code == 0
+    assert calls == [(run_root, workflow.asr_model_root(""))]
+    assert saved["run_id"] == run_root.name
+    assert saved["status"] == "incomplete"
+    assert "last_error" not in saved
+    assert saved["stages"]["asr"]["status"] == "complete"
+
+
 def test_ensure_asr_long_audio_uses_one_full_file_cuda_call(tmp_path: Path, monkeypatch):
     from app.lyrics import asr_runner
 
@@ -104,7 +158,8 @@ def test_ensure_asr_long_audio_uses_one_full_file_cuda_call(tmp_path: Path, monk
             "text": "long audio",
             "segments": [{"start": 180.2, "end": 180.8, "text": "long audio"}],
             "inference_seconds": 1.0,
-            "device": "wsl2-cuda",
+            "device": "cuda:0",
+            "revision": workflow.ASR_ENGINE_REVISION,
         }
 
     monkeypatch.setattr(asr_runner, "transcribe_ja", fake_transcribe)
@@ -114,13 +169,13 @@ def test_ensure_asr_long_audio_uses_one_full_file_cuda_call(tmp_path: Path, monk
     assert len(calls) == 1
     assert calls[0]["path"] == wav
     assert calls[0]["duration"] == 181
-    assert calls[0]["engine"] == "moss"
+    assert calls[0]["engine"] == "whisper_transformers"
     assert calls[0]["device"] == "cuda"
     assert "chunk_total" not in manifest["stages"]["asr"]
     assert "error" not in manifest["stages"]["asr"]
     assert "00:03:00,200 --> 00:03:00,800\nlong audio" in srt.read_text(encoding="utf-8")
     item = workflow.read_json(run_root / "asr_output" / "result.json")["items"][0]
-    assert item["device"] == "wsl2-cuda"
+    assert item["device"] == "cuda:0"
 
 
 def test_ensure_asr_long_windows_checkpoint_and_restore_global_timestamps(tmp_path: Path, monkeypatch):
@@ -143,7 +198,8 @@ def test_ensure_asr_long_windows_checkpoint_and_restore_global_timestamps(tmp_pa
             "text": "speech",
             "segments": [{"start": local_start, "end": local_start + 1.0, "text": "speech"}],
             "inference_seconds": duration / 10,
-            "device": "wsl2-cuda",
+            "device": "cuda:0",
+            "revision": workflow.ASR_ENGINE_REVISION,
         }
 
     monkeypatch.setattr(asr_runner, "transcribe_ja", fake_transcribe)
@@ -152,7 +208,7 @@ def test_ensure_asr_long_windows_checkpoint_and_restore_global_timestamps(tmp_pa
 
     assert len(calls) == 3
     assert all(path.parent == wav.parent for path in calls)
-    assert not list(wav.parent.glob(".asr_source.moss-window-*.wav"))
+    assert not list(wav.parent.glob(".asr_source.whisper-window-*.wav"))
     rendered = srt.read_text(encoding="utf-8")
     assert "00:00:01,000 --> 00:00:02,000\nspeech" in rendered
     assert "00:00:11,000 --> 00:00:12,000\nspeech" in rendered
@@ -161,7 +217,7 @@ def test_ensure_asr_long_windows_checkpoint_and_restore_global_timestamps(tmp_pa
     assert receipt["items"][0]["adaptive_timeout"]["window_count"] == 3
 
 
-def test_ensure_asr_reuses_only_matching_moss_receipt(tmp_path: Path, monkeypatch):
+def test_ensure_asr_reuses_only_matching_whisper_cuda_receipt(tmp_path: Path, monkeypatch):
     from app.lyrics import asr_runner
 
     run_root = tmp_path / "BVtest_run"
@@ -177,12 +233,11 @@ def test_ensure_asr_reuses_only_matching_moss_receipt(tmp_path: Path, monkeypatc
             "model": workflow.ASR_MODEL,
             "revision": workflow.ASR_ENGINE_REVISION,
             "model_sha256": workflow.ASR_MODEL_SHA256,
-            "device": "wsl2-cuda",
+            "device": "cuda:0",
             "items": [{
                 "status": "complete",
                 "native_timestamps": True,
-                "device": "wsl2-cuda",
-                "cuda_backend_verified": True,
+                "device": "cuda:0",
                 "input_sha256": workflow.sha256_file(wav),
                 "srt_sha256": workflow.sha256_file(srt),
             }],
@@ -224,7 +279,7 @@ def test_ensure_asr_preserves_foreign_model_artifact(tmp_path: Path, monkeypatch
     assert json.loads((output / "result.json").read_text(encoding="utf-8")) == old_result
 
 
-def test_ensure_asr_does_not_reuse_q4mix_cpu_result(tmp_path: Path, monkeypatch):
+def test_ensure_asr_does_not_reuse_cpu_result(tmp_path: Path, monkeypatch):
     from app.lyrics import asr_runner
 
     run_root = tmp_path / "BVtest_run"
@@ -238,12 +293,11 @@ def test_ensure_asr_does_not_reuse_q4mix_cpu_result(tmp_path: Path, monkeypatch)
         "model": workflow.ASR_MODEL,
         "revision": workflow.ASR_ENGINE_REVISION,
         "model_sha256": workflow.ASR_MODEL_SHA256,
-        "device": "wsl2-cpu",
+        "device": "cpu",
         "items": [{
             "status": "complete",
             "native_timestamps": True,
-            "device": "wsl2-cpu",
-            "cuda_backend_verified": False,
+            "device": "cpu",
             "input_sha256": workflow.sha256_file(wav),
             "srt_sha256": workflow.sha256_file(srt),
         }],
@@ -255,7 +309,7 @@ def test_ensure_asr_does_not_reuse_q4mix_cpu_result(tmp_path: Path, monkeypatch)
         lambda *args, **kwargs: pytest.fail("an unverified CPU receipt must not be treated as CUDA completion"),
     )
 
-    with pytest.raises(workflow.RunError, match="未验证 CUDA 设备"):
+    with pytest.raises(workflow.RunError, match="非 CUDA 设备"):
         workflow.ensure_asr(run_root, {"stages": {}}, tmp_path / "models")
 
     assert srt.read_text(encoding="utf-8") == "CPU result"

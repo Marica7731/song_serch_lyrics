@@ -68,7 +68,7 @@ def _write_retryable_asr_run(root: Path, bvid: str) -> Path:
         json.dumps({
             "bvid": bvid,
             "status": "incomplete",
-            "last_error": "MOSS Q4Mix v2 CUDA 识别失败：RuntimeError: transcription failed",
+            "last_error": "Whisper-JA 760M CUDA 识别失败：RuntimeError: transcription failed",
             "stages": {"asr": {"status": "failed"}},
         }),
         encoding="utf-8",
@@ -269,6 +269,16 @@ def test_batch_retries_an_orphaned_running_asr_stage(tmp_path: Path, monkeypatch
     assert not batch.safe_to_retry_asr_failure(run_root, "BV1ZehV6LEMc")
 
     monkeypatch.setattr(batch, "is_process_running", lambda _pid: False)
+    assert batch.safe_to_retry_asr_failure(run_root, "BV1ZehV6LEMc")
+
+
+def test_batch_retries_whisper_cuda_failure_before_external_side_effects(tmp_path: Path):
+    run_root = _write_retryable_asr_run(tmp_path, "BV1ZehV6LEMc")
+    manifest_path = run_root / "run_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["stages"]["asr"]["error"] = "RuntimeError: Whisper-JA CUDA transcription failed"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
     assert batch.safe_to_retry_asr_failure(run_root, "BV1ZehV6LEMc")
 
 

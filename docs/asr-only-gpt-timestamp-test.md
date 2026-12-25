@@ -13,13 +13,25 @@ py -3.11 scripts\asr_only_gpt_timestamp.py BV1ZehV6LEMc
 
 脚本负责：
 
-1. 用 BBDown 下载音频，规范化为 16 kHz 单声道 WAV，再用 MOSS Transcribe-Diarize Base Q4Mix v2（`moss_q4mix_v2`）生成带原生时间戳的 SRT。ASR-only 单曲和批量入口共用 Windows→WSL2 CUDA C API 运行时；运行器校验模型 SHA-256，并确认后端选择 `cuda0` 后才识别，CUDA 不可用时明确失败，不退回 CPU。默认模型目录为 `D:\music_id_models`，可用 `--model-root`（旧别名 `--model-dir`）或 `SONG_ASR_MOSS_MODEL_ROOT` 指定。
+1. 用 BBDown 下载音频并规范化为 16 kHz 单声道 WAV，再调用项目已配置的 Whisper-JA 760M 模型（`whisper_transformers:ja_760m`）生成原生时间戳 SRT。运行器校验固定模型 revision 和权重 SHA-256，并要求 Windows CUDA worker 实际返回 `cuda:0`；CUDA 不可用时明确失败，不退回 CPU。默认模型快照和 Python 运行环境路径与 `config.yaml` 的 `paths.whisper_ja_760m_model_path`、`paths.whisper_ja_760m_runtime_python` 一致；可分别用 `SONG_ASR_WHISPER_JA_760M_MODEL` 与 `SONG_ASR_WHISPER_JA_760M_PYTHON` 覆盖。
 2. 只把通用说明和 SRT 放进匿名提示词，通过现有私库发布器发布，再用默认浏览器桥提交到本轮新 GPT 会话。
 3. 只在本次任务显式启用答案回读时，等待同一会话的最终回答稳定后收回到运行目录。GPT 标记为不确定的行不会进入最终歌单。
 4. 将歌单作为单独文件提交并推送到 `asr_timestamp_results/<BV号>/<运行号>.md`。GPT 不直接持有 GitHub 写权限；本地编排器根据已提交的回答完成归档，并保存提交、SHA 和路径回执。
 5. 如显式启用 `--publish-comment`，把本轮确定曲目整理成一条可点击的 Bilibili 时间戳评论，通过 WDC `yt_comment_automation.review_cli approve → apply` 发布并回读；评论成功后由同一发布流程向飞书发送成功通知。审核内容来自本轮过滤后的 `songlist.md`，不会直接批准 WDC 中旧的草稿歌单。
 
 默认只归档 GitHub，不发飞书文件，也不发布 Bilibili 评论。单视频或批量任务如获授权要发布评论，可加 `--publish-comment`；评论成功后 WDC 会发送成功通知。结果文件飞书发送是独立动作；单视频或批量入口都必须显式加 `--send-feishu`，默认不发送附件。两种飞书消息分别记录，不能相互代替。
+
+## 只恢复既有运行的 ASR
+
+若一个运行目录的下载与 WAV 回执有效、但 ASR 失败，可用 PowerShell 7 启动 `scripts\resume_asr_only.ps1`。启动器核对 PowerShell 7、BV、run 目录和 manifest，再调用 Windows Python 3.11 的 `--asr-only --resume` 模式；该模式核对 WAV SHA-256，只执行 ASR 并立即退出，不重新下载，也不进入提示词发布、GPT、GitHub 归档、Bilibili 评论或飞书发送。成功后原 `run_id` 保持不变，manifest 的 ASR 阶段记录为 `complete`，整次运行仍保持未完成状态。
+
+```powershell
+pwsh -NoProfile -File scripts\resume_asr_only.ps1 `
+  -Bvid BV1tVyezBE69 `
+  -RunRoot "G:\codex-work\song_serch_lyrics\run_artifacts\single_video_timestamps\BV1tVyezBE69_20261225T211624_b18faf8e"
+```
+
+PowerShell 7 是本机启动器，调用 Windows Python 3.11 和项目现有的 Whisper-JA CUDA worker。该流程不调用 WSL。此模式要求保留目录内原 WAV 与 `audio_receipt.json` 匹配，不会创建新运行目录。
 
 ## 多视频批次与 DOpus 按钮
 
@@ -33,9 +45,9 @@ py -3.11 -X utf8 scripts\asr_only_gpt_timestamp_batch.py BVxxxxxxxxxx,BVyyyyyyyy
 
 不发布评论时省略 `--publish-comment`；默认不发送结果文件。确实需要单独发送文件时显式加 `--send-feishu`。先用 `--dry-run` 查看逐项计划；启用评论时，有效的已完成运行会只补评论交付，不重跑 ASR/GPT。dry-run 不启动 BBDown、ASR、GPT、GitHub、Bilibili 评论或飞书动作。
 
-正式批次按顺序续跑；MOSS CUDA 超时会重启 worker 并最多重试两次，每次将期限加倍；一般运行时错误会重试一次。检测到 CUDA OOM 时会实际执行最多两次降 token 重试，每次减半且最低为 4,096；成功预算写入检查点并供后续窗口复用。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。只有单 BV 流程、完整 ASR/SRT、同一 GPT 答案回读及远端结果校验均有成功回执，批次才记为成功；重试未成功不得记成成功。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
+正式批次按顺序续跑。Whisper-JA CUDA worker 的超时和推理错误按 worker 回执处理，不切换 CPU。音频不超过 5 分钟时一次转写完整 WAV；更长音频拆成 5 分钟核心窗口并在两侧保留 5 秒上下文，逐窗保存带模型、源 WAV、窗口边界和记录哈希的检查点。若单 BV 子流程因 ASR 失败退出，或 ASR 清单仍为 `running` 但记录的识别进程已退出，批次会在确认 WAV 哈希未变、没有部分 SRT/result 且尚无 GPT、评论或飞书后续回执后，自动续跑同一运行目录；每个 BV 最多启动三次单 BV 子流程，重试次数和原因写入批次清单及事件。无法确认进程已退出时不自动重试。只有单 BV 流程、完整 ASR/SRT、同一 GPT 答案回读及远端结果校验均有成功回执，批次才记为成功；重试未成功不得记成成功。所有 BV 都失败时批次终态为 `failed`；部分成功、部分失败或需要核对时为 `partial`。其他阶段失败时继续后续 BV；状态不明的 GPT、评论或飞书动作不重发。旧目录若缺少运行清单，却已有提示词、结果或飞书文件等可能跨出本机的产物，会标成 `review_required`，不重放该 BV，但继续后续 BV。批次清单、事件和每个 BV 的控制台日志写入 `run_artifacts\single_video_timestamp_batches\<batch-id>\`。每个 BV 的 ASR、GPT、歌单与评论/飞书回执仍保存在各自的 `run_artifacts\single_video_timestamps\<BV>_<run-id>\`。
 
-ASR-only 对不超过 5 分钟的音频把完整 WAV 一次交给 MOSS C API；更长音频使用 5 分钟核心窗口和每侧 5 秒上下文，按原始时间轴去重合并，并逐窗写入 `moss_long_window_checkpoint.json`。为适配 16GB CUDA 显卡的实测显存余量，约 2.5 小时音频通常为 30 个窗口，约 3.5 小时为 42 个窗口。若同一运行已有匹配检查点，先校验模型、源 WAV、窗口边界和每条记录的 SHA-256，再复用已完成窗口；旧 `moss_chunk_checkpoint.json` 仅为兼容续跑而读取。每个临时窗口 WAV 在推理后清理，完整源 WAV 保留。每窗 `max_new_tokens` 初始上限为 16,384，并按同模型实测 RTF 设 4 倍超时；MOSS 只走校验过的 WSL2 CUDA 后端，不回退 CPU。CUDA worker 运行失败时，错误回执保留 worker stderr 尾部；检测到 CUDA OOM 后会实际执行最多两次降 token 重试（每次减半，最低 4,096），而不是只打印下一档预算。任一重试必须返回有效时间戳转写才算该窗成功；成功使用的预算写入检查点并供后续窗口复用。没有完整有效 SRT 时，不会提交 GPT 或交付部分转写。
+长音频检查点只复用与当前模型 revision、模型 SHA、源 WAV SHA、采样参数和窗口边界完全匹配的记录。每个临时窗口 WAV 在推理后清理，完整源 WAV 保留；没有完整有效 SRT 时，不会提交 GPT 或交付部分转写。
 
 安装按钮到当前已有工具栏（不创建或重排工具栏）：
 
@@ -81,7 +93,7 @@ pwsh -NoProfile -File scripts\install_asr_timestamp_dopus.ps1 -ToolbarPath "$env
 
 ## 安装与运行依赖
 
-- Windows Python 3.11、BBDown、FFmpeg/FFprobe、可调用 `wsl.exe` 的 WSL2 CUDA 运行环境、仓库内 `.runtime\moss\wsl-cuda\` 库，以及 SHA-256 匹配的 MOSS Q4Mix v2 GGUF（默认 `D:\music_id_models`）。此 ASR-only 模型选择独立于 Timeline SOP 的 `config.yaml`；Timeline SOP 的识别模型与配置不随本变更调整。
+- Windows PowerShell 7、Python 3.11、BBDown、FFmpeg/FFprobe、NVIDIA CUDA 驱动、`config.yaml` 指定的 Whisper-JA 760M 模型快照和 Windows worker 环境。ASR-only 的模型身份固定为 `whisper_transformers:ja_760m`；它不会启动 WSL 或选择 MOSS。
 - 已登录 ChatGPT 的默认浏览器、现有本地桥 `http://127.0.0.1:18765` 和本仓库扩展。
 - 现有私库 Git 发布凭据和分支 `song_serch_lyrics`。提示词发布及结果归档都复用仓库 Git 配置，不复制 token 到配置或日志。
 

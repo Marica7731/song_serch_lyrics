@@ -28,17 +28,25 @@ RUNS_ROOT = REPO_ROOT / "run_artifacts" / "single_video_timestamps"
 RESULTS_DIR = REPO_ROOT / "asr_timestamp_results"
 RESULTS_BRANCH = "song_serch_lyrics"
 SONGLIST_FILTER_VERSION = 3
-ASR_MODEL = "moss:q4mix-v2"
-ASR_MODEL_SIZE = "q4mix-v2"
-ASR_MODEL_SHA256 = "e78bb1427fb78367e4d8c465724b61131f8c53099f0e21afb54b172a11778eb2"
-ASR_ENGINE_REVISION = "5ad56ad2ea562c064c4b70e22b7c5ee3d3efb47e"
-ASR_MODEL_FILENAME = "moss-transcribe-base-q4mix-v2.gguf"
-ASR_MODEL_ROOT_DEFAULT = Path(r"D:\music_id_models")
+ASR_MODEL = "whisper_transformers:ja_760m"
+ASR_MODEL_SIZE = "ja_760m"
+ASR_MODEL_SHA256 = "e477931ae79334d5aea1acf5fe0aea4f820047409eab1cb55ad409708b941d47"
+ASR_ENGINE_REVISION = "00daeaf3b79a85c5c52474147cc80b4370deae7f"
+ASR_MODEL_FILENAME = "model.safetensors"
+ASR_MODEL_ROOT_DEFAULT = (
+    REPO_ROOT.parent
+    / "asr_candidate_bench"
+    / "hf_home"
+    / "hub"
+    / "models--efwkjn--whisper-ja-760M"
+    / "snapshots"
+    / ASR_ENGINE_REVISION
+)
 ASR_LONG_WINDOW_CORE_SECONDS = 300
 ASR_LONG_WINDOW_CONTEXT_SECONDS = 5
 ASR_LEGACY_CHUNK_CORE_SECONDS = 180
-ASR_WINDOW_CHECKPOINT_NAME = "moss_long_window_checkpoint.json"
-ASR_LEGACY_CHECKPOINT_NAME = "moss_chunk_checkpoint.json"
+ASR_WINDOW_CHECKPOINT_NAME = "whisper_ja_760m_long_window_checkpoint.json"
+ASR_LEGACY_CHECKPOINT_NAME = "whisper_ja_760m_chunk_checkpoint.json"
 GPT_TAB_PREPARE_MAX_RECOVERIES = 1
 GPT_TAB_PREPARE_RECOVERY_WAIT_SECONDS = 120
 PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_prompts_github.py"
@@ -345,18 +353,14 @@ def probe_media(path: Path, ffprobe: str) -> dict[str, Any]:
 def asr_model_root(model_root_override: str = "") -> Path:
     root = Path(
         model_root_override
-        or os.environ.get("SONG_ASR_MOSS_MODEL_ROOT")
+        or os.environ.get("SONG_ASR_WHISPER_JA_760M_MODEL")
         or ASR_MODEL_ROOT_DEFAULT
     ).expanduser().resolve()
     model = root / ASR_MODEL_FILENAME
     if not model.is_file():
-        raise RunError(f"MOSS Q4Mix v2 模型不存在：{model}")
+        raise RunError(f"Whisper-JA 760M 固定权重不存在：{model}")
     if not sha256_matches(model, ASR_MODEL_SHA256):
-        raise RunError("MOSS Q4Mix v2 模型 SHA-256 不匹配；拒绝使用未校验模型")
-    library = REPO_ROOT / ".runtime" / "moss" / "wsl-cuda" / "lib" / "libmoss_td.so"
-    worker = REPO_ROOT / "scripts" / "moss_capi_worker.py"
-    if not library.is_file() or not worker.is_file():
-        raise RunError("MOSS WSL/CUDA 运行时文件不完整；不会切换到 CPU 或其他模型")
+        raise RunError("Whisper-JA 760M 权重 SHA-256 不匹配；拒绝使用未校验模型")
     return root
 
 
@@ -482,9 +486,9 @@ def render_asr_srt(segments: list[dict[str, Any]], audio_seconds: float) -> str:
             start = float(segment["start"])
             end = float(segment["end"])
         except (KeyError, TypeError, ValueError) as exc:
-            raise RunError("MOSS 时间戳片段缺少有效起止字段") from exc
+            raise RunError("Whisper-JA 时间戳片段缺少有效起止字段") from exc
         if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or end > audio_seconds + 1.0:
-            raise RunError(f"MOSS 返回越界或无效时间戳：{start!r} -> {end!r}")
+            raise RunError(f"Whisper-JA 返回越界或无效时间戳：{start!r} -> {end!r}")
         lines.extend(
             [
                 str(len(lines) // 4 + 1),
@@ -494,7 +498,7 @@ def render_asr_srt(segments: list[dict[str, Any]], audio_seconds: float) -> str:
             ]
         )
     if not lines:
-        raise RunError("MOSS 未返回可写入 SRT 的带时间戳正文")
+        raise RunError("Whisper-JA 未返回可写入 SRT 的带时间戳正文")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -600,13 +604,6 @@ def transcribe_long_wav_in_windows(
         window_count = (total_frames + core_frames - 1) // core_frames
         saved_chunks = saved.get("chunks")
         chunks = dict(saved_chunks) if isinstance(saved_chunks, dict) else {}
-        saved_token_cap = saved.get("effective_max_new_tokens")
-        try:
-            effective_max_new_tokens = int(saved_token_cap)
-        except (TypeError, ValueError):
-            effective_max_new_tokens = 0
-        if not 4096 <= effective_max_new_tokens <= 16_384:
-            effective_max_new_tokens = 0
         completed = sum(
             1
             for index in range(window_count)
@@ -620,7 +617,7 @@ def transcribe_long_wav_in_windows(
             )
         )
         print(
-            f"ASR_WINDOW_PLAN model={ASR_MODEL} device=wsl2-cuda strategy={strategy} "
+            f"ASR_WINDOW_PLAN model={ASR_MODEL} device=cuda strategy={strategy} "
             f"audio_seconds={audio_seconds:.3f} core_seconds={core_seconds} "
             f"windows={window_count} reused={completed} remaining={window_count - completed}",
             flush=True,
@@ -653,15 +650,9 @@ def transcribe_long_wav_in_windows(
             ):
                 continue
 
-            chunk_path = wav.parent / f".{wav.stem}.moss-window-{index + 1:04d}-{uuid.uuid4().hex}.wav"
+            chunk_path = wav.parent / f".{wav.stem}.whisper-window-{index + 1:04d}-{uuid.uuid4().hex}.wav"
             frame_count = window_end - window_start
             chunk_audio_seconds = frame_count / frame_rate
-            requested_max_new_tokens = min(16_384, max(5_120, int(math.ceil(chunk_audio_seconds * 48))))
-            max_new_tokens = (
-                min(requested_max_new_tokens, effective_max_new_tokens)
-                if effective_max_new_tokens
-                else requested_max_new_tokens
-            )
             try:
                 source.setpos(window_start)
                 frames = source.readframes(frame_count)
@@ -678,39 +669,30 @@ def transcribe_long_wav_in_windows(
                     target.writeframes(frames)
                 transcription = transcribe_ja(
                     str(chunk_path),
-                    engine="moss",
+                    engine="whisper_transformers",
                     model_size=ASR_MODEL_SIZE,
                     language="ja",
                     device="cuda",
-                    model_root=str(model_root),
-                    max_new_tokens=max_new_tokens,
-                    timeout_multiplier=4.0,
+                    whisper_model_path=str(model_root),
                 )
             finally:
                 chunk_path.unlink(missing_ok=True)
 
-            if transcription.get("device") != "wsl2-cuda":
-                raise RunError(f"MOSS 窗口返回设备不是 WSL/CUDA：{transcription.get('device')!r}")
-            successful_token_budget = int(transcription.get("max_new_tokens") or max_new_tokens)
-            if not 1 <= successful_token_budget <= max_new_tokens:
-                raise RunError(
-                    f"MOSS 窗口返回无效 token 预算：requested={max_new_tokens} actual={successful_token_budget}"
-                )
-            effective_max_new_tokens = (
-                successful_token_budget
-                if not effective_max_new_tokens
-                else min(effective_max_new_tokens, successful_token_budget)
-            )
+            device_name = str(transcription.get("device") or "")
+            if not device_name.startswith("cuda"):
+                raise RunError(f"Whisper-JA 窗口没有使用 CUDA：{device_name!r}")
+            if transcription.get("revision") != ASR_ENGINE_REVISION:
+                raise RunError(f"Whisper-JA 窗口 revision 不匹配：{transcription.get('revision')!r}")
             raw_segments = transcription.get("segments")
             if not isinstance(raw_segments, list):
-                raise RunError(f"MOSS 窗口缺少时间戳分段：index={index + 1}/{window_count}")
+                raise RunError(f"Whisper-JA 窗口缺少时间戳分段：index={index + 1}/{window_count}")
             selected_segments: list[dict[str, Any]] = []
             offset_seconds = window_start / frame_rate
             core_start_seconds = (core_start - window_start) / frame_rate
             core_end_seconds = (core_end - window_start) / frame_rate
             for segment in raw_segments:
                 if not isinstance(segment, dict):
-                    raise RunError(f"MOSS 窗口返回无效分段：index={index + 1}/{window_count}")
+                    raise RunError(f"Whisper-JA 窗口返回无效分段：index={index + 1}/{window_count}")
                 text = re.sub(r"\s+", " ", str(segment.get("text") or "")).strip()
                 if not text or segment.get("kind") in {"acoustic_event", "empty_transcription"}:
                     continue
@@ -718,9 +700,9 @@ def transcribe_long_wav_in_windows(
                     local_start = float(segment["start"])
                     local_end = float(segment["end"])
                 except (KeyError, TypeError, ValueError) as exc:
-                    raise RunError(f"MOSS 窗口时间戳无效：index={index + 1}/{window_count}") from exc
+                    raise RunError(f"Whisper-JA 窗口时间戳无效：index={index + 1}/{window_count}") from exc
                 if not math.isfinite(local_start) or not math.isfinite(local_end) or local_start < 0 or local_end <= local_start:
-                    raise RunError(f"MOSS 窗口时间戳范围无效：index={index + 1}/{window_count}")
+                    raise RunError(f"Whisper-JA 窗口时间戳范围无效：index={index + 1}/{window_count}")
                 midpoint = (local_start + local_end) / 2
                 is_last = index == window_count - 1
                 if midpoint < core_start_seconds or (
@@ -745,12 +727,7 @@ def transcribe_long_wav_in_windows(
                 "segments": selected_segments,
                 "inference_seconds": float(transcription.get("inference_seconds") or 0.0),
                 "adaptive_timeout": transcription.get("adaptive_timeout"),
-                "acoustic_event_only": bool(transcription.get("acoustic_event_only")),
-                "acoustic_event_marker_count": int(transcription.get("acoustic_event_marker_count") or 0),
-                "empty_transcription_marker_count": int(transcription.get("empty_transcription_marker_count") or 0),
-                "empty_transcription_fallback": None,
-                "max_new_tokens": successful_token_budget,
-                "diagnostic_sha256": transcription.get("diagnostic_sha256"),
+                "device": device_name,
             }
             record["record_sha256"] = _asr_window_record_sha256(record)
             chunks[key] = record
@@ -758,7 +735,6 @@ def transcribe_long_wav_in_windows(
                 checkpoint_path,
                 {
                     **identity,
-                    "effective_max_new_tokens": effective_max_new_tokens,
                     "chunks": chunks,
                 },
             )
@@ -793,13 +769,17 @@ def transcribe_long_wav_in_windows(
     segments = [segment for index in range(window_count) for segment in chunks[str(index)]["segments"]]
     segments.sort(key=lambda segment: (float(segment["start"]), float(segment["end"])))
     if not segments:
-        raise RunError(f"MOSS long-audio windows returned no timestamped text; checkpoint={checkpoint_path}")
+        raise RunError(f"Whisper-JA long-audio windows returned no timestamped text; checkpoint={checkpoint_path}")
+    devices = {str(chunks[str(index)].get("device") or "") for index in range(window_count)}
+    if len(devices) != 1 or not next(iter(devices)).startswith("cuda"):
+        raise RunError(f"Whisper-JA checkpoint contains inconsistent CUDA devices: {sorted(devices)!r}")
     return {
         "text": "".join(str(segment["text"]) for segment in segments),
         "segments": segments,
-        "engine": "moss",
+        "engine": "whisper_transformers",
         "model_size": ASR_MODEL_SIZE,
-        "device": "wsl2-cuda",
+        "revision": ASR_ENGINE_REVISION,
+        "device": next(iter(devices)),
         "inference_seconds": round(sum(float(chunks[str(index)].get("inference_seconds") or 0.0) for index in range(window_count)), 4),
         "adaptive_timeout": {
             "strategy": strategy,
@@ -824,11 +804,10 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         item = result["items"][0]
         if (
             result.get("model_sha256") == ASR_MODEL_SHA256
-            and result.get("device") == "wsl2-cuda"
+            and str(result.get("device") or "").startswith("cuda")
             and item.get("status") == "complete"
             and item.get("native_timestamps") is True
-            and item.get("device") == "wsl2-cuda"
-            and item.get("cuda_backend_verified") is True
+            and str(item.get("device") or "").startswith("cuda")
             and item.get("input_sha256") == input_sha256
             and srt.is_file()
             and srt.stat().st_size > 0
@@ -836,7 +815,7 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         ):
             return srt
     if srt.exists() or (result and result.get("items")):
-        raise RunError("ASR 已有其他模型、未验证 CUDA 设备或部分/不完整结果；保留现场，不覆盖或重复识别")
+        raise RunError("ASR 已有其他模型、非 CUDA 设备或部分/不完整结果；保留现场，不覆盖或重复识别")
     if result_path.exists():
         raise RunError("ASR result.json 已存在但无法确认模型与完整性；保留现场，不覆盖")
 
@@ -855,13 +834,13 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         "started",
         model=ASR_MODEL,
         model_sha256=ASR_MODEL_SHA256,
-        device="wsl2-cuda",
+        device="cuda",
     )
     update_stage(run_root, manifest, "asr", "running", pid=os.getpid(), started_at=now_iso())
     started = time.monotonic()
     log_path = run_root / "asr_worker.log"
     with log_path.open("a", encoding="utf-8") as log:
-        log.write(f"[{now_iso()}] model={ASR_MODEL} device=wsl2-cuda input={wav.name} input_sha256={input_sha256}\n")
+        log.write(f"[{now_iso()}] model={ASR_MODEL} device=cuda input={wav.name} input_sha256={input_sha256}\n")
         log.flush()
         try:
             from app.lyrics.asr_runner import transcribe_ja
@@ -876,16 +855,13 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
                     model_root=model_root,
                 )
             else:
-                max_new_tokens = min(16_384, max(5_120, int(math.ceil(audio_seconds * 48))))
                 transcription = transcribe_ja(
                     str(wav),
-                    engine="moss",
+                    engine="whisper_transformers",
                     model_size=ASR_MODEL_SIZE,
                     language="ja",
                     device="cuda",
-                    model_root=str(model_root),
-                    max_new_tokens=max_new_tokens,
-                    timeout_multiplier=4.0,
+                    whisper_model_path=str(model_root),
                 )
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}"
@@ -899,20 +875,23 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
                 "failed",
                 model=ASR_MODEL,
                 model_sha256=ASR_MODEL_SHA256,
-                device="wsl2-cuda",
+                device="cuda",
                 pid=os.getpid(),
                 error_type=type(exc).__name__,
                 error=detail,
             )
-            raise RunError(f"MOSS Q4Mix v2 CUDA 识别失败：{exc}") from exc
+            raise RunError(f"Whisper-JA 760M CUDA 识别失败：{exc}") from exc
         finally:
             log.flush()
     wall_seconds = round(time.monotonic() - started, 4)
-    if transcription.get("device") != "wsl2-cuda":
-        raise RunError(f"MOSS 返回设备不是 WSL/CUDA：{transcription.get('device')!r}")
+    device_name = str(transcription.get("device") or "")
+    if not device_name.startswith("cuda"):
+        raise RunError(f"Whisper-JA 返回设备不是 CUDA：{device_name!r}")
+    if transcription.get("revision") != ASR_ENGINE_REVISION:
+        raise RunError(f"Whisper-JA revision 不匹配：{transcription.get('revision')!r}")
     segments = transcription.get("segments")
     if not isinstance(segments, list):
-        raise RunError("MOSS 回执缺少分段时间戳")
+        raise RunError("Whisper-JA 回执缺少分段时间戳")
     srt_text = render_asr_srt(segments, audio_seconds)
     if result_path.exists() or srt.exists():
         raise RunError("ASR 输出在推理期间出现新文件；为保护回执，拒绝覆盖")
@@ -934,8 +913,7 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         "audio_seconds": round(audio_seconds, 4),
         "inference_seconds": round(inference_seconds, 4),
         "wall_seconds": wall_seconds,
-        "device": "wsl2-cuda",
-        "cuda_backend_verified": True,
+        "device": device_name,
         "adaptive_timeout": transcription.get("adaptive_timeout"),
         "srt_sha256": sha256_file(srt),
     }
@@ -944,12 +922,12 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         "model": ASR_MODEL,
         "revision": ASR_ENGINE_REVISION,
         "model_sha256": ASR_MODEL_SHA256,
-        "device": "wsl2-cuda",
+        "device": device_name,
         "items": [item],
     })
     with log_path.open("a", encoding="utf-8") as log:
         log.write(
-            f"[{now_iso()}] status=complete model={ASR_MODEL} device=wsl2-cuda "
+            f"[{now_iso()}] status=complete model={ASR_MODEL} device={device_name} "
             f"audio_seconds={audio_seconds:.3f} inference_seconds={inference_seconds:.3f} "
             f"wall_seconds={wall_seconds:.3f} segments={item['segment_count']} srt_sha256={item['srt_sha256']}\n"
         )
@@ -960,7 +938,7 @@ def ensure_asr(run_root: Path, manifest: dict[str, Any], model_root: str | Path)
         "complete",
         model=ASR_MODEL,
         model_sha256=ASR_MODEL_SHA256,
-        device="wsl2-cuda",
+        device=device_name,
         audio_seconds=item["audio_seconds"],
         inference_seconds=item["inference_seconds"],
         wall_seconds=wall_seconds,
@@ -1879,8 +1857,63 @@ def publish_timestamp_comment_to_wdc(
     return receipt
 
 
+def run_asr_only(args: argparse.Namespace) -> int:
+    """Resume the ASR stage in an existing run without entering delivery stages."""
+    global ACTIVE_RUN_ROOT
+    bvid = validate_bvid(args.bvid)
+    if not args.resume or args.new_run:
+        raise RunError("--asr-only 必须配合 --resume，且不能使用 --new-run")
+    if getattr(args, "publish_comment", False) or getattr(args, "send_feishu", False):
+        raise RunError("--asr-only 不接受评论发布或飞书发送选项")
+
+    run_root = choose_run_root(bvid, args.resume, False)
+    manifest = read_json(run_root / "run_manifest.json")
+    if not manifest or manifest.get("bvid") != bvid:
+        raise RunError("指定运行目录缺少有效 manifest，或 BV 号不匹配")
+    if manifest.get("run_id") and manifest.get("run_id") != run_root.name:
+        raise RunError("运行目录名与 manifest run_id 不匹配")
+
+    wav = run_root / "asr_input" / "asr_source.wav"
+    audio_receipt = read_json(run_root / "audio_receipt.json") or {}
+    try:
+        receipt_wav_bytes = int(audio_receipt.get("wav_bytes", -1))
+    except (TypeError, ValueError):
+        receipt_wav_bytes = -1
+    if (
+        not wav.is_file()
+        or audio_receipt.get("bvid") != bvid
+        or audio_receipt.get("wav_sha256") != sha256_file(wav)
+        or receipt_wav_bytes != wav.stat().st_size
+    ):
+        raise RunError("原运行目录的 ASR WAV 与 audio_receipt 不匹配；保留现场，不重新下载或覆盖")
+
+    ACTIVE_RUN_ROOT = run_root
+    print(f"ASR-only 续跑同一运行目录：{run_root}", flush=True)
+    srt = ensure_asr(run_root, manifest, asr_model_root(args.model_root))
+    asr_stage = (manifest.get("stages") or {}).get("asr") or {}
+    if asr_stage.get("status") != "complete":
+        update_stage(
+            run_root,
+            manifest,
+            "asr",
+            "complete",
+            model=ASR_MODEL,
+            model_sha256=ASR_MODEL_SHA256,
+            device="cuda",
+            srt_sha256=sha256_file(srt),
+            adopted=True,
+        )
+    manifest.pop("last_error", None)
+    manifest["updated_at"] = now_iso()
+    write_json(run_root / "run_manifest.json", manifest)
+    print(f"ASR-only complete: run_id={run_root.name} srt={srt}", flush=True)
+    return 0
+
+
 def run(args: argparse.Namespace) -> int:
     global ACTIVE_RUN_ROOT
+    if getattr(args, "asr_only", False):
+        return run_asr_only(args)
     bvid = validate_bvid(args.bvid)
     run_root = choose_run_root(bvid, args.resume, args.new_run)
     run_root.mkdir(parents=True, exist_ok=True)
@@ -1954,6 +1987,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bvid", help="Bilibili 视频 BV 号")
     parser.add_argument("--resume", default="", help="续跑指定的 G 盘运行目录")
+    parser.add_argument(
+        "--asr-only",
+        action="store_true",
+        help="仅续跑 --resume 指定目录中的 ASR 阶段；成功后立即退出，不进入提示词、GPT 或发布步骤",
+    )
     parser.add_argument("--new-run", action="store_true", help="即使已有运行目录也启动新的独立尝试")
     parser.add_argument("--bbdown", default="", help="BBDown.exe 的完整路径")
     parser.add_argument("--ffmpeg", default="", help="ffmpeg 的完整路径")
@@ -1963,7 +2001,7 @@ def main(argv: list[str] | None = None) -> int:
         "--model-dir",
         dest="model_root",
         default="",
-        help="MOSS Q4Mix v2 GGUF 模型所在目录（默认 D:\\music_id_models）",
+        help="Whisper-JA 760M 固定 revision 的模型快照目录",
     )
     parser.add_argument("--submit-timeout", type=float, default=180.0, help="GPT submitted 回执等待秒数")
     parser.add_argument("--publish-comment", action="store_true", help="发布本轮确定曲目的 Bilibili 时间戳评论，并发送飞书成功通知")
