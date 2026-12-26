@@ -1384,6 +1384,20 @@ def build_songlist(run_root: Path, bvid: str, answer_path: Path, srt: Path, mani
     songs, uncertain_count = filter_confident_song_lines(answer)
     if not songs:
         raise RunError("GPT 回答中没有可按时间码和‘歌名 - 歌手’结构确认的歌曲；保留原回答，不生成空歌单")
+    boundary = {"status": "no_audio"}
+    wav = run_root / "asr_input" / "asr_source.wav"
+    if wav.is_file():
+        try:
+            from app.songfind.music_boundary import SHA, refine_songs
+
+            songs, changes = refine_songs(wav, songs, srt.read_text(encoding="utf-8-sig"))
+            count = sum(row["original"] != row["applied"] for row in changes)
+            boundary = {"status": "complete", "model_sha256": SHA, "device": "cuda",
+                        "changed_songs": count, "songs": changes}
+            print(f"歌曲首尾校准完成，更新 {count}/{len(songs)} 首", flush=True)
+        except Exception as exc:
+            boundary = {"status": "skipped", "reason": str(exc)}
+            print(f"歌曲首尾校准不可用，保留原时间：{exc}", flush=True)
     result = (
         f"# {bvid} 歌曲时间戳\n\n"
         "以下仅保留 GPT 未标记为不确定的 ASR 识别结果；没有补入评论区或其他来源。\n\n"
@@ -1400,6 +1414,7 @@ def build_songlist(run_root: Path, bvid: str, answer_path: Path, srt: Path, mani
             "answer_sha256": answer_sha,
             "srt_sha256": srt_sha,
             "filter_version": SONGLIST_FILTER_VERSION,
+            "music_boundary": boundary,
             "song_count": len(songs),
             "excluded_uncertain_count": uncertain_count,
             "sha256": sha256_file(output),

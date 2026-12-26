@@ -953,6 +953,25 @@ def materialize(
         sum(duration_errors) / len(duration_errors) if duration_errors else 0.0
     )
     _write_manifest(manifest_path, report)
+    if plan and manifest_path.name == "materialized_audio_slices.json":
+        try:
+            from app.songfind.music_boundary import SHA, edl_report
+
+            audit = manifest_path.with_name("music_boundary_report.json")
+            fingerprint = report["task_fingerprint"]
+            try:
+                cached = json.loads(audit.read_text(encoding="utf-8")) if audit.is_file() else {}
+            except json.JSONDecodeError:
+                cached = {}
+            if (cached.get("task_fingerprint") != fingerprint or cached.get("model_sha256") != SHA
+                    or not cached.get("complete")):
+                events = edl_report(plan, ffmpeg)
+                complete = all("error" not in event[k] for event in events for k in ("start", "end"))
+                _write_manifest(audit, {"task_fingerprint": fingerprint, "model_sha256": SHA,
+                                        "events": events, "complete": complete})
+            print(f"EDL 歌曲边界偏差报告：{audit}", flush=True)
+        except Exception as exc:
+            print(f"EDL 边界分析跳过，保留原切片：{exc}", flush=True)
     return report
 
 
