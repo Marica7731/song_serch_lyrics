@@ -1,0 +1,837 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Zo6mEtU4zcU",
+      "source_url": "https://www.youtube.com/watch?v=Zo6mEtU4zcU&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "おつすみか～\r\n\r\n【セトリ】\r\n0:47:45\tメリクリ/BoA\r\n0:55:10\tクリスマスイブ/山下 達郎　(少し)\r\n1:00:15\tクリスマスソング/back number\r\n1:09:53\tヒロイン/back number\r\n1:16:35\t西藤公園/back number\r\n1:23:52\t雪の華/中島 美嘉\r\n1:35:33\tハピネス/AI\r\n1:47:51\t白い恋人達/桑田佳祐\r\n1:59:20\tベテルギウス/優里\r\n2:08:37\t怪獣の腕のなか/きのこ帝国\r\n2:18:00\t幸せが溢れたら/indigo la End\r\n2:27:37\t地球最後の告白を/KEMU VOXX\r\n2:35:44\tトワ/澄花"
+        },
+        {
+          "text": "ありがとう。澄花さん🩵💐🎶"
+        },
+        {
+          "text": "弾き語り配信おつすみか〜🩵💐🎸✨\n素敵なXmas✨sumicaLIVEでしたね！"
+        },
+        {
+          "text": "おつすみか～"
+        },
+        {
+          "text": "配信お疲れ様でした\n久々のリアタイになってしまいましたが、雪の華を聞けたのがとても嬉しかったです✨\n素敵なクリスマスプレゼントをありがとうございました🎁"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "W6irSAuYbNM",
+      "source_url": "https://www.youtube.com/watch?v=W6irSAuYbNM",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-26T16:18:50.656446+00:00",
+      "comment_count": 28,
+      "comments": [
+        {
+          "text": ":_bellキラシベ:セトリ\n\n0:09:55 0th(zeroth) / CYBILL\n0:13:20 誰我為 / TK from 凛として時雨\n0:17:46 Dancer in the Discord / 神崎エルザ starring ReoNa\n0:22:03 I / BUMP OF CHICKEN\n0:28:52 ROCK-mode / LiSA\n0:33:20 EMOTION / ミーア・キャンベル(田中理恵)\n0:37:24 SWORD SUMMIT / T.M.Revolution\n0:41:20 GET BACK / 水樹奈々\n0:48:45 LAST STARDUST / Aimer\n0:54:05 雲雀 / ASCA\n0:58:43 夜鷹 / 米津玄師\n1:04:36 完全感覚Dreamer / ONE OK ROCK\n1:08:51 The Everlasting Guilty Crown / EGOIST\n1:14:19 ピースサイン / 米津玄師\n1:26:00 サムライハート(Some Like It Hot!!) / SPYAIR\n1:29:12 約束の絆 / 妖夢討伐隊\n1:33:42 私たちの讃歌 / ReoNa\n\n\n0:26:09 MC1\n1:02:01 MC2\n1:18:17 MC3"
+        },
+        {
+          "text": "最高に痺れるライブをありがとうございました！\n3Dモデルにより、かっこよさ億倍増でした！次機会あれば現地で生のしびさんの歌声を浴びたい！そう思えるほど素敵なライブでした！"
+        },
+        {
+          "text": "シビルちゃん！超絶かわいい&かっこいい3Dおめでとう！！🔥最高のお歌をありがとう！！😭✨"
+        },
+        {
+          "text": "Thanks for the 3d debut performance! Congratulations on your 3d debut and Happy birthday, CYBILL!"
+        },
+        {
+          "text": "お疲れ様でした！お誕生日と3Dお披露目大成功おめでとうございます！！！\n本当に天から舞い降りた天使がもたらしてくれた福音でした！歌もすごく素敵で最高でした！:_bellキラシベ:"
+        },
+        {
+          "text": "３D！すごい！かわいい～！！！おめでとうございます！🥳🎉🎉🎉🎉🎉"
+        },
+        {
+          "text": "3Dお披露目おめでとうございますそして、お誕生日おめでとうございます Cybillさん 素敵な一年になりますように"
+        },
+        {
+          "text": "3D debut omedetou 🎉 it was the best"
+        },
+        {
+          "text": "素敵！かわいい！かっこいい！\n最高のクリスマスでした"
+        },
+        {
+          "text": "誕生日＆3Dお披露目おめでとう！！！\nめっちゃ良かった！！動いてるシビちゃんかわいかった！"
+        },
+        {
+          "text": "誕生日と3Dお披露目おめでとうございます！:_bellシベル:\n最高です:_bellしびるっ::_bellしびるっ::_bellしびるっ::_bellしびるっ:"
+        },
+        {
+          "text": "お誕生日&3D披露目おめでとうございます:_bellぴーる:🎉🎉🎉\r\n最高のライブをありがとう！:_bellキラシベ:"
+        },
+        {
+          "text": "お誕生日おめでとうございます!!3Dとても綺麗です！"
+        },
+        {
+          "text": "おめでとう！おめでとう！！"
+        },
+        {
+          "text": "お疲れ様でした。\n3Dお披露目＆お誕生日おめでとう🎉"
+        },
+        {
+          "text": "3Dお披露目お疲れ様でした～\nそしてお誕生日おめでとう！！！"
+        },
+        {
+          "text": "素晴らしいライブでした！\r\n3D&お誕生日おめでとうございます！🎉"
+        },
+        {
+          "text": "お疲れ様でした。\n3Dお披露目&生誕おめでとうございます。\n\n活動当初から応援していたしべるたちは特別な感情があったと思います。私のような最近知ったよというしべるたちも応援してるぞという気持ちは同様です。\n\nだけど一番はずっと頑張ってきたシビさんでしょうけどね。\n迷って悩んで、それでも走り続けてきたからこそ見えた景色です。\nそして、ここさえも通過点。今一緒にいるしべるに、まだまだ逢えていないしべるたちに、その歌を届けてください。\nこれからも応援してます。\n\n改めて本日はおめでとうございました！"
+        },
+        {
+          "text": "お誕生日&３Dお披露目おめでとう！！"
+        },
+        {
+          "text": "最高の3Dライブありがとう!!\nまたね！！:_bellしびるっ:👍"
+        },
+        {
+          "text": "ありがとうございます。:_bellキラシベ:"
+        },
+        {
+          "text": "たすかる"
+        },
+        {
+          "text": "お誕生日＆3Dお披露目おめでとうございます！\n凄く格好いい"
+        },
+        {
+          "text": "👍"
+        },
+        {
+          "text": "動いている😭\n旧フォルムでも😭"
+        },
+        {
+          "text": "お疲れ様～～\n生誕＆3Dお披露目おめでとう！！！！！"
+        },
+        {
+          "text": "👏🏻👏🏻恭喜🎉🎉"
+        },
+        {
+          "text": "メリークリスマス！！\n誕生日おめでとう！！３Dライブ楽しかったよ！！\nお陰で幸せなクリスマスです！！\nありがとうございます！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "OqtZQQJBsSQ",
+      "source_url": "https://www.youtube.com/watch?v=OqtZQQJBsSQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 3,
+      "comments": [
+        {
+          "text": "お疲れ様でした~メリークリスマス🎄"
+        },
+        {
+          "text": "配信お疲れ様です～\n途中からでしたかリアタイさせてもらってめちゃよかったよ\nメリクリです🎉\nお歌めちゃ素敵でした\n次の配信も楽しみにしてるよ"
+        },
+        {
+          "text": "❓🌙セットリスト❓🌙\n0:28:01 雪の華/中島美嘉\n0:41:57 Everything/MISIA\n0:54:47 雪国/ヨルシカ\n1:07:05 夜行/ヨルシカ\n┗ 1:08:12 夜行/ヨルシカ\n1:25:12 テレパス/ヨルシカ\n1:42:31 のびしろ/Creepy Nuts\n2:02:17 回る空うさぎ/Orangestar\n2:14:29 Henceforth/Orangestar\n2:29:09 Deep down/Aimer\n2:37:33 JANE DOE/米津玄師×宇多田ヒカル\n2:50:18 火星人/ヨルシカ\n3:03:40 Let It Go〜ありのままで〜/松たか子\n3:19:44 Weight of the Wold/石川由依 河野万里奈\n3:40:46 One more time one more chance/山崎まさよし\n4:11:52 1991/米津玄師\n4:21:27 いきのこりぼくら/青葉市子\n4:38:10 割れたリンゴ/種田梨沙\n4:45:53 空奏列車/Orangestar\n4:57:02 KING/Kanaria\n5:01:58 不可幸力/Vaundy\n5:08:29 SHINKIRO/GuraMarine\n5:15:25 雪国/ヨルシカ\n5:23:38 冬眠/ヨルシカ\n5:33:08 憂一乗/ヨルシカ\n5:40:24 風を食む/ヨルシカ\n5:48:16 芝居/My Hair is Bad\n6:03:31 だから僕は音楽を辞めた/ヨルシカ"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "OjkjC-XjILI",
+      "source_url": "https://www.youtube.com/watch?v=OjkjC-XjILI&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 8,
+      "comments": [
+        {
+          "text": "セットリスト Setlist\r\n00:19:31 ＃01 雪の華 / 中島美嘉\r\n00:25:44 ＃02 Beautiful World / 宇多田ヒカル\r\n00:37:03 ＃03 more than words / 羊文学\r\n00:54:48 ＃04 Anytime Anywhere / milet\r\n01:07:24 ＃05 Soranji / Mrs. GREEN APPLE\r\n01:19:14 ＃06 メリクリ / BoA\r\n01:34:33 ＃07 星が瞬くこんな夜に / supercell\r\n01:40:23 ＃08 時には昔の話を / 加藤登紀子\r\n01:45:12 ＃09 orion / 米津玄師\r\n01:58:05 ＃10 1999 / 羊文学\r\n02:05:09 ＃11 My Soul,Your Beats! / Lia"
+        },
+        {
+          "text": "メリークリスマス！！\n本日もお疲れ様です！！\n配信ありがとうございます！！"
+        },
+        {
+          "text": "Merry Christmas🎄\nクリスマスでチルいエモい歌を聴きに来たはずだったのに伊能忠敬で笑わせてもらいました😂"
+        },
+        {
+          "text": "今日も最高でした！！\n今日仕事中USENからメリクリ流れて、ことりが歌ってたなぁと思ってたら、今日も聴けました:_わーい:\n伊能忠敬トークオモロ過ぎだろぉ！混ざりたかった！\n自分はことりが江戸時代にタイムトラベルして伊能忠敬の弟子入りして、途中で忠敬が完成出来なかった地図をことりが完成させるストーリー展開でいこうかと:_くさｗ:\n偉人匂わせ企画楽しみにしてます:_DJことり:"
+        },
+        {
+          "text": "メリークリスマス！！！\n配信ありがとうございます！！！\nことりの素敵な歌のお陰で楽しいクリスマスです！！\nありがとうございます"
+        },
+        {
+          "text": "今日もありがとうございます！\nメリークリスマス🎄❣️"
+        },
+        {
+          "text": "Merry Christmas🦌🎄\nアーカイブ見てほんと何言ってんだこいつすぎた"
+        },
+        {
+          "text": "メリークリスマス！！\n私もみんなとワイワイできて幸せなクリスマスでした🤙🏿💜"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "MywOk_vikAk",
+      "source_url": "https://www.youtube.com/watch?v=MywOk_vikAk&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "SetList\r\n01:48:08 #01 冬がくれた予感 / BiBi\r\n                  Fuyu ga Kureta Yokan / BiBi\r\n\r\n01:56:04 #02 ロマンスの神様 / 広瀬香美\r\n                  Romance no Kamisama / Kohmi Hirose\r\n\r\n02:03:42 #03 ゲレンデがとけるほど恋したい / 広瀬香美\r\n                  Gerende ga Tokeru Hodo Koi Shitai / Kohmi Hirose\r\n\r\n02:12:17 #04 クリスマスソング / back number\r\n                  Christmas Song / back number\r\n\r\n02:19:37 #05 雪の華 / 中島美嘉\r\n                  Yuki no Hana / Mika Nakashima\r\n\r\n02:26:59 #06 メリクリ / BoA\r\n                  Merry-Chri / BoA\r\n\r\n02:35:19 #07 津軽海峡・冬景色 / 石川さゆり\r\n                  Tsugaru Kaikyo Fuyu Geshiki / Sayuri Ishikawa\r\n\r\n02:39:38 #08 Let It Go / イディナ・メンゼル\r\n                  Let It Go / Idina Menzel\r\n\r\n02:45:20 #09 Promise / 広瀬香美\r\n                  Promise / Kohmi Hirose\r\n\r\n02:53:22 #10 チキンライス / 槇原敬之\r\n                  Chicken Rice / Noriyuki Makihara\r\n\r\n03:00:57 #11 All I Want for Christmas Is You / マライア・キャリー\r\n                  All I Want for Christmas Is You / Mariah Carey\r\n\r\n03:07:17 #12 Happy Happy Birthday! / SePTENTRION\r\n                  Happy Happy Birthday! / SePTENTRION\r\nーーーーーーーーーーーーーーーーーーーーーーー\r\n\r\n00:05:36 Start\r\n00:07:50 衣装紹介\r\n00:10:07 注目ポイント：太もも\r\n00:16:31 ~ 00:17:11 AFK\r\n00:18:41 ツリー読み開始\r\n00:29:55 バトルはじまっちゃう\r\n00:37:50 カードゲームはタロット占い\r\n00:41:28 ラモンちゃんからのツリー\r\n※Jagiya_naya とは\r\n01:07:16 SUBMARINE STREET のショート切り抜き\r\n01:18:36 ~ 01:20:51 AFK\r\n01:24:50 ケーキの写真\r\n01:42:08 ~ 01:45:12 AFK\r\n01:58:29 真顔タイム\r\n02:32:37 ラモンちゃんとはキスできる\r\n02:58:50 みんなで遅刻しよう"
+        },
+        {
+          "text": ":_offu::_narae::_lovetan::_lovetan:\n\n32:57 まさか仕事に集中しなさいって言われるとは思わなかった:_emtan::_emtan:"
+        },
+        {
+          "text": "00:10:09 ​​ガチ太もも距離\n02:30:41 みんなには抱きしめる人がいないけどね\n02:32:09 みんなにはキスする人いないけどね"
+        },
+        {
+          "text": "そこ！？"
+        },
+        {
+          "text": "ｗｗ　最初見て・・？・・！？・・ｗｗってなった。\nでも助かりました👍　特に最後２つはわかる"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "lhQ7mE1l34g",
+      "source_url": "https://www.youtube.com/watch?v=lhQ7mE1l34g&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 12,
+      "comments": [
+        {
+          "text": "🪴セトリ＆シーン🪞\r\n0:08:49 メリクリ / BoA\r\n0:20:01 クリスマスイブ / 優里\r\n0:28:42 きよしこの夜 / ヨーゼフ・モール\r\n0:40:12 初めての恋が終わる時 / supercell\r\n0:46:47 Snow halation / μ's\r\n0:54:44 恋人がサンタクロース / 松任谷由実\r\n1:03:26 クリスマス・イブ / 山下達郎\r\n1:10:49 1999 / 羊文学\r\n1:17:11 クリスマスソング / back number\r\n＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝＝\r\n※次回の配信は12/26(土)22時～アカペラ歌枠\r\n※1/16(土)「ぶいかふぇ♪vol.339」に出演させていただきます！現地チケットは完売していますが、配信チケットはまだ販売中！！\r\n※3/27(土)「ぶいかふぇ♪vol.370」に出演させていただきます！今回は夜の部で、チケット先行抽選受付は1/4(月)23時59分までです！"
+        },
+        {
+          "text": "メリークリスマス"
+        },
+        {
+          "text": "Otsushino!\nThank you for wonderful singing stream!"
+        },
+        {
+          "text": "メリクリ🎅🎄今日も楽しかったよ～\n梱包作業ファイトね！！"
+        },
+        {
+          "text": "メリクリ🎄今日もアーカイブで楽しませていただきます😊"
+        },
+        {
+          "text": "メリクリでした！配信ありがとうー！"
+        },
+        {
+          "text": "しのちゃんの配信見るたび心が楽になる🫶いつもありがとう！"
+        },
+        {
+          "text": "1日遅いメリクリ！アーカイブで聴いてました🎶全部良かったけど、メリクリがとても良きでした❄️"
+        },
+        {
+          "text": "クリスマス歌枠おつしの！\n優里さんのクリスマスイブしのさんで聴きたかったから嬉しかった😭\n壁紙ありがとうー！大切にさせていただきます✨"
+        },
+        {
+          "text": "翠雨の歌声ってBoAちゃんに似た低音だから、メリクリがめちゃくちゃ似合う！！最高 :_suiu5::_suiu5:\n\n遅くなっちゃったけどメリークリスマス🎄"
+        },
+        {
+          "text": "しのちゃん:_suiu15::_suiu13::_suiu2:"
+        },
+        {
+          "text": "otsushino\nMerry Christmas"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "kZPwMEQLhAE",
+      "source_url": "https://www.youtube.com/watch?v=kZPwMEQLhAE&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "Set List\n\n2:18 　　  再火 / :_heart:あかつき るき:_heart:\r\n\r\n10:52 　   デビュタントボール / 星街すいせい\r\n\r\n37:30 　   メリクリ / BoA\r\n\r\n48:24 　   雪の華 / 中島美嘉\r\n\r\n57:10 　   ワインレッドの心 / 安全地帯\r\n\r\n1:00:23 　火葬 / ヨルシカ\r\n\r\n1:04:46 　溺れた魚 / UNIDOTS\r\n\r\n1:08:21 　Last Christmas / Wham!\r\n\r\n1:11:21 　All I want for Christmas is you / Mariah Carey\r\n\r\n1:19:21 　赤鼻のトナカイ \r\n\r\n\r\n1:34:15 メリクリスヴァイ"
+        },
+        {
+          "text": "おつるきー　今日も楽しかった\n再火と公式ウェブサイトうれしい！\n今年もるきさんのおかげで最高のクリスマスになった、ありがとう！！"
+        },
+        {
+          "text": "おつるきでした～！\n楽しいクリスマスをありがとうございます☺"
+        },
+        {
+          "text": "歌枠配信おつるきでした！！"
+        },
+        {
+          "text": "Merry christmas"
+        },
+        {
+          "text": "Merry Christmas"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "IVzBVJvrivM",
+      "source_url": "https://www.youtube.com/watch?v=IVzBVJvrivM",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-26T16:18:56.035526+00:00",
+      "comment_count": 28,
+      "comments": [
+        {
+          "text": ":_おつかれ::_くくり::_サイリウム3:🎅:_サイリウム:\nお仕事はまだ終わらないけどくくりちゃんの歌声が素敵なクリスマスプレゼントになりました！ありがとーう"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\n\nクリスマスソングたっぷり聴けてうっとり〜😌\n｢夜撫でるメノウ｣や｢雪国｣聴けたし、こなあああああも出来きたし、しっとり＆楽しい時間に浸れて今年も素敵なクリスマスを過ごせました〜🎄\n\nメリーククリスマス🎁\nお馴染みの曲もちょっと違った聴こえ方がしたりで、こうして違いを感じれるのがくくりちゃんの歌声の素敵な部分でもあり、惹き込まれる理由でもあり、一緒に過ごせてる実感でもあるんだな〜と再認識！\n今年も素敵なお歌のプレゼントをありがと\nくくりちゃん大好き‼︎"
+        },
+        {
+          "text": "Xmas歌枠おつくくり～\nクリスマスならではの名曲セトリで楽しく聴かせていただきました！\n演歌〆とは予想外…いつも以上に素敵な歌声ありがとうございます！"
+        },
+        {
+          "text": "おつくくり！\nくくりちゃんにクリスマスを彩ってもらえて感激です！\nいつも素敵な歌声をありがとう\nMerry Christmas🎉"
+        },
+        {
+          "text": "クリスマス歌枠:_おつかれ::_くくり:\nクリスマスにくくりちゃんのお歌を聴けて最高でした〜\n冬曲セトリで楽しかった！\nとっても素敵なお歌で癒されましたー！😊"
+        },
+        {
+          "text": "くくりちゃんメリークリスマス🎄🎅❄今年もくくりちゃんのおかげで素敵なクリスマスになりました"
+        },
+        {
+          "text": "メリークリスマス！\nお歌のプレゼントありがとう\n今日のEverythingも最高に良すぎて泣きながらお仕事してました\n毎年歌ってくれてるから今年もくくりちゃん過ごせてるんだって実感して幸せでした\n白い恋人達も完璧だったよ\nレパートリーも増えたし来年のクリスマスが待ち遠しいな\n\nずっとくくりちゃんにフォーリンラブ！大好き❤"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\nクリスマスの雰囲気が味わえて楽しかった～！\r\nありがとう！メリークリスマス！"
+        },
+        {
+          "text": "メリークリスマス\nくくりのお陰で楽しいクリスマスです！！！\n今日も素敵な歌ありがとうございます！！\n今年最後までよろしくお願いします:_ハート::_ハート::_ハート::_ハート:"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\nくくりちゃんのお歌という最高のクリスマスプレゼントをありがとう！\n改めてメリークリスマス！"
+        },
+        {
+          "text": "おつくくり！メリークリスマス～\n冬曲セトリで楽しかった！最高です！"
+        },
+        {
+          "text": "おつくくり〜！\nお歌ありがとう〜！メリークリスマス〜🎄"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\nメリークリスマス🎄！\n冬曲いっぱい聴けて楽しかった！今年も残り少ないけど一緒に楽しもう！"
+        },
+        {
+          "text": ":_おつかれ::_くくり:\nお歌のプレゼントを沢山ありがと〜！！\n\"白い雪のプリンセスは\"良かった〜！"
+        },
+        {
+          "text": "おつくくり！メリークリスマス～\n冬曲っていいよね！"
+        },
+        {
+          "text": "おつくくり〜\nメリ〜クリスマス🎄🎁🍰✨"
+        },
+        {
+          "text": "クリスマス歌枠ありがとう"
+        },
+        {
+          "text": "おつくくり～！メリークリスマス～！"
+        },
+        {
+          "text": ":_おつかれ::_くくり::_おつかれ::_くくり:🎄"
+        },
+        {
+          "text": "ありがとうございます"
+        },
+        {
+          "text": "omg thank you so much for an amazing xmas utawaku, Kukuri-chan!! Didn't expect Tsugarukaikyō fuyugeshiki as one of the songs today wwww  Merry xmas to you too, Kukuri-chan!\r\n\n\nOtsukukuri!"
+        },
+        {
+          "text": "おつくくり～"
+        },
+        {
+          "text": "💫✖タイムスタンプ💫✖\r\n\r\n[0:03:06]  ・  音入り\r\n[0:05:53]  1.  クリスマスソング  //  back number\r\n[0:12:45]  2.  白い恋人達  //  桑田佳祐\r\n[0:18:36]  3.  初めての恋が終わる時  //  ryo(supercell) feat. 初音ミク\r\n[0:25:13]  4.  カブトムシ  //  aiko\r\n[0:31:47]  5.  メリクリ  //  BoA\r\n[0:38:17]  6.  I LOVE YOU  //  クリス・ハート\r\n[0:44:42]  7.  白い雪のプリンセスは  //  のぼる↑ feat. 初音ミク\r\n[0:50:18]  8.  夜撫でるメノウ  //  Ayase\r\n[0:56:12]  9.  雪国  //  ヨルシカ\r\n[1:02:43] 10.  雪の華  //  中島美嘉\r\n[1:10:27] 11.  ORION  //  中島美嘉\r\n[1:16:44] 12.  STARS  //  中島美嘉\r\n[1:24:30] 13.  Everything  //  MISIA\r\n[1:32:50] 14.  First Love  //  宇多田ヒカル\r\n[1:40:52] 15.  ロマンスの神様  //  広瀬香美  (ワンコーラス)\r\n[1:42:53] 16.  ゲレンデがとけるほど恋したい  //  広瀬香美  (ワンコーラス)\r\n[1:46:55] 17.  粉雪  //  レミオロメン\r\n[1:54:08] 18.  ソラニン  //  ASIAN KUNG-FU GENERATION\r\n[2:00:17] 19.  津軽海峡・冬景色  //  石川さゆり\n\n今年から台湾でもクリスマスに休日ができるようになったね！名義は違うけど\nおかげでお昼にもリアタイできるようになった！\nクリスマス冬曲たくさん楽しかった！:_おつかれ::_くくり:メリークリスマス🎄"
+        },
+        {
+          "text": "timestamps arigato!"
+        },
+        {
+          "text": "おつくくり！:_おつかれ::_くくり:"
+        },
+        {
+          "text": "おつくくり〜"
+        },
+        {
+          "text": "otsukukuri\nMerry Christmas"
+        },
+        {
+          "text": ":_おつかれ::_くくり::_ハート:\nメリークリスマス〜🎄"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "FwZKTD2ZjU8",
+      "source_url": "https://www.youtube.com/watch?v=FwZKTD2ZjU8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "素敵な歌声をありがとう、メリークリスマス！\r\n💙❄ ── セトリ ── ❄💙\r\n0:08:37 ジングルベル／クリスマスソング\r\n0:16:51 冬眠／ヨルシカ\r\n0:24:07 ゆめいろコントローラー／Varium\r\n0:34:05 恋空予報／koyori(電ポルP)\r\n0:41:11 シル・ヴ・プレジデント／P丸様\r\n0:47:17 初恋サイダー／Buono!\r\n0:54:31 勇者／YOASOBI\r\n0:59:03 lulu.／Mrs. GREEN APPLE\r\n1:03:44 晴る／ヨルシカ\r\n1:11:10 JANE DOE／米津玄師，宇多田ヒカル\r\n1:16:51 ray／BUMP OF CHICKEN\r\n1:28:30 白い雪のプリンセスは／のぼる↑\r\n1:36:00 瞬間、シンフォニー。／40mP（アカペラ）\r\n1:41:37 クリスマスソング／back number\r\n1:47:14 粉雪／レミオロメン\r\n1:55:53 瞬き／back number\r\n2:11:30 My Dearest／supercell\r\n2:18:23 The Everlasting Guilty Crown／EGOIST\r\n2:28:24 素敵だね／RIKKI\r\n2:40:08 Echoing Cheers／Varium\r\n雪やクリスマスにぴったりの曲がたくさん聴けて、聖なる夜にふさわしい素敵な歌枠だったよ❄🎄\r\nおとちゃんの澄んだ歌声にたくさん癒されたよ\r\n今年もおとちゃんと一緒にクリスマスを過ごせて本当に幸せ！"
+        },
+        {
+          "text": "おとちゃん歌枠20曲お疲れ様✨こんな綺麗な声に生まれたかったって思っちゃいます。素敵だねはやっぱりグッとくるものがあります。とってもとっても癒されました✨素敵な歌枠ありがとう🎄✨"
+        },
+        {
+          "text": "お疲れ様でした！\r\n今年覚えた曲とか思い出の曲をいっぱい聞けて楽しかった！アカペラでも歌ってくれてありがとう:_はーと:\r\n綺麗な歌声も感情が伝わる歌い方もとっても素敵だしそんな歌声がすき！:_きらっ:\r\n今年のクリスマスもおとちゃんと過ごせてすごく幸せで特別な日になったよ！来年も一緒に過ごそうね:_おはな:"
+        },
+        {
+          "text": "今年一年、素敵な歌声をありがとう！メリークリスマス！"
+        },
+        {
+          "text": "歌枠お疲れ様でした～！🎄🎄🎄:_にこにこ:"
+        },
+        {
+          "text": "クリスマス歌枠おつかれさま～:_にこにこ:\n素敵な歌声をありがとう！！"
+        },
+        {
+          "text": "お疲れ様ー！\nいい歌い納めだった！！"
+        },
+        {
+          "text": "歌枠お疲れ様でした！\n素敵な歌声をありがとう！"
+        },
+        {
+          "text": "歌枠お疲れ様でしたー　癒しの歌声とても感謝です　良きクリスマスでした"
+        },
+        {
+          "text": "歌枠お疲れさまです\nたくさんのお歌が聴けて嬉しかったです\n素敵な歌枠ありがとうございます"
+        },
+        {
+          "text": "おとちゃんメリクリ～:_にこにこ:\nクリスマスソングから冬の曲とたくさん歌ってくれて楽しかったよ！\n今年もクリスマスを一緒に過ごせて嬉しかった:_はーと:\n来年も是非一緒に過ごそうね～:_にこにこ:\nまたおとちゃんのお歌聴ける日も楽しみにしてるよ～:_ライト左::_にこにこ::_ライト右:"
+        },
+        {
+          "text": "今年最後の歌枠お疲れ様でした！\nおとちゃんの歌声のおかげで幸せなクリスマスの夜を過ごせました！\nたくさん聞かせてくれてありがと〜！！"
+        },
+        {
+          "text": "始まりのゆめコンも〆に合ってるエコチアもいい曲だから何回だって聞きたくなる:_にこにこ:\n目標があると歌おうって気持ちにもなるから今年ずっと聞けて助かった！\n1:36:00 おとちゃんのアカペラはほんと良いもの:_どやがお:"
+        },
+        {
+          "text": "歌枠おつかれさま！\r\nクリスマスを一緒に過ごせて嬉しかったし、楽しかったよ:_にこにこ:\r\nセトリも冬に合う曲＆今年を振り返る内容ですごく良かった！\r\n来年もお歌がんばってね:_きらっ:\r\n（おとちゃんもお歌も大好きだよ！！）"
+        },
+        {
+          "text": "ゆめコンにrayに瞬間シンフォニーに素敵だねにエコチに、おとちゃんの歌最高ですわ:_はーと:メリークリスマス:_にこにこ:"
+        },
+        {
+          "text": "2026年の思い出の曲がいっぱいでいい歌い納めになったね:_にこにこ:\nJANE DOEや素敵だねみたいなしっとりバラードが好みやけど最初のご機嫌なジングルベルとかも楽しくて好きやわw \n来年もおとちゃんのお歌たくさん聞けたらいいな〜 しっかり応援するから歌姫がんばりうむっ！:_ライト左::_おおお::_ととと::_ライト右:"
+        },
+        {
+          "text": "クリスマスの歌枠ありがとうございました！:_にこにこ:\n20曲の素敵なおとさんの歌声を聞くことができて嬉しく楽しかったです！:_はーと:1年間の毎月歌枠もありがとうございました！:_どやがお::_ないす::_ぱちぱち::_ぱちぱち::_ぱちぱち:\nメリークリスマス！🎄お疲れさまでした:_しゃっとだうん:\n\n1:52　開始"
+        },
+        {
+          "text": "44:47　誰がこの特別な日にコメントしているのか確認しないとね:_あつあつ::_あつあつ::_あつあつ:\n\nlulu.めっちゃ効く:_えーん:、ひどく刺さってる、なんつって\nクリスマスソングは初めての恋が終わる時の別世界線として思っても違和感ないかも？\nおとの歌は良いので、月一歌枠継続してくれて感謝の気持ち:_えらい:"
+        },
+        {
+          "text": "クリスマス歌枠ありがとう:_にこにこ:\nおとちゃんの綺麗な歌声を聴けて心が浄化されたよ:_きらっ:\n良い歌い納めになったね！\n思い返せば毎月おとちゃんの歌を楽しみに生きてきたなぁ\n来年もいっぱいおとちゃんの歌聴けるの楽しみにしてるね！:_にこにこ:"
+        },
+        {
+          "text": "Fue una transmisión muy entretenida gracias a tus canciones tan bonitas para esta ocasión.\nGracias por tu gran trabajo durante la transmisión y te deseo que pasarás una feliz navidad ☃️"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "1oY-oSawRgQ",
+      "source_url": "https://www.youtube.com/watch?v=1oY-oSawRgQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 6,
+      "comments": [
+        {
+          "text": "素敵なライブをありがとう:_love:"
+        },
+        {
+          "text": "👏🏻✨👏🏻✨👏🏻✨👏🏻✨"
+        },
+        {
+          "text": ":_otsu::_eru::_run::_ばーい:\n🦌﹆·🎅🏻ᔦᔧ✩ଘᗰᕮᖇᖇY Xᗰᗩᔕ✩ᔦᔧ🎄🎁💓\n素敵なワールドで、素敵な衣装！　そして素敵なえるるんの歌声:_ノリノリねこるん::_ノリノリ:"
+        },
+        {
+          "text": "メリークリスマス🎄✨️\n幻想的なワールドでのライブ、素敵でした✨️\n特別な夜をありがとうございます:_ノリノリねこるん:"
+        },
+        {
+          "text": "🎶セットリスト\n\n03:07 すてきなホリデイ / 竹内まりや\n08:51 メリクリ / BoA\n16:16 LA・LA・LA LOVE SONG / 久保田利伸 with NAOMI CAMPBELL\n20:35 Last Christmas / Wham!\n26:14 クリスマスソング / back number\n31:51 いつかのメリークリスマス / B'z\n37:21 白い恋人達 / 桑田佳祐\n44:29 アイノカタチ / MISIA feat. HIDE（GReeeeN）\n51:02 スターライトパレード（テイク2） / SEKAI NO OWARI\n59:00 やさしさで溢れるように / JUJU\n1:03:57 シュトーレン / 諸味胡瓜 feat. えるるん\n1:11:37 Santa Tell Me / Ariana Grande\n1:15:01 All I Want for Christmas Is You / Mariah Carey\n\n※タイムスタンプは前奏開始の目安です。"
+        },
+        {
+          "text": "幸せそうな曲が似合うねぇ"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "7wzvib_B5eM",
+      "source_url": "https://www.youtube.com/watch?v=7wzvib_B5eM",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-26T16:19:00.806401+00:00",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": ":_おつつ::_つつお::_ちちち::_びびび::_ｚｚｚ::_ｚｚｚ::_ｚｚｚ:\nメリークリスマス🎄🎅🎁✨"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "5S0wWFasshg",
+      "source_url": "https://www.youtube.com/watch?v=5S0wWFasshg&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "Thanks for the singing stream and Merry Christmas Ray!"
+        },
+        {
+          "text": "Thank you for the stream. Sorry I miss this.\nMerry X'mas.\notsukare~  matane~"
+        },
+        {
+          "text": "Nooo I'm late"
+        },
+        {
+          "text": "❤️‍🔥 歌枠 ❤️‍🔥 (ex mission 洗濯機凸待ち)\n                Time stamp\n      0:04:00 opening talk\n0:55:32 🎶 First Love\n                                宇多田ヒカル\n       1:00:16 洗濯機凸待ち talk\n1:24:23 🎶 クリスマスソング\n                                 Back Number\n1:36:03 🎶 よるをおどる\n                                 西島尊大\n1:47:42 🎶 crack\n                                 keeno\n1:54:58 🎶 白い雪のプリンセスは\n                                 のぼる↑\n      1:59:35 Ending talk\n\nPickUp talk \n      0:19:08 今の歌に対しての考え方について"
+        },
+        {
+          "text": "Timestamp 補正終了！\n曲数は少ないけど、その分最近の事など聞けてよかった。\n落ち着いたら又聞かせてくださいね！\n👂🥹👂"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Tzl06T5cMe0",
+      "source_url": "https://www.youtube.com/watch?v=Tzl06T5cMe0&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 16,
+      "comments": [
+        {
+          "text": "【なかよくうたおうアニソン歌枠リレー 稀羽すう枠セトリ】\r\n2:39   1．トライアングラー / 坂本真綾\r\n9:39   2．Plazma / 米津玄師\r\n14:15 3．アポリア / ヨルシカ\r\n20:08 4．喜劇 / 星野源\r\n26:08 5．シュガーソングとビターステップ / UNISON SQUARE GARDEN"
+        },
+        {
+          "text": "みんなで盛り上がれる選曲に曲に合わせて変わる背景も合わさって超盛り上がった！\n00:02:41 トライアングラー / 坂本真綾\n00:09:42 Plazma / 米津玄師\n00:14:17 アポリア / ヨルシカ\n00:20:08 喜劇 / 星野源\n00:26:08 シュガーソングとビターステップ / UNISON SQUARE GARDEN"
+        },
+        {
+          "text": "出走おつかれさまでした！\nアニソンのステレオタイプに縛られない個性豊かなアニソンだった\n\n歌位置メモ\n0:02:40 ; 0:07:20 トライアングラー / 坂本真綾\n0:09:42 ; 0:12:44 Plazma / 米津玄師\n0:14:17 ; 0:18:05 アポリア / ヨルシカ\n0:20:08 ; 0:24:00 喜劇 / 星野源\n0:26:11 ; 0:30:23 シュガーソングとビターステップ / UNISON SQUARE GARDEN"
+        },
+        {
+          "text": "とっても楽しかった！:_lightSUU:"
+        },
+        {
+          "text": "最高のセトリでとっても盛り上がってすごく楽しかったです！\r\nありがとうございました！:_hapidori:"
+        },
+        {
+          "text": "歌枠リレーお疲れ様でした～！\n楽しかったです！"
+        },
+        {
+          "text": "⟡.· ━ Set List & Timestamp ━ ⟡.·\n00:02:41 トライアングラー / 坂本真綾\n00:09:44 Plazma / 米津玄師\n00:14:18 アポリア / ヨルシカ \n00:20:08  喜劇 / 星野源0\n00:26:06 シュガーソングとビターステップ / UNISON SQUARE GARDEN \n\n背景も含め素敵なアニソンめっちゃ良かった！おつかれさま！"
+        },
+        {
+          "text": "お疲れ様でした\n盛り上がる曲もチルな曲も楽しかったです"
+        },
+        {
+          "text": "歌枠リレー、お疲れ様でした。\n素敵な歌をありがとうございました。"
+        },
+        {
+          "text": "ありがとうございました✨:_315::_315::_315:"
+        },
+        {
+          "text": "めっちゃ楽しかった〜\nありがとうございましたー！\n明日、もう今日か、harevutaiでのライブめちゃくちゃ楽しみです！\nTしゃつもかわいくて素敵そうでワクワクです"
+        },
+        {
+          "text": "なかよくうたおうアニソン歌枠リレー、ありがとうございました！\n直近で未知を観返してたのでPlazmaが刺さりました...今年色んな所で聴けたの嬉しい:_groove:\nラストのシュガソンの大団円っぷりが最高でした！！:_appare::_hapidori:\n明日のライブも更に楽しみ！！！"
+        },
+        {
+          "text": "ロック寄りのアニソンっていいよね"
+        },
+        {
+          "text": "おつかれさま～～　なんか今日のしゅがぴためっちゃよくない？！　普通に若干ミスってるけどなんか全体的にいい感じ"
+        },
+        {
+          "text": "【】内のお名前が違うかも......！ セトリは完璧です！"
+        },
+        {
+          "text": "@JP.にもの  名前違うの確認取れました・・・！！\n失礼いたしました・・・！！"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "I_CGdjImcYY",
+      "source_url": "https://www.youtube.com/watch?v=I_CGdjImcYY&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "セットリスト-Set List-\r\n00:02:30 01. No.1 / HoneyWorks feat. mona(夏川椎菜)\r\n00:06:30 02. CHAINSAW BLOOD / Vaundy\r\n00:13:32 03. Distant Letter / 茨むあん\r\n00:18:02 04. Caffeine / 秋山黄色\r\n00:26:15 05. 抜錨[Batsubyou] / ナナホシ管弦楽団"
+        },
+        {
+          "text": "カッコいい歌声にゆったりトークありがとうございます～"
+        },
+        {
+          "text": "歌枠リレーおつむあ～"
+        },
+        {
+          "text": "Otsumua!\nThank you for singing relay!\nIt was fun!"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n30分間カッコいい歌声をありがとう！\nDistant Letterマジ最高！！！:_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_んんん:\nリレーありがとうございます！！！\nお陰で楽しい土曜日でした！！\n素敵な歌ありがとうございます"
+        },
+        {
+          "text": "リレー楽しかった！\nおつむああああああ"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n久々の歌枠リレー楽しかった！:_ワキワキ::_ワキワキ::_ワキワキ:\n初出し曲も素敵～:_だいすき::_だいすき::_だいすき:"
+        },
+        {
+          "text": "抜錨とかめっちゃ格好良かったな\n久々の歌枠リレーおつむあ！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あひる::_ぴんくぺんら:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "E_V4ALdDTIM",
+      "source_url": "https://www.youtube.com/watch?v=E_V4ALdDTIM&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 13,
+      "comments": [
+        {
+          "text": ":_YuNiOsuosu:2:03 はじまり\n\n▶ ～ クリスマスミニライブ set list ～🎄\n☘️01. 2:45  ジングルベル/林原めぐみ\n🎶02. 6:47  White Love/SPEED\n☘️03. 12:27  クリスマス・イブ/山下達郎\n🎶04. 21:27  ヒロイン/back number\n☘️05. 26:03  Subtitle/official髭男dism\n🎶06. 38:12  ジングルベル Part 2\n☘️07. 42:27  Winter Berry/YuNi"
+        },
+        {
+          "text": "ウィンターベリー振り付け込みで懐かしすぎた😭"
+        },
+        {
+          "text": "ミニライブお疲れ様でした～！☘️🎶\nクリスマスにピッタリの良い歌やダンスを見れて聴けて楽しいクリスマスになりました🎅💚\n今夜も最高のライブをありがとうございました！✨🎤\nメリークリスマス！！！🎄🎁"
+        },
+        {
+          "text": "Happy Merry Christmas🎄🎉"
+        },
+        {
+          "text": "メリクリです⭐️\n素敵なライブをありがと❤"
+        },
+        {
+          "text": "素敵なミニライブありがとうございました！YuNiサンタからのクリスマスプレゼントしかと受け取りました❤"
+        },
+        {
+          "text": "ミニライブお疲れ様でした！！\nクリスマスプレゼントありがとうございます☺️"
+        },
+        {
+          "text": "ミニライブめっちゃ良かった！！\n良いクリスマスになった…"
+        },
+        {
+          "text": "３Dありがとうございます！！！\nクリスマスが終わらない！！！"
+        },
+        {
+          "text": "ミニライブありがとうございました！\n今日がクリスマスだ！"
+        },
+        {
+          "text": "高評価をポチッとわぉ～ン🐶❣️"
+        },
+        {
+          "text": "メリクリ ☘️🎄🎁✨\nプレゼントをありがとう!"
+        },
+        {
+          "text": "ℳ𝑒𝓇𝓇𝓎𝒞𝒽𝓇𝒾𝓈𝓉𝓂𝒶𝓈𓍄\nYuNiサンタさん素敵な歌＆ダンスありがとうございました！\nめっちゃ楽しかったです♪"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "zBn6OsmqEC8",
+      "source_url": "https://www.youtube.com/watch?v=zBn6OsmqEC8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 7,
+      "comments": [
+        {
+          "text": "💜┈┈セットリスト┈┈🎼\n0:17:34 クリスマス・イブ\n0:28:09 Subtitle\n0:37:12 Snow halation\n0:43:54 All I Want For Christmas Is You\n0:50:24 白い恋人達\n1:13:38 クリスマスソング\n1:21:35 Everything"
+        },
+        {
+          "text": ":_ひらがなお::_ひらがなつ::_カタカナラ::_カタカナラ::_にょろん:\n素敵なクリスマスをありがとうね:_ペンラ::_ペンラ::_ペンラ:"
+        },
+        {
+          "text": "メリークリスマス！！！\nララのお陰で楽しいクリスマスです！！\n素敵な歌ありがとうございます！！"
+        },
+        {
+          "text": "何十年経った今でも覚えています\r\n友達が「クリスマスプレゼント何買ってもらう？」と切り出した雑談に\r\n周りが何事もなかったようにアレコレ言い出した\r\n（え？クリスマスプレゼントってサンタさんに貰うんじゃないの？買ってもらう？）\r\nそして今までの状況を整理し天才的な推理でもしかしてサンタさんの正体って…\r\nと答えを出した瞬間に僕の心の中で細々と生きていたサンタさんは消えた\r\n\r\nでもラーちゃんみたいに他の家ではサンタさんと親からのプレゼントがある可能性があったのか\r\n早とちりで僕のサンタは消されたって事ね\r\nふーん"
+        },
+        {
+          "text": "メリークリスマス🎉🎉🎉\nありがとうございました"
+        },
+        {
+          "text": "サンタさん頼んでないいらないものよこすのはどこの家庭でもあるんだね・・・"
+        },
+        {
+          "text": "otsulara\nMerry Christmas"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "VCrnvici0f4",
+      "source_url": "https://www.youtube.com/watch?v=VCrnvici0f4&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "セットリスト-Set List-\r\n00:04:25 start\r\n\r\n00:13:27 01. クリスマスソング[Christmas Song] / back number\r\n00:19:09 02. メリクリ[Merikuri] / BoA\r\n00:26:02 03. ジングルベル[Jingle Bells] / クリスマスソング\r\n00:28:31 04. あわてんぼうのサンタクロース[Awatenbou no Santa Claus] / 童謡\r\n00:38:19 05. Subtitle / Official髭男dism\r\n00:44:17 06. 粉雪[Konayuki] / レミオロメン\r\n00:53:19 07. 東京ウインターセッション[Tokyo Winter Session] / HoneyWorks\r\n01:07:39 08. snow halation / μ's\r\n01:16:16 09. 白ゆき[Shirayuki] / n-buna\r\n01:20:49 10. 青[Ao] / 164\r\n\r\n01:27:34 11. 初めての恋が終わる時[Hajimete no Koi ga Owaru Toki] / ryo"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\n同時視聴楽しかった！あと、新衣装（）も可愛かった！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_ワキワキ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": "Otsumua!\nThank you for singing stream!\nI really enjoyed it!"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき::_だいすき::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ::_あああ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": "赛高！メリークリスマス！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nまさかSC送信したタイミングで、お話を遮ってしまうとは思いませんでした！大変申し訳ございません！<(_ _)>\r\n\r\nクリスマスに素敵な歌声と可愛さを届けてくださり、\r\nありがとうございます〜！🎄🥀🎶🪽\r\n3Dのクリスマス天使むあんさん、本当に超可愛かったです！！！:_かわいい:\nVivid Oneのライブ、本当に最高でした！:_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ:\nライブの記憶が蘇ってすごく楽しかった！"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:\nVivid oneは本当に素敵なライブですね～楽しかった！:_ワキワキ::_ワキワキ::_ワキワキ:\nまた明日！おやすみ～"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_だいすき::_だいすき:"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ:🎅\nVividOne同時視聴楽しかった！\n初の主催ライブとは思えないくらい演出も構成もパフォーマンスも練り上げられててほんと最高だったよ:_だいすき:\n\nP.S. サンタむあんちゃんぐうかわ:_かわいい:"
+        },
+        {
+          "text": "おつむあ～"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ:でした\n今年も最高のクリスマスになりました✨"
+        },
+        {
+          "text": "Merry Christmas, Muan!"
+        },
+        {
+          "text": ":_おつむあ::_むむむ::_あああ::_あああ::_あああ::_あああ::_だいすき:"
+        },
+        {
+          "text": "おつむあー！\n楽しい時間はあっちゅーまに終わってしまった\n日付は変わってしまったが、メリークリスマス！"
+        },
+        {
+          "text": "配信お疲れ様〜\n姫メリクリ〜❄️"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "2gSLI9CbZSo",
+      "source_url": "https://www.youtube.com/watch?v=2gSLI9CbZSo",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-26T16:19:05.863519+00:00",
+      "comment_count": 7,
+      "comments": [
+        {
+          "text": "今日も配信やってくださりありがとうございました年越しに備えて1日休んでくださいね！それではー"
+        },
+        {
+          "text": "コンちゃん配信お疲れ様！\n今年も楽しいクリスマスになったよ✨✨\nコンちゃんとケーキ食べれて、歌を聴けて、チャレンジもしっかりと達成して、良いクリスマスだった！！\n来年のクリスマスもこうやって配信を見られたら良いなぁ〜\n明日はしっかりと休んで、英気を養ってね👍"
+        },
+        {
+          "text": "配信お疲れ様です！！！\nお陰で幸せと楽しいクリスマスでした！！\nいつも心に響く素敵な歌ありがとうございます\n今年最後までよろしくお願いします！！！"
+        },
+        {
+          "text": "家族の用事で休憩を取らざるを得ませんでしたが、今日は素晴らしいクリスマス配信でした🎄紺ちゃんがそれを可能にした✨🕊イラストやその他のギフトもぜひお楽しみください🎁クリスマスグッズについても調べてみます🎅🏻👍🏻少なくとも、紺ちゃんを応援するためには何かを買うつもりです✨🥂🍰メリークリスマス\n:_otsu::_meshi::_eee::_eee::_eee::_onpu2::_omanzyu2:🕊🌈🎄🌠🎆"
+        },
+        {
+          "text": "紺ちゃん、配信お疲れ様。今年も楽しいクリスマスを過ごすことができました。\r\n来年もまた、今日と同じように皆さんと一緒に楽しく過ごせたらいいなと思ったよ。\r\n今日はこのまま暖かい気持ちのままでゆっくり休もうと思います。\r\n紺ちゃんは明日はお休みとのことなので、どこかに行くにしても、ゆっくり寝るにしても、良い一日を過ごしてね。\r\nいつも楽しいありがとう。では、おつ飯でした！"
+        },
+        {
+          "text": "紺ちゃん配信お疲れ様！メリークリスマス！！酔ってそのまま寝落ちしちゃった。\n酔ってる間配信見てたけどちょいちょい記憶飛んでるんだが、コメ欄で何かしてなかったか？！\n紺ちゃんの配信見ながらチキンとシャンパン楽しんで、クリスマスケーキ食べて最高に幸せなクリスマスでした！めちゃくちゃ楽しかった！！紺ちゃんHappy Merry Xrstmas！！今年も沢山楽しんだからこれからまた来年もクリスマス一緒に楽しもうね！！それじゃあゆっくり寝て休んでね！紺ちゃん！\nおやすみなさい！！おつ飯〜メリークリスマス！そして3.5周年おめでとう！！"
+        },
+        {
+          "text": "こんちゃん✨\n今日も楽しい配信✨\nおつ飯:_otsu::_meshi::_otsumeshi:でした:_サイリウム3:\n今日はクリスマス配信だったね🎶冬曲多めの配信ですごく癒されたよ🎶そしてグッズも発表されて✨給料出たら買おうと思います😆ファンスファの紹介ありがとう🎶こんちゃんのためにたくさん考えて選んだ物なので、喜んでもらえて嬉しかったよ😁\n次は来週一回とその後は24時間配信！体調を整えて万全で挑もう🎶俺もキッチリ見守ってるからね✨\nでは！今日はこのへんで！\nこんちゃん✨\n今日も楽しい時間をありがとうね🎶\nまた次の配信でね！\nおつ飯:_otsu::_meshi::_otsumeshi:でした:_パチパチ:\n:_onpu2::_omanzyu1::_omanzyu2::_love::_love2::_onpu2:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "vgx_PoHxbW0",
+      "source_url": "https://www.youtube.com/watch?v=vgx_PoHxbW0",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-26T16:19:11.117319+00:00",
+      "comment_count": 4,
+      "comments": [
+        {
+          "text": "たのしかったー"
+        },
+        {
+          "text": "配信お疲れ様でした！\n告知最高のプレゼントでした🎉\n来年も石を投げる準備します:_KUSA:"
+        },
+        {
+          "text": "配信お疲れ様でした！"
+        },
+        {
+          "text": "おとあり〜:_おとあり:\nいろいろ不穏で面白かったけど歌は最高だった！ありがとう:_のりのり:\n来年も石を持って集合ね:_www:"
+        }
+      ]
+    }
+  ]
+}
