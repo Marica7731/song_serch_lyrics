@@ -1611,7 +1611,7 @@ def send_file_to_feishu(run_root: Path, songlist: Path) -> dict[str, Any]:
 
 
 def build_bilibili_comment_message(songlist: Path) -> tuple[str, int]:
-    """Build one clickable timestamp comment from the filtered ASR songlist."""
+    """Keep one logical songlist. WDC splits long comments by line into threaded replies."""
     songs: list[str] = []
     for line in songlist.read_text(encoding="utf-8-sig").splitlines():
         match = SONG_LINE_RE.match(line)
@@ -1625,8 +1625,6 @@ def build_bilibili_comment_message(songlist: Path) -> tuple[str, int]:
     if not songs:
         raise RunError("songlist 没有可发布的时间戳曲目")
     message = "\n".join(songs)
-    if len(message) > 1000:
-        raise RunError("时间戳评论超过 Bilibili 单条评论长度限制")
     return message, len(songs)
 
 

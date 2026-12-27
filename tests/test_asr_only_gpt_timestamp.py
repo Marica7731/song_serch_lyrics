@@ -882,6 +882,18 @@ def test_build_bilibili_comment_message_keeps_only_start_timestamps(tmp_path: Pa
     assert song_count == 3
 
 
+def test_long_timestamp_list_keeps_all_lines_for_wdc_threading():
+    from unittest.mock import Mock
+
+    songlist = Mock()
+    lines = [f"0:{i:02d}:00 {i:02d}. Long song title {i} - Artist" for i in range(1, 41)]
+    songlist.read_text.return_value = "\n".join(lines)
+    message, count = workflow.build_bilibili_comment_message(songlist)
+    assert len(message) > 1000
+    assert count == 40
+    assert message.splitlines() == lines
+
+
 def test_build_bilibili_comment_message_rejects_uncertain_timestamp_rows(tmp_path: Path):
     songlist = tmp_path / "songlist.md"
     songlist.write_text("0:22:00-0:25:13 01. Uncertain - unknown\n", encoding="utf-8")
