@@ -1,0 +1,83 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "9mGqQBGS_so",
+      "source_url": "https://www.youtube.com/watch?v=9mGqQBGS_so&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "💙タイムスタンプ Timestamps🪶\r\n0:03:14 Start\r\n3:20:04 💲スーパーありがとうタイム🐈‍⬛\r\n\r\n🪽セットリスト Setlist🩵\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·\r\n01. 0:35:35 なんでもないや (Nandemonaiya) / RADWIMPS (RADWIMPS)\r\n02. 0:50:07 深海のリトルクライ (Little Cry of The Abyss) / sasakureUK (sasakureUK)\r\n03. 0:59:54 快晴 (Kaisei) / Orangestar (Orangestar)\r\n04. 1:13:07 カタオモイ (Kataomoi) / Aimer (Aimer)\r\n05. 1:22:18 アンチノミー (Antinomy) / amazarashi (amazarashi)\r\n06. 1:30:17 outcry (outcry) / あたらよ (Atarayo)\r\n07. 1:41:30 Twilight (Twilight) / Hakubi (Hakubi)\r\n08. 1:54:14 渉り星 (Watariboshi) / tayori (tayori)\r\n09. 2:05:40 私は、私達は (I am, We are) / Guiano (Guiano)\r\n10. 2:18:20 Sincerely (Sincerely) / TRUE (TRUE)\r\n11. 2:26:51 猫 (Cat) / DISH (DISH)\r\n12. 2:35:06 冬眠 (Hibernation) / ヨルシカ (Yorushika)\r\n13. 2:43:16 ノーチラス (Nautilus) / ヨルシカ (Yorushika)\r\n14. 2:53:02 忘れてください (Forget it) / ヨルシカ (Yorushika)\r\n15. 3:04:49 左右盲 (Left-Right Confusion) / ヨルシカ (Yorushika)\r\n16. 3:13:24 ハロ／ハワユ (Hello／How Are You) / Nanou (Nanou)\r\n17. 4:00:33 flos (flos) / R Sound Design (R Sound Design)\r\n·˖♫┈┈┈••✦••┈┈┈♫˖·"
+        },
+        {
+          "text": "お疲れ様でした～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "jFiEIxjogl8",
+      "source_url": "https://www.youtube.com/watch?v=jFiEIxjogl8&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 1,
+      "comments": [
+        {
+          "text": "🦊 セットリスト 🎤\r\n┣ 0:04:34 ① すてきなホリデイ / 竹内まりや \r\n┣ 0:11:39 ② 好き!雪!本気マジック / Mitchie M feat.初音ミク \r\n┣ 0:16:58 ③ ロマンスの神様 / 広瀬香美 \r\n┣ 0:23:09 ④ ゲレンデがとけるほど恋したい / 広瀬香美 \r\n┣ 0:30:44 ⑤ あわてんぼうのサンタクロース / 小林亜星 \r\n┣ 0:36:53 ⑥ クリスマス・イブ / 山下達郎 \r\n┣ 0:42:39 ⑦ いつかのメリークリスマス / B'z \r\n┣ 0:50:02 ⑧ 雪の華 / 中島美嘉 \r\n┣ 0:56:53 ⑨ 初めての恋が終わる時 / ryo(supercell) feat.初音ミク \r\n┣ 1:03:07 ⑩ クリスマスソング / back number \r\n┣ 1:10:38 ⑪ メリクリ / BoA \r\n┗ 1:18:37 ⑫ Snow halation / μ's \r\n\r\n🦊 タイムスタンプ 🎄\r\n┣ 0:01:56 配信開始 \r\n┣ 0:02:09 あまこ～ん \r\n┣ 0:02:31 久々の歌枠＆歌える曲が増えた報告 \r\n┣ 0:03:01 ご主人たちのお名前呼び \r\n┣ 1:16:49 あんこーる？ \r\n┣ 1:17:06 アンコール！アンコール！\r\n┣ 1:21:52 ラスサビ前で感極まってハプニング \r\n┣ 1:22:53 ハプニングの真相：感極まって涙 \r\n┣ 1:24:10 エンディングトーク \r\n┣ 1:32:43 次回配信のお知らせ（土曜GTA・日曜ASMR） \r\n┣ 1:33:13 高評価・チャンネル登録のお願い \r\n┣ 1:33:17 新しい冒頭挨拶を募集中 \r\n┣ 1:33:47 おつこ～ん＆メリークリスマス \r\n┣ 1:33:53 胸にくっつくケープ \r\n┗ 1:34:06 エンディング"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Djub9dCX5H0",
+      "source_url": "https://www.youtube.com/watch?v=Djub9dCX5H0&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 13,
+      "comments": [
+        {
+          "text": "3:09 開始~start~\n\n\n​😈本日のSet List💝\n7:55 金曜日のおはよう-love story- feat. Gero /  HoneyWorks \n16:29 いつかのメリークリスマス / B'z\n26:12 新世界 / BUMP OF CHICKEN \n35:33 Calc. / ジミーサムP \n41:56 GOOD DAY / Mrs. GREEN APPLE\n49:07 ブルーアンバー / back number\n59:50 Happiness / 嵐\n1:05:03 Love so Sweet / 嵐\n1:11:09 クリスマスソング / back number\n1:18:52 恋 / 星野源\n1:32:14 メリクリ / BoA\n1:41:48 最高到達点 / SEKAI NO OWARI\n1:53:13 Tokimeki / Vaundy \n2:02:24 サムライハート(Some Like It Hot!!) / SPYAIR\n2:09:52 ロマンスの神様 / 広瀬香美\n2:19:59 つつみ込むように… / MISIA \n2:29:11 初めての恋が終わる時 / supercell\n2:39:15 ラフメイカー / BUMP OF CHICKEN\n2:47:34 気まぐれロマンティック / いきものがかり"
+        },
+        {
+          "text": "おつるきー\n連日クリスマスやってくれてありがてぇ限りです"
+        },
+        {
+          "text": "- ̗̀ 🎄 ᴍᴇʀʀʏ ᴄʜʀɪsᴛᴍᴀs 🎄  ̖́-\nおつるき〜"
+        },
+        {
+          "text": "おつるき！:_aisatu:\n歌ありがとうございました！:_maru1:\nクリスマスの最後まで楽しんで行こう！メリークリスマス！！:_Kari2:"
+        },
+        {
+          "text": "歌枠ありがとう〜\nクリスマスという特別な日にいつもどおりの配信をしてくれたるきさんに感謝:face-red-heart-shape:"
+        },
+        {
+          "text": "おつるき〜\n移動中ゆえ少ししか見れなかったからアーカイブ見るね"
+        },
+        {
+          "text": "오츠루키~!\r\n즐거운 크리스마스 우따와꾸였습니다!\r\n이브부터 내일까지 계속 일이다보니, 올 해 크리스마스엔 별로 크리스마스 기분이 나지 않겠구나 했었는데, 23일부터 루키님 덕분에 올 크리스마스가 정말 행복하네요 :_maru1:\r\n마치 루키님 모습들 중 어느 모습이 좋냐는 어려운 질문처럼 여러 곡들 다 저에겐 최고였지만, 어렵게 하나 꼽자면 블루앰버 불러주셔서 정말 기뻤답니다! MV도 초반엔 백넘버 노래인가 싶은 이미지였지만, 중반부터 확 변하고 엄청 감동적인 MV여서 백넘버의 노래중에서도 최근 정말 많이 듣는 곡인데, 그걸 불러주셔서 다시 말씀드리지만 정말 기뻤어요 ㅎㅎ\r\n오늘도 멋진 우따와꾸 방송해주셔서 감사합니다! 메리 크리스마스에요 !"
+        },
+        {
+          "text": "おつかれさまでした。\n今回もるきさんが楽しく歌う事ができて良かったです。\n多種多様な歌聞く事ができて今日も素敵な時間を過ごせました。\n\n冬と聞いて「初めての恋が終わる時」が出た時は確かにそうだなと膝を打ちました。\n切ない楽曲ではあるのですが、なんとも言えない綺麗さもある楽曲で未来を感じる楽曲なのもよいですね.\nブルーアンバー、初めて聴いたのですがタイトルのブルーアンバーという物がるきさんのお話をきいてより深いものに感じられました。\n目に見えない物、外には見せずに引きずっていた苦しみが自分を追い込んでいく歌詞が胸に刺さりました。\n「水平線」でback numberさん知ってそれ以来の衝撃がありました。\nMVも衝撃があるものでしたが、色々と考えさせられる内容で自分を出すという事に対して考えさせられる内容でした。\n概要欄の言葉優しくて素敵ですね。\n\n他楽曲も久しぶりに聞けた楽曲も多くてありがたい時間になりました。\nこれからも色々とるきさんに刺さる楽曲歌えますよう応援しています。\n素敵なひとときをありがとうございました"
+        },
+        {
+          "text": "メリークリスマス！💝"
+        },
+        {
+          "text": "메리 크리스마스 🎄"
+        },
+        {
+          "text": "おつるき～"
+        },
+        {
+          "text": "夜歌枠おつるき～！\nロマンスの神様リベンジ待ってます！"
+        },
+        {
+          "text": "Leo 안 들은지 꽤 된 것 같은데 ㅎㅎ"
+        }
+      ]
+    }
+  ]
+}
