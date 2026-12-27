@@ -1,0 +1,36 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Uh20nuiwt7c",
+      "source_url": "https://www.youtube.com/watch?v=Uh20nuiwt7c",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-27T19:47:29.135528+00:00",
+      "comment_count": 7,
+      "comments": [
+        {
+          "text": "メリークリスマス！🎄🎅\nお疲れ様でした🦌🛷🎅ホッホッホ"
+        },
+        {
+          "text": "あなたにあげるよWinter Bells〜🎶\nやはり詩さんの歌声は素敵ですね☺️アーカイブ見ましたわよ。"
+        },
+        {
+          "text": "You really sang it, thank you (⁠ ⁠◜⁠‿⁠◝⁠ ⁠)⁠♡"
+        },
+        {
+          "text": "来てくれて嬉しかったよ〜いつもありがとう😭💗💗ホッホッホッ🎅"
+        },
+        {
+          "text": "見るの早い〜！嬉しい〜✨今日のために覚えたんだもん！"
+        },
+        {
+          "text": "My throat wasn’t in the best condition, so I’d love to sing it again when I’m fully recovered. 😭"
+        },
+        {
+          "text": "I'm looking forward to it (⁠ ⁠╹⁠▽⁠╹⁠ ⁠)​ @ShirayukiUta"
+        }
+      ]
+    }
+  ]
+}
