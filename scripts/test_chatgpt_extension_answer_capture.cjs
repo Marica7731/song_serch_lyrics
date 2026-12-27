@@ -48,3 +48,32 @@ assert.equal(readFinalAssistantAnswer(emptyDocument), "");
 assert.equal(readFinalAssistantAnswer(null), "");
 
 console.log("extension answer capture selectors and opt-in forwarding passed");
+
+const { songlistControl } = require("./chatgpt_default_browser_extension/answer_capture.js");
+const file = "songlist_vtuber_group01_merged.md";
+const job = {
+    timeline_number: 84,
+    message: "请读取以下私有 GitHub raw 链接，完成 Timeline 84 的搜歌与歌单整理。下载歌单 " + file + "\n",
+};
+const user = { textContent: job.message, compareDocumentPosition: () => 4 };
+const link = href => ({ textContent: file, getAttribute: name => name === "href" ? href : null });
+const attachment = link("sandbox:/mnt/data/" + file);
+let controls = [attachment];
+const page = {
+    querySelectorAll: selector => selector.includes("'user'") ? [user] : [{ querySelectorAll: () => controls }],
+};
+assert.equal(songlistControl(page, job), attachment);
+assert.equal(songlistControl(page, { ...job, capture_answer: true }), null);
+assert.equal(songlistControl(page, { ...job, timeline_number: 85 }), null);
+controls = [link("https://example.org/" + file)];
+assert.equal(songlistControl(page, job), null);
+controls = [link("#"), attachment];
+assert.equal(songlistControl(page, job), null);
+controls = [link("#")];
+assert.equal(songlistControl(page, job), controls[0]);
+user.compareDocumentPosition = () => 2;
+assert.equal(songlistControl(page, job), null);
+user.compareDocumentPosition = () => 4;
+user.textContent = "different conversation";
+assert.equal(songlistControl(page, job), null);
+console.log("timeline attachment matching and isolation passed");

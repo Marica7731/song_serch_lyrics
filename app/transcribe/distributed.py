@@ -2950,11 +2950,20 @@ def run_distributed_audio_asr(
         }
         # Missing transcript evidence always remains retryable. Historical
         # no-transcript markers are diagnostic only and never remove work.
+        throughput_model = _throughput_model_key(primary_label, remote_model)
+        srt_cache = None
+        artifacts = repo_root.resolve() / "run_artifacts"
+        if (work_root.name == "asr_work" and work_root.parent.parent == artifacts / "timeline_sop_runs"
+                and primary_label == "whisper_transformers.ja_760m" and remote_model == DEFAULT_REMOTE_MODEL):
+            from app.transcribe.timeline_srt_cache import TimelineSrtCache
+
+            srt_cache = TimelineSrtCache(artifacts / "timeline_srt_cache", decoder_fingerprint, throughput_model)
+            srt_cache.restore(required)
         pending = pending_tasks(required)
+        cache_candidates = list(pending)
         reused_count = sum(
             1 for task in required if _is_srt_evidence_available(Path(task["srt_path"]))
         )
-        throughput_model = _throughput_model_key(primary_label, remote_model)
         probe = {"host": remote_host, "available": False, "error": "remote disabled"}
         defer_auto_probe = bool(remote_mode == "auto" and len(pending) > 1)
         if remote_mode == "required" and pending:
@@ -3044,6 +3053,7 @@ def run_distributed_audio_asr(
             "primary_label": primary_label,
             "required_count": len(required),
             "resumed_count": reused_count,
+            "timeline_srt_cache": srt_cache.stats if srt_cache else None,
             "pending_count": len(pending),
             "pending_count_at_start": len(pending),
             "carried_low_quality_task_ids": sorted(carried_low_quality_task_ids),
@@ -4594,6 +4604,8 @@ def run_distributed_audio_asr(
                     }
                 )
             host_results.setdefault("mac", {})["cleanup_verified"] = remote_cleanup_verified
+        if srt_cache:
+            srt_cache.store(cache_candidates)
         evidence_tasks = [
             task
             for task in required

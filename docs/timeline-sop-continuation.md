@@ -44,6 +44,9 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### ASR → 私库提示词 → GPT
 
+- 附件接收与提交分开核对。`--inspect-run` 的 `gpt_songlist_receipt` 来自同目录 `chatgpt_songlist_receipt.json`。原件已下载但接收进程中断时，可执行 `py -3.11 -X utf8 scripts/timeline_songlist_download.py "<run-root>" --once` 只复查原提交时间窗内的下载文件，不重发。状态 `ambiguous` 时需核对同源的多份文件，不能按最新文件猜测。
+- 续跑保留 `asr_work` 中的分曲 SRT、合并歌词和运行目录中的 ALE/EDL。跨运行缓存统计见 `distributed_asr_run.json` 的 `timeline_srt_cache`。同一段音频在时间线重新排序后可复用相对时间码，必须使用新一轮 ALE/EDL 还原原片位置。
+
 - Timeline SOP 的 ASR wrapper 不再请求 Biliup V3 命名上下文；完整 V3 上下文由独立 GPT lane 根据运行清单与 `G:\VTUBER` 构建并验证。若 MCP 上下文请求超时，只恢复命名/GPT 阶段；不要因 ASR 子进程最终非零就重跑已经有完整 SRT 和来源提示词回执的 ASR。连续失败的计数、错误和下次重试时间保存在 `gpt_v3_context_retry_state.json`，以 15、30、60、120、240、300 秒退避并封顶；重启协调器时沿用该检查点。独立全文件夹识别入口仍默认启用 V3。
 - `asr_log_receipt.json` 指向的日志已确认完成时，不重跑 ASR。
 - 分布式状态清单由多主机进度回调并发更新；原子 JSON 写入需串行并使用每次唯一的临时文件名，对 Windows 短暂共享冲突做有界即时重试。若某主机状态写入失败，先以任务 ID、可用带时间戳正文和 ASR 完整性回执对账；只补缺少有效正文的任务，不重复识别。

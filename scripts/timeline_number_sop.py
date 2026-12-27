@@ -25,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from scripts.chatgpt_web_bridge import DEFAULT_BROWSER_BRIDGE_DATA_ROOT
+from scripts.timeline_songlist_download import launch as launch_songlist_collector
 from scripts.send_feishu_notice import format_timeline_notice, send_feishu_text
 
 RUNS_ROOT = REPO_ROOT / "run_artifacts" / "timeline_sop_runs"
@@ -2274,6 +2275,7 @@ def _prepare_publish_and_send(
                 "job_id": str(current_receipt.get("job_id") or ""),
             }
             _atomic_json(run_root / "chatgpt_send_receipt.json", submitted)
+            launch_songlist_collector(run_root)
             _notify_gpt_submission_once(run_root, timeline_number, run_started, submitted)
             return {
                 "status": "submitted",
@@ -2718,6 +2720,7 @@ def _prepare_publish_and_send_locked(
         }
     )
     _atomic_json(state_path, handoff_state)
+    launch_songlist_collector(run_root)
     _notify_gpt_submission_once(run_root, timeline_number, run_started, send_receipt)
     return {
         "status": "submitted",
@@ -3030,6 +3033,7 @@ def resume_timeline_gpt(run_root: Path) -> int:
             _atomic_json(ledger.state_path, ledger.state)
             ledger.record("workflow", "running", "reconciled the existing GPT submission receipt")
             if parent_aggregate_receipt_path is None:
+                launch_songlist_collector(run_root)
                 notification_receipt = _read_json(run_root / "gpt_submission_notice.json") or {}
                 if notification_receipt.get("job_id") != receipt.get("job_id"):
                     _notify_gpt_submission_once(run_root, timeline_number, run_started, receipt)
@@ -3271,6 +3275,10 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
             ("pushed", "published", "failed_stage", "command", "returncode", "stdout", "stderr", "reason"),
         ),
         "gpt_send_receipt": send,
+        "gpt_songlist_receipt": receipt_summary(
+            "chatgpt_songlist_receipt.json",
+            ("status", "job_id", "updated_at", "file", "bytes", "sha256", "error", "review_required"),
+        ),
         "gpt_resume_allowed": gpt_resume_allowed,
         "biliup_imports": imports,
         "logs": logs,

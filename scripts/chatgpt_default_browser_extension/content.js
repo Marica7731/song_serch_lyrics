@@ -542,6 +542,24 @@
         }
     }
 
+    async function downloadSonglist(job) {
+        const capture = globalThis.TimelineSopAnswerCapture;
+        if (!capture.isSonglistJob(job)) return;
+        const deadline = Date.now() + 90 * 60_000;
+        while (Date.now() < deadline) {
+            const control = !isGeneratingAnswer() && capture.songlistControl(document, job);
+            if (control) {
+                await sleep(1500);
+                if (!isGeneratingAnswer() && capture.songlistControl(document, job) === control) {
+                    control.click();
+                    return;
+                }
+            }
+            await sleep(3000);
+        }
+        console.warn("[Timeline SOP] no unique songlist attachment found; keeping tab open");
+    }
+
     async function poll() {
         reportPageProbe();
         if (polling || handlingJob || terminalJob) return;
@@ -571,6 +589,9 @@
                 const succeeded = await runJob(response.job);
                 terminalJob = true;
                 let answerCaptured = false;
+                if (succeeded && response.job.capture_answer !== true) {
+                    await downloadSonglist(response.job);
+                }
                 if (succeeded && response.job.capture_answer === true) {
                     const answer = await waitForFinalAssistantAnswer();
                     if (answer) {
