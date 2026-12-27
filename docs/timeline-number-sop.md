@@ -85,7 +85,7 @@ Biliup 导入回执中的实际合集/分区 ID 优先从 `run_universal_import`
 
 ## 网页歌单附件与时间码
 
-主流程以 `submitted` 结束 GPT 发送计时并释放提交锁。扩展 1.6.0 在本次任务的原标签内等待生成结束，仅点击与本轮提示对应的唯一 `songlist_vtuber_group01_merged.md` 下载控件一次。请保留标签，默认下载目录使用 `D:\Download`。单视频 ASR-only 的正文回读机制独立运行。
+主流程以 `submitted` 结束 GPT 发送计时并释放提交锁。请保留原标签，默认下载目录使用 `D:\Download`。桥的 `/health` 应报告 `songlist_download=true` 和在线扩展 1.6.1 或更新版本。扩展按时间线编号和私库链接中的完整运行编号核对原会话，等生成结束后点击唯一的 `songlist_vtuber_group01_merged.md` 文件卡片下载按钮。点击后 75 秒未收到文件时只补点一次。单视频 ASR-only 的正文回读独立运行。
 
 本地 `scripts/timeline_songlist_download.py` 在提交后独立检查 90 分钟内的新文件，允许浏览器添加重名后缀。按本轮 V3 上下文核对正文来源、顺序、三段文本块和唯一 V3 JSON，回读 SHA-256 后写入 `chatgpt_songlist_receipt.json`。只有 `downloaded` 表示已收到 `网页版GPT歌单_待核对.md`。不覆盖现有文件，不替代歌曲、时间或分 P 审核。缺附件、冲突或超时均不触发再次发送。
 

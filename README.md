@@ -289,7 +289,7 @@ py -3.11 -m app.cli batch-transcribe-compare .\videos --recursive --no-parallel-
 
 时间线编号 SOP 每轮保留在 `run_artifacts/timeline_sop_runs/<run-id>/`。原片时间看根目录的 ALE、EDL，切片相对时间看 `asr_work/<来源>/_lyrics_compare/srt/*.srt`，合并文本在同级 `合并歌词.txt`。同轮续跑优先用现有 SRT。新一轮默认 Whisper-JA 760M 识别可从本地 `run_artifacts/timeline_srt_cache/` 复用同来源、同 WAV 内容、同模型版本和解码配置的带时间码文本。
 
-网页版歌单自动下载需要在默认浏览器重载 **Timeline SOP ChatGPT Handoff 1.6.0**，并允许文件直接保存到 `D:\Download`。提交成功后保留该后台页，附件下载和回读独立进行，最多 90 分钟。运行目录内的 `网页版GPT歌单_待核对.md` 是下载原件副本，`chatgpt_songlist_receipt.json` 记录接收状态。文件仍需核对，不自动应用标题或投稿。详见[附件与时间码](docs/timeline-number-sop.md#网页歌单附件与时间码)。
+网页版歌单自动下载需要在默认浏览器重载 **Timeline SOP ChatGPT Handoff 1.6.1**，并允许文件直接保存到 `D:\Download`。提交成功后保留该后台页，附件下载和回读独立进行，最多 90 分钟。运行目录内的 `网页版GPT歌单_待核对.md` 是下载原件副本，`chatgpt_songlist_receipt.json` 记录接收状态。文件仍需核对，不自动应用标题或投稿。详见[附件与时间码](docs/timeline-number-sop.md#网页歌单附件与时间码)。
 
 - `identified_results.csv`
 - `unidentified_lyrics.csv`

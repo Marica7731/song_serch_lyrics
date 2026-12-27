@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Timeline SOP ChatGPT Handoff",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Relays Timeline SOP prompts, downloads their songlist attachments and captures opted-in ASR-only replies.",
   "permissions": [
     "alarms",

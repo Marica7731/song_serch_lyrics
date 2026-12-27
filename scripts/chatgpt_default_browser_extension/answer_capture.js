@@ -14,22 +14,30 @@
     }
 
     const filename = "songlist_vtuber_group01_merged.md";
-    function isSonglistJob(job) {
-        return job.capture_answer !== true &&
-            job.message?.startsWith("请读取以下私有 GitHub raw 链接，完成 Timeline " + job.timeline_number + " 的搜歌与歌单整理。") &&
-            job.message.includes("下载歌单 " + filename);
-    }
-
-    function songlistControl(doc, job) {
-        if (!isSonglistJob(job)) return null;
-        // Tie the answer to this newly submitted turn, even if the tab was later reused.
-        const users = Array.from(doc.querySelectorAll("[data-message-author-role='user']"));
-        const user = users.at(-1) || Array.from(doc.querySelectorAll("[data-turn='user']")).at(-1);
-        const instruction = job.message.split("\n")[0];
-        if (!user || !String(user.textContent || "").includes(instruction)) return null;
+    function songlistTarget(doc, job) {
+        if (!job.run_id || !job.timeline_number || job.capture_answer) return { status: "not_matched" };
+        const users = doc.querySelectorAll("[data-message-author-role='user'], [data-turn='user'], .rich-text-user-turn");
+        const user = Array.from(users).at(-1);
+        const instruction = "完成 Timeline " + job.timeline_number + " 的搜歌与歌单整理";
+        if (!user || !user.textContent.includes(instruction) ||
+            !(user.textContent.includes("/" + job.run_id + "/") ||
+              Array.from(user.querySelectorAll("a[href]")).some(link =>
+                  link.getAttribute("href").includes("/" + job.run_id + "/")))) {
+            return { status: "not_matched" };
+        }
         const answers = doc.querySelectorAll(LEGACY_ASSISTANT_SELECTOR + ", " + CURRENT_ASSISTANT_SELECTOR);
         const last = Array.from(answers).at(-1);
-        if (!last || !(user.compareDocumentPosition(last) & 4)) return null;
+        if (!last || !(user.compareDocumentPosition(last) & 4)) return { status: "generating" };
+        if (last.textContent.trim() === "ATTACHMENT_UNAVAILABLE") return { status: "unavailable" };
+        // The current file card is a sibling of the markdown, with separate preview and download controls.
+        const cards = Array.from(doc.querySelectorAll("button[aria-label]")).filter(button =>
+            /^(下载文件|download file|download|下載檔案)$/i.test(button.getAttribute("aria-label")) &&
+            !button.disabled && button.getAttribute("aria-disabled") !== "true" &&
+            (user.compareDocumentPosition(button) & 4) &&
+            button.parentElement?.parentElement?.textContent.trim() === filename
+        );
+        if (cards.length > 1) return { status: "ambiguous" };
+        if (cards.length === 1) return { status: "ready", control: cards[0] };
         const controls = Array.from(last.querySelectorAll("a, button, [role='button']")).filter(node => {
             if (node.disabled || node.getAttribute("aria-disabled") === "true") return false;
             const label = [node.textContent, node.getAttribute("download"), node.getAttribute("title"),
@@ -38,16 +46,17 @@
             const sandbox = "sandbox:/mnt/data/" + filename;
             if (href === sandbox) return true;
             if (!label.includes(filename)) return false;
-            if (!href || href === "#") return true;
+            if (!href || href === "#") return !/预览|preview|^open /i.test(label.trim());
             try {
                 const url = new URL(href, "https://chatgpt.com/");
                 return url.origin === "https://chatgpt.com" && url.pathname.startsWith("/backend-api/files/");
             } catch { return false; }
         });
-        return controls.length === 1 ? controls[0] : null;
+        return controls.length === 1 ? { status: "ready", control: controls[0] }
+            : { status: controls.length ? "ambiguous" : "no_attachment" };
     }
 
-    const api = Object.freeze({ readFinalAssistantAnswer, isSonglistJob, songlistControl });
+    const api = Object.freeze({ readFinalAssistantAnswer, songlistTarget });
     if (typeof module === "object" && module.exports) module.exports = api;
     if (globalObject) globalObject.TimelineSopAnswerCapture = api;
 })(typeof globalThis === "undefined" ? this : globalThis);

@@ -624,6 +624,31 @@ async function createHandoffTab(job) {
     }
 }
 
+async function checkSonglist(job) {
+    const tabs = await chrome.tabs.query({ url: "https://chatgpt.com/*" });
+    const probe = { type: "timeline-songlist-check", job };
+    const results = await Promise.all(tabs.map(async tab => {
+        try {
+            const result = await chrome.tabs.sendMessage(tab.id, probe);
+            if (result?.status && result.status !== "not_matched") return { id: tab.id, status: result.status };
+        } catch { /* tab was closed or predates this extension reload */ }
+        return null;
+    }));
+    const matched = results.filter(Boolean);
+    const status = matched.length > 1 ? "ambiguous" : matched[0]?.status || "tab_missing";
+    const claim = await requestBridge("/extension/songlist-progress", {
+        method: "POST", payload: { job_id: job.job_id, attempt: job.attempt, status },
+    });
+    if (status === "ready" && claim.click === true) {
+        const result = await chrome.tabs.sendMessage(matched[0].id, { ...probe, click: true });
+        if (result?.status === "clicked") {
+            await requestBridge("/extension/songlist-progress", {
+                method: "POST", payload: { job_id: job.job_id, attempt: job.attempt, status: "clicked" },
+            });
+        }
+    }
+}
+
 async function scanPendingJobs() {
     if (queueScanRunning) return;
     queueScanRunning = true;
@@ -652,6 +677,10 @@ async function scanPendingJobs() {
             if (typeof job?.job_id === "string" && Number.isInteger(job.timeline_number)) {
                 await createHandoffTab(job);
             }
+        }
+        for (const job of response.songlists || []) {
+            try { await checkSonglist(job); }
+            catch { console.warn("[Timeline SOP] attachment check failed"); }
         }
     } catch (error) {
         console.warn(`[Timeline SOP] pending-job scan failed code=${error.code || "network_error"}`);

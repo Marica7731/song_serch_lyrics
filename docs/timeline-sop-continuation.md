@@ -44,6 +44,8 @@ py -3.11 scripts/timeline_number_sop.py --inspect-run 'G:\codex-work\song_serch_
 
 ### ASR → 私库提示词 → GPT
 
+- 网页补取直接在浏览器打开原会话，运行 `py -3.11 -X utf8 scripts/timeline_songlist_download.py "<run-root>" --recover`。它按原提交回执和完整运行编号在 5 分钟内补取，仅处理新下载，已验收副本不会覆盖。扩展更新前已打开的标签需刷新。原会话关闭、仍在生成、无附件、多个匹配及已点击分别记作 `tab_missing`、`generating`、`no_attachment`、`ambiguous`、`clicked`。收件终态见 `status`，失败时查 `next_action`。网页明确未生成附件时保留 `attachment_unavailable`，不再点击。退出中断后可沿用原点击记录继续检查，不重复执行生产动作。
+
 - 附件接收与提交分开核对。`--inspect-run` 的 `gpt_songlist_receipt` 来自同目录 `chatgpt_songlist_receipt.json`。原件已下载但接收进程中断时，可执行 `py -3.11 -X utf8 scripts/timeline_songlist_download.py "<run-root>" --once` 只复查原提交时间窗内的下载文件，不重发。状态 `ambiguous` 时需核对同源的多份文件，不能按最新文件猜测。
 - 续跑保留 `asr_work` 中的分曲 SRT、合并歌词和运行目录中的 ALE/EDL。跨运行缓存统计见 `distributed_asr_run.json` 的 `timeline_srt_cache`。同一段音频在时间线重新排序后可复用相对时间码，必须使用新一轮 ALE/EDL 还原原片位置。
 

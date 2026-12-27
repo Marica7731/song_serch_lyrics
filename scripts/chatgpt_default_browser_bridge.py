@@ -16,6 +16,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+if __package__:
+    from . import timeline_songlist_download as songlists
+else:
+    import timeline_songlist_download as songlists
+
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
@@ -454,6 +459,7 @@ class JobBroker:
                 "status": "healthy",
                 "checked_at": checked_at,
                 "extension_connected": extension_connected,
+                "songlist_download": True,
                 "extension_last_seen_at": (
                     datetime.fromtimestamp(self._extension_seen_wall_at, timezone.utc).isoformat()
                     if self._extension_seen_wall_at is not None
@@ -1232,6 +1238,13 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     **({"extension_version": extension_version} if extension_version else {}),
                 }
             )
+            if extension_version and tuple(map(int, extension_version.split("."))) >= (1, 6, 1):
+                try:
+                    pending = songlists.pending_downloads()
+                    if pending:
+                        result["songlists"] = pending
+                except OSError:
+                    pass  # Attachment collection must not consume a pending send or tab request.
             self._write_json(200, result, origin=origin)
             return
         if path.startswith("/tabs/prepare/"):
@@ -1339,6 +1352,14 @@ class BridgeRequestHandler(BaseHTTPRequestHandler):
                     error_code = "handoff_timeout"
                 result = BROKER.timeout_job(job_id, error_code=error_code)
                 self._write_json(200, result)
+                return
+
+            if path == "/extension/songlist-progress":
+                origin = self._extension_origin()
+                payload = self._read_json(2048)
+                if not isinstance(payload, dict):
+                    raise BridgeError("Invalid songlist progress")
+                self._write_json(200, songlists.browser_progress(payload), origin=origin)
                 return
 
             if path == "/extension/answer":

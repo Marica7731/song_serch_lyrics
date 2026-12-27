@@ -49,19 +49,31 @@ assert.equal(readFinalAssistantAnswer(null), "");
 
 console.log("extension answer capture selectors and opt-in forwarding passed");
 
-const { songlistControl } = require("./chatgpt_default_browser_extension/answer_capture.js");
+const { songlistTarget } = require("./chatgpt_default_browser_extension/answer_capture.js");
+const songlistControl = (doc, job) => songlistTarget(doc, job).control || null;
 const file = "songlist_vtuber_group01_merged.md";
 const job = {
     timeline_number: 84,
-    message: "请读取以下私有 GitHub raw 链接，完成 Timeline 84 的搜歌与歌单整理。下载歌单 " + file + "\n",
+    run_id: "example_Timeline84_123",
+    message: "请读取以下私有 GitHub raw 链接，完成 Timeline 84 的搜歌与歌单整理。\n/example_Timeline84_123/",
 };
-const user = { textContent: job.message, compareDocumentPosition: () => 4 };
+const user = { textContent: job.message, compareDocumentPosition: () => 4, querySelectorAll: () => [] };
 const link = href => ({ textContent: file, getAttribute: name => name === "href" ? href : null });
 const attachment = link("sandbox:/mnt/data/" + file);
 let controls = [attachment];
+let cards = [];
 const page = {
-    querySelectorAll: selector => selector.includes("'user'") ? [user] : [{ querySelectorAll: () => controls }],
+    querySelectorAll: selector => selector.includes(".rich-text-user-turn") ? [user] :
+        selector === "button[aria-label]" ? cards : [{ textContent: file, querySelectorAll: () => controls }],
 };
+const card = { getAttribute: name => name === "aria-label" ? "下载文件" : null,
+    parentElement: { parentElement: { textContent: "  " + file } } };
+cards = [card];
+assert.equal(songlistControl(page, job), card);
+assert.equal(songlistControl(page, { ...job, run_id: "another_run" }), null);
+cards = [card, card];
+assert.equal(songlistTarget(page, job).status, "ambiguous");
+cards = [];
 assert.equal(songlistControl(page, job), attachment);
 assert.equal(songlistControl(page, { ...job, capture_answer: true }), null);
 assert.equal(songlistControl(page, { ...job, timeline_number: 85 }), null);

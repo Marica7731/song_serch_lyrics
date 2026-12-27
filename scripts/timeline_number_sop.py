@@ -3277,7 +3277,8 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
         "gpt_send_receipt": send,
         "gpt_songlist_receipt": receipt_summary(
             "chatgpt_songlist_receipt.json",
-            ("status", "job_id", "updated_at", "file", "bytes", "sha256", "error", "review_required"),
+            ("status", "job_id", "updated_at", "file", "bytes", "sha256", "error", "review_required",
+             "browser_status", "download_attempt", "deadline", "rejected", "recovery", "next_action", "recovery_command"),
         ),
         "gpt_resume_allowed": gpt_resume_allowed,
         "biliup_imports": imports,

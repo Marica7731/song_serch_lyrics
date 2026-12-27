@@ -98,3 +98,72 @@ def test_download_rejects_ambiguous_or_unsubmitted_results(run):
     with pytest.raises(ValueError):
         collector.collect(run, run, once=True)
     assert not (run / collector.OUTPUT).exists()
+
+
+def test_extension_claim_is_single_use_and_expires(tmp_path, monkeypatch):
+    monkeypatch.setattr(collector, "REQUESTS", tmp_path)
+    entry = {"job_id": "abc", "run_id": "test", "timeline_number": 84,
+             "attempt": "attempt1", "deadline": time.time() + 60}
+    collector.write_request(entry)
+    assert len(collector.pending_downloads()) == 1
+    assert not collector.browser_progress(dict(entry, status="ready", attempt="stale"))["click"]
+    assert not collector.browser_progress(dict(entry, status="tab_missing"))["click"]
+    assert collector.browser_progress(dict(entry, status="ready"))["click"]
+    assert not collector.browser_progress(dict(entry, status="ready"))["click"]
+    assert not collector.browser_progress(dict(entry, status="clicked"))["click"]
+    assert collector.pending_downloads() == []
+    collector.write_request(dict(entry, deadline=1))
+    assert collector.pending_downloads() == []
+    assert not collector.browser_progress(dict(entry, status="ready"))["click"]
+
+
+def test_missing_download_retries_once_without_resending(run, monkeypatch):
+    monkeypatch.setattr(collector, "REQUESTS", run / "requests")
+    monkeypatch.setattr(collector, "CLICK_WAIT", 0)
+    receipt = run / "chatgpt_send_receipt.json"
+    job = json.loads(receipt.read_bytes())
+    job["timeline_number"] = 83
+    receipt.write_text(json.dumps(job))
+    attempts = set()
+
+    def advance(_seconds):
+        assert len(attempts) < 2
+        item, = collector.pending_downloads()
+        assert collector.browser_progress(dict(item, status="ready"))["click"]
+        collector.browser_progress(dict(item, status="clicked"))
+        attempts.add(item["attempt"])
+
+    monkeypatch.setattr(collector.time, "sleep", advance)
+    assert not collector.collect(run, run, recover=True)
+    assert len(attempts) == 2 and not collector.pending_downloads()
+    assert json.loads((run / collector.RECEIPT).read_bytes())["status"] == "download_missing"
+    assert json.loads(receipt.read_bytes()) == job
+
+
+def test_unavailable_attachment_is_reported_without_click_or_resend(run, monkeypatch):
+    monkeypatch.setattr(collector, "REQUESTS", run / "requests")
+    receipt = run / "chatgpt_send_receipt.json"
+    job = dict(json.loads(receipt.read_bytes()), timeline_number=84)
+    receipt.write_text(json.dumps(job))
+
+    def unavailable(_seconds):
+        item, = collector.pending_downloads()
+        assert not collector.browser_progress(dict(item, status="unavailable"))["click"]
+
+    monkeypatch.setattr(collector.time, "sleep", unavailable)
+    assert not collector.collect(run, run)
+    result = json.loads((run / collector.RECEIPT).read_bytes())
+    assert result["status"] == "attachment_unavailable" and result["next_action"]
+    assert not collector.pending_downloads()
+    assert json.loads(receipt.read_bytes()) == job
+
+
+def test_launch_only_after_submitted_and_once_per_live_collector(run, monkeypatch):
+    monkeypatch.setattr(collector, "RUNS", run.parent)
+    starts = []
+    monkeypatch.setattr(collector.subprocess, "Popen", lambda *args, **kw: starts.append(args))
+    collector.launch(run)
+    collector.launch(run)
+    assert len(starts) == 1
+    assert starts[0][0][-1] == str(run.resolve())
+    assert json.loads((run / collector.RECEIPT).read_bytes())["status"] == "starting"

@@ -3454,7 +3454,7 @@ def test_default_browser_extension_uses_background_tabs_and_submission_receipts(
     }
     assert manifest["content_scripts"][0]["matches"] == ["https://chatgpt.com/*"]
     assert manifest["content_scripts"][0]["js"] == ["answer_capture.js", "content.js"]
-    assert manifest["version"] == "1.6.0"
+    assert manifest["version"] == "1.6.1"
     assert set(manifest["permissions"]) == {"alarms", "storage", "tabs", "webRequest"}
     assert "cookies" not in background.lower()
     assert "composerText(composer)" in content
