@@ -51,6 +51,26 @@ def _get_render_job_status(project: Any, job_id: str) -> dict[str, Any]:
     return status if isinstance(status, dict) else {}
 
 
+def _timeline_job_status(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    """A later Ready range must not mask the active range in the timeline receipt."""
+    pending = None
+    active = None
+    for job in jobs:
+        status = job["status"]
+        name = str(status.get("JobStatus") or "").lower().replace("_", " ")
+        if name in {"failed", "cancelled", "canceled"}:
+            return status
+        if name in {"complete", "completed", "render complete"}:
+            continue
+        if "render" in name or "progress" in name:
+            active = status
+        elif pending is None:
+            pending = status
+    if active is not None:
+        return active
+    return pending if pending is not None else jobs[-1]["status"]
+
+
 def _read_observed_render_status(
     project: Any, job_id: str, *, dvr: Any, project_name: str
 ) -> tuple[Any, dict[str, Any], bool]:
@@ -1589,10 +1609,11 @@ def _run(plan_path: Path, render_output_root: Path, state_path: Path) -> int:
                 if reattached:
                     _event(state_path, timeline_number=number, state="reattached", detail=f"same job {job_id}; no render restarted")
                 status_name = str(status.get("JobStatus") or "")
-                timeline_state["render_job_status"] = status
                 render_job_index = int(item.get("render_job_index") or 0)
                 timeline_state["render_jobs"][render_job_index]["status"] = status
-                timeline_state["render_progress"] = status.get("CompletionPercentage")
+                summary = _timeline_job_status(timeline_state["render_jobs"])
+                timeline_state["render_job_status"] = summary
+                timeline_state["render_progress"] = summary.get("CompletionPercentage")
                 output_progress = _render_output_progress(timeline_state)
                 timeline_state["render_output_progress"] = output_progress
                 if status_name.lower() in {"complete", "completed", "render complete"}:

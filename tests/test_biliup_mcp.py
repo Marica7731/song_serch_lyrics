@@ -26,7 +26,9 @@ class _Response:
 class BiliupMcpClientTests(unittest.TestCase):
     def test_default_tool_timeout_matches_bounded_app_mcp_deadline(self):
         self.assertEqual(BiliupMcpClient("test-token")._timeout, 60.0)
-        with patch.dict("os.environ", {"APPDATA": r"C:\\biliup-test"}):
+        # Restoring all of os.environ drops empty Git config values on Windows.
+        with patch("app.biliup_mcp.os") as mock_os:
+            mock_os.environ = {"APPDATA": r"C:\\biliup-test"}
             with patch("app.biliup_mcp.Path.read_text", return_value="test-token"):
                 self.assertEqual(BiliupMcpClient.from_default_config()._timeout, 60.0)
 

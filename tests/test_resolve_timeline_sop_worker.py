@@ -11,6 +11,26 @@ from scripts.resolve_timeline_sop_worker import (
 )
 
 
+def test_timeline_status_tracks_active_recovery_range_until_all_complete():
+    done = {"JobStatus": "Complete", "CompletionPercentage": 100}
+    active = {"JobStatus": "Rendering", "CompletionPercentage": 39}
+    ready = {"JobStatus": "Ready", "CompletionPercentage": 0}
+    failed = {"JobStatus": "Failed", "CompletionPercentage": 29}
+    pick = resolve_timeline_sop_batch_worker._timeline_job_status
+    jobs = [{"status": s} for s in (done, active, ready, ready)]
+    assert pick(jobs) == active
+    jobs[1]["status"] = done
+    assert pick(jobs) == ready
+    jobs[2]["status"] = failed
+    jobs[3]["status"] = active
+    assert pick(jobs) == failed
+    jobs[2]["status"] = done
+    assert pick(jobs) == active
+    jobs[3]["status"] = done
+    assert pick(jobs) == done
+    assert pick([{"status": active}]) == active
+
+
 def test_fresh_resolve_status_clears_stale_observer_errors():
     receipt = {
         "render_state": "timed_out",
