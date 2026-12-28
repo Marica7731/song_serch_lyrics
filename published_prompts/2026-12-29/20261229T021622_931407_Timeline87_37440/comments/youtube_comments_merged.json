@@ -1,0 +1,236 @@
+{
+  "schema": "youtube-comments-batch/v1",
+  "sources": [
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "Ve5J5zTJHks",
+      "source_url": "https://www.youtube.com/watch?v=Ve5J5zTJHks",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-28T18:42:30.032946+00:00",
+      "comment_count": 7,
+      "comments": [
+        {
+          "text": "02:46:40 清楚スリーコンボ\n03:15:25 ゲッニャン"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_pl1:\nいつも美しい歌声を届けていただき、ありがとうございます:_wing1::_lovetan:\n\nヘッドホンが変わった時も劇的に変化 (スッキリ✨キラキラ✨) しましたが、マイクが変わったことでより一層なれたんさんの歌声の魅力が解放💥されましたね:_goat:\n絶対に良くなると確信していましたが、何よりもご自身が好みの音、遊ぶのが楽しかったと言っていただけたのが嬉しいです:_teetan:\n以前のマイクよりも広い帯域の音を拾えるようになって✨キラキラ✨しつつも芯があって暖かい音💖になった印象で、優しい歌声も、力強い歌声も、なれたんさんの歌声の魅力が皆さんへ以前よりもしっかり伝わるようになったと思います:_8888:"
+        },
+        {
+          "text": "12月20日の配信で愛のかたまりを歌ってて歌声と歌唱力が素敵だなと思いそこから登録して視聴させてもらってます✨歌の途中にたまに出るかわいさやリスナーを刺してきたりするユーモアも良き！マイクもクリアになってて良き！そしてピンクはJUSTICE！w"
+        },
+        {
+          "text": "Newマイク初配信おつかれさま～\n安いスピーカーで配信聞いてたときには「ちょっとクリアになったかな？」って思うくらいだったけど、久しぶりに有線イヤホン取り出して過去のアーカイブと聴き比べてみたら明らかにクリアになってた:_emtan:　いいヘッドホン欲しいかも・・・　あと、いいもの使ってる人が口を揃えて「柔らかい、丸い」と言っているのが「いい環境はもっと違うのか？」って感じで手を出すのがちょっと怖い:_waitan::_waitan:"
+        },
+        {
+          "text": "お疲れ様でした～良いお年を！"
+        },
+        {
+          "text": ":_offu::_narae::_tan::_tan::_lovetan::_ndndtan::_zzztan:"
+        },
+        {
+          "text": ":_lovetan::_lovetan::_lovetan::_lovetan::_lovetan:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "OZMzfiwKucs",
+      "source_url": "https://www.youtube.com/watch?v=OZMzfiwKucs&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 5,
+      "comments": [
+        {
+          "text": "TS\r\n声入り 0:00:21\r\n\r\n0:06:07 glow / keeno\r\n0:12:46 アイロニ / すこっぷ\r\n0:21:03 心拍数# 0822 / 蝶々P\r\n0:28:02 シエレトワール / 蝶々P\r\n0:34:13 カワキヲアメク / 美波\r\n0:41:49 瞬き / back number\r\n0:50:07 W/X/Y / Tani Yuuki\r\n0:58:03 orion / 米津玄師\r\n1:07:53 雪国 / ヨルシカ [サビのみ]\r\n1:12:51 明日への手紙 / 手嶌葵\r\n1:29:03 あなたの夜が明けるまで / 傘村トータ\r\n\r\n1:43:05 終わりの挨拶"
+        },
+        {
+          "text": "弾き語り歌枠おつななし〜\nバラードたくさん聞けてぐっすり眠れそうです💤\n家族の話もめっちゃ面白くて楽しかったなぁww\nりっちゃんの声を聞けるだけで物凄く嬉しいんだ…！\n歌もお話も聞けて本当に幸せでした！\n今日も素敵な時間をありがとう！\nまた30日に会おうね👋"
+        },
+        {
+          "text": "おつななし～！\nしっとりとバラード曲の弾き語りでとても心地よかった！今日は気持ちよく眠れそう😴\n雑談でも色々話せて楽しかった！！\n30日の今年の配信納めも楽しみにしてるね！\n今日もほんとにネ申がとう！"
+        },
+        {
+          "text": "りっちゃん、今日も最高でした\n\nところであの、あれ?とは思ってたんだけど、これorionかも 58:03"
+        },
+        {
+          "text": "ほまにそうで。ななしとりっかが違う世界線にいたわ"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "MoW_miZ1axc",
+      "source_url": "https://www.youtube.com/watch?v=MoW_miZ1axc",
+      "comment_fetch_status": "complete",
+      "comment_fetch_completed_at": "2026-12-28T18:42:33.964818+00:00",
+      "comment_count": 2,
+      "comments": [
+        {
+          "text": "おつかな～良いお年を！"
+        },
+        {
+          "text": "おつ:_語尾かなえ::_chokii:"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "f9TnPbbFkBY",
+      "source_url": "https://www.youtube.com/watch?v=f9TnPbbFkBY&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 20,
+      "comments": [
+        {
+          "text": "Thanks for the long singing stream and congratulations on 40,000 subscribers!"
+        },
+        {
+          "text": "ほんっとに4万人おめでとう！！、終盤で勢いまして無事達成して沢山大事なこと話してくれて嬉しかった、あなたがあなた自身が沢山の言葉をかけてくれた2年半だから自分も夢を持てて、前を向く勇気をくれた。\n何かに挑む事をあなたから沢山教わった、信じてくれてありがと、あなたが進みたい道にこれからも幸がありますように:_otsugyura::_psy1:"
+        },
+        {
+          "text": ":_otsugyura:\n4万人おめでとう🎉\nランニング歌枠楽しみ:_psy2:"
+        },
+        {
+          "text": "Thanks for streaming Medachi ! 40k sub congratulation, you\"re so hard today, take a rest🩷🩷🩷🩷🩷🩷🩷🩷"
+        },
+        {
+          "text": "お疲れ様❤"
+        },
+        {
+          "text": "かっこよかったよ！！！！おめでとう！！！！！！"
+        },
+        {
+          "text": "4万達成おめでとうございます。お疲れ様でした"
+        },
+        {
+          "text": "00:00:00 START\r\n00:24:15 01. キラーチューン／東京事変 \r\n00:30:34 02. 黒毛和牛上塩タン焼680円／大塚愛\r\n00:35:37 03. イケナイ太陽／ORANGE RANGE\n00:43:43 04. サウダージ／ポルノグラフィティ\r\n00:47:27 05. 強風オールバック／ゆこぴ\r\n00:49:54 06. ドレミファロンド／40mP\r\n00:53:50 07. 1925／冨田悠斗（とみー／T-POCKET）\r\n00:59:33 08. シザーハンズ／Nem\r\n01:04:10 09. 結ンデ開イテ羅刹ト骸／ハチ\r\n01:08:46 10. ワールドイズマイン／ryo（supercell）\r\n01:24:40 11. 白い雪のプリンセスは／のぼる↑\r\n01:29:29 12. 深海少女／ゆうゆ\r\n01:37:59 13. 貴方の恋人になりたい／チョーキューメイ\r\n01:42:00 14. ray／BUMP OF CHICKEN\r\n01:47:13 15. セプテンバーさん／RADWIMPS\r\n01:55:52 16. 明日も／SHISHAMO\r\n02:10:43 17. ノーダウト／Official髭男dism\r\n02:14:06 18. Pretender／Official髭男dism\r\n02:24:13 19. アゲハ蝶／ポルノグラフィティ\r\n02:29:12 20. 砂の惑星／ハチ\r\n02:33:21 21. 天体観測／BUMP OF CHICKEN\r\n02:39:09 22. ハッピーシンセサイザ／EasyPop\r\n02:46:06 23. トウキョウ・シャンディ・ランデヴ／MAISONdes\r\n02:50:23 24. ちゅ、多様性。／ano\r\n02:56:41 25. 丸の内サディスティック／椎名林檎\r\n03:00:42 26. 長く短い祭／椎名林檎\r\n03:05:04 27. 革命道中 - On The Way／アイナ・ジ・エンド\r\n03:08:28 28. 星座になれたら／結束バンド\r\n03:15:42 29. 卒業写真／荒井由実\r\n03:19:51 30. 天城越え／石川さゆり\r\n03:26:44 31. チェリー／スピッツ\r\n03:31:48 32. さくらんぼ／大塚愛\r\n03:36:10 33. CHE.R.RY／YUI\r\n03:43:34 34. くちばしにチェリー／EGO−WRAPPIN'\r\n03:50:00 35. 染脳／MEDA\r\n03:59:04 36. 有心論／RADWIMPS\r\n04:03:34 37. 僕が死のうと思ったのは／中島美嘉\r\n04:11:36 38. 明日への手紙／手嶌葵\r\n04:16:45 39. 点描の唄／Mrs. GREEN APPLE\r\n04:21:57 40. ひまわりの約束／秦基博\r\n04:29:58 41. ハナミズキ／一青窈\r\n04:35:26 42. 宙船／中島みゆき\r\n04:42:20 43. 怪獣の花唄／Vaundy\r\n04:46:10 44. 花に亡霊／ヨルシカ\r\n04:50:25 45. 晴る／ヨルシカ\r\n04:58:37 46. 糸／中島みゆき\r\n05:04:29 47. 変わらないもの／奥華子\r\n05:10:18 48. Id−Entity／MEDA\r\n05:19:03 49. SUMMER SONG／YUI\r\n05:25:46 50. rain stops,good−bye／におP\r\n05:31:18 51. 奏／スキマスイッチ\r\n05:39:08 52. 愛をこめて花束を／Superfly\r\n05:46:30 53. 世界に一つだけの花／SMAP\r\n05:52:27 54. 世界はそれを愛と呼ぶんだぜ／サンボマスター\r\n05:58:17 55. 青いベンチ／サスケ\r\n06:02:32 56. 粉雪／レミオロメン\r\n06:14:24 57. 月のワルツ／諫山実生\r\n06:22:29 58. 君をのせて／井上あずみ\r\n06:26:59 59. もののけ姫／米良美一\r\n06:32:24 60. 風になる／つじあやの\r\n06:37:35 61. カントリー・ロード／本名陽子\r\n06:42:24 62. ROLLBACK／MEDA\r\n06:48:10 63. ドライフラワー／優里\r\n06:52:59 64. たばこ／コレサワ\r\n07:00:54 65. 晩餐歌／tuki.\r\n07:04:33 66. 夜もすがら君想ふ／TOKOTOKO（西沢さんP）\r\n07:09:00 67. Hacking to the Gate／いとうかなこ\r\n07:13:24 68. 青と夏／Mrs. GREEN APPLE\r\n07:17:57 69. Subtitle／Official髭男dism\r\n07:24:18 70. 空色デイズ／中川翔子\r\n07:29:01 71. 星間飛行／ランカ・リー＝中島愛\r\n07:33:06 72. ライオン／May'n/中島愛\r\n07:38:12 73. 千本桜／黒うさPい\r\n07:42:51 74. からくりピエロ／40mP\r\n07:47:12 75. 群青／YOASOBI\r\n07:52:16 76. 新時代／Ado\r\n07:56:12 77. Stellar Stellar／星街すいせい\r\n08:01:15 78. おやすみ鳴き声、さよなら歌姫／クリープハイプ\r\n08:05:25 79. ケセラセラ／Mrs. GREEN APPLE\r\n08:10:02 80. 覚醒.exe／MEDA\r\n08:22:12 81. Soranji／Mrs. GREEN APPLE\r\n08:29:07 82. Jupiter／平原綾香\r\n08:34:56 83. 春よ、来い。／松任谷由実\r\n08:40:01 84. やさしさに包まれたなら／荒井由実\r\n08:43:45 85. 炉心融解／iroha（sasaki）\r\n08:52:58 86. 散花／MEDA\r\n08:57:43 87. メランコリック／Junky\r\n09:01:23 88. 傷と瘡蓋／MEDA\r\n09:08:26 89. ピースサイン／米津玄師\r\n09:12:41 90. God knows...／涼宮ハルヒ（平野綾）\r\n09:17:22 91. 僕はロックを聴かない／あいみょん\r\n09:21:34 92. 美しい鰭／スピッツ\r\n09:25:18 93. ミカヅキ／さユり\r\n09:29:13 4万人達成\r\n09:42:47 94. CHEMISTREAM／MEDA\r\n09:47:45 2026総括〜エンディングトーク"
+        },
+        {
+          "text": "おつギュラ！\n4万人おめでとう！🎉"
+        },
+        {
+          "text": "Otsu Medachi! Congrats 40k 🎉🎉"
+        },
+        {
+          "text": "４万人おめでとう！！"
+        },
+        {
+          "text": "4万人達成おめでとうございます！:face-red-heart-shape:"
+        },
+        {
+          "text": "めだち年内に4万人達成おめでとうございます！！よかった:_washoi:\n\n耐久お疲れ様でした！ゆっくり休んでね:_love:"
+        },
+        {
+          "text": "4万人達成おめでとう！\n掲げた目標を今回も達成していて凄すぎる！:_applause:"
+        },
+        {
+          "text": "おつギュラー！\n4万人達成おめでとう！\nめだちなら絶対達成できるって信じてたよ！"
+        },
+        {
+          "text": "達成おめでとうございます！\n長時間お疲れ様でした！"
+        },
+        {
+          "text": "4万人おめでとうございます～！"
+        },
+        {
+          "text": "4万人達成！おめでとうございます！！！！\nこれからもめだちの羽交い締めは止まらない！！"
+        },
+        {
+          "text": "4万人達成おめでとう！:_applause::_applause:"
+        },
+        {
+          "text": "長時間配信歌枠お疲れ様でした、チャンネル登録４万おめでとうございます🎉\nおつギュラ～"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "DaX35WyqE7Q",
+      "source_url": "https://www.youtube.com/watch?v=DaX35WyqE7Q&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 12,
+      "comments": [
+        {
+          "text": "歌枠、おつのん！\nいっぱいお歌をありがとうございます！"
+        },
+        {
+          "text": "歌枠おつのん！\nたくさん聞けて、しかも最後はオリ曲も聞けてうれしかったです✨ハノンちゃんの歌声は本当に魅力的ですね！！"
+        },
+        {
+          "text": "アイドル歌枠お疲れ様！！\nこの豪華絢爛なセトリに割って入っても堂々主張しているパレプロ楽曲達が本日のハイライトでした！\nずっと楽しかったよ～～～！ありがとう！！！"
+        },
+        {
+          "text": "歌枠お疲れ様でしたー！いやーセトリよすぎだしやっぱりハノンちゃんのオリ曲3つどれも良すぎますね！\n楽しかったーーーーーーーーーーーーー！！！！"
+        },
+        {
+          "text": "歌枠おつのん！\n今日とてもいいセトリだった！2026年総決算という感じでいい1年だったというのを改めて感じた！\nありがとう！2027年の歌枠も楽しみにしてます！"
+        },
+        {
+          "text": "良い歌声"
+        },
+        {
+          "text": "🎀🎶 Today's Set List 🎀🎶\r\n0:00:00 OP\r\n0:02:24 はのはー\r\n\r\n0:07:47；0:11:51 START!! True dreams / Liella!\r\n0:13:39；0:18:02 Over Over / 澁谷かのん\r\n0:22:00；0:25:28 Clash of Colors / 横山奈緒、真壁瑞希、萩原雪歩、永吉昴\r\n0:27:46；0:32:00 Proof / DOLLCHESTRA\r\n0:35:41；0:38:55 KoiKyun！ / イルミネーションスターズ\r\n0:39:10；0:43:26 全方位キュン♡ / みらくらぱーく！\r\n0:45:00；0:48:40 素顔のピクセル / スリーズブーケ\r\n0:48:55；0:52:59 眩耀夜行 / スリーズブーケ\r\n0:54:37；0:58:51 ミツバチ / Le☆S☆Ca\r\n0:59:41；1:04:32 タチアガレ! / Wake Up, Girls!\r\n1:07:16；1:11:40 サイレントマジョリティー / 櫻坂46\r\n1:12:11；1:17:07 二人セゾン / 櫻坂46\r\n1:18:56；1:23:38 世界には愛しかない / 櫻坂46\r\n1:29:47；1:34:56 感情電車 / 私立恵比寿中学\r\n1:48:24；1:52:06 ミズイロノオト / 香鳴ハノン\r\n1:54:33；1:58:51 夢結いレター / 香鳴ハノン\r\n2:05:30；2:09:06 凸凹デコダイアリー / 香鳴ハノン\r\n2:15:47；2:20:30 アナログハート / Alt!!\r\n2:22:52；2:26:40 青春の現在地 / Palette Project\r\n2:30:56；2:35:25 君と歌いたい歌がある / Palette Project\r\n\r\n2:43:28 スパチャ読み\r\n3:09:32 エンドカード"
+        },
+        {
+          "text": "歌枠おつのんでした！\nどの曲もとっても素敵だった！\nハノンちゃんのソロ曲にパレプロ曲も聴けて嬉しかったです！"
+        },
+        {
+          "text": "おつのん～\nめっちゃ楽しい歌枠だった！\nオリ曲いっぱいさいこー！"
+        },
+        {
+          "text": "おつのん！\nめっちゃ楽しかったぁ～！"
+        },
+        {
+          "text": "歌枠おつのん！\nどの曲も良かった！\n眩耀夜行の力強い高音:_ハノンちゃんすき:\nハノンちゃんのソロオリ曲とパレプロのオリ曲も:_ハノンちゃんすき:"
+        },
+        {
+          "text": "0:02:15 はのは〜！\n\n0:07:48 01. START!! True dreams by Liella!\n0:13:39 02. Over Over by 澁谷かのん(CV․伊達さゆり)\n0:22:00 03. Clash of Colors by 横山奈緒(渡部優衣)、真壁瑞希(阿部里果)、萩原雪歩(浅倉杏美)、永吉昴(斉藤佑圭)\n0:27:47 04. Proof by DOLLCHESTRA\n0:35:41 05. KoiKyun! by イルミネーションスターズ\n\n0:39:10 06. 全方位キュン by みらくらぱーく!\n0:45:00 07. 素顔のピクセル by スリーズブーケ\n0:48:55 08. 眩耀夜行 by スリーズブーケ\n0:54:37 09. ミツバチ by Le☆S☆Ca\n0:59:41 10. タチアガレ! by Wake Up，Girls!\n\n1:07:16 11. サイレントマジョリティー by 欅坂46\n1:12:12 12. 二人セゾン by 欅坂46\n1:18:57 13. 世界には愛しかない by 欅坂46\n1:29:48 14. 感情電車 by 私立恵比寿中学\n1:48:23 15. ミズイロノオト by 香鳴ハノン\n\n1:54:34 16. 夢結いレター by 香鳴ハノン\n2:05:30 17. 凸凹デコダイアリー by 香鳴ハノン\n2:15:47 18. アナログハート by Alt!!\n2:22:51 19. 青春の現在地 by Palette Project\n2:30:56 20. 君と歌いたい歌がある by Palette Project\n\n2:43:28 スパチャ読み\n3:09:00 はのは〜！\n3:09:29 END / Cパート"
+        }
+      ]
+    },
+    {
+      "schema": "youtube-comments/v1",
+      "video_id": "DrCIVCrkJaQ",
+      "source_url": "https://www.youtube.com/watch?v=DrCIVCrkJaQ&hl=ja&persist_hl=1",
+      "comment_fetch_status": "unverified",
+      "comment_fetch_completed_at": "",
+      "comment_count": 11,
+      "comments": [
+        {
+          "text": "✨💐------------ Timestamps ------------💐✨\n\n00:00      OP\n01:47      ご挨拶\n\n07:36      01.  すずめ (Suzume) // RADWIMPS\n16:56      02.  ハロ/ハワユ (Hello/How are you) // ナノウ (Nanou)\n22:42      03.  深海のリトルクライ (Little Cry of The Abyss) // sasakure .UK\n31:39      04.  星月夜 (Hoshidukiyo) // 由薫 (YU-KA)\n40:59      05.  ベテルギウス (Betelgeuse) // 優里 (Yuuri)\n\n45:32      06.  ドライフラワー (Dried Flower) // 優里 (Yuuri)\n55:19      07.  テロメアの産声 (Telomere no Ubugoe) // Heavenz\n1:03:42   08.  またねがあれば (Goodbye for Good) // 澤田 空海理 (Sori Sawada)\n1:12:44   09.  朝を呑む (To Take in the Morning) // バルーン (Balloon)\n1:20:11   10.  フクロウ~フクロウが知らせる客が来たと~ (The Owl - The Owl Tells That We Have Uninvited Guests) // KOKIA\n\n1:25:25   11.  しずかだなあ (Shizukadanaa) // 手嶌葵 (Aoi Teshima)\n1:33:58   12.  ノーチラス (Nautilus) // ヨルシカ (Yorushika)\n1:41:04   13.  HEAVEN // はりーP (HarryP)\n1:50:19   14.  YELL // いきものがかり (Ikimonogakari)\n1:56:20   15.  がらくだ (Garakuta JUNK) // 米津玄師 (Kenshi Yonezu)\n\n2:03:34   16.  忘れてください (Forget it) // ヨルシカ (Yorushika)\n2:07:32   17.  第一夜 (The First Night) // ヨルシカ (Yorushika)\n2:18:05   18.  晩餐歌 (Bansanka) // tuki.\n2:22:31   19.  夜明けと蛍 (Dawn and Firefly) // ナブナ (n-buna)\n\n2:32:14   ED\n\n💐===== Announcement =====💐\n\nThe new song is out now on YouTube!\n青滲のミラージュ / タカハシヒビキ × Figaro【 Official MV 】\nhttps://youtu.be/Ix5F8jnttxo\n\nStream or download it on the platforms below:\nhttps://big-up.style/aBAuqZP4vN\n\nFigaro's goods are being sold on Booth.\nGo check them out!\nhttps://figaro9pot.booth.pm/\n\n💐=======================💐\n\nTimestamps made with help from people at the fan discord server [Fisuke Chillax Cafe] .  Join us there!\nhttps://discord.gg/ysVQxnwGEk"
+        },
+        {
+          "text": "今年最後のすやラジありがとうございました\nとても心地良くてぐっすり眠れました！"
+        },
+        {
+          "text": "聴きながら横になっていたらいつの間にか寝ていました…\n素敵な歌声をありがとうございました！"
+        },
+        {
+          "text": "お疲れ様でした\n今年も、聴けて良かったと毎回思えるすやラジの時間をたくさんありがとうございました\nどんな夜でも暖かさをくれるこの時間にいつも癒されて、どこか救われています:_zzz:\n今夜も本当に綺麗でした！"
+        },
+        {
+          "text": "睡眠導入歌枠お疲れ様でした～💐🌙\n今夜も素敵な歌声をありがとうございます！✨"
+        },
+        {
+          "text": "Thanks for the karaoke figaro"
+        },
+        {
+          "text": "今夜の配信ありがとうございました、お疲れ様でした おやすみなさい"
+        },
+        {
+          "text": ":_otsu::_suyasuya::_nemumi::_suyasuya::_zzz:"
+        },
+        {
+          "text": "睡眠導入歌枠お疲れ様でした\n今年の毎日曜日がFigaroのお陰で幸せでした！！！\nいつもありがとうございます！！\nまた今年最後までよろしくお願いします！！！"
+        },
+        {
+          "text": "今年もセットリストのお手伝いをしてくれて本当にありがとう🥰✨"
+        },
+        {
+          "text": "ty"
+        }
+      ]
+    }
+  ]
+}
