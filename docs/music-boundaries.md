@@ -15,3 +15,11 @@ DOpus 的 ASR时间戳批量识别和单 BV 共用 `build_songlist`。生成新�
 使用按钮的 Python 3.11 环境，需有支持 CUDA 的 PyTorch、onnx、NumPy 和 SciPy。以 PyTorch CUDA 执行固定模型，无需更换 ONNX Runtime。默认模型路径为 `G:\codex-work\asr_candidate_bench\models\keras_speech_music_cnn.onnx`，可用 `SONG_BOUNDARY_MODEL` 指定已有文件。
 
 模型来自 [OneClickSegmenter-CUDA 的 ONNX 导出](https://github.com/4O4NtFd/OneClickSegmenter-CUDA/tree/main/models)，原模型为 [inaSpeechSegmenter](https://github.com/ina-foss/inaSpeechSegmenter) 的 SpeechMusic CNN，Copyright (c) 2018 Ina (David Doukhan)，MIT。权重不随仓库发布。加载前校验 SHA-256 为 `2c583f765a5d8b084baa4df7d499ec14519a541cfca860fabb00de883c306031`。
+
+## 可选独立对照：CED-mini + 立体声 Mid/Side 排查漏歌与前奏
+
+针对 4 场约 6 小时 16 分钟歌枠的实测表明，独立运行的 `CED-mini` + 双声道 Mid/Side 分段（MIT 来源 `eXl5eQ/youtube-song-segmenter`，已移植到 `G:\codex-work\auto_karaoke_clip_sop\scripts\blind_segmenter.py`）耗时约 159 秒，适合作为现有 **Whisper-JA 760M + GPT 盲测定稿 + SpeechMusic CNN 校准** 的**只读对照工具**：
+
+- 入口模块：`app/songfind/ced_cross_check.py`（单元测试：`tests/test_ced_cross_check.py`）。
+- 仅在提供**真实双声道音频**（`channels >= 2`）时运行；单声道 WAV 会明确跳过，不复制成假双声道。
+- 仅输出复核提示（`missed_song_candidates` 漏歌候选、`intro_outro_diffs` 前后奏差异、`possible_spoken_truncations` 曲中说白截断短段），**不自动改动歌单时间戳或替换 GPT 认歌**。
