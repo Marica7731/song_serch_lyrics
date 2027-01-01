@@ -2992,6 +2992,8 @@ def resume_timeline_gpt(run_root: Path) -> int:
         previous_send_receipt, previous_send_disposition = _reconcile_gpt_send_receipt(
             run_root, previous_send_receipt, previous_handoff
         )
+    if previous_send_disposition != "submitted" and "songlist_sha256" in _timeline_request(run_root):
+        raise ValueError("This run uses a supplied songlist. GPT submission is disabled.")
     reuse_handoff_state: dict[str, Any] | None = None
     reuse_publish_result: dict[str, Any] | None = None
     if previous_send_disposition == "retry" and previous_send_receipt is not None:
@@ -3269,7 +3271,8 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
             "found_at": asr_receipt.get("found_at"),
             "receipt_path": str(run_root / "asr_log_receipt.json"),
         }
-    gpt_resume_allowed = gpt_send_disposition in {"retry", "new"} and (
+    supplied = "songlist_sha256" in (_read_json(run_root / "timeline_request.json") or {})
+    gpt_resume_allowed = not supplied and gpt_send_disposition in {"retry", "new"} and (
         asr_summary is not None or github.get("pushed") is True
     )
 
@@ -3306,6 +3309,8 @@ def inspect_timeline_run(run_root: Path) -> dict[str, Any]:
             gpt_action = "The earlier GPT send is ambiguous but has no exact job ID; do not retry or create a replacement job. Resume only from a fresh authoritative receipt."
         else:
             gpt_action = "An earlier browser job is unresolved; poll only its exact job ID within the confirmation window and do not create a replacement job."
+    elif supplied:
+        gpt_action = "This run uses a supplied songlist. Do not publish or send a GPT prompt."
     elif gpt_resume_allowed:
         gpt_action = "No submission occurred in the prior attempt; it is safe to send the same complete prompt again."
     else:

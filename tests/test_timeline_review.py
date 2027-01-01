@@ -94,6 +94,11 @@ def test_supplied_songlist_prevents_send_including_after_context_failure(tmp_pat
     assert sop._batch_child_state_is_completed(state, root)
     assert not sop._has_submitted_gpt_receipt(root)
     assert state["required_lane_states"]["private_publish_and_web_gpt"] == "skipped"
+    inspection = sop.inspect_timeline_run(root)
+    assert not inspection["gpt_resume_allowed"]
+    assert "supplied songlist" in inspection["next_action"]["gpt"]
+    with pytest.raises(ValueError, match="supplied songlist"):
+        sop.resume_timeline_gpt(root)
     (root / "review/songlist.md").write_text("unrelated")
     assert not sop._timeline_run_has_valid_completion(root, state)
 
