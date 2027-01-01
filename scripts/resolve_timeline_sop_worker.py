@@ -144,6 +144,11 @@ def _timeline_source_items(timeline: Any, sources: list[dict[str, Any]]) -> list
             props = media.GetClipProperty() if media else {}
             source_path = str(props.get("File Path") or "") if isinstance(props, dict) else ""
             source_name = str(media.GetName() or "").strip() if media else ""
+            # A named compound clip has no filesystem path. Only accept the
+            # explicit Source Name shared by the media pool and the ALE export.
+            if not source_path and source_name and isinstance(props, dict) and props.get("File Name") == source_name:
+                if any(Path(str(s.get("source_name") or "")).stem == source_name for s in sources):
+                    source_path = source_name
             date_match = SOURCE_DATE_RE.search(source_path)
             id_match = VIDEO_ID_RE.search(source_path)
             if not source_path or not id_match or not source_name:

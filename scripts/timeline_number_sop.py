@@ -1703,7 +1703,31 @@ def _parse_asr_terminal_json(log_path: Path, expected_root: Path) -> dict[str, A
     return found
 
 
-def _select_account(client: Any) -> int:
+def _timeline_request(run_root: Path) -> dict[str, Any]:
+    """An optional, run-local choice of uploader and previously supplied results."""
+    path = run_root / "timeline_request.json"
+    if not path.exists():
+        return {}
+    request = _read_json(path) or {}
+    if request.get("run_id") != run_root.name or int(request.get("biliup_uid") or 0) <= 0:
+        raise ValueError(f"Invalid run identity or uploader in {path}")
+    return request
+
+
+def _supplied_songlist(run_root: Path, sources: list[dict[str, Any]]) -> str:
+    request = _timeline_request(run_root)
+    if "songlist_sha256" not in request:
+        return ""
+    data = (run_root / "review" / "songlist.md").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if request["songlist_sha256"] != digest or not sources or any(
+        not item.get("video_id") or item["video_id"].encode() not in data for item in sources
+    ):
+        raise ValueError("Supplied songlist digest or source coverage does not match this run")
+    return digest
+
+
+def _select_account(client: Any, uid: int | None = None) -> int:
     accounts = client.call_tool("list_accounts", {})
     if isinstance(accounts, dict):
         accounts = accounts.get("accounts") or accounts.get("items") or []
@@ -1713,6 +1737,7 @@ def _select_account(client: Any) -> int:
         if isinstance(item, dict)
         and not bool(item.get("expired"))
         and int(item.get("uid") or 0) > 0
+        and (uid is None or int(item["uid"]) == uid)
     ]
     if len(eligible) != 1:
         raise RuntimeError(
@@ -1889,8 +1914,9 @@ def _select_account_with_app_recovery(run_root: Path) -> int:
     from app.biliup_mcp import BiliupMcpClient, BiliupMcpError
 
     client = BiliupMcpClient.from_default_config()
+    uid = int(_timeline_request(run_root).get("biliup_uid") or 0) or None
     try:
-        return _select_account(client)
+        return _select_account(client, uid) if uid else _select_account(client)
     except BiliupMcpError as exc:
         if MCP_DISCOVERY_MISS not in str(exc):
             raise
@@ -1899,7 +1925,7 @@ def _select_account_with_app_recovery(run_root: Path) -> int:
             raise BiliupMcpError(
                 f"{exc}; automatic Biliup app recovery state={recovery.get('state') or 'unknown'}"
             ) from exc
-        return _select_account(client)
+        return _select_account(client, uid) if uid else _select_account(client)
 
 
 def _source_output_folder(output_root: Path, source_name: str) -> Path:
@@ -1923,6 +1949,34 @@ def _source_output_files(output_root: Path, video_id: str, source_name: str) -> 
         if match and match.group(1) == video_id:
             files.append(item)
     return sorted(files, key=lambda item: item.name.casefold())
+
+
+def _reviewed_import_files(run_root: Path, video_id: str) -> list[Path] | None:
+    """Read only the explicitly selected files, including edits made outside Resolve."""
+    count = (_timeline_request(run_root).get("prepared_imports") or {}).get(video_id)
+    if count is None:
+        return None
+    manifest = run_root / "review" / f"{video_id}.json"
+    if not manifest.exists():
+        return []  # The editor has not handed off this source yet.
+    data = _read_json(manifest) or {}
+    rows = data.get("files") or []
+    if data.get("video_id") != video_id or len(rows) != int(count) or not rows:
+        raise ValueError(f"Reviewed import count or identity mismatch: {video_id}")
+    files = []
+    for row in rows:
+        path = Path(row["path"]).resolve(strict=True)
+        stat = path.stat()
+        if (
+            f"[{video_id}]" not in str(path) or path.suffix.lower() != ".mp4"
+            or not path.is_file() or not stat.st_size
+            or (stat.st_size, stat.st_mtime_ns) != (row["size"], row["mtime_ns"])
+        ):
+            raise ValueError(f"Reviewed media changed: {path.name}")
+        files.append(path)
+    if len({item.name.casefold() for item in files}) != len(files):
+        raise ValueError(f"Duplicate reviewed upload names: {video_id}")
+    return files
 
 
 def _biliup_dispatch_event_details(
@@ -2172,7 +2226,11 @@ def _ensure_timeline_v3_prompt(
     # Source identity and dates come from the run manifest and G:\VTUBER.
     # Resolve output folders are only render/import artifacts and must not be
     # coupled to ASR or naming-context assembly.
-    context = _build_biliup_v3_context(run_root, source_ids)
+    uid = int(_timeline_request(run_root).get("biliup_uid") or 0) or None
+    context = (
+        _build_biliup_v3_context(run_root, source_ids, uid=uid)
+        if uid else _build_biliup_v3_context(run_root, source_ids)
+    )
     context = dict(context)
     naming_prompt = str(context.get("naming_prompt") or "")
     items_by_id = {
@@ -3529,6 +3587,16 @@ def _gpt_receipt_submitted_at(receipt: dict[str, Any] | None) -> str | None:
     return None
 
 
+def _supplied_results_verified(run_root: Path, state: dict[str, Any], lanes: dict[str, Any]) -> bool:
+    if lanes.get("private_publish_and_web_gpt") != "skipped" or lanes.get("asr") not in {"completed", "skipped"}:
+        return False
+    try:
+        digest = _supplied_songlist(run_root, _read_source_manifest(run_root))
+    except (ValueError, OSError):
+        return False
+    return bool(digest and state.get("supplied_songlist_sha256") == digest)
+
+
 def _timeline_run_has_valid_completion(run_root: Path, state: dict[str, Any] | None = None) -> bool:
     """Trust a completed run only when all required lanes and its GPT receipt agree."""
     current = state if isinstance(state, dict) else (_read_json(run_root / "timeline_sop_state.json") or {})
@@ -3541,6 +3609,8 @@ def _timeline_run_has_valid_completion(run_root: Path, state: dict[str, Any] | N
             name: (lanes.get(name) or {}).get("state")
             for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
         }
+    if _supplied_results_verified(run_root, current, required):
+        return all(required.get(name) == "completed" for name in ("resolve_export_render", "biliup_import"))
     if any(
         required.get(name) != "completed"
         for name in ("resolve_export_render", "asr", "biliup_import", "private_publish_and_web_gpt")
@@ -3998,7 +4068,8 @@ def run_timeline_sop(
     _atomic_json(run_root / "run_manifest.json", run_meta)
 
     try:
-        if not ASR_WRAPPER.is_file():
+        request = _timeline_request(run_root)
+        if "songlist_sha256" not in request and not ASR_WRAPPER.is_file():
             raise FileNotFoundError(f"ASR wrapper is missing: {ASR_WRAPPER}")
         ledger.record(
             "resolve_export_render",
@@ -4055,6 +4126,20 @@ def run_timeline_sop(
             ledger.record("asr", "failed", "Export receipt exists but source manifest has no valid video IDs")
             return _finish_run(ledger, run_root)
         sources = _prepare_short_slice_import_plan(run_root, sources)
+        def use_supplied_results() -> bool:
+            nonlocal gpt_result
+            digest = _supplied_songlist(run_root, sources)
+            if not digest:
+                return False
+            if gpt_result is None:
+                if saved_send_receipt or saved_handoff_receipt:
+                    raise RuntimeError("Resolve the existing GPT handoff before switching to supplied results")
+                ledger.state["supplied_songlist_sha256"] = digest
+                gpt_result = {"status": "skipped"}
+                ledger.record("private_publish_and_web_gpt", "skipped", "用户已提供本轮歌单，不发布提示词或发起网页任务")
+            return True
+
+        supplied_results = use_supplied_results()
         imports_reusable_at_start = _imports_terminal(sources, import_receipts)
         ledger.record(
             "asr",
@@ -4140,6 +4225,9 @@ def run_timeline_sop(
                             ensure_ascii=False,
                         ),
                     )
+        if supplied_results and not asr_done:
+            asr_done = True
+            ledger.record("asr", "skipped", "用户已提供本轮歌单，不启动新的识别")
         if not asr_done:
             asr_attempt += 1
             try:
@@ -4278,26 +4366,35 @@ def run_timeline_sop(
                 for video_id, source in sources_by_id.items():
                     if video_id in import_receipts or now < import_retry_after.get(video_id, 0.0):
                         continue
+                    try:
+                        reviewed = _reviewed_import_files(run_root, video_id)
+                    except (ValueError, KeyError, OSError) as exc:
+                        ledger.record("biliup_import", "running", f"source={video_id} 复核成片未通过：{exc}")
+                        import_retry_after[video_id] = now + 30
+                        continue
+                    if reviewed == []:
+                        continue
                     cleanup_path = run_root / "short_clip_cleanup" / f"{video_id}.json"
                     cleanup_receipt = _read_json(cleanup_path) or {}
-                    if cleanup_receipt.get("status") == "cleaning":
+                    if reviewed is None and cleanup_receipt.get("status") == "cleaning":
                         try:
                             cleanup_receipt = _cleanup_short_rendered_clips(RENDER_OUTPUT_ROOT, run_root, source)
                         except Exception as exc:  # noqa: BLE001 - recover from the durable delete intent before import.
                             import_retry_after[video_id] = now + 3.0
                             _append_log(run_root / "timeline_sop_failure.log", f"[{_stamp()}] short clip cleanup recovery {video_id}: {type(exc).__name__}: {exc}\n")
                             continue
-                    cleanup_complete = cleanup_receipt.get("status") == "completed"
+                    cleanup_complete = reviewed is not None or cleanup_receipt.get("status") == "completed"
                     raw_expected_count = int(source.get("render_expected_count") or source.get("expected_count") or 0)
                     expected_import_count = int(source.get("import_expected_count") if source.get("import_expected_count") is not None else raw_expected_count)
                     snapshot_count = expected_import_count if cleanup_complete else raw_expected_count
-                    snapshot, reason = _source_output_snapshot(
-                        RENDER_OUTPUT_ROOT,
-                        video_id,
-                        str(source.get("source_name") or ""),
-                        snapshot_count,
-                        render_started_epoch,
-                    )
+                    if reviewed is not None:
+                        expected_import_count = len(reviewed)
+                        snapshot = tuple((str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in reviewed)
+                    else:
+                        snapshot, reason = _source_output_snapshot(
+                            RENDER_OUTPUT_ROOT, video_id, str(source.get("source_name") or ""),
+                            snapshot_count, render_started_epoch,
+                        )
                     if not snapshot:
                         stability.pop(video_id, None)
                         continue
@@ -4317,7 +4414,7 @@ def run_timeline_sop(
                             ledger.record("biliup_import", "running", f"source={video_id} 渲染后短片清理失败，3秒后按回执续跑：{type(exc).__name__}: {exc}")
                             _append_log(run_root / "timeline_sop_failure.log", traceback.format_exc())
                             continue
-                    output_files = _source_output_files(RENDER_OUTPUT_ROOT, video_id, source_name)
+                    output_files = reviewed or _source_output_files(RENDER_OUTPUT_ROOT, video_id, source_name)
                     if len(output_files) != expected_import_count:
                         import_retry_after[video_id] = now + 3.0
                         ledger.record("biliup_import", "running", f"source={video_id} 清理后文件数复核未通过 {len(output_files)}/{expected_import_count}，保留检查点重试")
@@ -4336,7 +4433,7 @@ def run_timeline_sop(
                         import_receipts[video_id] = empty_receipt
                         no_progress_since = now
                         break
-                    path = str(_source_output_folder(RENDER_OUTPUT_ROOT, source_name))
+                    path = str(output_files[0].parent)
                     receipt_path = run_root / "biliup_imports" / f"{video_id}.json"
                     _atomic_json(
                         receipt_path,
@@ -4350,7 +4447,8 @@ def run_timeline_sop(
                             "expected_count": expected_import_count,
                             "render_expected_count": raw_expected_count,
                             "excluded_short_clip_count": len(source.get("short_slice_events") or []),
-                            "short_clip_cleanup_receipt": str(cleanup_path),
+                            "short_clip_cleanup_receipt": str(cleanup_path) if reviewed is None else "",
+                            "reviewed_import": reviewed is not None,
                             "clip_date": str(source.get("clip_date") or ""),
                             "uid": account_uid,
                         }),
@@ -4514,6 +4612,11 @@ def run_timeline_sop(
                 )
                 saved_publish_receipt = _read_json(run_root / "github_publish_receipt.json")
                 disposition = _gpt_send_recovery_disposition(saved_send_receipt, saved_handoff_state)
+                # A user may supply the finished list while a V3 preflight is
+                # retrying. Recheck before the first external action every time.
+                if disposition == "new" and not saved_publish_receipt and use_supplied_results():
+                    supplied_results = True
+                    continue
                 if disposition == "reconcile":
                     saved_send_receipt, disposition = _reconcile_gpt_send_receipt(
                         run_root, saved_send_receipt, saved_handoff_state
@@ -4643,6 +4746,8 @@ def run_timeline_sop(
                     disposition = _gpt_send_recovery_disposition(
                         receipt, _read_json(run_root / "gpt_handoff_state.json")
                     )
+                    if disposition == "new" and _is_gpt_v3_context_mcp_error(gpt_error):
+                        disposition = "retry"  # No browser job exists at this preflight stage.
                     if disposition == "reconcile":
                         receipt, disposition = _reconcile_gpt_send_receipt(
                             run_root, receipt, _read_json(run_root / "gpt_handoff_state.json")
@@ -4757,7 +4862,7 @@ def run_timeline_sop(
             asr_terminal = asr_done
             resolve_terminal = resolve_process.poll() is not None
             gpt_state = (ledger.state["lanes"].get("private_publish_and_web_gpt") or {}).get("state")
-            gpt_terminal = _gpt_result_is_terminal(gpt_result)
+            gpt_terminal = supplied_results or _gpt_result_is_terminal(gpt_result)
             if (
                 resolve_terminal
                 and asr_terminal
@@ -4852,14 +4957,15 @@ def _import_source_files(
 ) -> dict[str, Any]:
     from app.biliup_mcp import BiliupMcpClient
 
-    output_folder = _source_output_folder(output_root, source_name)
-    files = _source_output_files(output_root, video_id, source_name)
+    reviewed = _reviewed_import_files(run_root, video_id)
+    files = reviewed if reviewed is not None else _source_output_files(output_root, video_id, source_name)
+    output_folder = files[0].parent if files else _source_output_folder(output_root, source_name)
     expected_stem = Path(source_name).stem
     expected_name = re.compile(rf"^V1-\d+_{re.escape(expected_stem)}$")
     if (
         len(files) != expected_count
         or any(item.stat().st_size <= 0 for item in files)
-        or any(not expected_name.fullmatch(item.stem) for item in files)
+        or (reviewed is None and any(not expected_name.fullmatch(item.stem) for item in files))
     ):
         raise RuntimeError(
             f"Source Name output group changed after its stable check: {len(files)}/{expected_count} files"
@@ -5399,7 +5505,11 @@ def _import_source_files_with_mcp_restart_retry_locked(
         "reconciliation_pending",
     }
     if must_reconcile_first:
-        files = _source_output_files(output_root, video_id, source_name)
+        files = _reviewed_import_files(run_root, video_id)
+        if files is None:
+            files = _source_output_files(output_root, video_id, source_name)
+        if not files:
+            raise BiliupMcpError(f"Missing files for import reconciliation: {video_id}")
         reconciliation = _reconcile_dispatched_import(
             uid=uid,
             video_id=video_id,
@@ -5447,7 +5557,9 @@ def _import_source_files_with_mcp_restart_retry_locked(
                 and active_attempt.get("state") in {"requesting", "response_received"}
             )
             if request_was_started:
-                files = _source_output_files(output_root, video_id, source_name)
+                files = _reviewed_import_files(run_root, video_id)
+                if files is None:
+                    files = _source_output_files(output_root, video_id, source_name)
                 reconciliation = _reconcile_dispatched_import(
                     uid=uid,
                     video_id=video_id,
@@ -6597,6 +6709,8 @@ def _batch_child_state_is_completed(state: dict[str, Any], run_root: Path) -> bo
             name: (state.get("lanes") or {}).get(name, {}).get("state")
             for name in lane_names
         }
+    if _supplied_results_verified(run_root, state, lanes):
+        return all(lanes.get(name) == "completed" for name in ("resolve_export_render", "biliup_import"))
     if any(str(lanes.get(name) or "").lower() != "completed" for name in lane_names):
         return False
     return _has_submitted_gpt_receipt(run_root)
@@ -6613,7 +6727,8 @@ def _has_unresolved_asr_checkpoint(state: dict[str, Any]) -> bool:
     ]
     # Conflicting persisted projections must fail closed: a stale "completed"
     # in required_lane_states cannot hide a failed/running ASR lane record.
-    return any(value != "completed" for value in asr_states)
+    exempt = bool(state.get("supplied_songlist_sha256"))
+    return any(value != "completed" and not (exempt and value == "skipped") for value in asr_states)
 
 
 def _notify_timeline_terminal(ledger: RunLedger, run_root: Path) -> bool:
@@ -8987,15 +9102,16 @@ def _finish_run(ledger: RunLedger, run_root: Path) -> int:
         if states.get("asr") == "completed" and states.get("private_publish_and_web_gpt") == "completed"
         else "partial"
     )
-    complete = (
-        resolve_biliup_state == "completed"
-        and asr_gpt_state == "completed"
-        and _has_submitted_gpt_receipt(run_root)
+    if _supplied_results_verified(run_root, ledger.state, states):
+        asr_gpt_state = "supplied"
+    complete = resolve_biliup_state == "completed" and (
+        asr_gpt_state == "supplied"
+        or (asr_gpt_state == "completed" and _has_submitted_gpt_receipt(run_root))
     )
     ledger.record(
         "workflow",
         "completed" if complete else "partial",
-        "Both independent lanes reached their defined terminal receipts"
+        "All requested lanes reached their defined terminal receipts"
         if complete
         else "One or both independent lanes did not reach their defined terminal receipts",
     )
